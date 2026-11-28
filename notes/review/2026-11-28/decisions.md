@@ -1,0 +1,36 @@
+# Owner decisions, whole-codebase review
+
+Each put as a wizard step with the recommendation first; the owner's choice
+is the row. IDs are `SR-…` (`README.md`, "Finding IDs"). Decisions of
+go-fabric-ui's review are cited as "ui decision n"
+(`go-fabric-ui/notes/review/2026-11-17/decisions.md`), go-ha2fabric's as
+"bridge decision n" (`go-ha2fabric/notes/review/2026-11-23/decisions.md`).
+
+## 2026-11-17, for the three repositories (restated)
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 1 | Scope | go-fabric-ui, go-fabric-server and go-ha2fabric, one after the other; the Loom repositories are excluded (ui decision 1). On 2026-11-23 the owner put go-ha2fabric before go-fabric-server; on 2026-11-28 the review of the five sukramj.dev libraries before this one (decision 15) |
+| 2 | Cut | **Adapted, five phases**: 0 basis, 1 package pass, 2 flows and adversarial, 3 architecture, tests, docs and supply chain, 4 convergence; no matter.js parity phase (ui decision 2) |
+| 3 | Baseline | origin/main **at the start of phase 0**, after the pin lift of decision 7; what lands later is delta (ui decision 3, amended by decision 7) |
+| 4 | Models | Opus by default; Fable for the security paths, the verification of high and medium, every reference citation and planning; Sonnet or a script for inventories (ui decision 4). **Owner rule of 2026-11-24: every Fable role runs on Opus until the owner lifts it** |
+| 5 | Process | Workflow per phase, one bundled fix pull request per phase, squash, auto-merge on green CI; open security items held back until their fix merges (ui decision 5) |
+| 6 | Agent caps and sessions | **At most five agents per phase for review and verification, at most two for implementation; one fresh session per phase** (ui decision 6) |
+
+## 2026-11-28, the plan wizard
+
+Put as two wizards of four questions and one on the order, the
+recommendation first. The owner took every recommendation except
+decision 7, where the owner chose a third way.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 7 | go-fabric pin | **Lift to go-fabric `v0.29.0` before the review** in its own pull request (closes #87: `BD-chip-Thermostat-Schedules` retired); go-fabric-ui stays `v0.16.0` (it requires `v0.28.0`, minimal version selection builds it on `v0.29.0`), the nested `ble/bluez`, `ble/esphome`, `wifi/wpasupplicant` stay `v0.27.0`. **go-fabric `v0.30.0` (or later) is lifted at the end**, in phase 4's fix wave, as the convergence run's delta |
+| 8 | Trust | **Host processes untrusted** (as bridge decisions 11 and 19): Home Assistant core is trusted as the `/ws` client, the data of Matter devices is not; every other process on the host — other add-ons on the host network, local users — and the LAN are untrusted. The tokenless loopback API (`/ws`, `/bridge`; the add-on's `127.0.0.1:<port>` under `host_network`) is a threat-model item of phase 0 with a rating, not a given |
+| 9 | Phase 1 cut (about 16 000 hand-written production lines) | **One phase, four units and a verifier**: S the security paths, C `controllerapi` (the rest), B `bridgeapi`, `client`, `protocol` (the rest), D `internal/daemon` (the rest), `internal/gen`, `protocol/schema` (`lookup.go`, `model.go`); all on Opus (decision 4); inventory by script; one branch, one pull request |
+| 10 | Releases during the review | **No tag in the review** (as bridge decisions 8 and 71): each phase's pull request merges into main; the fixes land in the unreleased `0.11.0` with their `changelog.md` lines; a tag only on the owner's release go |
+| 11 | Open issues #75, #84, #85 | **Rated, not folded**: phase 0's threat model rates #84 (the add-on's sealing) and #85 (`server.json`, `nodes.json` in clear); phase 2's life-cycle unit reads the rest of #75 (load-failed nodes on `/ws`) and gives it a disposition; implementing them stays outside the fix waves unless a finding forces it |
+| 12 | The `/ws` wire contract | **The pins stay**: matterjs-server at `0bd06f22` (1.5.6-alpha.0-20261031-362f4cc, `docs/protocol.md`), `matter-python-client==1.5.5` (Home Assistant core `2026.11.0`, `docs/compat.md`); every citation is read at its pin; no re-pin (no parity phase, decision 2); a newer upstream wire change becomes an issue |
+| 13 | Live systems | **Fixtures only**: no access to the production Home Assistant or the running add-on during the review; evidence from tests, `test/compat` (the python client) and fixtures; a live check stays the owner's release gate |
+| 14 | Standing rules (as bridge decisions 9 and 10) | **Fuzz targets standing**: every target written in phase 0 joins `make fuzz-smoke`; a hit becomes a finding with its seed as the regression. **Generated code**: `protocol/schema/tables_gen.go`, `schema.json`, `declaration.schema.json` and `bridgeapi/clusters_gen.go` are read through `internal/gen` and a `make generate` diff guard, not line by line. **go-fabric and go-fabric-ui boundary only**: the review reads how this repository calls them; a defect inside them becomes an issue there |
+| 15 | Order | **The library review first** (libs decision 5, 2026-11-28): this session lifts the pin (decision 7) and writes this plan; phase 0 starts in a fresh session only after the five libraries' reviews; the baseline is pinned then (decision 3) |
