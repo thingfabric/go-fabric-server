@@ -5,11 +5,11 @@ package schema
 // Provenance of the tables.
 const (
 	// GoFabricVersion is the go-fabric module the tables were generated from.
-	GoFabricVersion = "v0.28.0"
+	GoFabricVersion = "v0.29.0"
 	// MatterRevision is the Matter revision of the snapshot.
 	MatterRevision = "1.6.1"
 	// SourceCommit is the matter.js commit the snapshot was extracted at.
-	SourceCommit = "b25ed9604f2825857b8de28a3c29cae8124a7e49"
+	SourceCommit = "db91886cbe742f28d2d6ae513dfc33988436bf02"
 )
 
 var clusters = []*Cluster{

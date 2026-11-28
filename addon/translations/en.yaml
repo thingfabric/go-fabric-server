@@ -47,7 +47,7 @@ configuration:
     name: Bridge node extensions
     description: >-
       Features go-fabric implements ahead of matter.js that the bridge node
-      serves, by register ID (for example BD-chip-Thermostat-Schedules). A
+      serves, by register ID (for example BD-chip-Thermostat-Events). A
       declaration that selects a feature not listed here is refused and
       names the ID.
   surface_level:

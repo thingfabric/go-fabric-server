@@ -34,7 +34,7 @@ Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
 | `--bridge-label` | `fabric-server bridge` | the bridge node's NodeLabel, at most 32 bytes: a longer one stops the start with `--bridge` (naming the byte count). A registry node's label holds the pages' 64 characters and the node serves it cut to 32 bytes on a rune boundary |
 | `--bridge-mdns-interfaces` | — | the host interfaces every device node (the bridge node and each registry node) announces and answers mDNS on, `name[,name…]`; empty is every multicast-capable interface ([Ports and network](#ports-and-network)); an empty or repeated name stops the start |
 | `--bridge-result-timeout` | `5s` | how long a `write` or `command` event waits for the bridge client's `result` |
-| `--bridge-extensions` | — | the features go-fabric implements ahead of matter.js that the bridge node serves, by register ID, `id[,id…]`: `BD-Thread-NetComm-ThreadVariant`, `BD-chip-Thermostat-Events`, `BD-chip-Thermostat-Schedules`, `BD-chip-TimeSynchronization-Features` at go-fabric v0.15.2 ([Surface policies](#surface-policies)); an unknown ID stops the start with the known ones |
+| `--bridge-extensions` | — | the features go-fabric implements ahead of matter.js that the bridge node serves, by register ID, `id[,id…]`: `BD-Thread-NetComm-ThreadVariant`, `BD-chip-Thermostat-Events`, `BD-chip-TimeSynchronization-Features` at go-fabric v0.15.2 ([Surface policies](#surface-policies)); an unknown ID stops the start with the known ones; a retired one (`BD-chip-Thermostat-Schedules` since go-fabric v0.29.0) is accepted with a start warning and selects nothing |
 | `--bridge-spec-level` | the pin's (`1.6.1`) | the Matter specification level the bridge node composes at: `1.4`, `1.4.1`, `1.4.2`, `1.5.1`, `1.6.0`, `1.6.1` at go-fabric v0.15.2; another value stops the start with the list |
 | `--bridge-profile` | — | the controller profiles the bridge node composes for, `name[,name…]`: `alexa`, `apple-home`, `google-home`, `home-assistant`, `smartthings` at go-fabric v0.15.2; an unknown name, or two whose levels differ without `--bridge-spec-level`, stops the start |
 | `--bridge-bluetooth-adapter` | — | the BLE adapter of the first device node (the `--bridge-*` one): `0` is `hci0`, an adapter name is taken as it is. While that node has no fabric it is commissioned over Bluetooth LE — a node without a network at first boot. Needs `--bridge`, a `--bridge-passcode` other than the public test passcode `20202021` (refused: anyone in Bluetooth range could commission the node), and with `--controller` an adapter other than `--bluetooth-adapter`'s; the host runs bluetoothd and lets the daemon use `org.bluez` on the system bus; the start fails when the adapter cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
@@ -188,15 +188,18 @@ the bridge node's `node.Config.Surface`. Three flags set them:
   matter.js, by their row in go-fabric's
   [Ahead-of-matter.js register](https://github.com/thingfabric/go-fabric/blob/v0.15.2/notes/parity/by_design.md).
   A declaration that selects such a feature while its row is not enabled
-  — Thermostat's `MatterScheduleConfiguration` (row
-  `BD-chip-Thermostat-Schedules`) or its events feature
-  (`BD-chip-Thermostat-Events`) — is refused whole with
-  `InvalidArguments`; the details name the device, the register IDs and
-  the flag value that enables them besides the enabled ones:
+  — Thermostat's events feature (`BD-chip-Thermostat-Events`) — is refused
+  whole with `InvalidArguments`; the details name the device, the register
+  IDs and the flag value that enables them besides the enabled ones:
 
   ```text
-  declare: devices[0] (t): Thermostat: surface: composition refused (surface: ahead-of-matter.js extension not enabled: BD-chip-Thermostat-Schedules): …; the node does not enable BD-chip-Thermostat-Schedules: enable them with --bridge-extensions BD-chip-Thermostat-Schedules (go-fabric notes/parity/by_design.md, Ahead-of-matter.js register)
+  declare: devices[0] (t): Thermostat: surface: composition refused (surface: ahead-of-matter.js extension not enabled: BD-chip-Thermostat-Events): …; the node does not enable BD-chip-Thermostat-Events: enable them with --bridge-extensions BD-chip-Thermostat-Events (go-fabric notes/parity/by_design.md, Ahead-of-matter.js register)
   ```
+
+  Thermostat's `MatterScheduleConfiguration` needs no row since go-fabric
+  v0.29.0 (matter.js released it): its former ID
+  `BD-chip-Thermostat-Schedules` is retired, accepted with the start
+  warning `fabricserver.surface.extension_retired`, and selects nothing.
 
 - `--bridge-spec-level` composes at an earlier specification level: the
   optional surface the level does not know is removed, what the pin

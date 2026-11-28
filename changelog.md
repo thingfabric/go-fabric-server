@@ -49,6 +49,20 @@ All notable changes to this project are documented here. The format follows
   them in `v0.28.0`). No source change; `protocol/schema` regenerated
   (`x-go-fabric-version`). A `/bridge` batch's failure now arrives as
   go-fabric's `*node.BatchError`, one entry per failed call.
+- go-fabric `v0.28.0` → `v0.29.0` (matter.js pin `db91886c`); nested
+  modules and go-fabric-ui `v0.16.0` unchanged. `protocol/schema`
+  regenerated (`x-go-fabric-version`, `x-matter-source-commit`). go-fabric
+  retired the extension `BD-chip-Thermostat-Schedules`: a Thermostat's
+  `MatterScheduleConfiguration` now composes on the bridge node without
+  `--bridge-extensions`. The ID is still accepted until go-fabric removes
+  it (v0.31.0 at the earliest), selects nothing, no longer appears in the
+  `surface` report, and the start warns
+  (`fabricserver.surface.extension_retired`); drop it from
+  `--bridge-extensions` and the add-on's `surface_extensions`. The policies
+  digest of a node that named it moves once (#87).
+  Indirect, through go-fabric: `golang.org/x/net` `v0.62.0` → `v0.63.0`,
+  `modernc.org/libc` `v1.79.0` → `v1.80.1`, `modernc.org/sqlite`
+  `v1.61.1` → `v1.63.0`.
 - `github.com/oapi-codegen/runtime` `v1.9.0` → `v1.9.1` (indirect,
   through go-fabric-ui).
 - Tools: golangci-lint `v2.14.0` → `v2.15.0`, govulncheck `v1.8.0` →

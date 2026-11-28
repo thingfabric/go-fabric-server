@@ -35,8 +35,10 @@ acts on the official add-on only — so this add-on sends no discovery:
   `proxy-office.local,<base64 API encryption key>` (port 6053 by default).
 - **surface_extensions** (empty): features go-fabric implements ahead of
   matter.js that the bridge node serves, by register ID, for example
-  `BD-chip-Thermostat-Schedules` for a Thermostat's
-  MatterScheduleConfiguration. A declaration that selects such a feature
+  `BD-chip-Thermostat-Events` for a Thermostat's Events feature
+  (`BD-chip-Thermostat-Schedules` is retired since go-fabric v0.29.0:
+  MatterScheduleConfiguration needs no entry, the ID only logs a
+  warning). A declaration that selects such a feature
   is refused until its ID is listed here; the refusal names the ID.
 - **surface_level** (unset): the Matter specification level the bridge
   node composes at, for example `1.4.2`; unset is go-fabric's own.
