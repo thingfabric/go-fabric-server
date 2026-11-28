@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/coder/websocket v1.8.15
-	thingfabric.dev/go-fabric v0.28.0
+	thingfabric.dev/go-fabric v0.29.0
 	thingfabric.dev/go-fabric-ui v0.16.0
 	thingfabric.dev/go-fabric/ble/bluez v0.27.0
 	thingfabric.dev/go-fabric/ble/esphome v0.27.0
@@ -24,10 +24,10 @@ require (
 	github.com/oapi-codegen/runtime v1.9.1 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
-	modernc.org/libc v1.79.0 // indirect
+	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
-	modernc.org/sqlite v1.61.1 // indirect
+	modernc.org/sqlite v1.63.0 // indirect
 )

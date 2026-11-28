@@ -18,7 +18,9 @@ import (
 // --bridge-spec-level and --bridge-profile. Mirrors go-fabric
 // examples/reference-bridge/surface.go:33 surfacePolicies (its
 // --extensions, --spec-level and --profile): every register ID must be
-// one go-fabric declares (node.AheadRows), the level
+// one go-fabric declares (node.AheadRows: a retired one, such as
+// BD-chip-Thermostat-Schedules since go-fabric v0.29.0, is accepted and
+// selects nothing; retiredExtensions names it for the start's warning), the level
 // one of schema.Levels and every profile one of surface.Profiles; a typo
 // stops the daemon with the list of the known ones.
 func surfacePolicies(c Config) (surface.Policies, error) {
@@ -54,6 +56,21 @@ func surfacePolicies(c Config) (surface.Policies, error) {
 		return surface.Policies{}, fmt.Errorf("--bridge-profile: %w (profiles: %s)", err, profileList())
 	}
 	return p, nil
+}
+
+// retiredExtensions are the register IDs of --bridge-extensions that
+// go-fabric has retired (surface.ExtensionRetired), in the flag's order:
+// accepted until go-fabric removes them, but they select nothing, so the
+// start warns (fabricserver.surface.extension_retired), as go-fabric's
+// examples/reference-bridge/main.go:319-324 at v0.29.0 does.
+func retiredExtensions(c Config) []string {
+	var ids []string
+	for id := range strings.SplitSeq(c.BridgeExtensions, ",") {
+		if id = strings.TrimSpace(id); surface.ExtensionRetired(id) && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // extensionList is the "Ahead of matter.js" register IDs go-fabric

@@ -48,7 +48,7 @@ configuration:
     description: >-
       Funktionen, die go-fabric vor matter.js implementiert und die der
       Bridge-Knoten anbietet, als Register-ID (z. B.
-      BD-chip-Thermostat-Schedules). Eine Deklaration, die eine hier nicht
+      BD-chip-Thermostat-Events). Eine Deklaration, die eine hier nicht
       gelistete Funktion wählt, wird mit Nennung der ID abgewiesen.
   surface_level:
     name: Spezifikationsstand des Bridge-Knotens

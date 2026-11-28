@@ -20,8 +20,17 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
-// schedulesRow is the "Ahead of matter.js" register ID of Thermostat's
-// MatterScheduleConfiguration feature (go-fabric cluster/thermo/ahead.go).
+// eventsRow is the "Ahead of matter.js" register ID of Thermostat's
+// Events feature (go-fabric cluster/thermo/ahead.go:32 at v0.29.0), the
+// one Thermostat row left after BD-chip-Thermostat-Schedules retired.
+const eventsRow = "BD-chip-Thermostat-Events"
+
+// eventsDecl selects the Events feature on a heating Thermostat.
+const eventsDecl = `{"devices":[{"key":"t","type":"Thermostat","clusters":{"Thermostat":{"features":["Heating","Events"]}}}]}`
+
+// schedulesRow is the register ID go-fabric v0.29.0 retired: matter.js
+// released MatterScheduleConfiguration (go-fabric
+// docs/guides/migrating-to-the-facade.md, "Retired in v0.29.0").
 const schedulesRow = "BD-chip-Thermostat-Schedules"
 
 // schedulesDecl selects the feature with the attributes it mandates
@@ -50,12 +59,12 @@ func surfaceReport(t *testing.T, e *env) surface.Report {
 // surface command reports the pin's level and no extension.
 func TestSurfaceExtensionRefused(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
-	_, err := e.host.Declare(e.ctx, doc(schedulesDecl))
+	_, err := e.host.Declare(e.ctx, doc(eventsDecl))
 	var perr *protocol.Error
 	if !errors.As(err, &perr) || perr.ErrorCode != protocol.InvalidArguments {
 		t.Fatalf("declare: %v", err)
 	}
-	for _, want := range []string{"devices[0] (t)", schedulesRow, "enable them with --bridge-extensions " + schedulesRow + " (", "Ahead-of-matter.js register"} {
+	for _, want := range []string{"devices[0] (t)", eventsRow, "enable them with --bridge-extensions " + eventsRow + " (", "Ahead-of-matter.js register"} {
 		if !strings.Contains(perr.Details, want) {
 			t.Errorf("details %q lack %q", perr.Details, want)
 		}
@@ -70,19 +79,41 @@ func TestSurfaceExtensionRefused(t *testing.T) {
 // enables the register ID is accepted, and the surface command lists the
 // ID and keeps the feature.
 func TestSurfaceExtensionEnabled(t *testing.T) {
-	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Extensions: surface.NewExtensions(schedulesRow)}})
-	res, err := e.host.Declare(e.ctx, doc(schedulesDecl))
+	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Extensions: surface.NewExtensions(eventsRow)}})
+	res, err := e.host.Declare(e.ctx, doc(eventsDecl))
 	if err != nil || len(res.Devices) != 1 || res.Devices[0].Error != "" {
 		t.Fatalf("declare: %+v %v", res, err)
 	}
 	rep := surfaceReport(t, e)
-	if rep.Level != surface.PinLevel() || !slices.Equal(rep.Extensions, []string{schedulesRow}) {
+	if rep.Level != surface.PinLevel() || !slices.Equal(rep.Extensions, []string{eventsRow}) {
 		t.Fatalf("report level %q, extensions %v", rep.Level, rep.Extensions)
 	}
 	if !slices.ContainsFunc(rep.Decisions, func(d surface.Decision) bool {
-		return d.Endpoint == "t" && d.Reference.Ahead == schedulesRow && d.Verdict == surface.Keep
+		return d.Endpoint == "t" && d.Reference.Ahead == eventsRow && d.Verdict == surface.Keep
 	}) {
-		t.Errorf("no kept %s decision on t: %+v", schedulesRow, rep.Decisions)
+		t.Errorf("no kept %s decision on t: %+v", eventsRow, rep.Decisions)
+	}
+}
+
+// TestSurfaceSchedulesWithoutExtension: since go-fabric v0.29.0 a
+// Thermostat's MatterScheduleConfiguration composes under the zero
+// policies (#87), and a node that still names the retired ID accepts the
+// declaration too; the surface report lists no retired ID and no decision
+// names the row.
+func TestSurfaceSchedulesWithoutExtension(t *testing.T) {
+	for _, p := range []surface.Policies{{}, {Extensions: surface.NewExtensions(schedulesRow)}} {
+		e := newEnv(t, bridgeapi.Options{Surface: p})
+		res, err := e.host.Declare(e.ctx, doc(schedulesDecl))
+		if err != nil || len(res.Devices) != 1 || res.Devices[0].Error != "" {
+			t.Fatalf("policies %v: declare: %+v %v", p.Extensions.IDs(), res, err)
+		}
+		rep := surfaceReport(t, e)
+		if len(rep.Extensions) != 0 {
+			t.Errorf("policies %v: report extensions %v, want none", p.Extensions.IDs(), rep.Extensions)
+		}
+		if slices.ContainsFunc(rep.Decisions, func(d surface.Decision) bool { return d.Reference.Ahead == schedulesRow }) {
+			t.Errorf("policies %v: a decision names %s: %+v", p.Extensions.IDs(), schedulesRow, rep.Decisions)
+		}
 	}
 }
 

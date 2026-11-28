@@ -293,6 +293,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if seal == nil && c.Controller && c.ControllerKeepOnboardingCodes {
 		log.Warn("fabricserver.seal.off", slog.String("reason", "--controller-keep-onboarding-codes without --seal-key-file: the database keeps the codes unsealed"))
 	}
+	for _, id := range retiredExtensions(c) {
+		log.Warn("fabricserver.surface.extension_retired", slog.String("extension", id), slog.String("reason", "go-fabric retired this --bridge-extensions ID: it selects nothing (changelog.md)"))
+	}
 
 	var api *controllerapi.Server
 	var ctrl *controller.Controller

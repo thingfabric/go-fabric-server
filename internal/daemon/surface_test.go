@@ -33,6 +33,12 @@ func TestSurfacePolicies(t *testing.T) {
 	if err != nil || cfg.Surface.Digest() != p.Digest() || cfg.Network.MDNS.Interfaces != nil {
 		t.Fatalf("bridgeConfig: %v %+v", err, cfg.Network)
 	}
+	if got := retiredExtensions(c); !slices.Equal(got, []string{"BD-chip-Thermostat-Schedules"}) {
+		t.Errorf("retired %v, want [BD-chip-Thermostat-Schedules] (go-fabric v0.29.0)", got)
+	}
+	if got := retiredExtensions(Config{BridgeExtensions: "BD-chip-Thermostat-Events"}); got != nil {
+		t.Errorf("retired %v, want none", got)
+	}
 	if p, err := surfacePolicies(Config{}); err != nil || p.Extensions != nil || p.Level != "" || p.Profiles != nil {
 		t.Fatalf("zero flags: %+v %v", p, err)
 	}

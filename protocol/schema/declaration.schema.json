@@ -23460,7 +23460,7 @@
  ],
  "title": "go-fabric-server bridge declaration",
  "type": "object",
- "x-go-fabric-version": "v0.28.0",
+ "x-go-fabric-version": "v0.29.0",
  "x-matter-revision": "1.6.1",
- "x-matter-source-commit": "b25ed9604f2825857b8de28a3c29cae8124a7e49"
+ "x-matter-source-commit": "db91886cbe742f28d2d6ae513dfc33988436bf02"
 }
