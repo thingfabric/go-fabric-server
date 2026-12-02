@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -120,11 +121,58 @@ func (s *settingsStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil { //nolint:gosec // the operator's --storage-path
+	return writeFileAtomic(filepath.Dir(s.path), filepath.Base(s.path), b)
+}
+
+// writeFileAtomic replaces dir/name with b: a fresh temporary file of dir
+// (os.CreateTemp: a new name, mode 0600, never a planted file or symlink
+// followed), written, synced, closed, renamed over the target, and the
+// directory synced so the rename survives a power loss. The pattern of
+// internal/daemon's writeFileAtomic (guard.go), kept here so this package
+// does not import the daemon.
+func writeFileAtomic(dir, name string, b []byte) error {
+	f, err := os.CreateTemp(dir, name+".tmp-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path) //nolint:gosec // as above
+	tmp := f.Name()
+	fail := func(err error) error {
+		_ = f.Close()
+		_ = os.Remove(tmp) //nolint:gosec // G703: a temporary file of the operator's --storage-path
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		return fail(err)
+	}
+	if err := f.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp) //nolint:gosec // G703: a temporary file of the operator's --storage-path
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil { //nolint:gosec // G703: a temporary file of the operator's --storage-path
+		_ = os.Remove(tmp) //nolint:gosec // G703: a temporary file of the operator's --storage-path
+		return err
+	}
+	return syncDir(dir)
+}
+
+// syncDir makes a rename in dir durable; Windows cannot open a directory
+// for it.
+func syncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(dir) //nolint:gosec // G304: the operator's --storage-path
+	if err != nil {
+		return err
+	}
+	if err := d.Sync(); err != nil {
+		_ = d.Close()
+		return err
+	}
+	return d.Close()
 }
 
 func (s *settingsStore) label() string {
