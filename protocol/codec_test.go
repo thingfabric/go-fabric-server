@@ -93,6 +93,7 @@ func TestDecodeArgsAndUint64(t *testing.T) {
 }
 
 func TestListenAndToken(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	for _, c := range []struct {
 		in       string
 		network  string

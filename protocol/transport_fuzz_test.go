@@ -15,7 +15,8 @@ import (
 )
 
 // FuzzRequireToken: with a token set, a request passes only when it
-// carries exactly that token — as "Authorization: Bearer <token>", or as
+// carries exactly that token — as "Authorization: Bearer <token>" (the
+// scheme in any case), or as
 // the token query parameter when no Bearer header is sent — and every
 // other request is answered 401 without reaching the handler.
 func FuzzRequireToken(f *testing.F) {
@@ -56,8 +57,9 @@ func FuzzRequireToken(f *testing.F) {
 			}
 			return
 		}
-		viaHeader := auth == "Bearer "+token
-		viaQuery := !strings.HasPrefix(auth, "Bearer ") && query == token
+		bearer := len(auth) >= 7 && strings.EqualFold(auth[:7], "Bearer ")
+		viaHeader := bearer && auth[7:] == token
+		viaQuery := !bearer && query == token
 		switch {
 		case reached && !viaHeader && !viaQuery:
 			t.Fatalf("token %q: passed auth %q query %q", token, auth, query)

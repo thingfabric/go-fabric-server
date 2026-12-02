@@ -10,9 +10,12 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -43,14 +46,15 @@ type Listen struct {
 }
 
 // DefaultListen is the listener when --listen is not given: the Unix
-// socket fabric-server.sock in $XDG_RUNTIME_DIR, else in the temporary
-// directory.
-func DefaultListen() Listen {
+// socket fabric-server.sock in $XDG_RUNTIME_DIR. Without that directory
+// there is no default: a shared directory such as /tmp lets another
+// local user bind the path first, so the operator names the socket.
+func DefaultListen() (Listen, error) {
 	dir := os.Getenv("XDG_RUNTIME_DIR")
 	if dir == "" {
-		dir = os.TempDir()
+		return Listen{}, errors.New("listen: no --listen and no $XDG_RUNTIME_DIR for the default socket: name a socket in a directory of the daemon's own (unix:/path) or a TCP address")
 	}
-	return Listen{Network: "unix", Address: filepath.Join(dir, "fabric-server.sock")}
+	return Listen{Network: "unix", Address: filepath.Join(dir, "fabric-server.sock")}, nil
 }
 
 // ParseListen parses "unix:/path" or a TCP address ("127.0.0.1:5580",
@@ -58,7 +62,7 @@ func DefaultListen() Listen {
 func ParseListen(s string) (Listen, error) {
 	switch {
 	case s == "":
-		return DefaultListen(), nil
+		return DefaultListen()
 	case strings.HasPrefix(s, "unix:"):
 		p := strings.TrimPrefix(s, "unix:")
 		if p == "" {
@@ -96,11 +100,14 @@ func (l Listen) String() string {
 	return l.Address
 }
 
-// Open opens the listener; a stale Unix socket file is removed first.
+// Open opens the listener. A Unix socket file already at the path is
+// dialled first: a live one (another instance listens) is refused, a stale
+// one (the dial is refused) is removed. The socket is then made 0660: the
+// owner and the owner's group may connect.
 func (l Listen) Open(ctx context.Context) (net.Listener, error) {
 	if l.Network == "unix" {
-		if fi, err := os.Lstat(l.Address); err == nil && fi.Mode()&os.ModeSocket != 0 {
-			_ = os.Remove(l.Address)
+		if err := clearStaleSocket(ctx, l.Address); err != nil {
+			return nil, err
 		}
 	}
 	var lc net.ListenConfig
@@ -109,9 +116,111 @@ func (l Listen) Open(ctx context.Context) (net.Listener, error) {
 		return nil, err
 	}
 	if l.Network == "unix" {
-		_ = os.Chmod(l.Address, 0o660) //nolint:gosec // the owner's group may connect, as to any daemon socket
+		if err := os.Chmod(l.Address, 0o660); err != nil { //nolint:gosec // the owner's group may connect, as to any daemon socket
+			_ = ln.Close()
+			return nil, fmt.Errorf("listen %s: %w", l, err)
+		}
 	}
 	return ln, nil
+}
+
+// clearStaleSocket removes the socket file at path when nothing listens
+// on it; a live socket is an error naming the path, and so is a dial that
+// fails other than refused (the path is not the daemon's to take).
+func clearStaleSocket(ctx context.Context, path string) error {
+	fi, err := os.Lstat(path)
+	if err != nil || fi.Mode()&os.ModeSocket == 0 {
+		return nil //nolint:nilerr // nothing there, or not a socket: the bind reports it
+	}
+	dctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	c, err := (&net.Dialer{}).DialContext(dctx, "unix", path)
+	if err == nil {
+		_ = c.Close()
+		return fmt.Errorf("listen unix:%s: the socket is in use by a running process (another instance?)", path)
+	}
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		return fmt.Errorf("listen unix:%s: an existing socket answers neither as live nor as stale: %w", path, err)
+	}
+	return os.Remove(path)
+}
+
+// CheckBound is [CheckListen] on the address a listener is bound to: a
+// tokenless TCP listener must be bound to a loopback IP. "localhost" in
+// --listen binds whatever the resolver returns for it, which a hosts file
+// or resolver may map beyond loopback.
+func CheckBound(addr net.Addr, token string) error {
+	if token != "" {
+		return nil
+	}
+	tcp, ok := addr.(*net.TCPAddr)
+	if !ok {
+		return nil
+	}
+	if ip, ok := netip.AddrFromSlice(tcp.IP); ok && ip.Unmap().IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("listen: bound to %s, which is not loopback: a listener beyond loopback needs --token (or FABRIC_SERVER_TOKEN)", addr)
+}
+
+// AllowHosts wraps h for a tokenless TCP listener: a request is served
+// only when its Host is a loopback IP literal, "localhost", a name under
+// ".localhost", or one of names (host names, compared case-insensitively,
+// a trailing dot ignored); every other request, on every route, is
+// answered 403. A page in a browser on this host whose name was rebound
+// to 127.0.0.1 still sends its own name as Host and is refused. It
+// refuses a names entry that is not a bare host name.
+func AllowHosts(names []string, h http.Handler) (http.Handler, error) {
+	allowed := map[string]bool{}
+	for _, n := range names {
+		if !validHostName(n) {
+			return nil, fmt.Errorf("allowed host %q: want a host name only (no scheme, port, path, wildcard or white space)", n)
+		}
+		allowed[strings.TrimSuffix(strings.ToLower(n), ".")] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !hostAllowed(r.Host, allowed) {
+			http.Error(w, "host not allowed: this listener answers loopback names only", http.StatusForbidden)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}), nil
+}
+
+// hostAllowed is AllowHosts' rule for one Host header.
+func hostAllowed(hostport string, allowed map[string]bool) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if host == "" {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Unmap().IsLoopback()
+	}
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") || allowed[host]
+}
+
+// validHostName reports whether n is a DNS host name: labels of letters,
+// digits and hyphens, separated by dots, a trailing dot allowed.
+func validHostName(n string) bool {
+	n = strings.TrimSuffix(n, ".")
+	if n == "" || len(n) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(n, ".") {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+		for _, c := range label {
+			if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // CheckListen enforces the authentication rule of the server: a TCP
@@ -125,18 +234,19 @@ func CheckListen(l Listen, token string) error {
 }
 
 // RequireToken wraps h: with a token, a request must carry it as
-// "Authorization: Bearer <token>" or as the query parameter token, else it
-// is answered 401. An empty token lets every request through (a loopback
+// "Authorization: Bearer <token>" (the scheme in any case, RFC 9110
+// §11.1) or as the query parameter token, else it is answered 401. An empty token lets every request through (a loopback
 // or Unix-socket listener).
 func RequireToken(token string, h http.Handler) http.Handler {
+	const bearer = "Bearer "
 	if token == "" {
 		return h
 	}
 	want := []byte(token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := r.URL.Query().Get("token")
-		if a := r.Header.Get("Authorization"); strings.HasPrefix(a, "Bearer ") {
-			got = strings.TrimPrefix(a, "Bearer ")
+		if a := r.Header.Get("Authorization"); len(a) >= len(bearer) && strings.EqualFold(a[:len(bearer)], bearer) {
+			got = a[len(bearer):]
 		}
 		if subtle.ConstantTimeCompare([]byte(got), want) != 1 {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="fabric-server"`)
