@@ -39,6 +39,15 @@ type threadCredential struct {
 	Dataset string `json:"dataset"`
 }
 
+// bytes is the stored dataset as a commissioning provisions it, validated
+// as set_thread_dataset validates it (MeshCoP TLVs, go-fabric thread).
+func (t *threadCredential) bytes() ([]byte, error) {
+	if _, err := thread.DecodeDatasetHex(t.Dataset); err != nil {
+		return nil, err
+	}
+	return hex.DecodeString(t.Dataset)
+}
+
 // settingsData is server.json: the server's own settings, which are not
 // the controller's (the fabric, the CA and the nodes live in the
 // controller's database) — matterjs-server's ConfigStorage
@@ -85,6 +94,17 @@ func openSettings(dir string, log *slog.Logger) (*settingsStore, error) {
 		s.data.FabricLabel = cut
 		if err := s.saveLocked(); err != nil {
 			return nil, err
+		}
+	}
+	// A stored Thread dataset is validated as set_thread_dataset validates
+	// it (cmd_server.go); one that is not a dataset (a hand-edited or
+	// damaged file) is logged by its id and kept, so the operator can
+	// replace or remove it, and a commissioning that names it is refused
+	// (bleNetwork).
+	for i := range s.data.Thread {
+		e := &s.data.Thread[i]
+		if _, err := e.bytes(); err != nil {
+			log.Error("fabricserver.thread.invalid", slog.String("id", e.ID), slog.String("err", err.Error()))
 		}
 	}
 	return s, nil
