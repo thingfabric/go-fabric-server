@@ -39,17 +39,23 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # Each base pinned by its digest (read on 2026-12-02 with docker
+      # buildx imagetools inspect), so an image is reproducible from its
+      # commit; bump them with addon/Dockerfile's default and the Makefile's
+      # ADDON_BASE. amd64 and aarch64 are io.hass.base.version 2026.11.1;
+      # armv7's latest is 2025.11.1 (alpine 3.22): there is no 2026.11.1
+      # armv7 base.
       matrix:
         include:
           - arch: amd64
             platform: linux/amd64
-            base: ghcr.io/home-assistant/amd64-base:latest
+            base: ghcr.io/home-assistant/amd64-base:latest@sha256:d4d8bc2b0b4b6158a2c8c863f2a4d20e84d98f829724bf34c3b165f8e3cee33f
           - arch: aarch64
             platform: linux/arm64
-            base: ghcr.io/home-assistant/aarch64-base:latest
+            base: ghcr.io/home-assistant/aarch64-base:latest@sha256:c1c5c5d83c7b5e75489c0751da127b07314fcf1984c99e24d0dbbe5f1184b4e5
           - arch: armv7
             platform: linux/arm/v7
-            base: ghcr.io/home-assistant/armv7-base:latest
+            base: ghcr.io/home-assistant/armv7-base:latest@sha256:ae2b8be31fee7bd01078d5ca51e7c48aa323ccbaca8085420a416e354b101246
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7

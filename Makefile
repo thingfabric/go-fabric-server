@@ -119,7 +119,10 @@ licenses: ## fail on a forbidden, restricted or reciprocal dependency licence (g
 secrets: ## scan the tracked git history for committed secrets (gitleaks)
 	$(GO) run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --no-banner --redact .
 
-ADDON_BASE ?= ghcr.io/home-assistant/amd64-base:latest
+# The amd64 base pinned by digest, as addon/Dockerfile's default and the
+# image workflow's matrix (io.hass.base.version 2026.11.1, read on
+# 2026-12-02 with docker buildx imagetools inspect); bump all three together.
+ADDON_BASE ?= ghcr.io/home-assistant/amd64-base:latest@sha256:d4d8bc2b0b4b6158a2c8c863f2a4d20e84d98f829724bf34c3b165f8e3cee33f
 
 addon-image: ## build the add-on image for amd64 (addon/Dockerfile on ADDON_BASE)
 	$(DOCKER) build --build-arg BUILD_FROM=$(ADDON_BASE) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -f addon/Dockerfile -t $(DOCKER_IMAGE)-addon:$(VERSION) .
