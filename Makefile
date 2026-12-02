@@ -54,6 +54,10 @@ test: ## go test -count=1 ./...
 race: ## go test -race (CGO_ENABLED=1 for this run only)
 	CGO_ENABLED=1 $(GO) test -race -count=1 -timeout 600s ./...
 
+test-386: ## go vet and go test on 32 bit (GOARCH=386, native on amd64); the release ships linux/arm/v7
+	GOARCH=386 $(GO) vet ./...
+	GOARCH=386 $(GO) test -count=1 -timeout 600s ./...
+
 fmt: ## gofumpt -w .
 	gofumpt -w .
 
@@ -156,4 +160,4 @@ version: ## print the resolved build metadata
 	@echo "COMMIT     = $(COMMIT)"
 	@echo "BUILD_DATE = $(BUILD_DATE)"
 
-.PHONY: help setup build vet test race fmt fmt-check lint tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses secrets docker addon-image version-check release ci clean version
+.PHONY: help setup build vet test race test-386 fmt fmt-check lint tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses secrets docker addon-image version-check release ci clean version

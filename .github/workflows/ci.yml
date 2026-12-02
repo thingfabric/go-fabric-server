@@ -2,11 +2,11 @@
 # repositories (go-fabric, go-zendure2mqtt, go-ha2fabric): lint (go vet +
 # gofumpt + golangci-lint + go.mod tidiness), security (govulncheck +
 # go-licenses + the gitleaks history scan), test (Linux and Windows, race
-# detector on; macOS nightly), coverage (the per-package floors), fuzz-smoke (the JSON
-# decoders and paths), build (the daemon, the image, the release matrix),
-# compat-python (matterjs-server's python client at Home Assistant's pin
-# against the running daemon and a commissioned reference bridge; required
-# for merge from v0.3.0 on).
+# detector on; macOS nightly), test (386) (32 bit), coverage (the
+# per-package floors), fuzz-smoke (the JSON decoders and paths), build (the
+# daemon, the image, the release matrix), compat-python (matterjs-server's
+# python client at Home Assistant's pin against the running daemon and a
+# commissioned reference bridge; required for merge from v0.3.0 on).
 name: ci
 
 on:
@@ -104,6 +104,23 @@ jobs:
         env:
           CGO_ENABLED: "1"
         run: go test -race -count=1 -timeout=600s ./...
+
+  test-386:
+    name: test (386)
+    # 32 bit, native on the amd64 runner: the release archives and the
+    # add-on image ship linux/arm/v7, and an untyped constant that
+    # overflows int only shows on a 32-bit GOARCH. No race detector
+    # (it needs a 64-bit target); the timeouts as in the test job.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: go vet and go test (GOARCH=386)
+        run: make test-386
 
   coverage:
     name: coverage
