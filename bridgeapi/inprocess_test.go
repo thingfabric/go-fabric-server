@@ -292,8 +292,13 @@ func TestBridgeOneClient(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	_, err := fsclient.DialBridge(e.ctx, e.base+"/bridge", fsclient.Options{})
 	var perr *protocol.Error
-	if !errors.As(err, &perr) || perr.ErrorCode != protocol.BridgeClientConnected || !strings.Contains(perr.Details, "bridge1") {
+	if !errors.As(err, &perr) || perr.ErrorCode != protocol.BridgeClientConnected || !strings.Contains(perr.Details, "one bridge client at a time") {
 		t.Fatalf("second client: %v", err)
+	}
+	// The refused peer learns the fact only: not the holder's connection
+	// id, address or connect time (those are logged server side).
+	if strings.Contains(perr.Details, "bridge1") || strings.Contains(perr.Details, "127.0.0.1") || strings.Contains(perr.Details, " since ") {
+		t.Fatalf("the refusal names the holder: %q", perr.Details)
 	}
 	// Once the holder leaves, the next client is served.
 	e.host.Close()

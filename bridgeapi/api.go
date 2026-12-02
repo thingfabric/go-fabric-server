@@ -6,7 +6,6 @@ package bridgeapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -236,17 +235,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.run(r.Context())
 }
 
-// refuse answers a second client: one error frame naming the holder,
-// then the close.
+// refuse answers a second client: one error frame stating the fact, then
+// the close. The holder's connection id, address and connect time go to
+// the log only: the refused peer may be unauthenticated.
 func (s *Server) refuse(ctx context.Context, c, holder *bconn) {
-	details := fmt.Sprintf("the bridge half has a client: %s from %s since %s; one bridge client at a time",
-		holder.id, holder.remote, holder.since.UTC().Format(time.RFC3339))
-	s.log.Info("fabricserver.bridge.refused", slog.String("conn", c.id), slog.String("remote", c.remote), slog.String("holder", holder.id))
-	c.send.SendReliable(protocol.MustEncode(&protocol.Error{ErrorCode: protocol.BridgeClientConnected, Details: details}))
+	s.log.Info("fabricserver.bridge.refused", slog.String("conn", c.id), slog.String("remote", c.remote),
+		slog.String("holder", holder.id), slog.String("holder_remote", holder.remote), slog.Time("holder_since", holder.since))
+	c.send.SendReliable(protocol.MustEncode(&protocol.Error{ErrorCode: protocol.BridgeClientConnected, Details: "the bridge half has a client; one bridge client at a time"}))
 	flush, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	_ = c.send.Flush(flush)
 	c.send.Close()
-	reason := "bridge client connected: " + holder.id
-	_ = c.ws.Close(StatusBusy, reason)
+	_ = c.ws.Close(StatusBusy, "bridge client connected")
 }
