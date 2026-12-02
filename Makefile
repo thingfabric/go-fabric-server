@@ -79,11 +79,19 @@ cover: ## coverage profile of every package, as the floors count it
 cover-check: cover ## fail when a package is below its floor (script/coverfloor/floors.txt)
 	$(GO) run ./script/coverfloor coverage.out
 
-fuzz-smoke: ## every fuzz target of the JSON decoders, the declaration and the paths, $(FUZZTIME) each
+fuzz-smoke: ## every fuzz target: the decoders, the token and listener rules, the loaders, the redaction, $(FUZZTIME) each
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodeRequest$$' -fuzztime $(FUZZTIME) ./protocol/
 	$(GO) test -run '^$$' -fuzz '^FuzzParseUint64$$' -fuzztime $(FUZZTIME) ./protocol/
+	$(GO) test -run '^$$' -fuzz '^FuzzRequireToken$$' -fuzztime $(FUZZTIME) ./protocol/
+	$(GO) test -run '^$$' -fuzz '^FuzzParseListen$$' -fuzztime $(FUZZTIME) ./protocol/
 	$(GO) test -run '^$$' -fuzz '^FuzzParsePath$$' -fuzztime $(FUZZTIME) ./controllerapi/
 	$(GO) test -run '^$$' -fuzz '^FuzzEncodeFields$$' -fuzztime $(FUZZTIME) ./controllerapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzLoggedArgs$$' -fuzztime $(FUZZTIME) ./controllerapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzCameraArgs$$' -fuzztime $(FUZZTIME) ./controllerapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzImportTestNode$$' -fuzztime $(FUZZTIME) ./controllerapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzOpenSettings$$' -fuzztime $(FUZZTIME) ./controllerapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzReadSealKey$$' -fuzztime $(FUZZTIME) ./internal/daemon/
+	$(GO) test -run '^$$' -fuzz '^FuzzOpenRegistry$$' -fuzztime $(FUZZTIME) ./internal/daemon/
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodeDeclaration$$' -fuzztime $(FUZZTIME) ./bridgeapi/
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodePatch$$' -fuzztime $(FUZZTIME) ./bridgeapi/
 
