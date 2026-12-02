@@ -23,9 +23,9 @@ estimate and says so.
 
 | Pin | Value | Source |
 | --- | --- | --- |
-| Baseline HEAD | origin/main **at the start of phase 0**, after the lift pull request of decision 7 (to be filled in then) | `git rev-parse origin/main` after `git fetch` |
+| Baseline HEAD | origin/main **`8c76dbe`** (#89, the lift of decision 7), pinned at the start of phase 0 on 2026-12-02 | `git rev-parse origin/main` after `git fetch` |
 | Review branch | `review/p0`, worktree `../go-fabric-server-review` | — |
-| Version | `0.11.0`, unreleased (no tag; decision 10); `internal/version` still says `0.10.0` | `internal/version`, `addon/config.yaml:7` |
+| Version | `0.11.0`, unreleased (no tag; decision 10); `internal/version`, `addon/config.yaml` and `changelog.md`'s last release all say `0.10.0`, so `make version-check` is green; the release workflow checks the tag against `internal/version` (SR-P0-doc-01) | `internal/version`, `addon/config.yaml:7` |
 | go-fabric | `thingfabric.dev/go-fabric v0.29.0` (decision 7, #89 `8c76dbe`); `v0.30.0` or later lifted in phase 4 | `go.mod:7` |
 | go-fabric nested | `ble/bluez`, `ble/esphome`, `wifi/wpasupplicant` `v0.27.0` | `go.mod:9-11` |
 | go-fabric-ui | `v0.16.0` (contract 0.16.0) | `go.mod:8` |
@@ -104,7 +104,8 @@ Facts the cut rests on, read at `1b8256b`:
   takes the token from `Authorization: Bearer` or the `token` query
   parameter, compared in constant time (`protocol/transport.go:131-148`);
   `Listen.Loopback` (`:77`). One `http.Server` with
-  `ReadHeaderTimeout` 10 s only (`internal/daemon/run.go:464`).
+  `ReadHeaderTimeout` 10 s only (`internal/daemon/run.go:464`; `:467` at
+  the baseline `8c76dbe`, SR-P0-cite-70).
 - **The WebSocket upgrade.** `/ws` and `/bridge` accept with
   `websocket.Accept(w, r, nil)` — coder/websocket's default origin rule —
   and a 16 MiB read limit (`controllerapi/api.go:361-365`,
