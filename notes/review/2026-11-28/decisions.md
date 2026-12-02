@@ -34,3 +34,17 @@ decision 7, where the owner chose a third way.
 | 13 | Live systems | **Fixtures only**: no access to the production Home Assistant or the running add-on during the review; evidence from tests, `test/compat` (the python client) and fixtures; a live check stays the owner's release gate |
 | 14 | Standing rules (as bridge decisions 9 and 10) | **Fuzz targets standing**: every target written in phase 0 joins `make fuzz-smoke`; a hit becomes a finding with its seed as the regression. **Generated code**: `protocol/schema/tables_gen.go`, `schema.json`, `declaration.schema.json` and `bridgeapi/clusters_gen.go` are read through `internal/gen` and a `make generate` diff guard, not line by line. **go-fabric and go-fabric-ui boundary only**: the review reads how this repository calls them; a defect inside them becomes an issue there |
 | 15 | Order | **The library review first** (libs decision 5, 2026-11-28): this session lifts the pin (decision 7) and writes this plan; phase 0 starts in a fresh session only after the five libraries' reviews; the baseline is pinned then (decision 3) |
+
+## 2026-12-02, the phase-0 wizard
+
+Two wizards after the phase-0 verifier, the recommendation first; the
+owner took every recommendation.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 16 | The API credential (SR-P0-auth-30, -auth-31) | **The add-on generates a token** once under `/data`; `DOCS.md` gives the integration URL `ws://localhost:5580/ws?token=<t>`; the admin pages show it; `/bridge` sits behind the same token. Stand-alone, `--bridge` on a TCP listener without a token is refused. A breaking change for existing add-on installs: the integration URL is updated once |
+| 17 | DNS rebinding (SR-P0-web-40) | **A Host allowlist** on TCP listeners without a token: loopback IP literals, `localhost`, `*.localhost`, plus a flag for more names; every route; `docs/operations.md` corrected. No blanket Origin refusal |
+| 18 | `--web-admin` beyond loopback (SR-P0-auth-32) | **Refused at start** with a non-loopback `--web` unless `--web-admin-source` or an explicit override flag is set; the docs say the pages are plain HTTP and not covered by `--token` |
+| 19 | The bridge passcode (SR-P0-cfg-45, -cfg-46; reopens B27 of 2026-11-13) | **A random passcode drawn once** (`node.NewCommissioningCredentials`) and kept beside the store, as registry nodes get; `--bridge-passcode` stays as an override; the admin pages show the codes; the add-on needs no option. An uncommissioned bridge gets new codes once |
+| 20 | Scope of the phase-0 fix wave | **Every low and note** with a fix goes into this wave; #84 and #85 (SR-P0-seal-55, -seal-56) stay rated only (decision 11) |
+| 21 | 32-bit (SR-P0-sup-01) | **A `GOARCH=386` build and test job** in `ci.yml`, made a required check; the coordinator gives the owner the exact `gh api` call for the branch-protection change |
