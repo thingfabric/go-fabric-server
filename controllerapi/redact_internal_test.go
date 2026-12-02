@@ -124,7 +124,7 @@ func TestLoggedArgs(t *testing.T) {
 		args    map[string]any
 	}{
 		"unknown command":  {"device_command", map[string]any{"cluster_id": dl.ID, "command_name": "Nope", "payload": map[string]any{"x": pinValue}}},
-		"unknown cluster":  {"device_command", map[string]any{"cluster_id": 0xFFF1FC00, "command_name": "LockDoor", "payload": map[string]any{"x": pinValue}}},
+		"unknown cluster":  {"device_command", map[string]any{"cluster_id": uint32(0xFFF1FC00), "command_name": "LockDoor", "payload": map[string]any{"x": pinValue}}},
 		"undefined member": {"device_command", map[string]any{"cluster_id": dl.ID, "command_name": lock.Name, "payload": map[string]any{"secret": pinValue}}},
 		"no object":        {"device_command", map[string]any{"cluster_id": dl.ID, "command_name": lock.Name, "payload": pinValue}},
 		"unknown attr":     {"write_attribute", map[string]any{"attribute_path": fmt.Sprintf("1/%d/65000", dl.ID), "value": pinValue}},
