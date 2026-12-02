@@ -46,10 +46,11 @@ python-matter-server / matterjs-server contract, schema 14), and a
 
 ```sh
 go install thingfabric.dev/go-fabric-server/cmd/fabric-server@latest
-fabric-server --listen 127.0.0.1:5580 --storage-path ./data
+fabric-server --listen 127.0.0.1:5580 --storage-path ./data --token-file ./data-token
 ```
 
-Point Home Assistant's Matter integration at `ws://localhost:5580/ws`
+Point Home Assistant's Matter integration at
+`ws://localhost:5580/ws?token=<the token in ./data-token>`
 (answer "No" to the official add-on, [`docs/home-assistant.md`](docs/home-assistant.md)). A
 container: `docker run -d --network host -v fabric-server:/data
 ghcr.io/thingfabric/go-fabric-server`. Flags, files, ports and the token:

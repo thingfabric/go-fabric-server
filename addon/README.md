@@ -13,7 +13,8 @@ Assistant's Matter integration uses in place of the official Matter Server
    `https://github.com/thingfabric/go-fabric-server`.
 3. Stop the official **Matter Server** add-on if it runs, install and start
    **go-fabric-server**, then add the Matter integration with the URL
-   `ws://localhost:5580/ws` ([`DOCS.md`](DOCS.md)).
+   `ws://localhost:5580/ws?token=<token>`, the add-on's API token
+   ([`DOCS.md`](DOCS.md)).
 
 ## Images
 

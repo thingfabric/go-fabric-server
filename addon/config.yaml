@@ -26,10 +26,14 @@ init: false
 
 # Matter needs the host's network: the controller finds devices over mDNS
 # and talks to them over UDP, IPv6 included; Home Assistant's integration
-# connects to ws://localhost:<port>/ws on the same host. The API listens on
-# loopback only (Home Assistant sends no token). With host networking the
-# pages (the controller's, and the bridge node's with `bridge`) listen on the
-# host too; the daemon answers only the Ingress proxy (172.30.32.2).
+# connects to ws://localhost:<port>/ws?token=<token> on the same host. The
+# API listens on loopback only and, as every process with host networking
+# reaches loopback, behind a token the daemon creates in /data/api_token
+# (script/run.sh, DOCS.md). The pages (the controller's, and the bridge
+# node's with `bridge`) listen on the hassio gateway 172.30.32.1 when the
+# host has it, else on every interface; the daemon answers only the Ingress
+# proxy (172.30.32.2). No AppArmor profile of the add-on's own yet: the
+# Supervisor's default profile applies (docs/addon.md).
 host_network: true
 
 # The controller's database and the server's settings are SQLite and JSON
@@ -65,9 +69,9 @@ schema:
   keep_onboarding_codes: bool
   bridge: bool
   bridge_port: port
-  # ESPHome Bluetooth proxies (host[:port][,key]), passed as repeated
-  # --bluetooth-proxy by run.sh: BLE commissioning without an adapter, so
-  # no host_dbus.
+  # ESPHome Bluetooth proxies (host[:port][,key]), passed by run.sh as the
+  # list FABRIC_SERVER_BLUETOOTH_PROXY (the keys off the command line): BLE
+  # commissioning without an adapter, so no host_dbus.
   bluetooth_proxies:
     - str?
   # The bridge node's surface policies, passed by run.sh as

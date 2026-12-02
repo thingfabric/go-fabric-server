@@ -123,7 +123,9 @@ func TestRunRefusesNodeRadio(t *testing.T) {
 	ctx := context.Background()
 	central := stubCentral(t, &fakeCentral{}, nil)
 	adapters, ifaces := stubNodeRadio(t, newTestRadio(), nil, &testWiFi{wifiDriver: &wifiDriver{}}, nil)
-	base := func() Config { return Config{Listen: "127.0.0.1:0", LogLevel: "info", StoragePath: t.TempDir()} }
+	base := func() Config {
+		return Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", StoragePath: t.TempDir()}
+	}
 	for _, tc := range []struct {
 		edit func(*Config)
 		want string
@@ -245,6 +247,7 @@ func TestNodeRadioPairingCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.BridgePasscode = 20202022 // Run draws one when unset; bridgeConfig takes it as given
 	for _, withBLE := range []bool{false, true} {
 		c.StoragePath = t.TempDir()
 		var radio *nodeRadio
@@ -366,7 +369,7 @@ func TestRunNodeRadio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Listen, c.StoragePath, c.Controller, c.Bridge = "127.0.0.1:0", t.TempDir(), false, true
+	c.Listen, c.Token, c.StoragePath, c.Controller, c.Bridge = "127.0.0.1:0", "t", t.TempDir(), false, true
 	c.BridgeListen, c.BridgeResultTimeout = "[::1]:0", time.Second
 	c.BridgeBluetoothAdapter, c.BridgeWiFiInterface = "0", "wlan0"
 	c.BridgePasscode = 20202022 // the public test passcode is refused with the radio

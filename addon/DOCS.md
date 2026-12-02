@@ -9,17 +9,46 @@ of this add-on and the official Matter Server add-on can run: both use port
 Home Assistant does not select this add-on on its own — its Matter setup
 acts on the official add-on only — so this add-on sends no discovery:
 
-1. **Settings → Devices & services → Add integration → Matter**.
-2. When asked whether to use the official Matter Server add-on, answer
+1. Read the add-on's API token (below).
+2. **Settings → Devices & services → Add integration → Matter**.
+3. When asked whether to use the official Matter Server add-on, answer
    **No**.
-3. Enter `ws://localhost:5580/ws` (or the port you set).
+4. Enter `ws://localhost:5580/ws?token=<token>` (or the port you set).
+
+### The API token
+
+The add-on runs on the host's network, where every other process with
+host networking reaches loopback too. So the API (`/ws`, and `/bridge`
+with **bridge**) answers only requests carrying the add-on's token. The
+add-on creates it on its first start in `/data/api_token` (readable by the
+add-on only) and keeps it; the log names the file, never the value, as
+add-on logs end up in the host journal, downloaded logs and issue reports.
+The web UI does not show the token yet. Read it once from the host's root
+shell (the Home Assistant OS console, or an SSH add-on with protection
+mode off):
+
+```sh
+docker exec $(docker ps -qf name=go_fabric_server) cat /data/api_token
+```
+
+The token lives as long as `/data`: an update keeps it, an uninstall
+removes it. To change it, delete the file (same shell, `rm`), restart the
+add-on and enter the new URL. Anyone with the token has the whole
+controller: treat the URL like a password.
+
+**Updating from 0.10.0 or earlier**: the integration's URL is refused
+(401) after the update until it carries the token — open the Matter
+integration's entry, **⋮ → Reconfigure** (or remove and add it again with
+the same URL plus `?token=<token>`; the paired devices stay in the
+add-on).
 
 ## Options
 
-- **port** (5580): the API port, on loopback only.
+- **port** (5580): the API port, on loopback only, behind the API token.
 - **log_level** (info): critical, error, warning, notice, info or debug.
 - **enable_test_net_dcl** (false): also trust the CSA test roots, for
-  devices with test certificates.
+  devices with test certificates. Their keys are public, so attestation no
+  longer tells a counterfeit device apart; the start logs a warning.
 - **keep_onboarding_codes** (false): keep the pairing code of each
   device the add-on pairs in its own commissioning mode (not one shared
   from another controller) and show it in the web UI's onboarding inventory
@@ -28,11 +57,16 @@ acts on the official add-on only — so this add-on sends no discovery:
   device — stored unsealed until the database is sealed (a follow-up), so
   its backups are secrets like a key.
 - **bridge** (false): also run the bridge half for hosts that declare
-  devices over `/bridge`, with its own Matter node.
+  devices over `/bridge`, with its own Matter node. A `/bridge` client
+  sends the same API token. The node's passcode is drawn at random on its
+  first start (an earlier install on the public test passcode `20202021`
+  gets new pairing codes once); the web UI shows its pairing codes.
 - **bridge_port** (5540): that node's Matter port.
 - **bluetooth_proxies** (empty): ESPHome Bluetooth proxies to commission
   BLE devices through, one entry each: `host[:port][,key]`, for example
   `proxy-office.local,<base64 API encryption key>` (port 6053 by default).
+  The keys reach the daemon through its environment, not its command
+  line.
 - **surface_extensions** (empty): features go-fabric implements ahead of
   matter.js that the bridge node serves, by register ID, for example
   `BD-chip-Thermostat-Events` for a Thermostat's Events feature

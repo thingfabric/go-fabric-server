@@ -44,8 +44,16 @@ import (
 // Config is the daemon's configuration: the flags, each with an
 // environment variable.
 type Config struct {
-	Listen                  string
-	Token                   string
+	Listen string
+	Token  string
+	// TokenFile holds the token instead of --token (--token-file): read
+	// at start, created with a new random token (mode 0600) when missing,
+	// so the token stays off the command line and the environment.
+	TokenFile string
+	// ListenAllowedHosts are the DNS names a tokenless TCP listener
+	// answers under besides loopback names and IP literals
+	// (--listen-allowed-hosts, name[,name...]; protocol.AllowHosts).
+	ListenAllowedHosts      string
 	StoragePath             string
 	MatterListen            string
 	VendorID                uint
@@ -94,6 +102,10 @@ type Config struct {
 	// size in events (--controller-diagnostics-capacity): 0 keeps
 	// go-fabric's diag.DefaultDiagnosticsCapacity; negative is refused.
 	ControllerDiagnosticsCapacity int
+	// MaxConnections bounds the /ws clients served at once
+	// (--max-connections; controllerapi.Options.MaxConnections): 0 is
+	// controllerapi.DefaultMaxConnections, negative is refused.
+	MaxConnections int
 	// ControllerKeepOnboardingCodes keeps the pairing code of a device
 	// the controller pairs in its own (Basic) commissioning mode (--controller-keep-onboarding-codes; go-fabric
 	// controller.Config.KeepOnboardingCodes) and serves the pages'
@@ -140,11 +152,15 @@ type Config struct {
 	// browser's Host unchanged and authenticates the user
 	// (--web-proxy-source; go-fabric-ui Options.AllowHost): its requests
 	// pass the host check under any name.
-	Web             string
-	WebAdmin        bool
-	WebAdminSource  string
-	WebAllowedHosts string
-	WebProxySource  string
+	// WebAdminBeyondLoopback accepts --web-admin on a --web beyond
+	// loopback (--web-admin-beyond-loopback): every client reaching the
+	// pages is then their admin, over plain HTTP.
+	Web                    string
+	WebAdmin               bool
+	WebAdminBeyondLoopback bool
+	WebAdminSource         string
+	WebAllowedHosts        string
+	WebProxySource         string
 }
 
 // The migrations of the flags the node registry replaced (go-fabric-ui
@@ -167,7 +183,9 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs := flag.NewFlagSet("fabric-server", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&c.Listen, "listen", "", "the API listener: host:port, or unix:/path (default unix:$XDG_RUNTIME_DIR/fabric-server.sock)")
-	fs.StringVar(&c.Token, "token", "", "the bearer token every request must carry (required on a TCP listener beyond loopback)")
+	fs.StringVar(&c.Token, "token", "", "the bearer token every request must carry (required on a TCP listener beyond loopback, and with --bridge on any TCP listener); prefer --token-file or FABRIC_SERVER_TOKEN, as the command line is readable by every local user")
+	fs.StringVar(&c.TokenFile, "token-file", "", "read the token from this file instead of --token (created with a new random token, mode 0600, when missing; readable by its owner only)")
+	fs.StringVar(&c.ListenAllowedHosts, "listen-allowed-hosts", "", "the DNS names a TCP --listen without a token answers under, name[,name...] (host names only, no port); loopback names and IP literals always pass, every other Host is answered 403")
 	fs.StringVar(&c.StoragePath, "storage-path", defaultStorage(), "the directory of the controller's database and the server's settings")
 	fs.StringVar(&c.MatterListen, "matter-listen", "", "the controller's UDP address for Matter (default [::]:0)")
 	fs.UintVar(&c.VendorID, "vendor-id", 0, "our fabric's vendor id on the first run (default 0xFFF1)")
@@ -178,7 +196,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.BoolVar(&c.Controller, "controller", true, "run the controller half (/ws)")
 	fs.BoolVar(&c.Bridge, "bridge", false, "run the bridge half (/bridge): a bridge node whose devices a client declares")
 	fs.StringVar(&c.BridgeListen, "bridge-listen", "", "the bridge node's UDP address for Matter (default :5540)")
-	fs.UintVar(&c.BridgePasscode, "bridge-passcode", 20202021, "the bridge node's setup passcode (the public test value by default: change it before pairing for real)")
+	fs.UintVar(&c.BridgePasscode, "bridge-passcode", 0, "the bridge node's setup passcode; unset (0) is a random one drawn on the first start and kept in --storage-path's "+bridgeCredentialsFile+" (the pages' admin sees the pairing codes)")
 	fs.UintVar(&c.BridgeDiscriminator, "bridge-discriminator", 3840, "the bridge node's discriminator")
 	fs.UintVar(&c.BridgeVendorID, "bridge-vendor-id", 0xFFF1, "the bridge node's vendor id (the CSA test vendor by default)")
 	fs.UintVar(&c.BridgeProductID, "bridge-product-id", 0x8001, "the bridge node's product id")
@@ -193,6 +211,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.IntVar(&c.NodeLimit, "node-limit", defaultNodeLimit, "the most device nodes the pages may create beside the --bridge-* one (the node registry, nodes.json)")
 	fs.BoolVar(&c.ControllerKeepOnboardingCodes, "controller-keep-onboarding-codes", false, "keep the pairing code of a device the controller pairs in its own (Basic) commissioning mode and show it in the pages' onboarding inventory (admins only); the database then holds one setup code per paired device")
 	fs.IntVar(&c.ControllerDiagnosticsCapacity, "controller-diagnostics-capacity", 0, "the events the controller's diagnostic trace keeps (the pages' Diagnostics tab), the oldest dropped first; 0 is go-fabric's default ("+strconv.Itoa(diag.DefaultDiagnosticsCapacity)+")")
+	fs.IntVar(&c.MaxConnections, "max-connections", 0, "the /ws clients served at once; one more is answered 503 before the upgrade; 0 is "+strconv.Itoa(controllerapi.DefaultMaxConnections))
 	fs.Var(removedFlag(removedBridgeNode), "bridge-node", "removed: "+removedBridgeNode)
 	fs.Var(removedFlag(removedNodeDefault), "node-default", "removed: "+removedNodeDefault)
 	fs.StringVar(&c.SealKeyFile, "seal-key-file", "", "seal the secrets of the controller's database and of every device node's store at rest under the key in this file (64 hex digits; created with a new random key when missing; readable by its owner only); one-way: a sealed store does not open without the key — keep it outside the storage directory's backup")
@@ -203,7 +222,8 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.BluetoothAdapter, "bluetooth-adapter", "", "the BLE adapter commission_with_code may commission over: an HCI id (0 for hci0) or an adapter name (hci1); empty is no BLE (Linux, BlueZ)")
 	fs.Var((*proxyList)(&c.BluetoothProxies), "bluetooth-proxy", "an ESPHome Bluetooth proxy commission_with_code may commission through: host[:port][,key] (port 6053, key the base64 API encryption key); repeatable; not with --bluetooth-adapter")
 	fs.StringVar(&c.Web, "web", "", "serve the pages (go-fabric-ui) on this address — the bridge node's with --bridge, the controller's with --controller; the status only unless --web-admin or --web-admin-source; a DNS name in the Host only with --web-allowed-hosts")
-	fs.BoolVar(&c.WebAdmin, "web-admin", false, "let the pages write, show the pairing code and use the controller's admin routes (the page's token mode)")
+	fs.BoolVar(&c.WebAdmin, "web-admin", false, "let the pages write, show the pairing code and use the controller's admin routes (the page's token mode); only on a loopback --web unless --web-admin-beyond-loopback; not with --web-admin-source")
+	fs.BoolVar(&c.WebAdminBeyondLoopback, "web-admin-beyond-loopback", false, "accept --web-admin on a --web beyond loopback: every client that reaches the pages, over plain HTTP, is their admin")
 	fs.StringVar(&c.WebAllowedHosts, "web-allowed-hosts", "", "the DNS names the pages answer under, name[,name...] (host names only, no port); loopback names and IP addresses always pass")
 	fs.StringVar(&c.WebProxySource, "web-proxy-source", "", "the IP address of a proxy that forwards the browser's Host unchanged and authenticates the user (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on): its requests pass the pages' host check under any name; never an address a browser connects from")
 	fs.StringVar(&c.WebAdminSource, "web-admin-source", "", "admit page requests from this IP address only, as an admin (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on)")
@@ -217,7 +237,17 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 		if set[f.Name] {
 			return
 		}
-		if v, ok := os.LookupEnv(env(f.Name)); ok {
+		v, ok := os.LookupEnv(env(f.Name))
+		if !ok {
+			return
+		}
+		values := []string{v}
+		if f.Name == "bluetooth-proxy" {
+			// The list form: entries separated by white space, so a
+			// host passes the proxies' keys outside the command line.
+			values = strings.Fields(v)
+		}
+		for _, v := range values {
 			if err := fs.Set(f.Name, v); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", env(f.Name), err))
 			}
@@ -252,7 +282,11 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		return nil
 	}
 	if c.HealthCheck != "" {
-		return probe(ctx, c.HealthCheck, c.Token)
+		token, _, err := apiToken(c, false)
+		if err != nil {
+			return err
+		}
+		return probe(ctx, c.HealthCheck, token)
 	}
 	lvl := new(slog.LevelVar)
 	l, ok := levels[strings.ToLower(c.LogLevel)]
@@ -266,11 +300,42 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if err := checkWebAdmin(c); err != nil {
+		return err
+	}
+	if err := checkSealKeyPlace(c); err != nil {
+		return err
+	}
+	if err := prepareStorage(c.StoragePath, log); err != nil {
+		return err
+	}
+	token, tokenCreated, err := apiToken(c, true)
+	if err != nil {
+		return err
+	}
+	c.Token = token
 	if err := protocol.CheckListen(listen, c.Token); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(c.StoragePath, 0o700); err != nil {
-		return fmt.Errorf("--storage-path: %w", err)
+	if err := checkBridgeListen(c, listen); err != nil {
+		return err
+	}
+	if _, err := protocol.AllowHosts(hostList(c.ListenAllowedHosts), http.NotFoundHandler()); err != nil {
+		return fmt.Errorf("--listen-allowed-hosts: %w", err)
+	}
+	if c.Bridge {
+		passcode, drawn, err := bridgePasscode(c)
+		if err != nil {
+			return err
+		}
+		c.BridgePasscode = passcode
+		if drawn {
+			log.Info("fabricserver.bridge.passcode_drawn", slog.String("file", filepath.Join(c.StoragePath, bridgeCredentialsFile)),
+				slog.String("reason", "the bridge node's passcode is a random one, kept there; the pages' admin sees the pairing codes"))
+		}
+		if c.BridgePasscode == publicTestPasscode {
+			log.Warn("fabricserver.bridge.public_passcode", slog.String("reason", "--bridge-passcode is the public test passcode: anyone who reaches the node while it has no fabric can commission it"))
+		}
 	}
 	if c.VendorID > 0xFFFF {
 		return fmt.Errorf("--vendor-id %d is above 0xFFFF", c.VendorID)
@@ -286,6 +351,10 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		return err
 	}
 	log.Info("fabricserver.start", slog.String("version", version.Version), slog.String("go_fabric", version.GoFabric()), slog.String("listen", listen.String()))
+	if tokenCreated {
+		log.Info("fabricserver.token.created", slog.String("file", c.TokenFile), slog.String("reason", "a new API token: clients send it as Authorization: Bearer <token> or ?token=<token>"))
+	}
+	warnTrust(c, log)
 	seal, err := openSealing(c, log)
 	if err != nil {
 		return err
@@ -301,6 +370,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	var ctrl *controller.Controller
 	var ctrlPages fabricui.ControllerSource
 	if c.Controller {
+		if c.MaxConnections < 0 {
+			return fmt.Errorf("--max-connections %d is negative", c.MaxConnections)
+		}
 		if c.ControllerDiagnosticsCapacity < 0 {
 			return fmt.Errorf("--controller-diagnostics-capacity %d is negative", c.ControllerDiagnosticsCapacity)
 		}
@@ -460,11 +532,19 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		defer stop()
 	}
 
+	handler, err := apiHandler(c, listen, api, routes)
+	if err != nil {
+		return err
+	}
 	ln, err := listen.Open(ctx)
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: muxRoutes(api, routes, c.Token, version.Version), ReadHeaderTimeout: 10 * time.Second}
+	if err := protocol.CheckBound(ln.Addr(), c.Token); err != nil {
+		_ = ln.Close()
+		return err
+	}
+	srv := newHTTPServer(handler)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	log.Info("fabricserver.listening", slog.String("listen", listen.String()))
@@ -810,5 +890,6 @@ func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, central b
 		Version: version.Version, GoFabricVersion: version.GoFabric(), StoragePath: c.StoragePath,
 		DisableAutoSubscription: c.DisableAutoSubscription, DefaultFabricLabel: c.DefaultFabricLabel,
 		Logger: log, LogLevel: lvl, Metrics: expvarmetrics.New("fabricserver."), BLE: central,
+		MaxConnections: c.MaxConnections,
 	}
 }

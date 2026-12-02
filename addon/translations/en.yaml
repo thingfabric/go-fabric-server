@@ -9,9 +9,10 @@ configuration:
   port:
     name: API port
     description: >-
-      The port of the WebSocket API on loopback, ws://localhost:<port>/ws.
-      5580 is also the official Matter Server add-on's, so only one of the
-      two runs.
+      The port of the WebSocket API on loopback,
+      ws://localhost:<port>/ws?token=<token> with the add-on's API token
+      (/data/api_token, see the documentation). 5580 is also the official
+      Matter Server add-on's, so only one of the two runs.
   log_level:
     name: Log level
     description: critical, error, warning, notice, info or debug.
@@ -19,7 +20,8 @@ configuration:
     name: Trust the test certificate roots
     description: >-
       Also trust the CSA test roots, for devices with test certificates
-      (development kits, uncertified devices).
+      (development kits, uncertified devices). Their keys are public:
+      attestation then no longer tells a counterfeit apart; the start warns.
   keep_onboarding_codes:
     name: Keep the pairing codes
     description: >-
@@ -32,7 +34,8 @@ configuration:
     name: Bridge half
     description: >-
       Also run the bridge half (/bridge) with its own Matter node, for hosts
-      that declare devices to this server.
+      that declare devices to this server. A /bridge client sends the same
+      API token; the node's passcode is drawn at random on its first start.
   bridge_port:
     name: Bridge node port
     description: The Matter port of the bridge node.

@@ -5,12 +5,16 @@
 #
 # The Go sources are at the repository root: build with the root as context,
 #
-#   docker build --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base:latest \
-#     -f addon/Dockerfile -t go-fabric-server-addon .
+#   docker build -f addon/Dockerfile -t go-fabric-server-addon .
+#
+# (another architecture: --build-arg BUILD_FROM=ghcr.io/home-assistant/<arch>-base:<pin>).
 
 # BUILD_FROM (the per-arch HA base image) is the runtime stage's FROM; an ARG
-# used in a FROM is declared before the first FROM.
-ARG BUILD_FROM
+# used in a FROM is declared before the first FROM. The default is the amd64
+# base pinned by digest (io.hass.base.version 2026.11.1, read on 2026-12-02),
+# so a plain local build is reproducible from its commit; the image workflow
+# passes each architecture's base.
+ARG BUILD_FROM=ghcr.io/home-assistant/amd64-base:latest@sha256:d4d8bc2b0b4b6158a2c8c863f2a4d20e84d98f829724bf34c3b165f8e3cee33f
 
 # ---------- Stage 1: build the Go binary ----------
 FROM golang:1.27.4-alpine AS builder
@@ -30,7 +34,6 @@ RUN go build -trimpath \
       -o /out/fabric-server ./cmd/fabric-server
 
 # ---------- Stage 2: Home Assistant add-on runtime ----------
-ARG BUILD_FROM
 FROM ${BUILD_FROM}
 COPY --from=builder /out/fabric-server /usr/bin/fabric-server
 COPY script/run.sh /run.sh

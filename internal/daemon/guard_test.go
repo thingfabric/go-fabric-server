@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
+package daemon
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"thingfabric.dev/go-fabric-server/protocol"
+)
+
+// TestTokenFile: --token-file is read (white space trimmed), created with
+// a new random token (mode 0600) when missing, and refused when readable
+// by group or others, empty, or given with --token.
+func TestTokenFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "api_token")
+	c, err := ParseFlags([]string{"--token-file", path}, io.Discard)
+	if err != nil || c.TokenFile != path {
+		t.Fatalf("--token-file: %+v %v", c.TokenFile, err)
+	}
+	tok, created, err := apiToken(c, true)
+	if err != nil || !created || len(tok) != 64 {
+		t.Fatalf("created %q %v %v", tok, created, err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
+		t.Fatalf("mode %v %v", fi.Mode().Perm(), err)
+	}
+	again, created, err := apiToken(c, true)
+	if err != nil || created || again != tok {
+		t.Fatalf("read back %q %v %v", again, created, err)
+	}
+	if _, _, err := apiToken(Config{TokenFile: filepath.Join(dir, "missing")}, false); err == nil {
+		t.Fatal("a probe created a token file")
+	}
+	if _, _, err := apiToken(Config{Token: "t", TokenFile: path}, true); err == nil || !strings.Contains(err.Error(), "--token and --token-file") {
+		t.Fatalf("both: %v", err)
+	}
+	empty := filepath.Join(dir, "empty")
+	if err := os.WriteFile(empty, []byte(" \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := apiToken(Config{TokenFile: empty}, true); err == nil || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("empty: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		open := filepath.Join(dir, "open")
+		if err := os.WriteFile(open, []byte("x\n"), 0o644); err != nil { //nolint:gosec // the test's point
+			t.Fatal(err)
+		}
+		if _, _, err := apiToken(Config{TokenFile: open}, true); err == nil || !strings.Contains(err.Error(), "readable by group or others") {
+			t.Fatalf("mode 0644: %v", err)
+		}
+	}
+	if tok, _, err := apiToken(Config{Token: "flag"}, true); err != nil || tok != "flag" {
+		t.Fatalf("--token: %q %v", tok, err)
+	}
+}
+
+// TestRunRefusesExposure: the start rules of the listeners and the pages.
+func TestRunRefusesExposure(t *testing.T) {
+	// A rule that no longer refuses starts the daemon: the deadline ends
+	// it, and the case fails instead of hanging.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	store := t.TempDir()
+	for _, c := range []struct {
+		cfg  Config
+		want string
+	}{
+		// /bridge on a tokenless TCP listener (decision 16).
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, StoragePath: t.TempDir()}, "--bridge on the TCP listener 127.0.0.1:0 needs --token"},
+		// The pages' token mode beyond loopback (decision 18).
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "0.0.0.0:0", WebAdmin: true, StoragePath: t.TempDir()}, "--web-admin on --web 0.0.0.0:0, which is not loopback"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: ":0", WebAdmin: true, StoragePath: t.TempDir()}, "which is not loopback"},
+		// Both admin modes (auth-36).
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdmin: true, WebAdminSource: "172.30.32.2", StoragePath: t.TempDir()}, "--web-admin and --web-admin-source"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdminBeyondLoopback: true, StoragePath: t.TempDir()}, "--web-admin-beyond-loopback needs --web-admin"},
+		// The seal key inside the storage directory (seal-58).
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", SealKeyFile: filepath.Join(store, "seal.key"), StoragePath: store}, "inside --storage-path"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", ListenAllowedHosts: "a:1", StoragePath: t.TempDir()}, "--listen-allowed-hosts"},
+	} {
+		err := Run(ctx, c.cfg, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%+v: %v, want %q", c.cfg, err, c.want)
+		}
+	}
+	// The override and the loopback pages pass the rule.
+	for _, c := range []Config{
+		{Web: "0.0.0.0:0", WebAdmin: true, WebAdminBeyondLoopback: true},
+		{Web: "127.0.0.1:0", WebAdmin: true},
+		{Web: "[::1]:8080", WebAdmin: true},
+		{Web: "0.0.0.0:0", WebAdminSource: "172.30.32.2"},
+		{Web: "0.0.0.0:0"},
+	} {
+		if err := checkWebAdmin(c); err != nil {
+			t.Fatalf("%+v: %v", c, err)
+		}
+	}
+	if err := checkBridgeListen(Config{Bridge: true}, mustListen(t, "unix:/run/x.sock")); err != nil {
+		t.Fatalf("a Unix socket needs no token: %v", err)
+	}
+	if err := checkBridgeListen(Config{Bridge: true, Token: "t"}, mustListen(t, "0.0.0.0:1")); err != nil {
+		t.Fatalf("a token: %v", err)
+	}
+}
+
+func mustListen(t *testing.T, s string) protocol.Listen {
+	t.Helper()
+	l, err := protocol.ParseListen(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// TestAPIHostCheck: a tokenless TCP listener answers loopback names only,
+// on every route, before the WebSocket upgrade; --listen-allowed-hosts adds
+// names; a token or a Unix socket needs no Host check.
+func TestAPIHostCheck(t *testing.T) {
+	tcp := mustListen(t, "127.0.0.1:5580")
+	h, err := apiHandler(Config{}, tcp, nil, newBridgeRoutes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/ws", "/bridge", "/health", "/metrics", "/schema"} {
+		r := httptest.NewRequest(http.MethodGet, "http://evil.example:5580"+path, http.NoBody)
+		r.Header.Set("Origin", "http://evil.example:5580")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("rebound Host on %s: %d", path, w.Code)
+		}
+	}
+	for _, host := range []string{"127.0.0.1:5580", "localhost:5580", "[::1]:5580"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://"+host+"/metrics", http.NoBody))
+		if w.Code != http.StatusOK {
+			t.Errorf("loopback Host %s: %d", host, w.Code)
+		}
+	}
+	named, err := apiHandler(Config{ListenAllowedHosts: "ha.lan"}, tcp, nil, newBridgeRoutes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	named.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://ha.lan:5580/metrics", http.NoBody))
+	if w.Code != http.StatusOK {
+		t.Fatalf("listed name: %d", w.Code)
+	}
+	for _, c := range []struct {
+		cfg    Config
+		listen string
+		want   int
+	}{
+		{Config{Token: "t"}, "0.0.0.0:5580", http.StatusUnauthorized},
+		{Config{}, "unix:/run/x.sock", http.StatusOK},
+	} {
+		h, err := apiHandler(c.cfg, mustListen(t, c.listen), nil, newBridgeRoutes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://evil.example/metrics", http.NoBody))
+		if w.Code != c.want {
+			t.Fatalf("%s: %d, want %d", c.listen, w.Code, c.want)
+		}
+	}
+}
+
+// TestBridgePasscodeDrawn: without --bridge-passcode the default node's
+// passcode is drawn once and kept beside the store (0600), never the
+// public test passcode; the flag overrides it.
+func TestBridgePasscodeDrawn(t *testing.T) {
+	dir := t.TempDir()
+	p, drawn, err := bridgePasscode(Config{StoragePath: dir})
+	if err != nil || !drawn || p == 0 || p == publicTestPasscode {
+		t.Fatalf("drawn %d %v %v", p, drawn, err)
+	}
+	fi, err := os.Stat(filepath.Join(dir, bridgeCredentialsFile))
+	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
+		t.Fatalf("file %v %v", fi, err)
+	}
+	again, drawn, err := bridgePasscode(Config{StoragePath: dir})
+	if err != nil || drawn || again != p {
+		t.Fatalf("kept %d %v %v", again, drawn, err)
+	}
+	if over, _, err := bridgePasscode(Config{StoragePath: dir, BridgePasscode: 20202022}); err != nil || over != 20202022 {
+		t.Fatalf("override %d %v", over, err)
+	}
+	c, err := ParseFlags(nil, io.Discard)
+	if err != nil || c.BridgePasscode != 0 {
+		t.Fatalf("--bridge-passcode default %d %v", c.BridgePasscode, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, bridgeCredentialsFile), []byte(`{"passcode":0}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := bridgePasscode(Config{StoragePath: dir}); err == nil {
+		t.Fatal("an invalid kept passcode accepted")
+	}
+}
+
+// TestStorageDir: a new storage directory is 0700; an existing one of the
+// daemon's own is tightened to 0700.
+func TestStorageDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix modes")
+	}
+	base := t.TempDir()
+	fresh := filepath.Join(base, "fresh")
+	if err := prepareStorage(fresh, discard()); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(fresh); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("new: %v %v", fi.Mode().Perm(), err)
+	}
+	open := filepath.Join(base, "open")
+	if err := os.Mkdir(open, 0o777); err != nil { //nolint:gosec // the test's point
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o777); err != nil { //nolint:gosec // the test's point
+		t.Fatal(err)
+	}
+	if err := prepareStorage(open, discard()); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(open); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("tightened: %v %v", fi.Mode().Perm(), err)
+	}
+	file := filepath.Join(base, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareStorage(file, discard()); err == nil {
+		t.Fatal("a file as storage directory")
+	}
+}
+
+// TestWriteFileAtomic: the write goes through a new temporary file, so a
+// symlink planted at the old fixed temporary name is not followed; the
+// result is 0600.
+func TestWriteFileAtomic(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks")
+	}
+	dir := t.TempDir()
+	victim := filepath.Join(t.TempDir(), "victim")
+	if err := os.WriteFile(victim, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(dir, registryFile+".tmp")); err != nil {
+		t.Fatal(err)
+	}
+	r := &nodeRegistry{dir: dir}
+	if err := r.save([]registryEntry{{Key: "k", Passcode: 20202022}}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "keep" {
+		t.Fatalf("the planted symlink was followed: %q", b)
+	}
+	fi, err := os.Stat(filepath.Join(dir, registryFile))
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("%v %v", fi.Mode().Perm(), err)
+	}
+	var back registryData
+	b, _ := os.ReadFile(filepath.Join(dir, registryFile))
+	if err := json.Unmarshal(b, &back); err != nil || len(back.Nodes) != 1 {
+		t.Fatalf("%s %v", b, err)
+	}
+	left, _ := filepath.Glob(filepath.Join(dir, "*.tmp-*"))
+	if len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
+	}
+}
+
+// TestSealKeyInsideStorage: a seal key file inside the storage directory is
+// refused (it would be in the same backup).
+func TestSealKeyInsideStorage(t *testing.T) {
+	store := t.TempDir()
+	if err := checkSealKeyPlace(Config{SealKeyFile: filepath.Join(store, "sub", "k"), StoragePath: store}); err == nil {
+		t.Fatal("a key inside the storage directory")
+	}
+	if err := checkSealKeyPlace(Config{SealKeyFile: filepath.Join(t.TempDir(), "k"), StoragePath: store}); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkSealKeyPlace(Config{SealKeyFile: store + "-keys/k", StoragePath: store}); err != nil {
+		t.Fatalf("a sibling with the same prefix: %v", err)
+	}
+}
+
+// TestBluetoothProxyEnvList: FABRIC_SERVER_BLUETOOTH_PROXY carries the
+// list, entries separated by white space, so the add-on passes the keys
+// outside the command line.
+func TestBluetoothProxyEnvList(t *testing.T) {
+	t.Setenv("FABRIC_SERVER_BLUETOOTH_PROXY", "proxy-a.local\nproxy-b.local:6054")
+	c, err := ParseFlags(nil, io.Discard)
+	if err != nil || len(c.BluetoothProxies) != 2 || c.BluetoothProxies[1].Addr != "proxy-b.local:6054" {
+		t.Fatalf("%+v %v", c.BluetoothProxies, err)
+	}
+}
+
+// TestTrustWarning: development trust and the test DCL each log what
+// they admit, and which of the flags wins.
+func TestTrustWarning(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	warnTrust(Config{Trust: "production"}, log)
+	if buf.Len() != 0 {
+		t.Fatalf("production warns: %s", buf.String())
+	}
+	warnTrust(Config{Trust: "production", EnableTestNetDCL: true}, log)
+	if !strings.Contains(buf.String(), "fabricserver.trust.development") || !strings.Contains(buf.String(), "--enable-test-net-dcl wins over --trust production") {
+		t.Fatalf("%s", buf.String())
+	}
+}
+
+// TestServerTimeouts: an idle keep-alive connection is closed after
+// IdleTimeout, and a WebSocket connection outlives ReadTimeout (the
+// upgrade hijacks the connection and clears its deadlines).
+func TestServerTimeouts(t *testing.T) {
+	saved := serverTimeouts
+	serverTimeouts = timeouts{header: time.Second, read: 200 * time.Millisecond, idle: 300 * time.Millisecond}
+	t.Cleanup(func() { serverTimeouts = saved })
+	mux := http.NewServeMux()
+	mux.HandleFunc("/ok", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
+	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		for {
+			typ, b, err := c.Read(r.Context())
+			if err != nil {
+				return
+			}
+			if err := c.Write(r.Context(), typ, b); err != nil {
+				return
+			}
+		}
+	})
+	srv := newHTTPServer(mux)
+	if srv.IdleTimeout == 0 || srv.ReadTimeout == 0 || srv.ReadHeaderTimeout == 0 {
+		t.Fatalf("%+v", srv)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := io.WriteString(conn, "GET /ok HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := br.ReadByte(); !errors.Is(err, io.EOF) {
+		t.Fatalf("the idle keep-alive connection stayed open: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, wsResp, err := websocket.Dial(ctx, "ws://"+ln.Addr().String()+"/ws", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wsResp.Body != nil {
+		_ = wsResp.Body.Close()
+	}
+	defer ws.CloseNow()
+	time.Sleep(3 * serverTimeouts.read)
+	if err := ws.Write(ctx, websocket.MessageText, []byte("still")); err != nil {
+		t.Fatal(err)
+	}
+	if _, b, err := ws.Read(ctx); err != nil || string(b) != "still" {
+		t.Fatalf("the WebSocket after ReadTimeout: %q %v", b, err)
+	}
+}

@@ -200,6 +200,13 @@ with `--bridge-passcode 20202021` — the passcode of every Matter test
 device and the flag's default — stops the start, naming both flags
 (`checkNodeRadio`; owner decision 2026-11-13): on the radio the node is
 reachable by anyone in Bluetooth range while it has no fabric, and PASE
-with a published passcode is no protection; over IP the same default stays
-allowed, since the node is then reachable only from the host's network.
-There is no override; the Wi-Fi flag alone is not refused.
+with a published passcode is no protection. There is no override; the
+Wi-Fi flag alone is not refused. Reopened by the security review of
+2026-11-28 (decision 19, SR-P0-cfg-45): the host's network is not trusted
+either, so `20202021` is no longer the default anywhere — the default
+node's passcode is drawn once with go-fabric's
+`node.NewCommissioningCredentials` and kept in `bridge-credentials.json`
+beside the store, as registry nodes keep theirs in `nodes.json`;
+`--bridge-passcode` overrides it, and `20202021` given over IP logs
+`fabricserver.bridge.public_passcode`. The pages' admin sees the pairing
+codes.

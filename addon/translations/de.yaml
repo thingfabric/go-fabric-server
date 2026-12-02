@@ -7,8 +7,9 @@ configuration:
   port:
     name: API-Port
     description: >-
-      Der Port der WebSocket-API auf Loopback, ws://localhost:<port>/ws.
-      5580 ist auch der Port des offiziellen Matter-Server-Add-ons, daher
+      Der Port der WebSocket-API auf Loopback,
+      ws://localhost:<port>/ws?token=<token> mit dem API-Token des Add-ons
+      (/data/api_token, siehe Dokumentation). 5580 ist auch der Port des offiziellen Matter-Server-Add-ons, daher
       läuft nur eines von beiden.
   log_level:
     name: Log-Stufe
@@ -17,7 +18,9 @@ configuration:
     name: Test-Zertifikatswurzeln vertrauen
     description: >-
       Zusätzlich den CSA-Testwurzeln vertrauen, für Geräte mit
-      Testzertifikaten (Entwicklungskits, nicht zertifizierte Geräte).
+      Testzertifikaten (Entwicklungskits, nicht zertifizierte Geräte). Deren
+      Schlüssel sind öffentlich: die Attestierung erkennt dann keine
+      Fälschung mehr; der Start warnt.
   keep_onboarding_codes:
     name: Kopplungscodes aufbewahren
     description: >-
@@ -32,7 +35,9 @@ configuration:
     name: Bridge-Hälfte
     description: >-
       Zusätzlich die Bridge-Hälfte (/bridge) mit eigenem Matter-Knoten
-      betreiben, für Hosts, die diesem Server Geräte deklarieren.
+      betreiben, für Hosts, die diesem Server Geräte deklarieren. Ein
+      /bridge-Client sendet dasselbe API-Token; der Passcode des Knotens
+      wird beim ersten Start zufällig gezogen.
   bridge_port:
     name: Port des Bridge-Knotens
     description: Der Matter-Port des Bridge-Knotens.

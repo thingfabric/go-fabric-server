@@ -14,19 +14,21 @@ HA base image + bashio + the static binary).
    `https://github.com/thingfabric/go-fabric-server`.
 2. Install **go-fabric-server**, stop the official **Matter Server**
    add-on if it runs (both use port 5580), start this one.
-3. Add the Matter integration with **No** to the official add-on and the
-   URL `ws://localhost:5580/ws` ([home-assistant.md](home-assistant.md)).
+3. Read the add-on's API token from `/data/api_token` (`DOCS.md`, *The
+   API token*) and add the Matter integration with **No** to the official
+   add-on and the URL `ws://localhost:5580/ws?token=<token>`
+   ([home-assistant.md](home-assistant.md)).
 
 ## Options
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `port` | `5580` | the API port on loopback (`ws://localhost:<port>/ws`); 5580 is the official add-on's, so only one of the two runs |
+| `port` | `5580` | the API port on loopback (`ws://localhost:<port>/ws?token=<token>`); 5580 is the official add-on's, so only one of the two runs |
 | `log_level` | `info` | `critical`, `error`, `warning`, `notice`, `info`, `debug` |
 | `enable_test_net_dcl` | `false` | trust the CSA test roots (devices with test certificates) |
 | `bridge` | `false` | also run the bridge half (`/bridge`) and its bridge node |
 | `bridge_port` | `5540` | the bridge node's Matter port |
-| `bluetooth_proxies` | `[]` | ESPHome Bluetooth proxies to commission BLE devices through, each `host[:port][,key]` (the base64 API encryption key); passed as repeated `--bluetooth-proxy` ([operations.md](operations.md#bluetooth-through-esphome-proxies)). The add-on has no `host_dbus` and no `--bluetooth-adapter` |
+| `bluetooth_proxies` | `[]` | ESPHome Bluetooth proxies to commission BLE devices through, each `host[:port][,key]` (the base64 API encryption key); passed as the list `FABRIC_SERVER_BLUETOOTH_PROXY`, off the command line ([operations.md](operations.md#bluetooth-through-esphome-proxies)). The add-on has no `host_dbus` and no `--bluetooth-adapter` |
 | `surface_extensions` | `[]` | the ahead-of-matter.js register IDs the bridge node enables, joined into `--bridge-extensions` ([operations.md](operations.md#surface-policies)) |
 | `surface_level` | — | the specification level of the bridge node, `--bridge-spec-level`; unset is the pin's |
 | `surface_profiles` | `[]` | the controller profiles of the bridge node, joined into `--bridge-profile` |
@@ -37,15 +39,22 @@ has a network and it keeps no system-bus access; they are the standalone
 daemon's ([operations.md](operations.md#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)).
 
 The controller's database and the server's settings live under `/data`
-(`fabric-server.db`, `server.json`, `bridge.db`); a cold backup stops the
-add-on first.
+(`fabric-server.db`, `server.json`, `bridge.db`, `api_token`, with
+**bridge** `bridge-credentials.json`); a cold backup stops the add-on
+first.
 
 ## Network and Ingress
 
 The add-on runs with `host_network: true`: Matter needs the host's IPv6 link
-and mDNS. The API listens on `127.0.0.1` only. The pages
+and mDNS. The API listens on `127.0.0.1` only, behind a token
+(`--token-file /data/api_token`, created by the daemon on the first start,
+mode 0600): every process in the host's network namespace — another add-on
+with host networking, a host service — reaches loopback, and none of them
+is trusted with the controller. The pages
 (go-fabric-ui: the controller's, and the bridge node's with **bridge** on)
-are on the Ingress port 8099; with host networking that
+are on the Ingress port 8099, bound to the hassio gateway `172.30.32.1`
+(the address the Supervisor's proxy dials) when the host has it, else on
+every interface (the start logs which); on every interface that
 listener is on the LAN too, so the daemon answers only the Ingress proxy
 (`172.30.32.2`, `--web-admin-source`), which authenticates the user and is
 the pages' administrator. The proxy forwards the browser's `Host` and
@@ -55,6 +64,18 @@ the name the browser uses (`Options.AllowHost`, `fabricui/options.go:320-329`)
 and no host list is configured. A reverse proxy in front of Home
 Assistant must forward `Host` unchanged: one that rewrites it makes the
 `Origin` differ, and admin writes answer 403 `origin_not_allowed`.
+
+The add-on runs as root with host networking under the Supervisor's
+default AppArmor profile; it ships no profile of its own. A profile needs
+the Supervisor to load and enforce it, which no test here can run, and a
+wrong one stops the add-on on start; it waits for an owner live test
+(SR-P0-cfg-48).
+
+## Updating to the token (after 0.10.0)
+
+The API token is new: after the update the Matter integration's stored URL
+`ws://localhost:5580/ws` is refused (401) until it is reconfigured with
+`?token=<token>` (`DOCS.md`). The paired devices stay in the add-on.
 
 ## Updating from 0.9.3
 
