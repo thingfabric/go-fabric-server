@@ -243,11 +243,10 @@ func (s *settingsStore) setLabel(label string) error {
 func (s *settingsStore) update(change func(d *settingsData) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	d := settingsData{
-		FabricLabel: s.data.FabricLabel,
-		Wifi:        slices.Clone(s.data.Wifi),
-		Thread:      slices.Clone(s.data.Thread),
-	}
+	// The whole struct, so a field server.json gains is carried along;
+	// the slices cloned, so change cannot write into the store's.
+	d := s.data
+	d.Wifi, d.Thread = slices.Clone(s.data.Wifi), slices.Clone(s.data.Thread)
 	if err := change(&d); err != nil {
 		return err
 	}
