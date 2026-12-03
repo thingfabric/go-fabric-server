@@ -32,6 +32,20 @@ All notable changes to this project are documented here. The format follows
   32 bit.
 - `--token-file`, `--listen-allowed-hosts` and
   `--web-admin-beyond-loopback` (see Security).
+- The pages' status shows the pages' admin in `--web-admin-source` mode
+  (the add-on's web UI) the API URL with its token
+  (`ws://localhost:5580/ws?token=<token>` for the add-on; the bound
+  listener's address and port, a Unix socket's path) and the token, each
+  hidden until revealed, with a copy button (go-fabric-ui
+  `Options.HostSecrets`, thingfabric/go-fabric-ui#100). Not in
+  `--web-admin` (token mode), not without a token, never logged. The
+  add-on's `api_token` copy in its config folder stays; `addon/DOCS.md`
+  names the web UI first.
+- The pages' "open window" on a device node without a fabric replaces
+  the node's own commissioning window instead of answering 409
+  (go-fabric-ui `Options.ReplaceOwnWindow`, thingfabric/go-fabric-ui#99);
+  a running window the page opened, and another administrator's, stay
+  409.
 
 ### Changed
 
@@ -78,6 +92,19 @@ All notable changes to this project are documented here. The format follows
   `v1.61.1` → `v1.63.0`.
 - `github.com/oapi-codegen/runtime` `v1.9.0` → `v1.9.1` (indirect,
   through go-fabric-ui).
+- go-fabric `v0.29.0` → `v0.32.0`; `ble/bluez`, `ble/esphome`,
+  `wifi/wpasupplicant` `v0.27.0` → `v0.30.0`; go-fabric-ui `v0.16.0` →
+  `v0.17.0` (contract 0.17.0). `protocol/schema` regenerated
+  (`x-go-fabric-version` only; the matter.js pin stays `db91886c`).
+  Through go-fabric: `Bridge.Stop` ends a running Identify countdown, a
+  window snapshot no longer straddles a transition, a host value encoder
+  that writes a malformed element answers FAILURE for its path.
+- `/bridge` `changed`: a LevelControl "with On/Off" command
+  (MoveToLevelWithOnOff, MoveWithOnOff, StepWithOnOff) that switches the
+  light on or off now also sends one `changed` of `OnOff` with origin
+  `command` beside the `LevelControl` ones. Before, go-fabric reported that
+  switch as the host's own `set`, which `/bridge` does not echo, so the
+  host never learned it (go-fabric v0.32.0, issue 658; `docs/protocol.md`).
 - Tools: golangci-lint `v2.14.0` → `v2.15.0`, govulncheck `v1.8.0` →
   `v1.10.0` (Makefile and CI together).
 
