@@ -43,8 +43,18 @@ func TestNoGoroutineLeakPerClient(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		if _, err := fsclient.DialBridge(ctx, e.base+"/bridge", fsclient.Options{}); err == nil || !strings.Contains(err.Error(), "one bridge client") {
-			t.Fatalf("second client: %v", err)
+		// The earlier rounds' refusals end with a closing handshake of up
+		// to about 10 s; beyond MaxRefusing of them the half answers 503
+		// before the upgrade (SR-P2-bound-140), so wait for a free slot.
+		for k := 0; ; k++ {
+			_, err := fsclient.DialBridge(ctx, e.base+"/bridge", fsclient.Options{})
+			if err != nil && strings.Contains(err.Error(), "one bridge client") {
+				break
+			}
+			if err == nil || !strings.Contains(err.Error(), "503") || k > 400 {
+				t.Fatalf("second client: %v", err)
+			}
+			time.Sleep(25 * time.Millisecond)
 		}
 		if _, err := b.NodeInfo(ctx); err != nil {
 			t.Fatal(err)
@@ -58,6 +68,10 @@ func TestNoGoroutineLeakPerClient(t *testing.T) {
 				_ = resp.Body.Close()
 			}
 			if err != nil {
+				if strings.Contains(err.Error(), "503") && j <= 400 {
+					time.Sleep(25 * time.Millisecond)
+					continue
+				}
 				t.Fatal(err)
 			}
 			_, first, _ := c.Read(ctx)
