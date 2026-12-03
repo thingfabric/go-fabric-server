@@ -15,6 +15,7 @@ import (
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/surface"
 
+	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
@@ -69,7 +70,7 @@ func strict(raw json.RawMessage, path string, dst any) error {
 	if err := dec.Decode(dst); err != nil {
 		return fmt.Errorf("%s: %s", path, decodeError(err))
 	}
-	if dec.More() {
+	if protocol.End(dec) != nil {
 		return fmt.Errorf("%s: data after the object", path)
 	}
 	return nil

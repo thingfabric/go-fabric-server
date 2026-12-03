@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 )
 
@@ -53,7 +54,7 @@ func DecodeRequest(frame []byte) (Request, *Error) {
 	if err := dec.Decode(&raw); err != nil {
 		return Request{}, Errorf(InvalidArguments, "the message is not a JSON object: %v", err)
 	}
-	if dec.More() {
+	if End(dec) != nil {
 		return Request{}, Errorf(InvalidArguments, "the message has data after its JSON object")
 	}
 	var req Request
@@ -87,6 +88,16 @@ func DecodeRequest(frame []byte) (Request, *Error) {
 		return req, e
 	}
 	return req, nil
+}
+
+// End reports whether dec holds nothing but white space after the value
+// it decoded; otherwise an error. Decoder.More is no such check: it
+// reports false before a stray "}" or "]".
+func End(dec *json.Decoder) error {
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("data after the value")
+	}
+	return nil
 }
 
 func isNumberLiteral(b []byte) bool {

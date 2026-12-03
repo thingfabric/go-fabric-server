@@ -55,6 +55,11 @@ func TestDecodeRequest(t *testing.T) {
 		{in: `{"message_id":"7"}`, code: protocol.InvalidArguments, id: "7"},
 		{in: `[1,2]`, code: protocol.InvalidArguments},
 		{in: `{"message_id":"8","command":"a"} trailing`, code: protocol.InvalidArguments},
+		// A stray closing bracket is data after the object too: Decoder.More
+		// reports false before it (SR-P1-data-86).
+		{in: `{"message_id":"9","command":"a"}}`, code: protocol.InvalidArguments},
+		{in: `{"message_id":"10","command":"a"}]`, code: protocol.InvalidArguments},
+		{in: "{\"message_id\":\"11\",\"command\":\"a\"} \n", args: "{}", id: "11"},
 		{in: `{"message_id":true,"command":"a"}`, code: protocol.InvalidArguments},
 	}
 	for _, c := range cases {
