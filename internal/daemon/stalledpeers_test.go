@@ -180,7 +180,7 @@ func TestWholeDaemonStalledPeers(t *testing.T) {
 		t.Logf("no backpressure line in the log; the /ws socket buffers took the flood")
 	}
 
-	answersWithin(t, "a new /ws client's get_nodes", 10*time.Second, func() error {
+	answersWithin(t, "a new /ws client's server_info", 10*time.Second, func() error {
 		cctx, ccancel := context.WithTimeout(rctx, 8*time.Second)
 		defer ccancel()
 		c, err := fsclient.Dial(cctx, base+"/ws", fsclient.Options{Token: token, NoListen: true})
@@ -189,7 +189,10 @@ func TestWholeDaemonStalledPeers(t *testing.T) {
 		}
 		defer func() { _ = c.Close() }()
 		var raw json.RawMessage
-		return c.Call(cctx, "get_nodes", nil, &raw)
+		// server_info, not get_nodes: the flood imported up to 120 nodes of
+		// 256 KiB, and their 30 MB answer under -race on a loaded host
+		// measures the encoder, not the half's liveness.
+		return c.Call(cctx, "server_info", nil, &raw)
 	})
 	answersWithin(t, "a second /bridge client's refusal", 10*time.Second, func() error {
 		cctx, ccancel := context.WithTimeout(rctx, 8*time.Second)
