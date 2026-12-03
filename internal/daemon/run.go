@@ -388,10 +388,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		log.Info("fabricserver.token.created", slog.String("file", c.TokenFile), slog.String("reason", "a new API token: clients send it as Authorization: Bearer <token> or ?token=<token>"))
 	}
 	warnTrust(c, log)
-	if c.WebAdmin {
-		log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web),
-			slog.String("reason", "--web-admin-unauthenticated: every client that reaches the pages is their admin (pairing codes, erase, the controller's admin routes); --web-admin-source behind an authenticating proxy needs no such acceptance"))
-	}
+	warnWebAdmin(c, log)
 	// The API listener first, before the stores open and the controller
 	// or a node starts: a second instance on a live socket, or a tokenless
 	// listener bound beyond loopback, refuses before it touches
@@ -611,6 +608,16 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	afterAPIShutdown()
 	log.Info("fabricserver.stopped")
 	return nil
+}
+
+// warnWebAdmin logs the accepted unauthenticated admin of the pages:
+// with --web, where checkWebAdmin made --web-admin-unauthenticated a
+// condition of --web-admin; without --web no page is served.
+func warnWebAdmin(c Config, log *slog.Logger) {
+	if c.Web != "" && c.WebAdmin {
+		log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web),
+			slog.String("reason", "--web-admin-unauthenticated: every client that reaches the pages is their admin (pairing codes, erase, the controller's admin routes); --web-admin-source behind an authenticating proxy needs no such acceptance"))
+	}
 }
 
 // shutdowner is a half of the API: Shutdown sends server_shutdown and
