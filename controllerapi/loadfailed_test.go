@@ -154,6 +154,20 @@ func TestRemoveLoadFailedNode(t *testing.T) {
 	if again.ctrl.Registry().GetByAddress(addr) != nil {
 		t.Errorf("the load-failed node %s is still in the registry after remove_node", id)
 	}
+	// No node event: no node_added announced the node, so no node_removed
+	// follows its removal (decision 34).
+	quiet := time.After(time.Second)
+drain:
+	for {
+		select {
+		case ev := <-again.client.Events():
+			if strings.HasPrefix(ev.Event, "node_") {
+				t.Errorf("remove_node of the load-failed node sent %s", ev.Event)
+			}
+		case <-quiet:
+			break drain
+		}
+	}
 	if err := again.client.RemoveNode(r.ctx, n.NodeID); !errors.As(err, &perr) || perr.ErrorCode != protocol.NodeNotExists {
 		t.Errorf("remove_node again: %v, want NodeNotExists", err)
 	}

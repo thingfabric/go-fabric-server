@@ -192,7 +192,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs := flag.NewFlagSet("fabric-server", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&c.Listen, "listen", "", "the API listener: host:port, or unix:/path (default unix:$XDG_RUNTIME_DIR/fabric-server.sock)")
-	fs.StringVar(&c.Token, "token", "", "the bearer token every request must carry, at least 16 characters, white space trimmed (required on a TCP listener beyond loopback, and with --bridge on any TCP listener); prefer --token-file or FABRIC_SERVER_TOKEN, as the command line is readable by every local user")
+	fs.StringVar(&c.Token, "token", "", "the bearer token every request must carry, at least 16 bytes, white space trimmed (required on a TCP listener beyond loopback, and with --bridge on any TCP listener); prefer --token-file or FABRIC_SERVER_TOKEN, as the command line is readable by every local user")
 	fs.StringVar(&c.TokenFile, "token-file", "", "read the token from this file instead of --token (created with a new random token, mode 0600, when missing; readable by its owner only)")
 	fs.StringVar(&c.ListenAllowedHosts, "listen-allowed-hosts", "", "the DNS names a TCP --listen without a token answers under, name[,name...] (host names only, no port); loopback names and IP literals always pass, every other Host is answered 403")
 	fs.StringVar(&c.StoragePath, "storage-path", defaultStorage(), "the directory of the controller's database and the server's settings")
@@ -623,8 +623,16 @@ func warnWebAdmin(c Config, log *slog.Logger) {
 		log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web),
 			slog.String("reason", "--web-admin-unauthenticated: every client that reaches the pages is their admin (pairing codes, erase, the controller's admin routes); --web-admin-source with an authenticating proxy on another address needs no such acceptance"))
 	case c.WebAdminSource != "" && c.WebAdminUnauthenticated:
-		log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web), slog.String("source", c.WebAdminSource),
-			slog.String("reason", "--web-admin-unauthenticated: every process that connects from --web-admin-source is the pages' admin (pairing codes, erase, the API token) — every local process for a loopback address or one of this host's"))
+		// Only a shared source needs the acceptance (decision 31); for a
+		// source only a proxy produces the flag does nothing
+		// (SR-P2-auth-197).
+		if shared, err := sharedSource("--web-admin-source", c.WebAdminSource); err == nil && shared != "" {
+			log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web), slog.String("source", c.WebAdminSource),
+				slog.String("reason", "--web-admin-unauthenticated: --web-admin-source is "+shared+", so every local process is the pages' admin (pairing codes, erase, the API token)"))
+			return
+		}
+		log.Info("fabricserver.web.admin_unauthenticated_unused", slog.String("source", c.WebAdminSource),
+			slog.String("reason", "--web-admin-unauthenticated has no effect: --web-admin-source is an address only another host or container connects from"))
 	}
 }
 

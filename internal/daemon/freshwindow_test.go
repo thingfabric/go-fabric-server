@@ -48,7 +48,7 @@ func TestFreshWindowCodeOnEachNode(t *testing.T) {
 	// discriminator changed (decision 36): the discover-first case times
 	// out. Run it with FABRIC_SERVER_TEST_FRESH_WINDOW=1.
 	if os.Getenv("FABRIC_SERVER_TEST_FRESH_WINDOW") == "" {
-		t.Skip("SR-P2-adpt-82 waits on the go-fabric issue \"discovery: a cached commissionable instance keeps its old discriminator after the node opens a new window\" (decision 36); FABRIC_SERVER_TEST_FRESH_WINDOW=1 runs it")
+		t.Skip("SR-P2-adpt-82 waits on thingfabric/go-fabric#669 (a cached commissionable instance keeps its old discriminator after the node opens a new window); FABRIC_SERVER_TEST_FRESH_WINDOW=1 runs it")
 	}
 	for _, order := range [][]string{{"default", "second"}, {"second", "default"}} {
 		t.Run(strings.Join(order, "-"), func(t *testing.T) { freshWindow(t, order, false) })
