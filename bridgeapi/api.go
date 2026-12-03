@@ -230,6 +230,10 @@ func (s *Server) Shutdown(ctx context.Context) {
 // upgrade, as /ws answers one beyond its connection cap (SR-P2-bound-140).
 const MaxRefusing = 4
 
+// beforeAdmit runs between the upgrade and admit; a variable so a test
+// can free the half in that window.
+var beforeAdmit = func() {}
+
 // refusedLogEvery is how often a 503 refusal of a second client is
 // logged at most; the ones in between are counted into the next line.
 const refusedLogEvery = 10 * time.Second
@@ -248,7 +252,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// A refusal slot is taken before the upgrade while a client holds the
 	// half; a client that takes the half between this check and admit is
-	// refused without one.
+	// refused without one. The slot is held until the refusal ends, or
+	// given back at once when the holder left before admit and this
+	// client is admitted (SR-P2-bound-190).
+	slot := false
 	if held {
 		if s.refusing.Add(1) > MaxRefusing {
 			s.refusing.Add(-1)
@@ -256,8 +263,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "the bridge half has a client; one bridge client at a time", http.StatusServiceUnavailable)
 			return
 		}
-		defer s.refusing.Add(-1)
+		slot = true
 	}
+	release := func() {
+		if slot {
+			slot = false
+			s.refusing.Add(-1)
+		}
+	}
+	defer release()
 	ws, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -268,6 +282,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	opts.ID, opts.Meter, opts.Logger = id, s.meter, s.log
 	opts.Nodes = &s.count
 	c := &bconn{s: s, id: id, remote: r.RemoteAddr, since: time.Now(), ws: ws, sem: make(chan struct{}, s.opts.MaxInFlight), done: make(chan struct{})}
+	beforeAdmit()
 	holder, ok := s.admit(c, opts)
 	if !ok {
 		// Shutdown began after the check above: no client is admitted
@@ -279,6 +294,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.refuse(r.Context(), c, holder)
 		return
 	}
+	release()
 	s.log.Info("fabricserver.bridge.connected", slog.String("conn", id), slog.String("remote", r.RemoteAddr))
 	defer c.close(websocket.StatusNormalClosure, "")
 	c.run(r.Context())
