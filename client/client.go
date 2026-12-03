@@ -211,11 +211,11 @@ func (c *Client) read(ctx context.Context) {
 			return
 		}
 		var head struct {
-			MessageID *string         `json:"message_id"`
-			Event     *string         `json:"event"`
-			Data      json.RawMessage `json:"data"`
-			Result    json.RawMessage `json:"result"`
-			ErrorCode *int            `json:"error_code"`
+			MessageID *protocol.MessageID `json:"message_id"`
+			Event     *string             `json:"event"`
+			Data      json.RawMessage     `json:"data"`
+			Result    json.RawMessage     `json:"result"`
+			ErrorCode *int                `json:"error_code"`
 		}
 		if err := json.Unmarshal(data, &head); err != nil {
 			continue
@@ -237,8 +237,10 @@ func (c *Client) read(ctx context.Context) {
 				f.result = head.Result
 			}
 			c.mu.Lock()
-			ch := c.pending[*head.MessageID]
-			delete(c.pending, *head.MessageID)
+			// The client sends string ids; a numeric answer is matched by
+			// its literal (protocol.MessageID).
+			ch := c.pending[head.MessageID.String()]
+			delete(c.pending, head.MessageID.String())
 			c.mu.Unlock()
 			if ch != nil {
 				ch <- f

@@ -58,18 +58,9 @@ func DecodeRequest(frame []byte) (Request, *Error) {
 		return Request{}, Errorf(InvalidArguments, "the message has data after its JSON object")
 	}
 	var req Request
-	switch id := bytes.TrimSpace(raw.MessageID); {
-	case len(id) == 0 || string(id) == "null":
-	case id[0] == '"':
-		if err := json.Unmarshal(id, &req.MessageID); err != nil {
-			return req, Errorf(InvalidArguments, "message_id: %v", err)
-		}
-	case isNumberLiteral(id):
-		// A numeric id is answered under its own digits, so a client that
-		// numbers its messages still matches the answer.
-		req.MessageID = string(id)
-	default:
-		return req, Errorf(InvalidArguments, "message_id must be a string")
+	// A numeric id is answered as the same number (MessageID).
+	if err := req.MessageID.UnmarshalJSON(compact(raw.MessageID)); err != nil {
+		return req, Errorf(InvalidArguments, "message_id: %v", err)
 	}
 	if err := json.Unmarshal(raw.Command, &req.Command); err != nil || req.Command == "" {
 		e := Errorf(InvalidArguments, "the message names no command")
@@ -98,6 +89,15 @@ func End(dec *json.Decoder) error {
 		return errors.New("data after the value")
 	}
 	return nil
+}
+
+// compact is b without insignificant white space (b when it is not JSON).
+func compact(b []byte) []byte {
+	var out bytes.Buffer
+	if json.Compact(&out, b) != nil {
+		return b
+	}
+	return out.Bytes()
 }
 
 func isNumberLiteral(b []byte) bool {

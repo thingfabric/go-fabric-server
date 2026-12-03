@@ -150,7 +150,7 @@ func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 		conn.reply(perr)
 		return
 	}
-	s.log.Debug("fabricserver.bridge.request", slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID))
+	s.log.Debug("fabricserver.bridge.request", slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID.String()))
 	if req.Command == "start_listening" {
 		s.startListening(conn, req)
 		return

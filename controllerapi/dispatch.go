@@ -160,7 +160,7 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, ready c
 		return
 	}
 	if s.log.Enabled(ctx, slog.LevelDebug) {
-		attrs := []slog.Attr{slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID)}
+		attrs := []slog.Attr{slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID.String())}
 		if args, ok := loggedArgs(req.Command, req.Args); ok {
 			attrs = append(attrs, slog.Any("args", args))
 		}

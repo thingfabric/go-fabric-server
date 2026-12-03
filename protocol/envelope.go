@@ -4,7 +4,9 @@
 package protocol
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 )
 
@@ -65,10 +67,60 @@ const (
 	ReasonOther               = "other"
 )
 
+// MessageID is a request's message_id as the client sent it: a JSON
+// string, or a JSON number, which is answered as the same number literal
+// — matterjs-server echoes the parsed value (WebSocketControllerHandler.ts
+// :939, :1142, :1152 at 0bd06f22), so a client comparing ids by type and
+// value matches its answer. The zero value is the empty string, the id of
+// a frame that stated none (matterjs-server's `messageId ?? ""`).
+type MessageID struct {
+	text   string
+	number bool
+}
+
+// StringID is the message id s, a JSON string.
+func StringID(s string) MessageID { return MessageID{text: s} }
+
+// String is the id's text: the string, or the number's literal.
+func (id MessageID) String() string { return id.text }
+
+// IsNumber reports whether the client sent the id as a JSON number.
+func (id MessageID) IsNumber() bool { return id.number }
+
+// MarshalJSON writes a string id as a JSON string without HTML escaping
+// (the form of [Encode]), a numeric one as its literal.
+func (id MessageID) MarshalJSON() ([]byte, error) {
+	if id.number {
+		return []byte(id.text), nil
+	}
+	return Encode(id.text)
+}
+
+// UnmarshalJSON reads a string, a number (kept as its literal) or null
+// (the empty id); anything else is an error.
+func (id *MessageID) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	switch {
+	case len(b) == 0 || string(b) == "null":
+		*id = MessageID{}
+	case b[0] == '"':
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		*id = MessageID{text: s}
+	case isNumberLiteral(b):
+		*id = MessageID{text: string(b), number: true}
+	default:
+		return errors.New("message_id must be a string or a number")
+	}
+	return nil
+}
+
 // Request is a client's command. Args is never nil after [DecodeRequest]:
 // an absent or null args is the empty object (docs/websockets_api.md:50-54).
 type Request struct {
-	MessageID string          `json:"message_id"`
+	MessageID MessageID       `json:"message_id"`
 	Command   string          `json:"command"`
 	Args      json.RawMessage `json:"args,omitempty"`
 }
@@ -76,15 +128,15 @@ type Request struct {
 // Result is a success response. A nil Result encodes as "result": null,
 // the answer of a command without a result (interview_node, remove_node).
 type Result struct {
-	MessageID string `json:"message_id"`
-	Result    any    `json:"result"`
+	MessageID MessageID `json:"message_id"`
+	Result    any       `json:"result"`
 }
 
 // Error is a failure response; it is also the error a handler returns.
 // Status and ClusterStatus carry a Matter status the device answered with,
 // Reason why commissioning failed (docs/websockets_api.md:73-90).
 type Error struct {
-	MessageID     string    `json:"message_id"`
+	MessageID     MessageID `json:"message_id"`
 	ErrorCode     ErrorCode `json:"error_code"`
 	Details       string    `json:"details"`
 	Status        *int      `json:"status,omitempty"`
