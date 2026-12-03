@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strings"
@@ -196,4 +197,55 @@ func TestStalledClientClosed(t *testing.T) {
 	if grown := int64(after.HeapInuse) - int64(before.HeapInuse); grown > 16<<20 {
 		t.Errorf("the half holds %d MiB more for one client that reads nothing", grown>>20)
 	}
+}
+
+// TestRefusalsInProgressCapped (SR-P2-bound-140): while a client holds
+// the half, at most MaxRefusing second clients are refused at once with
+// the documented error frame and StatusBusy; one more is answered 503
+// before the upgrade, and a slot freed is served again. Before the cap,
+// every second client held a WebSocket for up to about 15 s (300 at once:
+// 300 goroutines more, 9 MiB of heap).
+func TestRefusalsInProgressCapped(t *testing.T) {
+	e := newEnv(t, bridgeapi.Options{})
+	ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
+	defer cancel()
+	dial := func() (*websocket.Conn, int, error) {
+		c, resp, err := websocket.Dial(ctx, e.base+"/bridge", nil)
+		code := 0
+		if resp != nil {
+			code = resp.StatusCode
+			if resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+		}
+		return c, code, err
+	}
+	// e.host holds the half; these read nothing, so each refusal waits
+	// for its closing handshake.
+	refused := make([]*websocket.Conn, 0, bridgeapi.MaxRefusing)
+	for i := range bridgeapi.MaxRefusing {
+		c, _, err := dial()
+		if err != nil {
+			t.Fatalf("second client %d: %v", i, err)
+		}
+		refused = append(refused, c)
+	}
+	if c, code, err := dial(); err == nil || code != http.StatusServiceUnavailable {
+		if c != nil {
+			c.CloseNow()
+		}
+		t.Fatalf("a second client beyond %d refusals in progress: %d %v, want 503 before the upgrade", bridgeapi.MaxRefusing, code, err)
+	}
+	for _, c := range refused {
+		c.CloseNow()
+	}
+	waitUntil(t, 10*time.Second, func() bool {
+		c, _, err := dial()
+		if err != nil {
+			return false
+		}
+		_, b, rerr := c.Read(ctx)
+		c.CloseNow()
+		return rerr == nil && strings.Contains(string(b), "one bridge client at a time")
+	}, "a freed refusal slot to answer with the error frame again")
 }
