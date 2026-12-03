@@ -647,7 +647,8 @@ for as long as the node had no fabric); a window the page opened that
 still runs, and another administrator's window, are still 409. While the
 page's window runs, `/bridge`'s `pairing_codes` names that window
 (`basic`, its generation) with `null` codes — the page's fresh codes are
-the page's (go-fabric gives them to no other surface yet) — and the
+the page's (go-fabric gives them to no other surface yet,
+thingfabric/go-fabric#665) — and the
 configured codes again once the own window is back.
 The device nodes state the Aggregator as their device type
 (`ProductDescription.DeviceType`), so the commissionable record names it

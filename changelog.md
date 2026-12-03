@@ -145,10 +145,16 @@ All notable changes to this project are documented here. The format follows
   generation}`, and the `commissioning_window` event carries the same four
   keys beside its others: the codes of the window that is open (its kind
   and go-fabric generation), the configured ones while none is. While a
-  window opened with other credentials runs (the pages' fresh window, an
-  administrator's enhanced window) `qr_code` and `manual_code` are `null`,
-  since go-fabric does not give its codes yet; before, the configured
-  codes were named, which did not pair then.
+  window opened with other credentials runs, `qr_code` and `manual_code`
+  are `null`: for the pages' fresh window until go-fabric's node gives its
+  codes (thingfabric/go-fabric#665), for an administrator's enhanced
+  window always (the node holds only that administrator's verifier).
+  Before, the configured codes were named, which did not pair then.
+- `docs/protocol.md` states two limits that wait for go-fabric: `/bridge`
+  nullable command fields and struct members are not yet in their
+  documented JSON form (thingfabric/go-fabric#664), and `/ws`
+  `discovery_timeout_s` bounds the whole commissioning, not the search
+  alone (thingfabric/go-fabric#666).
 - Go API: `protocol.ConnOptions.Nodes` is an `*atomic.Int64` the caller
   keeps, no longer a callback; `protocol.Request`, `Result` and `Error`
   carry `protocol.MessageID` instead of a string; new
