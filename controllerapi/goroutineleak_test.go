@@ -21,25 +21,35 @@ import (
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
 
-// goroutineCount is the process's goroutines without the tests parked
-// in t.Parallel, whose number changes with the package's other tests
-// (on GOARCH=386 they start while this one runs).
-func goroutineCount() int {
+// serverGoroutines counts the goroutines running this repository's code
+// (the controller half, the protocol connection, the client package),
+// not the test's own frames: go-fabric's goroutines are go-fabric's
+// life cycle — an establishment the server cancels mid-subscribe is
+// abandoned by go-fabric, which awaits the device's report for up to the
+// exchange's MaxPeerResponseTime (client/interaction/subscribe.go:270-279,
+// :325-345 at v0.32.0, matter.js ClientInteraction.ts:1084-1097), about
+// 11 s here, beyond this test's wait — and the tests parked in
+// t.Parallel change with the package's other tests.
+func serverGoroutines() int {
 	n := 0
 	for _, g := range strings.Split(goroutineDump(), "\n\n") {
-		if !strings.Contains(g, "testing.(*T).Parallel(") {
-			n++
+		if !strings.Contains(g, "thingfabric.dev/go-fabric-server/") || strings.Contains(g, "testing.(*T).Parallel(") {
+			continue
 		}
+		if strings.Contains(g, "go-fabric-server/controllerapi_test.") && !strings.Contains(g, "go-fabric-server/client.") {
+			continue // the test goroutine itself
+		}
+		n++
 	}
 	return n
 }
 
 func goroutinesSettled(base, slack int, wait time.Duration) int {
 	deadline := time.Now().Add(wait)
-	n := goroutineCount()
+	n := serverGoroutines()
 	for n > base+slack && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
-		n = goroutineCount()
+		n = serverGoroutines()
 	}
 	return n
 }
@@ -56,7 +66,7 @@ func TestNoGoroutineLeakPerClient(t *testing.T) {
 	e := newEnv(t, envOptions{server: controllerapi.Options{DisableAutoSubscription: true}})
 	n := e.commission()
 	time.Sleep(200 * time.Millisecond)
-	base := goroutineCount()
+	base := serverGoroutines()
 	for range 50 {
 		ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 		c, err := fsclient.Dial(ctx, e.url, fsclient.Options{})
@@ -87,8 +97,8 @@ func TestNoGoroutineLeakPerClient(t *testing.T) {
 		_ = ws.CloseNow()
 		cancel()
 	}
-	got := goroutinesSettled(base, 5, 10*time.Second)
-	if got > base+5 {
+	got := goroutinesSettled(base, 0, 10*time.Second)
+	if got > base {
 		dump := goroutineDump()
 		var ours []string
 		for _, g := range strings.Split(dump, "\n\n") {
@@ -96,7 +106,7 @@ func TestNoGoroutineLeakPerClient(t *testing.T) {
 				ours = append(ours, g)
 			}
 		}
-		t.Fatalf("goroutines %d before, %d after 50 clients came and went; the server's:\n%s", base, got, strings.Join(ours, "\n\n"))
+		t.Fatalf("the server's goroutines: %d before, %d after 50 clients came and went; the server's:\n%s", base, got, strings.Join(ours, "\n\n"))
 	}
-	t.Logf("goroutines %d before, %d after", base, got)
+	t.Logf("the server's goroutines: %d before, %d after", base, got)
 }
