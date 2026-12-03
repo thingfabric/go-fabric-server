@@ -184,7 +184,7 @@ func TestRunHostSecrets(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if len(body.HostSecrets) != 2 || !regexp.MustCompile(`^ws://localhost:[1-9][0-9]*/ws\?token=`+token+`$`).MatchString(body.HostSecrets[0].Value) || body.HostSecrets[1].Value != token {
+	if len(body.HostSecrets) != 2 || !regexp.MustCompile(`^ws://localhost:[1-9]\d*/ws\?token=`+token+`$`).MatchString(body.HostSecrets[0].Value) || body.HostSecrets[1].Value != token {
 		t.Fatalf("host_secrets %+v", body.HostSecrets)
 	}
 	if strings.Contains(logged.String(), token) {
