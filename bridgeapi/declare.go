@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"thingfabric.dev/go-fabric/device"
@@ -302,56 +303,98 @@ func featureBit(cl *schema.Cluster, name string) (int, bool) {
 	return 0, false
 }
 
+// MaxNesting caps how deep a declaration and a patch nest, the outer
+// object being level 1. A declaration's deepest member is a cluster
+// value inside initial (devices, a device, clusters, a cluster, initial,
+// the attribute, then the value's own lists and structs), and no cluster
+// value of the snapshot nests beyond a handful of levels; the cap stops a
+// document of thousands of levels at the door, before any decoder walks it
+// (SR-P2-bound-43, decision 32).
+const MaxNesting = 32
+
+// pathKeyBytes bounds a member name quoted in a refusal's path.
+const pathKeyBytes = 64
+
 // uniqueKeys refuses a JSON document in which an object gives a member
 // twice, naming the object's path under path: encoding/json takes the
 // last one silently, while a declaration and a patch are read strictly.
-// A document that is not JSON passes; its decoder reports that. The walk
-// ends at the first token error: a decoder does not move past a syntax
-// error, so going on would read the same bad byte for ever.
+// It also refuses a document nested deeper than MaxNesting. A document
+// that is not JSON passes; its decoder reports that.
+//
+// The walk is linear in the document: one frame per open object or array
+// on an explicit stack, each holding its member set and the member or
+// index being read, and a path is built only for a refusal. A walk that
+// built each level's path as it went held every level's path at once,
+// quadratic in the depth (SR-P2-bound-43). It ends at the first token
+// error: a decoder does not move past a syntax error, so going on would
+// read the same bad byte for ever.
 func uniqueKeys(raw json.RawMessage, path string) error {
+	type frame struct {
+		object  bool
+		wantKey bool // an object expecting a member name or its end
+		seen    map[string]struct{}
+		key     string // the member whose value is being read
+		index   int    // the element being read, -1 before the first
+	}
+	var stack []frame
+	// at is the path of the value the frames below n are reading.
+	at := func(n int) string {
+		var b strings.Builder
+		b.WriteString(path)
+		for _, f := range stack[:n] {
+			if f.object {
+				b.WriteString("." + protocol.Clip(f.key, pathKeyBytes))
+			} else {
+				b.WriteString("[" + strconv.Itoa(f.index) + "]")
+			}
+		}
+		return b.String()
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	errNotJSON := errors.New("not JSON")
-	var walk func(at string) error
-	walk = func(at string) error {
-		tok, err := dec.Token()
-		if err != nil {
-			return errNotJSON
+	// A token error ends the walk: not JSON is the decoder's to report.
+	for tok, err := dec.Token(); err == nil; tok, err = dec.Token() {
+		if n := len(stack); n > 0 {
+			top := &stack[n-1]
+			switch {
+			case top.wantKey:
+				if tok == json.Delim('}') {
+					stack = stack[:n-1]
+					break
+				}
+				key, _ := tok.(string)
+				if _, dup := top.seen[key]; dup {
+					return fmt.Errorf("%s: member %q is given twice", at(n-1), protocol.Clip(key, pathKeyBytes))
+				}
+				top.seen[key] = struct{}{}
+				top.key, top.wantKey = key, false
+				continue
+			case !top.object && tok == json.Delim(']'):
+				stack = stack[:n-1]
+			case !top.object:
+				top.index++
+			}
 		}
 		switch tok {
-		case json.Delim('{'):
-			seen := map[string]bool{}
-			for dec.More() {
-				kt, err := dec.Token()
-				if err != nil {
-					return errNotJSON
-				}
-				key, _ := kt.(string)
-				if seen[key] {
-					return fmt.Errorf("%s: member %q is given twice", at, key)
-				}
-				seen[key] = true
-				if err := walk(at + "." + key); err != nil {
-					return err
-				}
+		case json.Delim('{'), json.Delim('['):
+			if len(stack) == MaxNesting {
+				return fmt.Errorf("%s: nested deeper than %d levels", at(len(stack)), MaxNesting)
 			}
-			if _, err := dec.Token(); err != nil {
-				return errNotJSON
+			object := tok == json.Delim('{')
+			f := frame{object: object, wantKey: object, index: -1}
+			if object {
+				f.seen = map[string]struct{}{}
 			}
-		case json.Delim('['):
-			for i := 0; dec.More(); i++ {
-				if err := walk(fmt.Sprintf("%s[%d]", at, i)); err != nil {
-					return err
-				}
-			}
-			if _, err := dec.Token(); err != nil {
-				return errNotJSON
-			}
+			stack = append(stack, f)
+			continue
 		}
-		return nil
-	}
-	if err := walk(path); err != nil && !errors.Is(err, errNotJSON) {
-		return err
+		// A value ended (a scalar, or the close that popped its frame).
+		if len(stack) == 0 {
+			return nil
+		}
+		if top := &stack[len(stack)-1]; top.object {
+			top.wantKey = true
+		}
 	}
 	return nil
 }

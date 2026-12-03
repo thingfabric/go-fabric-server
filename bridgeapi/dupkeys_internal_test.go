@@ -6,9 +6,12 @@ package bridgeapi
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"thingfabric.dev/go-fabric-server/protocol"
 )
 
 // TestDuplicateKeysRefused: a member given twice in a declaration or a
@@ -57,5 +60,95 @@ func TestUniqueKeysEndsOnBrokenJSON(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s: the walk did not end", in)
 		}
+	}
+}
+
+// nested is a JSON document of depth objects, each with one member named
+// by keyLen bytes: {"kkk…":{"kkk…":…{}…}}.
+func nested(depth, keyLen int) json.RawMessage {
+	key := `"` + strings.Repeat("k", keyLen) + `":`
+	var b strings.Builder
+	for range depth {
+		b.WriteString("{" + key)
+	}
+	b.WriteString("{}")
+	b.WriteString(strings.Repeat("}", depth))
+	return json.RawMessage(b.String())
+}
+
+// allocated is the bytes f allocates.
+func allocated(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// TestUniqueKeysLinear (SR-P2-bound-43): the duplicate-member walk costs
+// the same for a document of the same size whether it nests 2 levels or
+// as deep as it may. The walk it replaced built every level's path as it
+// went and held them all at once (L·D²/2 bytes: 16x this document at the
+// cap, 1 472x a 200 KiB frame of depth 3 000).
+func TestUniqueKeysLinear(t *testing.T) {
+	cost := func(depth, keyLen int) (uint64, int) {
+		raw := nested(depth, keyLen)
+		var err error
+		alloc := allocated(func() { err = uniqueKeys(raw, "declare") })
+		if err != nil {
+			t.Fatalf("depth %d: %v", depth, err)
+		}
+		return alloc, len(raw)
+	}
+	shallow, n1 := cost(2, 1<<20)
+	deep, n2 := cost(MaxNesting-1, (2<<20)/(MaxNesting-1)) // the cap, {} inside
+	t.Logf("2 levels: %d bytes for %d; %d levels: %d bytes for %d", shallow, n1, MaxNesting, deep, n2)
+	if float64(deep)/float64(n2) > 3*float64(shallow)/float64(n1) {
+		t.Fatalf("at %d levels the walk allocated %.1fx its document, at 2 levels %.1fx: it grows with the depth", MaxNesting, float64(deep)/float64(n2), float64(shallow)/float64(n1))
+	}
+	// A duplicate deep down names its path, each member name cut.
+	dup := `{"a":{"` + strings.Repeat("n", 1<<10) + `":{"x":1,"x":2}}}`
+	err := uniqueKeys(json.RawMessage(dup), "declare")
+	if err == nil || !strings.Contains(err.Error(), `member "x" is given twice`) || len(err.Error()) > 256 {
+		t.Fatalf("a duplicate under a long member name: %.300v", err)
+	}
+}
+
+// TestNestingCapped (SR-P2-bound-43, decision 32): a declaration or a
+// patch nested deeper than MaxNesting is refused, naming the cap, within a
+// bounded allocation — also a whole request frame of depth 9 990, which
+// DecodeRequest still accepts (encoding/json's own limit is 10 000).
+func TestNestingCapped(t *testing.T) {
+	if err := uniqueKeys(nested(MaxNesting-1, 1), "declare"); err != nil {
+		t.Fatalf("depth %d: %v", MaxNesting, err)
+	}
+	if err := uniqueKeys(json.RawMessage(`[`+string(nested(MaxNesting-2, 1))+`]`), "declare"); err != nil {
+		t.Fatalf("depth %d through an array: %v", MaxNesting, err)
+	}
+	for _, raw := range []json.RawMessage{nested(MaxNesting, 1), json.RawMessage(strings.Repeat("[", MaxNesting+1) + strings.Repeat("]", MaxNesting+1))} {
+		if err := uniqueKeys(raw, "declare"); err == nil || !strings.Contains(err.Error(), "nested deeper than 32 levels") {
+			t.Errorf("depth %d: %v", MaxNesting+1, err)
+		}
+	}
+	frame := []byte(`{"message_id":"1","command":"declare","args":{"devices":[],"x":` + string(nested(9990, 64)) + `}}`)
+	req, perr := protocol.DecodeRequest(frame)
+	if perr != nil {
+		t.Fatalf("DecodeRequest: %v", perr)
+	}
+	var err error
+	alloc := allocated(func() { _, err = New(Options{}).decodeDeclaration(context.Background(), req.Args) })
+	if err == nil || !strings.Contains(err.Error(), "nested deeper") {
+		t.Fatalf("a declaration of depth 9 991: %v", err)
+	}
+	if alloc > uint64(len(frame)) {
+		t.Fatalf("refusing a frame of %d bytes allocated %d bytes", len(frame), alloc)
+	}
+	k, kerr := kitByName("OnOff")
+	if kerr != nil {
+		t.Fatal(kerr)
+	}
+	if _, err := k.decodePatch(nested(MaxNesting, 1), "patch"); err == nil || !strings.Contains(err.Error(), "nested deeper") {
+		t.Errorf("a patch of depth %d: %v", MaxNesting+1, err)
 	}
 }
