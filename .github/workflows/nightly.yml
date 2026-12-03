@@ -44,8 +44,8 @@ jobs:
   # reading branch protection needs a token with "Administration: read",
   # which the workflow token cannot have. The owner provides it as the
   # secret PROTECTION_READ_TOKEN (a fine-grained token on this repository,
-  # read only); without it the job fails and says so. A red night is read
-  # by hand, as the macOS leg.
+  # read only); without it the job skips with a warning (decision 45). A red
+  # night is read by hand, as the macOS leg.
   protection:
     name: required checks cover ci.yml
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
           GH_TOKEN: ${{ secrets.PROTECTION_READ_TOKEN }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "the secret PROTECTION_READ_TOKEN is not set (a fine-grained token with Administration: read on this repository)"
-            exit 1
+            echo "::warning::protection-check skipped: the secret PROTECTION_READ_TOKEN is not set (a fine-grained token with Administration: read on this repository)"
+            exit 0
           fi
           make protection-check
