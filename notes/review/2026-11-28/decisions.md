@@ -56,3 +56,17 @@ owner took every recommendation.
 | 22 | Where an add-on user reads the token (decision 16) | **A go-fabric-ui issue** for admin-only host secrets on the pages; meanwhile the add-on also writes the token into its `addon_config` folder (`/config/api_token`, seen as `addon_configs/<slug>/api_token` in File editor or Samba), and `DOCS.md` says where. Not in the log |
 | 23 | Stand-alone breaks of the wave | **Kept**: `--bridge` on a tokenless TCP listener is refused (the image's `FABRIC_SERVER_BRIDGE=true` on `127.0.0.1:5580` included), and a start without `--listen` and without `$XDG_RUNTIME_DIR` is refused; both with upgrade notes in the unreleased `0.11.0` |
 | 24 | armv7 (SR-P0-sup-02: no Home Assistant armv7 base after 2025.11.1) | **The add-on drops armv7** (manifest arch list and the add-on image matrix); the `linux/arm/v7` release archives and the container image stay, guarded by the 32-bit job (decision 21) |
+
+## 2026-12-03, the phase-1 wizards
+
+Put after the phase-1 verifier and the lift, the recommendation first; the
+owner took every recommendation.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 25 | go-fabric `v0.32.0` and go-fabric-ui `v0.17.0`, released 2026-12-03 | **Lifted now, in their own pull request** (#91) before the phase-1 fix wave, nested modules `v0.30.0`; it adopts `Options.HostSecrets` (go-fabric-ui #100, ending decision 22's interim; the `api_token` copy stays) and `Options.ReplaceOwnWindow` (#99). Decision 7's lift in phase 4 stays for whatever is newer then |
+| 26 | `--web-admin` on a loopback `--web` (SR-P1-auth-11) | **Refused at start** without `--web-admin-source` or an explicit override flag, as decision 18 beyond loopback; a go-fabric-ui issue for an admin credential of the pages. One secret, one rule on every surface (decisions 8, 16) |
+| 27 | `spec.Nullable` without a JSON form (SR-P1-brdg-81, medium) | **Fixed in go-fabric**: an issue for a JSON codec of generated values driven by the snapshot's nullable and optional flags (absent ≠ null); here a `docs/protocol.md` line meanwhile; the row stays upstream until the lift that carries it. No reflection workaround here (boundary rule) |
+| 28 | OTA (SR-P1-adpt-110) | **Its own bundle after the review** (consent and image storage design; go-fabric's facade is complete); the fix wave corrects only the stale refusal text and `docs/protocol.md:17-20` |
+| 29 | Scope of the phase-1 fix wave | **Every confirmed row with a fix**, lows and notes included (as decision 20); facade gaps (SR-P1-wire-01 search-only limit, SR-P1-adpt-115 development trust store) become go-fabric issues |
+| 30 | `/bridge` `pairing_codes` while a window the pages opened runs (lift question, #91) | **The open window's codes**: `pairing_codes` and the `commissioning_window` event report the codes of the window that is open (with its generation), the configured ones when none is; one truth on every surface |
