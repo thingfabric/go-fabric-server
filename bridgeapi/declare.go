@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -24,8 +25,8 @@ type bridged struct {
 	key      string
 	typeName string
 	dev      *device.Device
-	// canon is the device's declaration in canonical JSON: a declare
-	// that states the same leaves the device as it is.
+	// canon is the device's declaration in canonical JSON (canonDevice):
+	// a declare that states the same leaves the device as it is.
 	canon string
 	// declared are the clusters the declaration names, by id.
 	declared map[uint32]bool
@@ -53,6 +54,30 @@ type declDevice struct {
 	ChannelAddress string                     `json:"channel_address"`
 	Reachable      *bool                      `json:"reachable"`
 	Clusters       map[string]json.RawMessage `json:"clusters"`
+}
+
+// canonDevice is what a declaration declares, in one form: names
+// resolved to the snapshot's, clusters by id, each initial patch as its
+// decoded Patch, features as their bits, handled commands by id. The
+// order of the document's members and the case of its names do not
+// change it.
+type canonDevice struct {
+	Key            string         `json:"key"`
+	Type           string         `json:"type"`
+	Name           string         `json:"name"`
+	Vendor         string         `json:"vendor"`
+	DeviceAddress  string         `json:"device_address"`
+	ChannelAddress string         `json:"channel_address"`
+	Reachable      *bool          `json:"reachable"`
+	Clusters       []canonCluster `json:"clusters"`
+}
+
+type canonCluster struct {
+	ID             uint32   `json:"id"`
+	Initial        any      `json:"initial"`
+	Features       uint32   `json:"features"`
+	HandleWrites   bool     `json:"handle_writes"`
+	HandleCommands []uint32 `json:"handle_commands"`
 }
 
 type declCluster struct {
@@ -156,6 +181,10 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	}
 	sort.Strings(names)
 	b := &bridged{key: d.Key, typeName: dt.Name, declared: map[uint32]bool{}}
+	canon := canonDevice{
+		Key: d.Key, Type: dt.Name, Name: d.Name, Vendor: d.Vendor,
+		DeviceAddress: d.DeviceAddress, ChannelAddress: d.ChannelAddress, Reachable: d.Reachable,
+	}
 	var decls []device.Declaration
 	for _, name := range names {
 		at := path + ".clusters." + name
@@ -168,12 +197,14 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 			return nil, fmt.Errorf("%s: the %s cluster is declared twice", at, cl.Name)
 		}
 		b.declared[cl.ID] = true
-		decl, err := s.clusterDeclaration(k, d.Clusters[name], at, d.Key)
+		decl, cc, err := s.clusterDeclaration(k, d.Clusters[name], at, d.Key)
 		if err != nil {
 			return nil, err
 		}
 		decls = append(decls, decl)
+		canon.Clusters = append(canon.Clusters, cc)
 	}
+	sort.Slice(canon.Clusters, func(i, j int) bool { return canon.Clusters[i].ID < canon.Clusters[j].ID })
 	opts := device.Options{
 		StableKey: device.StringKey(d.Key), Name: d.Name, Vendor: d.Vendor,
 		DeviceAddress: d.DeviceAddress, ChannelAddress: d.ChannelAddress,
@@ -199,37 +230,38 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 		}
 	}
 	b.dev = dev
-	canon, err := json.Marshal(d)
+	text, err := json.Marshal(canon)
 	if err != nil {
 		return nil, err
 	}
-	b.canon = string(canon)
+	b.canon = string(text)
 	s.follow(b)
 	return b, nil
 }
 
 // clusterDeclaration is one cluster's Declare: its initial patch through
-// the package's typed Patch, the features by name, the host's hooks.
-func (s *Server) clusterDeclaration(k clusterKit, raw json.RawMessage, path, key string) (device.Declaration, error) {
+// the package's typed Patch, the features by name, the host's hooks; and
+// the cluster's canonical form.
+func (s *Server) clusterDeclaration(k clusterKit, raw json.RawMessage, path, key string) (device.Declaration, canonCluster, error) {
 	cl := k.cluster()
 	var c declCluster
 	if err := strict(raw, path, &c); err != nil {
-		return nil, err
+		return nil, canonCluster{}, err
 	}
 	patch, err := k.decodePatch(c.Initial, path+".initial")
 	if err != nil {
-		return nil, err
+		return nil, canonCluster{}, err
 	}
 	var features uint32
 	for i, name := range c.Features {
 		bit, ok := featureBit(cl, name)
 		if !ok {
-			return nil, fmt.Errorf("%s.features[%d]: the %s cluster has no feature %q", path, i, cl.Name, name)
+			return nil, canonCluster{}, fmt.Errorf("%s.features[%d]: the %s cluster has no feature %q", path, i, cl.Name, name)
 		}
 		features |= 1 << bit
 	}
 	if features != 0 && !k.hasFeatures() {
-		return nil, fmt.Errorf("%s.features: the %s cluster takes no feature selection", path, cl.Name)
+		return nil, canonCluster{}, fmt.Errorf("%s.features: the %s cluster takes no feature selection", path, cl.Name)
 	}
 	var h *hooks
 	if c.HandleWrites || len(c.HandleCommands) > 0 {
@@ -237,19 +269,23 @@ func (s *Server) clusterDeclaration(k clusterKit, raw json.RawMessage, path, key
 		for i, name := range c.HandleCommands {
 			cmd := cl.CommandByName(name)
 			if cmd == nil {
-				return nil, fmt.Errorf("%s.handle_commands[%d]: the %s cluster has no command %q", path, i, cl.Name, name)
+				return nil, canonCluster{}, fmt.Errorf("%s.handle_commands[%d]: the %s cluster has no command %q", path, i, cl.Name, name)
 			}
 			if !k.handles(cmd.ID) {
-				return nil, fmt.Errorf("%s.handle_commands[%d]: go-fabric's %s server takes no host handler for %s", path, i, cl.Name, cmd.Name)
+				return nil, canonCluster{}, fmt.Errorf("%s.handle_commands[%d]: go-fabric's %s server takes no host handler for %s", path, i, cl.Name, cmd.Name)
 			}
 			h.commands = append(h.commands, cmd.ID)
 		}
 	}
 	decl, err := k.declare(patch, features, h)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, canonCluster{}, fmt.Errorf("%s: %w", path, err)
 	}
-	return decl, nil
+	cc := canonCluster{ID: cl.ID, Initial: patch, Features: features, HandleWrites: c.HandleWrites}
+	if h != nil {
+		cc.HandleCommands = slices.Sorted(slices.Values(h.commands))
+	}
+	return decl, cc, nil
 }
 
 // featureBit resolves a feature by its title (Lighting) or its code (LT),
