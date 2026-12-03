@@ -4,6 +4,7 @@
 package controllerapi
 
 import (
+	"errors"
 	"log/slog"
 	"reflect"
 	"testing"
@@ -35,5 +36,30 @@ func TestUpdateCarriesEveryField(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, st.data) {
 		t.Fatalf("after an empty change: %+v, before %+v", st.data, before)
+	}
+}
+
+// TestUpdateAfterAFailedDirectorySync: when the rename put the new
+// server.json in place and only the directory's sync failed, the file
+// holds the new value, so memory follows it and the change is answered
+// as stored; the failed sync is logged (SR-P1-data-193).
+func TestUpdateAfterAFailedDirectorySync(t *testing.T) {
+	dir := t.TempDir()
+	st, err := openSettings(dir, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := syncSettingsDir
+	syncSettingsDir = func(string) error { return errors.New("sync failed") }
+	t.Cleanup(func() { syncSettingsDir = prev })
+	if err := st.setLabel("new label"); err != nil {
+		t.Fatalf("a failed directory sync after the rename: %v", err)
+	}
+	if got := st.label(); got != "new label" {
+		t.Fatalf("memory %q", got)
+	}
+	again, err := openSettings(dir, slog.New(slog.DiscardHandler))
+	if err != nil || again.label() != "new label" {
+		t.Fatalf("the file: %q %v", again.label(), err)
 	}
 }

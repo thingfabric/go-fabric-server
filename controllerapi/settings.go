@@ -74,6 +74,7 @@ func isInvalidSetting(err error) bool {
 }
 
 type settingsStore struct {
+	log  *slog.Logger
 	path string
 	mu   sync.Mutex
 	data settingsData
@@ -86,7 +87,7 @@ type settingsStore struct {
 // RestoreNodeLabel) and, since v0.26.0, a stored fabric label
 // (CHANGELOG.md:149 at v0.26.0, #587).
 func openSettings(dir string, log *slog.Logger) (*settingsStore, error) {
-	s := &settingsStore{data: settingsData{FabricLabel: defaultFabricLabel}}
+	s := &settingsStore{log: log, data: settingsData{FabricLabel: defaultFabricLabel}}
 	if dir == "" {
 		return s, nil
 	}
@@ -174,8 +175,22 @@ func writeFileAtomic(dir, name string, b []byte) error {
 		_ = os.Remove(tmp) //nolint:gosec // G703: a temporary file of the operator's --storage-path
 		return err
 	}
-	return syncDir(dir)
+	if err := syncSettingsDir(dir); err != nil {
+		return notDurable{err}
+	}
+	return nil
 }
+
+// notDurable is writeFileAtomic's failure after the rename: the file holds
+// the new content, only the directory's sync failed, so a power loss may
+// still bring the old one back.
+type notDurable struct{ err error }
+
+func (e notDurable) Error() string { return "the directory's sync failed: " + e.err.Error() }
+func (e notDurable) Unwrap() error { return e.err }
+
+// syncSettingsDir is syncDir; a variable so a test can fail it.
+var syncSettingsDir = syncDir
 
 // syncDir makes a rename in dir durable; Windows cannot open a directory
 // for it.
@@ -239,7 +254,11 @@ func (s *settingsStore) setLabel(label string) error {
 
 // update applies change to a copy of the settings, saves the copy and only
 // then makes it the store's: a refused value or a failed save leaves the
-// memory as server.json holds it (SR-P1-err-06).
+// memory as server.json holds it (SR-P1-err-06). A save whose rename
+// succeeded and only the directory's sync failed has put the new file in
+// place: memory follows the file, the change counts as stored, and the
+// failed sync is logged (a power loss before the next sync may bring the
+// old file back).
 func (s *settingsStore) update(change func(d *settingsData) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -251,7 +270,11 @@ func (s *settingsStore) update(change func(d *settingsData) error) error {
 		return err
 	}
 	if err := s.save(&d); err != nil {
-		return err
+		var nd notDurable
+		if !errors.As(err, &nd) {
+			return err
+		}
+		s.log.Warn("fabricserver.settings.sync", slog.String("path", s.path), slog.Any("err", nd.err))
 	}
 	s.data = d
 	return nil
