@@ -1,6 +1,6 @@
 name: "Release: Create from Tag"
-# A tag vX.Y.Z builds the release matrix (linux/amd64, linux/arm64,
-# linux/arm/v7) with `make release` — the single source of truth, the
+# A tag vX.Y.Z builds the release matrix (linux/amd64, linux/arm64) with
+# `make release` — the single source of truth, the
 # same command as a local dry run — attaches the archives and SHA256SUMS
 # to a GitHub release whose notes are the changelog.md section, and pushes
 # the multi-arch image to ghcr.io. The template is the sibling
@@ -91,7 +91,7 @@ jobs:
         with:
           context: .
           file: deploy/Dockerfile
-          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
             VERSION=${{ env.VERSION }}

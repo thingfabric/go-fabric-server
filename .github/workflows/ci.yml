@@ -107,8 +107,8 @@ jobs:
 
   test-386:
     name: test (386)
-    # 32 bit, native on the amd64 runner: the release archives and the
-    # container image ship linux/arm/v7, and an untyped constant that
+    # 32 bit, native on the amd64 runner: no 32-bit build ships any more,
+    # but the code stays 32-bit clean, and an untyped constant that
     # overflows int only shows on a 32-bit GOARCH. No race detector
     # (it needs a 64-bit target); the timeouts as in the test job.
     runs-on: ubuntu-latest

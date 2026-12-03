@@ -473,7 +473,7 @@ listener needs a token, as in the example above:
 `-e FABRIC_SERVER_TOKEN_FILE=/data/api_token` (created on the first start;
 the health check reads it too). Without a
 token every process on the host's network reaches the controller. Architectures: linux/amd64,
-linux/arm64, linux/arm/v7.
+linux/arm64.
 
 ### Stopping
 
