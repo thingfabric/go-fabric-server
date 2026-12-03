@@ -214,11 +214,6 @@ type VendorSource func(ctx context.Context) (map[uint16]string, error)
 // fetched once and kept for a day. Without the ledger the snapshot
 // answers alone.
 func dclVendors() VendorSource {
-	var (
-		mu      sync.Mutex
-		cache   map[uint16]string
-		fetched time.Time
-	)
 	ledger := dcl.NewClient("")
 	base := map[uint16]string{}
 	if snap, err := snapshot.Embedded(); err == nil && snap != nil {
@@ -226,31 +221,68 @@ func dclVendors() VendorSource {
 			base[v.ID] = v.Name
 		}
 	}
+	return cachedVendors(base, func(ctx context.Context) (map[uint16]string, error) {
+		vendors, err := ledger.Vendors(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[uint16]string, len(vendors))
+		for _, v := range vendors {
+			out[v.VendorID] = v.VendorName
+		}
+		return out, nil
+	}, time.Now)
+}
+
+// vendorsTTL is how long the ledger's vendors are kept; vendorsRetry how
+// long a failed fetch is remembered before the next one, so an offline
+// server does not fetch again on every get_vendor_names, each under the
+// lock and up to the DCL client's timeout (SR-P1-bound-12).
+const (
+	vendorsTTL   = 24 * time.Hour
+	vendorsRetry = time.Hour
+)
+
+// cachedVendors is base with fetch's vendors over it, fetched at most once
+// per vendorsTTL and, after a failure, not again for vendorsRetry; in the
+// meantime the last answer (or base) answers.
+func cachedVendors(base map[uint16]string, fetch func(context.Context) (map[uint16]string, error), now func() time.Time) VendorSource {
+	var (
+		mu      sync.Mutex
+		cache   map[uint16]string
+		fetched time.Time
+		failed  time.Time
+		lastErr error
+	)
 	return func(ctx context.Context) (map[uint16]string, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if cache != nil && time.Since(fetched) < 24*time.Hour {
-			return cache, nil
-		}
-		vendors, err := ledger.Vendors(ctx)
-		if err != nil {
-			if cache != nil {
+		t := now()
+		fresh := cache != nil && t.Sub(fetched) < vendorsTTL
+		backoff := !failed.IsZero() && t.Sub(failed) < vendorsRetry
+		if !fresh && !backoff {
+			vendors, err := fetch(ctx)
+			if err == nil {
+				cache = make(map[uint16]string, len(base)+len(vendors))
+				for id, name := range base {
+					cache[id] = name
+				}
+				for id, name := range vendors {
+					cache[id] = name
+				}
+				fetched, failed, lastErr = t, time.Time{}, nil
 				return cache, nil
 			}
-			if len(base) > 0 {
-				return base, nil
-			}
-			return nil, err
+			failed, lastErr = t, err
 		}
-		cache = make(map[uint16]string, len(base)+len(vendors))
-		for id, name := range base {
-			cache[id] = name
+		switch {
+		case cache != nil:
+			return cache, nil
+		case len(base) > 0:
+			return base, nil
+		default:
+			return nil, lastErr
 		}
-		for _, v := range vendors {
-			cache[v.VendorID] = v.VendorName
-		}
-		fetched = time.Now()
-		return cache, nil
 	}
 }
 
