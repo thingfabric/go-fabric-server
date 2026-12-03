@@ -590,6 +590,13 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if a.Correlation == nil {
 		return nil, invalidArgs(c.req.Command, "correlation is required")
 	}
+	if a.Error != nil {
+		for name, v := range map[string]*int{"status": a.Error.Status, "cluster_status": a.Error.ClusterStatus} {
+			if v != nil && (*v < 0 || *v > 0xFF) {
+				return nil, invalidArgs(c.req.Command, "error.%s %d is not a status (0-255)", name, *v)
+			}
+		}
+	}
 	id := uint64(*a.Correlation)
 	s.mu.Lock()
 	p, ok := s.pending[id]
