@@ -191,7 +191,10 @@ type PairingWindow struct {
 	Manual *string `json:"manual_code"`
 	// Window is the open window's kind (go-fabric node.WindowKind: none,
 	// own, basic, enhanced, administrator-basic), Generation its
-	// generation (the last window's while none is open).
+	// generation (the last window's while none is open). The generation
+	// counts within one run of the node and starts again after a daemon
+	// restart: compare it only within one run, never across a new
+	// server_info of a restarted daemon.
 	Window     string `json:"window"`
 	Generation uint64 `json:"generation"`
 }
