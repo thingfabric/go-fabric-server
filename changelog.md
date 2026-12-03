@@ -265,9 +265,10 @@ All notable changes to this project are documented here. The format follows
   host has that address; `addon/Dockerfile`'s `BUILD_FROM` defaults to a
   base pinned by digest.
 - A tokenless TCP listener's `Host` check takes brackets only around an
-  IPv6 literal: an unbalanced or bracketed name (`[::1`, `[localhost]`) is
-  refused instead of trimmed into a loopback one (`FuzzAllowHosts`, now in
-  `make fuzz-smoke`).
+  IPv6 literal, as written: an unbalanced bracket, a bracketed name or
+  IPv4 address, or a trailing dot inside the brackets (`[::1`,
+  `[localhost]`, `[127.0.0.1]`, `[::1.]`) is refused instead of trimmed
+  into a loopback one (`FuzzAllowHosts`, now in `make fuzz-smoke`).
 
 ## [0.10.0] - 2026-11-25
 

@@ -127,6 +127,7 @@ func TestAllowHosts(t *testing.T) {
 		"evil.example:5580": 403, "192.168.1.10:5580": 403, "": 403, "localhost.evil.example": 403,
 		"[::ffff:127.0.0.1]:1": 204, "127.0.0.1.nip.io": 403, "[::1]": 204,
 		"[::1": 403, "::1]": 403, "[[::1]]:1": 403, "[localhost]:80": 403, "[fabric.lan]": 403,
+		"[127.0.0.1]:5580": 403, "[::1%25lo]:5580": 204, "[::1.]": 403,
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/health", http.NoBody)
 		r.Host = host
@@ -156,6 +157,12 @@ func FuzzAllowHosts(f *testing.F) {
 		"", ":", "[]", "[localhost]", "localhost:", "fabric.lan:abc", "%31%32%37.0.0.1", "0x7f.0.0.1", "127.1",
 		// The first hit: an unbalanced bracket was trimmed into ::1.
 		"[::1", "::1]", "[[::1]]", "[localhost]:80",
+		// The second: a zoned loopback literal is loopback.
+		"[::1%00000]", "[fe80::1%eth0]:80",
+		// The third: brackets around an IPv4 literal.
+		"[127.0.0.0]:", "[127.0.0.1]",
+		// The fourth: a trailing dot inside the brackets.
+		"[::1.]", "[::1.]:5580",
 	} {
 		f.Add(s)
 	}
@@ -172,14 +179,28 @@ func FuzzAllowHosts(f *testing.F) {
 			return
 		}
 		name := host
-		if i := strings.LastIndexByte(name, ':'); i >= 0 && !strings.HasSuffix(name, "]") && strings.Count(name, ":") == 1 {
-			name = name[:i]
-		} else if strings.HasPrefix(name, "[") {
-			if j := strings.LastIndex(name, "]"); j > 0 {
-				name = name[1:j]
+		if strings.HasPrefix(name, "[") {
+			j := strings.LastIndex(name, "]")
+			if j < 0 {
+				t.Fatalf("Host %q served: an unbalanced bracket", host)
 			}
+			// The port is not judged (net.SplitHostPort takes any text):
+			// only what names the host is.
+			if port := name[j+1:]; port != "" && port[0] != ':' {
+				t.Fatalf("Host %q served: %q after the bracket", host, port)
+			}
+			name = name[1:j]
+			if ip := net.ParseIP(strings.SplitN(name, "%", 2)[0]); ip == nil || ip.To4() != nil && !strings.Contains(name, ":") {
+				t.Fatalf("Host %q served: brackets around %q, no IPv6 literal", host, name)
+			}
+		} else if i := strings.LastIndexByte(name, ':'); i >= 0 && strings.Count(name, ":") == 1 {
+			name = name[:i]
 		}
 		name = strings.TrimSuffix(strings.ToLower(name), ".")
+		// An IPv6 zone ("::1%eth0", RFC 6874's form) names the same address.
+		if i := strings.IndexByte(name, '%'); i >= 0 && strings.Contains(name[:i], ":") {
+			name = name[:i]
+		}
 		if ip := net.ParseIP(name); ip != nil {
 			if !ip.IsLoopback() {
 				t.Fatalf("Host %q served: %s is no loopback address", host, ip)
