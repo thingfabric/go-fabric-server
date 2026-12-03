@@ -21,18 +21,31 @@ import (
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
 
+// goroutineCount is the process's goroutines without the tests parked
+// in t.Parallel, whose number changes with the package's other tests
+// (on GOARCH=386 they start while this one runs).
+func goroutineCount() int {
+	n := 0
+	for _, g := range strings.Split(goroutineDump(), "\n\n") {
+		if !strings.Contains(g, "testing.(*T).Parallel(") {
+			n++
+		}
+	}
+	return n
+}
+
 func goroutinesSettled(base, slack int, wait time.Duration) int {
 	deadline := time.Now().Add(wait)
-	n := runtime.NumGoroutine()
+	n := goroutineCount()
 	for n > base+slack && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
-		n = runtime.NumGoroutine()
+		n = goroutineCount()
 	}
 	return n
 }
 
 func goroutineDump() string {
-	buf := make([]byte, 1<<20)
+	buf := make([]byte, 4<<20)
 	return string(buf[:runtime.Stack(buf, true)])
 }
 
@@ -43,7 +56,7 @@ func TestNoGoroutineLeakPerClient(t *testing.T) {
 	e := newEnv(t, envOptions{server: controllerapi.Options{DisableAutoSubscription: true}})
 	n := e.commission()
 	time.Sleep(200 * time.Millisecond)
-	base := goroutinesSettled(runtime.NumGoroutine(), 0, 0)
+	base := goroutineCount()
 	for range 50 {
 		ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 		c, err := fsclient.Dial(ctx, e.url, fsclient.Options{})
