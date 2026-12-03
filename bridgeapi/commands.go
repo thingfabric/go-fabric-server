@@ -221,12 +221,15 @@ func commitErrors(err error) (withheld map[string]*surface.WithheldError, refusa
 // the answer's shape stays as it was.
 func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	n := s.node.Load()
+	// Decoded and built under the lock: the reader runs up to MaxInFlight
+	// requests at once, and declarations are applied one after the other
+	// anyway, so only one document of up to 16 MiB is built at a time.
+	s.declMu.Lock()
+	defer s.declMu.Unlock()
 	devs, err := s.decodeDeclaration(ctx, c.req.Args)
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
-	s.declMu.Lock()
-	defer s.declMu.Unlock()
 	s.mu.Lock()
 	old := maps.Clone(s.devices)
 	s.mu.Unlock()
@@ -409,6 +412,8 @@ func cmdSet(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if err := c.args(&a); err != nil {
 		return nil, err
 	}
+	s.declMu.RLock()
+	defer s.declMu.RUnlock()
 	b, perr := s.device(c.req.Command, a.Device)
 	if perr != nil {
 		return nil, perr
@@ -455,6 +460,8 @@ func cmdHost(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if err := c.args(&a); err != nil {
 		return nil, err
 	}
+	s.declMu.RLock()
+	defer s.declMu.RUnlock()
 	b, perr := s.device(c.req.Command, a.Device)
 	if perr != nil {
 		return nil, perr

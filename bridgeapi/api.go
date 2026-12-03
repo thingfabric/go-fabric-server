@@ -68,9 +68,12 @@ type Server struct {
 	meter *protocol.Meter
 	node  atomic.Pointer[node.Node]
 
-	// declMu serialises declare, remove and forget: the topology has one
-	// author, and a batch reassembles while it holds the lock.
-	declMu sync.Mutex
+	// declMu serialises declare, remove and forget (write-locked): the
+	// topology has one author, and a batch reassembles while it holds the
+	// lock. set and host read-lock it, so they act on the device a
+	// replacing declare leaves served, never on the outgoing one, and run
+	// beside each other.
+	declMu sync.RWMutex
 
 	// mu guards the devices, the connection and its listening flag and
 	// the pending results; every event is emitted under it.
