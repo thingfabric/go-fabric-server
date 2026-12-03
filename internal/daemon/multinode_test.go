@@ -194,6 +194,25 @@ func TestTwoNodes(t *testing.T) {
 		if _, err := b.Declare(ctx, map[string]any{"devices": []any{map[string]any{"key": "light-" + key, "type": "OnOffLight"}}}); err != nil {
 			t.Fatalf("declare on %s: %v", key, err)
 		}
+		// The node's own window, open since its start, is replaced by
+		// the page's fresh one (Options.ReplaceOwnWindow, go-fabric-ui
+		// 0.17.0; 409 before); the page's window, still running, is not.
+		window := pages.URL + fabricui.DefaultPrefix + map[string]string{"default": "/node", "second": "/nodes/second"}[key] + "/pairing/window"
+		var fresh struct {
+			QRCode string `json:"qr_code"`
+		}
+		if code := pageWrite(t, http.MethodPost, window, token, `{"duration_seconds":300}`, &fresh); code != http.StatusOK || !strings.HasPrefix(fresh.QRCode, "MT:") {
+			t.Fatalf("%s: a window over the node's own: %d %+v", key, code, fresh)
+		}
+		if code := pageWrite(t, http.MethodPost, window, token, `{"duration_seconds":300}`, nil); code != http.StatusConflict {
+			t.Fatalf("%s: a window over the page's own: %d, want 409", key, code)
+		}
+		// Closing the page's window brings the node's own back on the
+		// configured codes (go-fabric reopens it), which /bridge's
+		// pairing_codes names; the controller pairs with those.
+		if code := pageWrite(t, http.MethodPost, window+"/close", token, "", nil); code != http.StatusNoContent {
+			t.Fatalf("%s: closing the page's window: %d, want 204", key, code)
+		}
 		qr, _, err := b.PairingCodes(ctx)
 		if err != nil {
 			t.Fatal(err)

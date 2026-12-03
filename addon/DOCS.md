@@ -9,11 +9,14 @@ of this add-on and the official Matter Server add-on can run: both use port
 Home Assistant does not select this add-on on its own — its Matter setup
 acts on the official add-on only — so this add-on sends no discovery:
 
-1. Read the add-on's API token in `app_configs/<slug>/api_token` (`addon_configs/<slug>/api_token` before Supervisor 2026.07) (below).
+1. Open the add-on's web UI (**Open Web UI**, or the sidebar entry): the
+   status page shows the **API URL** with the token and the **API token**,
+   each behind a reveal toggle with a copy button (below).
 2. **Settings → Devices & services → Add integration → Matter**.
 3. When asked whether to use the official Matter Server add-on, answer
    **No**.
-4. Enter `ws://localhost:5580/ws?token=<token>` (or the port you set).
+4. Enter the API URL, `ws://localhost:5580/ws?token=<token>` (or the port
+   you set).
 
 ### The API token
 
@@ -24,14 +27,16 @@ add-on creates it on its first start and keeps it; the log never shows
 the value, as add-on logs end up in the host journal, downloaded logs and
 issue reports.
 
-Read it in the add-on's config folder: `app_configs/<slug>/api_token`
+Read it first on the add-on's web UI: its status page shows the API URL
+with the token and the token itself to the Home Assistant user who opens
+it, each hidden until revealed, with a copy button. The same token is in
+the add-on's config folder: `app_configs/<slug>/api_token`
 (the slug ends in `_go_fabric_server`), with the **File editor** or
 **Studio Code Server** add-on, or the `app_configs` share of the **Samba
 share** add-on. Before Supervisor 2026.07 the folder is named
 `addon_configs`; the Supervisor moves it on its update, and older File
 editor or Samba versions may still show the old name. The add-on writes that copy at every start when it
-is missing or differs. The web UI will show the token once go-fabric-ui
-can show a host's value to an admin (thingfabric/go-fabric-ui#100).
+is missing or differs.
 Fallback without those add-ons, from the host's root shell:
 `docker exec $(docker ps -qf name=go_fabric_server) cat /data/api_token`.
 

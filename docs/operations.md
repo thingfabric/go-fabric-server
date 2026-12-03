@@ -429,6 +429,14 @@ never sealed (`store/seal.go:122-126`, `:137-138`).
   its own admin modes ([The pages](#the-pages)).
 - Home Assistant's Matter integration takes the token in the URL:
   `ws://localhost:5580/ws?token=<token>` (the add-on's form, [addon.md](addon.md)).
+- The pages' admin in `--web-admin-source` mode reads the API URL with
+  the token and the token itself on the status page (go-fabric-ui
+  `Options.HostSecrets`, 0.17.0): the URL's host is `localhost` for a
+  loopback or unspecified listener address, else that address, and its
+  port the bound one; on a Unix socket the socket's path replaces the
+  URL. Without a token there is nothing to show; in `--web-admin` (token
+  mode) go-fabric-ui never shows them, as that mode's token is in an open
+  answer ([The pages](#the-pages)). The token is in no log line.
 
 ## HTTP routes
 
@@ -593,7 +601,13 @@ the configured passcode, after a window the page opened on fresh
 credentials closes or expires (go-fabric-ui `changelog.md` 0.13.0:
 go-fabric's design). The server keeps that: it sets no
 `node.Commissioning.WindowOnDemand`, whose zero value opens the window as
-before.
+before. The page's "open window" replaces that own window in place
+(go-fabric-ui `Options.ReplaceOwnWindow`, 0.17.0; it answered 409 before
+for as long as the node had no fabric); a window the page opened that
+still runs, and another administrator's window, are still 409. While the
+page's window runs, `/bridge`'s `pairing_codes` still names the
+configured codes, which pair again once that window closed and the own
+window is back.
 The device nodes state the Aggregator as their device type
 (`ProductDescription.DeviceType`), so the commissionable record names it
 before a device is declared, and keep go-fabric's `LocationCapability`
