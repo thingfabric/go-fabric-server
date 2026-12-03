@@ -274,12 +274,59 @@ func TestEraseRestartFailed(t *testing.T) {
 		t.Fatalf("an erase that succeeds clears the warning: %v", err)
 	}
 
-	life.end(ctx, h, false)
+	_ = life.end(ctx, h, false)
 	if err := life.erase(ctx, h); err == nil || routes.get("second") != nil {
 		t.Fatalf("erase of an ended half: %v", err)
 	}
-	def.stop(ctx)
+	def.stop(ctx, log)
 	if err := life.erase(ctx, def); err == nil {
 		t.Fatal("erase of a stopped half")
+	}
+}
+
+// TestDeleteResetFailed pins a registry Delete whose factory reset fails
+// (SR-P1-err-112): the error reaches the page, the node stays listed
+// (without a source) with its store on disk, and a Delete again runs the
+// reset on the stopped node and then removes it.
+func TestDeleteResetFailed(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	t.Cleanup(cancel)
+	log := slog.New(slog.DiscardHandler)
+	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: log})
+	start := func(_ context.Context, s nodeSpec) (liveNode, error) {
+		return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Logger: log, Node: s.Key})}, nil
+	}
+	life := newNodeLifecycle(ctx, start, newBridgeRoutes(), log)
+	r, err := openRegistry(registryOptions{dir: t.TempDir(), limit: 4, primary: nodeSpec{Listen: "[::1]:0", Discriminator: 3840}, life: life})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := filepath.Join(r.dir, registryStore(e.Key))
+	if err := os.WriteFile(store, []byte("store"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saved := resetNode
+	t.Cleanup(func() { resetNode = saved })
+	resetNode = func(*node.Node, context.Context) error { return errors.New("remove fabric 1: no answer") }
+	if err := r.Delete(ctx, e.Key); err == nil || !strings.Contains(err.Error(), "no answer") {
+		t.Fatalf("Delete with a failing reset: %v", err)
+	}
+	if l := r.List(); len(l) != 1 || l[0].Key != e.Key || l[0].Source != nil {
+		t.Fatalf("after the failed reset: %+v", l)
+	}
+	if _, err := os.Stat(store); err != nil {
+		t.Fatalf("the store went with a failed reset: %v", err)
+	}
+	var again int
+	resetNode = func(n *node.Node, ctx context.Context) error { again++; return saved(n, ctx) }
+	if err := r.Delete(ctx, e.Key); err != nil || again != 1 || len(r.List()) != 0 {
+		t.Fatalf("Delete again: %v, resets %d, %d listed", err, again, len(r.List()))
+	}
+	if _, err := os.Stat(store); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the store after the delete: %v", err)
 	}
 }

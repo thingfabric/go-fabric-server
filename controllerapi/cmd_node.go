@@ -375,13 +375,24 @@ func cmdGetMatterFabrics(ctx context.Context, s *Server, c *call) (any, *protoco
 	if err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
-	out := []map[string]any{}
-	for i := range rep.Attributes {
-		d := &rep.Attributes[i]
+	return fabricList(rep.Attributes)
+}
+
+// fabricList answers the first Fabrics list of the read; a read that
+// brought none is matterjs-server's "No or invalid response received while
+// querying fabrics" (ControllerCommandHandler.ts:2407-2420), not an empty
+// list (SR-P1-wire-46).
+func fabricList(attrs []client.AttributeData) (any, *protocol.Error) {
+	for i := range attrs {
+		d := &attrs[i]
 		if d.Path.Cluster != opCreds.ID || d.Path.Attribute != attrFabrics.ID {
 			continue
 		}
-		list, _ := decodeAny(renderJSON(client.AttributeField(opCreds.ID, attrFabrics.ID), &attrFabrics.Type, d.Value, client.NameBased)).([]any)
+		list, ok := decodeAny(renderJSON(client.AttributeField(opCreds.ID, attrFabrics.ID), &attrFabrics.Type, d.Value, client.NameBased)).([]any)
+		if !ok {
+			continue
+		}
+		out := []map[string]any{}
 		for _, e := range list {
 			m, ok := e.(map[string]any)
 			if !ok {
@@ -394,8 +405,9 @@ func cmdGetMatterFabrics(ctx context.Context, s *Server, c *call) (any, *protoco
 				"fabric_label": m["label"],
 			})
 		}
+		return out, nil
 	}
-	return out, nil
+	return nil, protocol.Errorf(protocol.SDKStackError, "No or invalid response received while querying fabrics")
 }
 
 // cmdRemoveMatterFabric invokes OperationalCredentials RemoveFabric.

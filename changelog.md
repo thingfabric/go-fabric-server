@@ -31,7 +31,7 @@ All notable changes to this project are documented here. The format follows
   (the release ships linux/arm/v7); the controller tests now build on
   32 bit.
 - `--token-file`, `--listen-allowed-hosts` and
-  `--web-admin-beyond-loopback` (see Security).
+  `--web-admin-unauthenticated` (see Security).
 - The pages' status shows the pages' admin in `--web-admin-source` mode
   (the add-on's web UI) the API URL with its token
   (`ws://localhost:5580/ws?token=<token>` for the add-on; the bound
@@ -46,6 +46,9 @@ All notable changes to this project are documented here. The format follows
   (go-fabric-ui `Options.ReplaceOwnWindow`, thingfabric/go-fabric-ui#99);
   a running window the page opened, and another administrator's, stay
   409.
+
+- `GET /schema`: a bitmap's `x-bitmap-widths` gives each member's number
+  of bits beside `x-bitmap-bits`, its first bit.
 
 ### Changed
 
@@ -108,6 +111,55 @@ All notable changes to this project are documented here. The format follows
 - Tools: golangci-lint `v2.14.0` → `v2.15.0`, govulncheck `v1.8.0` →
   `v1.10.0` (Makefile and CI together).
 
+- `/ws` `commission_on_network`: a `filter_type` outside 1 to 4
+  commissions without a filter, as matterjs-server, instead of
+  `InvalidArguments`; a `filter` beyond its field (15, 4095, 65535,
+  4294967295) is refused instead of cut to the field's width.
+- `/ws` `get_matter_fabrics` answers `SDKStackError` when the read brought
+  no Fabrics list, as matterjs-server, instead of `[]`.
+- `/ws` `check_node_update`, `update_node` and `initiate_ota_upload` say
+  that OTA is not implemented in this server yet (go-fabric's controller
+  has the OTA push; wiring it here is a bundle of its own), no longer
+  naming a go-fabric milestone; `docs/protocol.md` says the same.
+- `/ws` `discovery_timeout_s`: the refusal takes matterjs-server's text
+  (`… a number of seconds above 0 and at most 172800, got <value>`).
+- `GET /schema/declaration` states the declaration's caps: `devices`
+  `maxItems` 8192, `key` at most 256 bytes (its description).
+- `protocol/schema` (Go): `JSONSchema`, `DeclarationSchema` and
+  `Clusters` return the caller's own copy; `GlobalAttributeID` compares
+  without regard to case, as the other name lookups.
+- The start checks the device node's configuration (`--node-limit`, the
+  `--bridge-*` values, the surface flags) and `nodes.json` before the API
+  listener, the controller's database or a node's store opens, and
+  `--trust` with `--enable-test-net-dcl` and without `--controller`; the
+  test DCL's warning names the `--trust` it wins over.
+- Shutdown: the camera, the controller and the device nodes stop within
+  one 30-second budget (`fabricserver.teardown.budget_exceeded` when it
+  runs out; a failed stop is logged), and a second SIGINT or SIGTERM ends
+  the process at once.
+- `/ws` and `/bridge`: a numeric `message_id` is answered as the same
+  number (its literal), as matterjs-server echoes the parsed value;
+  before, it came back as a string (`7` → `"7"`). String ids are
+  unchanged.
+- `/bridge` `pairing_codes` answers `{qr_code, manual_code, window,
+  generation}`, and the `commissioning_window` event carries the same four
+  keys beside its others: the codes of the window that is open (its kind
+  and go-fabric generation), the configured ones while none is. While a
+  window opened with other credentials runs, `qr_code` and `manual_code`
+  are `null`: for the pages' fresh window until go-fabric's node gives its
+  codes (thingfabric/go-fabric#665), for an administrator's enhanced
+  window always (the node holds only that administrator's verifier).
+  Before, the configured codes were named, which did not pair then.
+- `docs/protocol.md` states two limits that wait for go-fabric: `/bridge`
+  nullable command fields and struct members are not yet in their
+  documented JSON form (thingfabric/go-fabric#664), and `/ws`
+  `discovery_timeout_s` bounds the whole commissioning, not the search
+  alone (thingfabric/go-fabric#666).
+- Go API: `protocol.ConnOptions.Nodes` is an `*atomic.Int64` the caller
+  keeps, no longer a callback; `protocol.Request`, `Result` and `Error`
+  carry `protocol.MessageID` instead of a string; new
+  `controllerapi.ErrServerClosed` and `client.Bridge.Pairing`.
+
 ### Fixed
 
 - A second `/bridge` client's refusal no longer names the holder's
@@ -122,11 +174,90 @@ All notable changes to this project are documented here. The format follows
   then renamed, and its directory synced; a crash cannot leave a torn
   settings file, and a planted `server.json.tmp` is never followed.
 
+- `/ws` events: a timestamp the device gave as a delta goes out resolved
+  (go-fabric's `ResolvedTimestamp`: type 1 for epoch, 0 for system time),
+  else at its reception time as type 2 — before, the raw delta went out as
+  a POSIX time in 1970, and an event without a timestamp as 0
+  (`docs/protocol.md`, Events).
+- `/ws` `interaction_timeout_ms` beyond what a Go duration holds (about
+  292 years) waits the longest one instead of wrapping to the default wait;
+  `discovery_timeout_s` above about 9.2e9 is refused instead of wrapping
+  past the 48-hour bound.
+- `/ws` `resync_icd` whose switch-off fails (a sleeping node, a client
+  that goes away) restores the server's subscription instead of leaving
+  the node persisted without one.
+- `server.json`: a change whose save fails leaves the credentials and the
+  fabric label in memory as the file holds them, and is answered
+  `UnknownError` on `/ws` (`set_wifi_credentials` answered
+  `InvalidArguments`) and as a server error on the pages, not as an
+  invalid credential.
+- `GET /schema`'s `x-bitmap-bits` gives a member of several bits its first
+  bit (`OperationalStatusBitmap` `Lift` 2, `Tilt` 4), not its field index.
+- The seal key file is synced with its directory when it is created, as
+  the token file; a power loss right after the first start can no longer
+  leave sealed stores without their key.
+- A registry node whose delete cannot remove its fabrics (the factory
+  reset fails) is no longer reported deleted: the page gets the error, the
+  node stays listed with its store, and a delete again finishes it. A
+  create whose rollback cannot stop the node keeps its store and its key
+  (the next node of the label gets another). Either node, still running,
+  is stopped with the daemon.
+- The daemon no longer removes its Unix socket's path after the listener
+  closed (which unlinks its own file): the live socket of an instance that
+  started in between survives.
+- `--trust development` refuses a DCL snapshot that does not load, as
+  `--trust production` does.
+- `get_vendor_names` offline: a failed DCL vendor fetch is retried after
+  an hour, not on every call.
+- `deploy/systemd/fabric-server.service`: the token file example is
+  `/var/lib/fabric-server/api_token` (the state directory), where the
+  hardened unit can create and read it.
+- Both halves deadlocked for good once a client's connection was in
+  backpressure mode (a slow or stalled reader — any `/bridge` client could
+  cause it): the outbox cap read the node count through the server's lock,
+  which the sender held. `/health`, shutdown and every command hung.
+- Shutdown is a barrier in both halves: a connection that arrived while it
+  began is no longer served on the closed half, the calls in flight end
+  before it returns, a subscription a call opened meanwhile is closed, and
+  a fabric label change after it (the pages) is refused instead of
+  panicking on the closing controller.
+  A commissioning in progress is given up when the shutdown begins (go-fabric
+  expires the device's fail-safe, so the device rolls back and can be
+  commissioned again; one past CommissioningComplete finishes), as is
+  `resync_icd`'s restore (the choice stays stored). Every API half shuts
+  down at once within 5 s of its own, so `/bridge` clients still get
+  `server_shutdown` and the teardown starts at most 5 s after the signal.
+- The add-on sets the Supervisor's stop timeout to 60 s (`timeout: 60`; its
+  default 10 s killed the daemon during the teardown), the systemd unit
+  `TimeoutStopSec=60`; a container needs `--stop-timeout 60`
+  (`docs/operations.md`, Stopping).
+- `/ws`: `interview_node` on an imported test node no longer races
+  `get_node`, `get_nodes` and `diagnostics`.
+- `/ws`, `/bridge`: a response that does not encode is answered with an
+  error under the request's `message_id`, so the call resolves.
+- `/ws`, `/bridge`: a frame with a stray `}` or `]` after its object is
+  refused.
+- `/bridge`: re-declaring a device with its members in another order or
+  its names in another case is `unchanged`, no longer a replacement that
+  reset its state.
+- `/bridge`: declarations are decoded and built one at a time; `set` and
+  `host` wait for a `declare`, `remove` or `forget` in progress, so they
+  act on the device that is served.
+- `/bridge`: `result` refuses a status or cluster status outside 0–255
+  (the event stays pending); a member given twice in a declaration or a
+  patch is refused; a value that does not encode (a NaN) is logged; a
+  command right after start answers `NodeNotReady` instead of a runtime
+  error.
+- `client.DialBridge` with `Options.Node` dials the right path for a URL
+  with a query or a trailing slash.
+
 ### Removed
 
 - The add-on no longer builds for armv7 (no Home Assistant armv7 base
   after 2025.11.1); the stand-alone `linux/arm/v7` archives and container
   image stay.
+
+- `protocol/schema` (Go): `Cluster.ResponseByName` (no caller).
 
 ### Security
 
@@ -152,16 +283,21 @@ All notable changes to this project are documented here. The format follows
   route, before the WebSocket upgrade. `docs/operations.md` no longer
   claims the WebSocket origin rule alone keeps web pages out.
 - A tokenless listener whose bound address is not loopback (`localhost`
-  resolved elsewhere) stops the start, and so does `--web-admin` whose
-  pages' listener is bound beyond loopback. The API listener now opens
+  resolved elsewhere) stops the start. The API listener now opens
   first: a second instance on a live socket refuses before it opens the
   controller's database or a node's store.
 - Two starts creating the same missing `--token-file` at once: the second
   reads the first one's token instead of failing.
-- `--web-admin` on a `--web` beyond loopback stops the start unless the
-  new `--web-admin-beyond-loopback` accepts it; `--web-admin` together
-  with `--web-admin-source` stops the start. The docs say the pages are
-  plain HTTP and not behind `--token`.
+- `--web-admin` (the pages' token mode, whose token is in an open answer)
+  stops the start on every `--web`, loopback included, unless the new
+  `--web-admin-unauthenticated` accepts that every client reaching the
+  pages is their admin — on loopback every local process (breaking for a
+  stand-alone `--web 127.0.0.1:… --web-admin`: add
+  `--web-admin-unauthenticated`, or use `--web-admin-source` behind an
+  authenticating proxy; the add-on is not affected). The accepted mode
+  logs `fabricserver.web.admin_unauthenticated` at start. `--web-admin`
+  together with `--web-admin-source` stops the start. The docs say the
+  pages are plain HTTP and not behind `--token`.
 - The bridge node's passcode is no longer the public test passcode by
   default: without `--bridge-passcode` a random one is drawn on the first
   start (go-fabric `node.NewCommissioningCredentials`) and kept in
@@ -193,6 +329,11 @@ All notable changes to this project are documented here. The format follows
 - The add-on's pages bind the hassio gateway `172.30.32.1:8099` when the
   host has that address; `addon/Dockerfile`'s `BUILD_FROM` defaults to a
   base pinned by digest.
+- A tokenless TCP listener's `Host` check takes brackets only around an
+  IPv6 literal, as written: an unbalanced bracket, a bracketed name or
+  IPv4 address, or a trailing dot inside the brackets (`[::1`,
+  `[localhost]`, `[127.0.0.1]`, `[::1.]`) is refused instead of trimmed
+  into a loopback one (`FuzzAllowHosts`, now in `make fuzz-smoke`).
 
 ## [0.10.0] - 2026-11-25
 

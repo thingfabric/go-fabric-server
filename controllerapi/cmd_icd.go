@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
 
@@ -200,11 +201,46 @@ func cmdResyncICD(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 	if !n.AutoSubscribe() {
 		return nil, nil
 	}
-	if err := n.SetAutoSubscribe(ctx, false); err != nil {
-		return nil, nodeError(c.req.Command, err)
-	}
-	if err := n.SetAutoSubscribe(ctx, true); err != nil {
+	if err := resubscribe(ctx, s.life, n); err != nil {
+		var off resubscribeOffError
+		if errors.As(err, &off) {
+			return nil, nodeError(c.req.Command, off.err)
+		}
 		return nil, protocol.Errorf(protocol.NodeNotReady, "%s: %v", c.req.Command, err)
 	}
 	return nil, nil
+}
+
+// autoSubscriber is the part of client.Node resubscribe drives.
+type autoSubscriber interface {
+	SetAutoSubscribe(ctx context.Context, on bool) error
+}
+
+// resubscribeOffError marks a failure of resubscribe's first step.
+type resubscribeOffError struct{ err error }
+
+func (e resubscribeOffError) Error() string { return e.err.Error() }
+func (e resubscribeOffError) Unwrap() error { return e.err }
+
+// restoreBudget bounds resubscribe's restore after a failed switch-off;
+// go-fabric persists the choice before it syncs, so the restore holds even
+// when its sync runs out (SR-P1-err-44).
+const restoreBudget = 30 * time.Second
+
+// resubscribe switches the server's subscription off and on again. go-fabric
+// persists each choice before its sync (client.Node.SetAutoSubscribe), so a
+// failed switch-off — a node whose first read is still due fails it while
+// the peer sleeps, or the client's context ends — would leave the node
+// persisted off, with no way back from the client in the default mode; the
+// choice is restored to on beyond the request's context before the error is
+// answered. The restore also ends when the server's life does (Shutdown):
+// the choice is persisted before its sync, so the node stays on.
+func resubscribe(ctx, life context.Context, n autoSubscriber) error {
+	if err := n.SetAutoSubscribe(ctx, false); err != nil {
+		rctx, cancel := detachedFrom(ctx, life, restoreBudget)
+		defer cancel()
+		_ = n.SetAutoSubscribe(rctx, true) // persisted before its sync; the switch-off's error is the answer
+		return resubscribeOffError{err}
+	}
+	return n.SetAutoSubscribe(ctx, true)
 }

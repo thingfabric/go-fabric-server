@@ -80,8 +80,12 @@ func (s *Server) follow(b *bridged) {
 					names = append(names, at.Property)
 				}
 			}
+			st, err := k.state(srv)
+			if err != nil {
+				s.encodeFailed(b.key, cl.Name, err)
+			}
 			data := map[string]any{
-				"device": b.key, "cluster": cl.Name, "state": k.state(srv),
+				"device": b.key, "cluster": cl.Name, "state": st,
 				"attributes": names, "origin": originName(c.Origin),
 			}
 			if ep, ok := b.dev.EndpointNumber(); ok {
@@ -221,12 +225,15 @@ func commitErrors(err error) (withheld map[string]*surface.WithheldError, refusa
 // the answer's shape stays as it was.
 func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	n := s.node.Load()
+	// Decoded and built under the lock: the reader runs up to MaxInFlight
+	// requests at once, and declarations are applied one after the other
+	// anyway, so only one document of up to 16 MiB is built at a time.
+	s.declMu.Lock()
+	defer s.declMu.Unlock()
 	devs, err := s.decodeDeclaration(ctx, c.req.Args)
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
-	s.declMu.Lock()
-	defer s.declMu.Unlock()
 	s.mu.Lock()
 	old := maps.Clone(s.devices)
 	s.mu.Unlock()
@@ -325,6 +332,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 			old[b.key].release()
 		}
 		s.devices[b.key] = b
+		s.recountLocked()
 		order = append(order, b.key)
 		if ep, ok := b.dev.EndpointNumber(); ok {
 			r.Endpoint = &ep
@@ -343,6 +351,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		prev := old[key]
 		prev.release()
 		delete(s.devices, key)
+		s.recountLocked()
 		gone = append(gone, key)
 	}
 	removed = gone
@@ -407,6 +416,8 @@ func cmdSet(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if err := c.args(&a); err != nil {
 		return nil, err
 	}
+	s.declMu.RLock()
+	defer s.declMu.RUnlock()
 	b, perr := s.device(c.req.Command, a.Device)
 	if perr != nil {
 		return nil, perr
@@ -453,6 +464,8 @@ func cmdHost(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if err := c.args(&a); err != nil {
 		return nil, err
 	}
+	s.declMu.RLock()
+	defer s.declMu.RUnlock()
 	b, perr := s.device(c.req.Command, a.Device)
 	if perr != nil {
 		return nil, perr
@@ -562,6 +575,7 @@ func cmdForget(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 // held.
 func (s *Server) drop(key string) {
 	delete(s.devices, key)
+	s.recountLocked()
 	for i, k := range s.order {
 		if k == key {
 			s.order = append(s.order[:i:i], s.order[i+1:]...)
@@ -586,6 +600,13 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	}
 	if a.Correlation == nil {
 		return nil, invalidArgs(c.req.Command, "correlation is required")
+	}
+	if a.Error != nil {
+		for name, v := range map[string]*int{"status": a.Error.Status, "cluster_status": a.Error.ClusterStatus} {
+			if v != nil && (*v < 0 || *v > 0xFF) {
+				return nil, invalidArgs(c.req.Command, "error.%s %d is not a status (0-255)", name, *v)
+			}
+		}
 	}
 	id := uint64(*a.Correlation)
 	s.mu.Lock()
@@ -613,12 +634,39 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	return struct{}{}, nil
 }
 
+// cmdPairingCodes names the codes that pair with the node now (decision
+// 30): those of the open window, by its kind and generation, or the
+// configured ones while none is open.
 func cmdPairingCodes(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {
-	p, err := s.node.Load().SetupPayload()
+	n := s.node.Load()
+	w := n.Window()
+	out, err := windowCodes(n, w)
 	if err != nil {
 		return nil, protocol.Errorf(protocol.UnknownError, "pairing_codes: %v", err)
 	}
-	return map[string]any{"qr_code": p.QR, "manual_code": p.Manual}, nil
+	return out, nil
+}
+
+// windowCodes are the pairing codes of window w of node n, with the
+// window's kind and generation: the configured codes (node.SetupPayload)
+// while no window is open and for a window opened on them — the node's
+// own, an administrator's basic window over the node's passcode — when it
+// is advertised under the configured discriminator; null for a window
+// opened with other credentials (a fresh window another surface opened
+// with node.OpenBasicWindow, an administrator's enhanced window), whose
+// codes go-fabric's node does not give.
+func windowCodes(n *node.Node, w node.WindowSnapshot) (map[string]any, error) {
+	out := map[string]any{"qr_code": nil, "manual_code": nil, "window": w.Kind.String(), "generation": w.Generation}
+	sp, err := n.SetupPayload()
+	if err != nil {
+		return nil, err
+	}
+	configured := !w.Open ||
+		(w.Kind == node.WindowOwn || w.Kind == node.WindowAdministratorBasic) && w.Discriminator == sp.Discriminator
+	if configured {
+		out["qr_code"], out["manual_code"] = sp.QR, sp.Manual
+	}
+	return out, nil
 }
 
 // cmdNodeInfo is the node as the controllers see it: the bridged devices,
@@ -664,7 +712,11 @@ func (s *Server) dumpLocked() []map[string]any {
 		clusters := map[string]any{}
 		for _, srv := range b.dev.Servers() {
 			if k, ok := kits[srv.MatterClusterID()]; ok && k.err() == nil {
-				clusters[k.cluster().Name] = k.state(srv)
+				st, err := k.state(srv)
+				if err != nil {
+					s.encodeFailed(b.key, k.cluster().Name, err)
+				}
+				clusters[k.cluster().Name] = st
 			}
 		}
 		e := map[string]any{"key": b.key, "type": b.typeName, "reachable": b.dev.Reachable(), "clusters": clusters}
@@ -676,6 +728,12 @@ func (s *Server) dumpLocked() []map[string]any {
 	return out
 }
 
+// encodeFailed logs a value of the device key's cluster that the wire
+// carries as null because it does not encode (toWire).
+func (s *Server) encodeFailed(key, cluster string, err error) {
+	s.log.Warn("fabricserver.bridge.encode", slog.String("device", key), slog.String("cluster", cluster), slog.Any("err", err))
+}
+
 func fabricData(f node.FabricInfo) map[string]any {
 	return map[string]any{
 		"fabric_index": f.FabricIndex, "fabric_id": f.FabricID, "node_id": f.NodeID, "vendor_id": f.VendorID,
@@ -683,9 +741,19 @@ func fabricData(f node.FabricInfo) map[string]any {
 	}
 }
 
-func windowData(w node.WindowSnapshot) map[string]any {
-	return map[string]any{
-		"open": w.Open, "own": w.Own, "commissioning_mode": w.CommissioningMode, "discriminator": w.Discriminator,
-		"window_status": uint8(w.Administrator.Status),
+// windowData is the commissioning_window event: the window's state and,
+// as pairing_codes names them, its codes, kind and generation.
+func (s *Server) windowData(w node.WindowSnapshot) map[string]any {
+	out := map[string]any{"qr_code": nil, "manual_code": nil, "window": w.Kind.String(), "generation": w.Generation}
+	if n := s.node.Load(); n != nil {
+		codes, err := windowCodes(n, w)
+		if err != nil {
+			s.log.Warn("fabricserver.bridge.window_codes", slog.Any("err", err))
+		} else {
+			out = codes
+		}
 	}
+	out["open"], out["own"], out["commissioning_mode"] = w.Open, w.Own, w.CommissioningMode
+	out["discriminator"], out["window_status"] = w.Discriminator, uint8(w.Administrator.Status)
+	return out
 }

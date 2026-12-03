@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -75,7 +76,15 @@ type nodeRegistry struct {
 	mu      sync.Mutex
 	entries []registryEntry
 	running map[string]*bridgeHalf
-	list    atomic.Pointer[[]fabricui.NodeEntry]
+	// unreset holds the ended halves whose reset in Delete failed: the
+	// entry stays listed (without a source) and a Delete again resets the
+	// stopped node, which erases its store again (SR-P1-err-112).
+	unreset map[string]*bridgeHalf
+	// stranded holds the halves of a Create whose rollback could not stop
+	// the node: it runs on, in no entry, holding its key, port and store;
+	// allocKey skips its key, and stopAll stops it.
+	stranded map[string]*bridgeHalf
+	list     atomic.Pointer[[]fabricui.NodeEntry]
 }
 
 // registryOptions configure openRegistry.
@@ -93,7 +102,7 @@ type registryOptions struct {
 func openRegistry(o registryOptions) (*nodeRegistry, error) {
 	r := &nodeRegistry{
 		nodeLifecycle: o.life, dir: o.dir, limit: o.limit, primary: o.primary,
-		probe: udpFree, running: map[string]*bridgeHalf{},
+		probe: udpFree, running: map[string]*bridgeHalf{}, unreset: map[string]*bridgeHalf{}, stranded: map[string]*bridgeHalf{},
 	}
 	path := filepath.Join(o.dir, registryFile)
 	b, err := os.ReadFile(path) //nolint:gosec // the operator's --storage-path
@@ -172,16 +181,25 @@ func (r *nodeRegistry) startAll() {
 }
 
 // stopAll stops every running registry node, the last first: each
-// half's current node, the one an erase brought back if any.
+// half's current node, the one an erase brought back if any; then the
+// nodes a failed stop left running — a Delete's whose reset failed
+// (unreset), a Create's whose rollback failed (stranded) — so none
+// outlives the daemon's stop.
 func (r *nodeRegistry) stopAll(ctx context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := len(r.entries) - 1; i >= 0; i-- {
 		if h := r.running[r.entries[i].Key]; h != nil {
-			h.stop(ctx)
+			h.stop(ctx, r.log)
+		}
+	}
+	for _, held := range []map[string]*bridgeHalf{r.unreset, r.stranded} {
+		for _, key := range slices.Sorted(maps.Keys(held)) {
+			held[key].stop(ctx, r.log)
 		}
 	}
 	clear(r.running)
+	clear(r.stranded)
 }
 
 // List is the registry's nodes, in their order of creation, from memory.
@@ -246,7 +264,13 @@ func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabr
 	}
 	entries := append(slices.Clone(r.entries), e)
 	if err := r.save(entries); err != nil {
-		r.end(context.WithoutCancel(ctx), h, false)
+		if stopErr := r.end(context.WithoutCancel(ctx), h, false); stopErr != nil {
+			// The node did not stop and keeps its store: it is not
+			// removed under it.
+			r.log.Warn("fabricserver.registry.rollback_stop_failed", slog.String("node", e.Key), slog.Any("error", stopErr))
+			r.stranded[e.Key] = h
+			return fabricui.NodeEntry{}, err
+		}
 		_ = r.removeStore(e.Key)
 		return fabricui.NodeEntry{}, err
 	}
@@ -307,9 +331,19 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("node registry: no node %q", key)
 	}
 	if h := r.running[key]; h != nil {
-		r.end(ctx, h, true)
+		err := r.end(ctx, h, true)
 		delete(r.running, key)
+		if err != nil {
+			r.unreset[key] = h
+			r.publish()
+			return fmt.Errorf("node registry: %s: reset: %w", key, err)
+		}
+	} else if h := r.unreset[key]; h != nil {
+		if err := resetNode(h.live().node, ctx); err != nil {
+			return fmt.Errorf("node registry: %s: reset: %w", key, err)
+		}
 	}
+	delete(r.unreset, key)
 	entries := slices.Delete(slices.Clone(r.entries), i, i+1)
 	if err := r.save(entries); err != nil {
 		r.publish()
@@ -388,7 +422,8 @@ func (r *nodeRegistry) allocKey(label string) string {
 		slug = "node"
 	}
 	taken := func(k string) bool {
-		if k == fabricui.DefaultNodeKey || slices.Contains(pageNames, k) || r.index(k) >= 0 {
+		if k == fabricui.DefaultNodeKey || slices.Contains(pageNames, k) || r.index(k) >= 0 ||
+			r.stranded[k] != nil || r.unreset[k] != nil {
 			return true
 		}
 		_, err := os.Stat(filepath.Join(r.dir, registryStore(k)))

@@ -190,13 +190,26 @@ func AllowHosts(names []string, h http.Handler) (http.Handler, error) {
 	}), nil
 }
 
-// hostAllowed is AllowHosts' rule for one Host header.
+// hostAllowed is AllowHosts' rule for one Host header. Brackets are the
+// IPv6 literal's only, taken as written ("[::1]", "[::1]:5580"): an
+// unbalanced bracket, a bracketed name or IPv4 address, or a trailing dot
+// inside the brackets is refused, not trimmed into a loopback one
+// (FuzzAllowHosts' hits).
 func hostAllowed(hostport string, allowed map[string]bool) bool {
 	host := hostport
 	if h, _, err := net.SplitHostPort(hostport); err == nil {
 		host = h
+	} else if len(hostport) > 1 && hostport[0] == '[' && hostport[len(hostport)-1] == ']' {
+		host = hostport[1 : len(hostport)-1]
 	}
-	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if strings.ContainsAny(host, "[]") {
+		return false
+	}
+	if strings.HasPrefix(hostport, "[") {
+		ip, err := netip.ParseAddr(host)
+		return err == nil && ip.Is6() && ip.Unmap().IsLoopback()
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	if host == "" {
 		return false
 	}

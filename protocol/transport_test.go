@@ -125,7 +125,9 @@ func TestAllowHosts(t *testing.T) {
 		"127.0.0.1:5580": 204, "127.0.0.2": 204, "[::1]:5580": 204, "localhost:5580": 204, "LOCALHOST": 204,
 		"localhost.:5580": 204, "x.localhost:5580": 204, "fabric.lan:5580": 204, "fabric.lan": 204,
 		"evil.example:5580": 403, "192.168.1.10:5580": 403, "": 403, "localhost.evil.example": 403,
-		"[::ffff:127.0.0.1]:1": 204, "127.0.0.1.nip.io": 403,
+		"[::ffff:127.0.0.1]:1": 204, "127.0.0.1.nip.io": 403, "[::1]": 204,
+		"[::1": 403, "::1]": 403, "[[::1]]:1": 403, "[localhost]:80": 403, "[fabric.lan]": 403,
+		"[127.0.0.1]:5580": 403, "[::1%25lo]:5580": 204, "[::1.]": 403,
 	} {
 		r := httptest.NewRequest(http.MethodGet, "/health", http.NoBody)
 		r.Host = host
@@ -140,4 +142,73 @@ func TestAllowHosts(t *testing.T) {
 			t.Errorf("name %q accepted", bad)
 		}
 	}
+}
+
+// FuzzAllowHosts holds the Host check of a tokenless listener against an
+// attacker-chosen Host header (SR-P1-test-13, decision 14): a Host that is
+// served names, once its port, brackets and one trailing dot are gone and
+// its case folded, a loopback IP literal, "localhost", a name under
+// ".localhost" or the one listed name — never a rebinding page's name or a
+// LAN address.
+func FuzzAllowHosts(f *testing.F) {
+	for _, s := range []string{
+		"127.0.0.1:5580", "[::1]:5580", "localhost", "x.localhost:1", "fabric.lan", "FABRIC.LAN.:80",
+		"evil.example", "localhost.evil.example", "127.0.0.1.nip.io", "192.168.1.10", "[::ffff:127.0.0.1]:1",
+		"", ":", "[]", "[localhost]", "localhost:", "fabric.lan:abc", "%31%32%37.0.0.1", "0x7f.0.0.1", "127.1",
+		// The first hit: an unbalanced bracket was trimmed into ::1.
+		"[::1", "::1]", "[[::1]]", "[localhost]:80",
+		// The second: a zoned loopback literal is loopback.
+		"[::1%00000]", "[fe80::1%eth0]:80",
+		// The third: brackets around an IPv4 literal.
+		"[127.0.0.0]:", "[127.0.0.1]",
+		// The fourth: a trailing dot inside the brackets.
+		"[::1.]", "[::1.]:5580",
+	} {
+		f.Add(s)
+	}
+	h, err := protocol.AllowHosts([]string{"fabric.lan"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, host string) {
+		r := httptest.NewRequest(http.MethodGet, "/health", http.NoBody)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusNoContent {
+			return
+		}
+		name := host
+		if strings.HasPrefix(name, "[") {
+			j := strings.LastIndex(name, "]")
+			if j < 0 {
+				t.Fatalf("Host %q served: an unbalanced bracket", host)
+			}
+			// The port is not judged (net.SplitHostPort takes any text):
+			// only what names the host is.
+			if port := name[j+1:]; port != "" && port[0] != ':' {
+				t.Fatalf("Host %q served: %q after the bracket", host, port)
+			}
+			name = name[1:j]
+			if ip := net.ParseIP(strings.SplitN(name, "%", 2)[0]); ip == nil || ip.To4() != nil && !strings.Contains(name, ":") {
+				t.Fatalf("Host %q served: brackets around %q, no IPv6 literal", host, name)
+			}
+		} else if i := strings.LastIndexByte(name, ':'); i >= 0 && strings.Count(name, ":") == 1 {
+			name = name[:i]
+		}
+		name = strings.TrimSuffix(strings.ToLower(name), ".")
+		// An IPv6 zone ("::1%eth0", RFC 6874's form) names the same address.
+		if i := strings.IndexByte(name, '%'); i >= 0 && strings.Contains(name[:i], ":") {
+			name = name[:i]
+		}
+		if ip := net.ParseIP(name); ip != nil {
+			if !ip.IsLoopback() {
+				t.Fatalf("Host %q served: %s is no loopback address", host, ip)
+			}
+			return
+		}
+		if name != "localhost" && !strings.HasSuffix(name, ".localhost") && name != "fabric.lan" {
+			t.Fatalf("Host %q served as %q: neither loopback, localhost nor the listed name", host, name)
+		}
+	})
 }

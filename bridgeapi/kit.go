@@ -41,8 +41,9 @@ type clusterKit interface {
 	// set applies a patch through the typed server's Set.
 	set(srv contract.ClusterServer, patch any) error
 	// state is the typed server's state in wire form: served attributes
-	// by property name.
-	state(srv contract.ClusterServer) map[string]any
+	// by property name; an attribute that does not encode is null there
+	// and named in the error.
+	state(srv contract.ClusterServer) (map[string]any, error)
 	// hasFeatures reports whether the Declare takes a feature selection.
 	hasFeatures() bool
 	// handles reports whether the Declare has a handler field for the
@@ -206,6 +207,9 @@ func (k *kit[P, S, D, T]) decodePatch(raw json.RawMessage, path string) (any, er
 	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
 		return p, nil
 	}
+	if err := uniqueKeys(raw, path); err != nil {
+		return nil, err
+	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return nil, fmt.Errorf("%s: a patch is an object of attributes by name", path)
@@ -311,7 +315,11 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 			return nil, fmt.Errorf("the %s cluster takes no write veto", k.cl.Name)
 		}
 		veto := func(ctx context.Context, next S, attrID uint32) error {
-			return h.write(ctx, attrID, k.attributeValue(next, attrID))
+			v, err := k.attributeValue(next, attrID)
+			if err != nil {
+				h.s.encodeFailed(h.device, h.cluster, err)
+			}
+			return h.write(ctx, attrID, v)
 		}
 		dv.Field(k.onWriteField).Set(reflect.ValueOf(veto))
 	}
@@ -326,7 +334,11 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 		fn := reflect.MakeFunc(ft, func(args []reflect.Value) []reflect.Value {
 			ctx, _ := args[0].Interface().(context.Context)
 			resp := reflect.New(respType)
-			err := h.command(ctx, cmd, wireFields(fields, args[1].Interface()), func(raw json.RawMessage) error {
+			wf, err := wireFields(fields, args[1].Interface())
+			if err != nil {
+				h.s.encodeFailed(h.device, h.cluster, err)
+			}
+			err = h.command(ctx, cmd, wf, func(raw json.RawMessage) error {
 				return decodeResponse(raw, resp.Interface())
 			})
 			out := []reflect.Value{resp.Elem(), reflect.Zero(reflect.TypeFor[error]())}
@@ -364,7 +376,7 @@ func (k *kit[P, S, D, T]) set(srv contract.ClusterServer, patch any) error {
 	return k.wrap(srv).Set(p)
 }
 
-func (k *kit[P, S, D, T]) state(srv contract.ClusterServer) map[string]any {
+func (k *kit[P, S, D, T]) state(srv contract.ClusterServer) (map[string]any, error) {
 	return k.wireState(k.wrap(srv).Get(), served(srv))
 }
 
@@ -383,8 +395,9 @@ func served(srv contract.ClusterServer) map[uint32]bool {
 
 // wireState is a State in wire form: each attribute the server serves
 // (every one when only is nil), by property name.
-func (k *kit[P, S, D, T]) wireState(st S, only map[uint32]bool) map[string]any {
+func (k *kit[P, S, D, T]) wireState(st S, only map[uint32]bool) (map[string]any, error) {
 	out := make(map[string]any, len(k.attrs))
+	var errs []error
 	for _, id := range k.attrs {
 		if only != nil && !only[id] {
 			continue
@@ -393,46 +406,62 @@ func (k *kit[P, S, D, T]) wireState(st S, only map[uint32]bool) map[string]any {
 		if a == nil {
 			continue
 		}
-		out[a.Property] = k.attributeValue(st, id)
+		v, err := k.attributeValue(st, id)
+		if err != nil {
+			errs = append(errs, err)
+		}
+		out[a.Property] = v
 	}
-	return out
+	return out, errors.Join(errs...)
 }
 
-// attributeValue is one attribute of a State in wire form.
-func (k *kit[P, S, D, T]) attributeValue(st S, id uint32) any {
+// attributeValue is one attribute of a State in wire form; nil and an
+// error naming the attribute when it does not encode.
+func (k *kit[P, S, D, T]) attributeValue(st S, id uint32) (any, error) {
 	idx, ok := k.stateField[id]
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	v := reflect.ValueOf(st).Field(idx).Interface()
-	if a := k.cl.Attribute(id); a != nil {
-		return toWire(a.Type, v)
+	a := k.cl.Attribute(id)
+	if a == nil {
+		return toWire(schema.Type{}, v)
 	}
-	return toWire(schema.Type{}, v)
+	out, err := toWire(a.Type, v)
+	if err != nil {
+		return nil, fmt.Errorf("attribute %s: %w", a.Property, err)
+	}
+	return out, nil
 }
 
 // wireFields is a command request in wire form: its fields by property
-// name.
-func wireFields(fields []schema.Field, req any) any {
-	return toWire(schema.Type{Meta: schema.MetaStruct, Struct: &schema.Struct{Fields: fields}}, req)
+// name; nil and an error when it does not encode.
+func wireFields(fields []schema.Field, req any) (any, error) {
+	out, err := toWire(schema.Type{Meta: schema.MetaStruct, Struct: &schema.Struct{Fields: fields}}, req)
+	if err != nil {
+		return nil, fmt.Errorf("command fields: %w", err)
+	}
+	return out, nil
 }
 
 // toWire is a Go value of a typed package in the protocol's JSON form:
 // encoding/json's (numbers, base64 bytes, null for a nil pointer), with
 // struct members renamed from their Go name to the snapshot's property
-// name.
-func toWire(t schema.Type, v any) any {
+// name. A value encoding/json cannot write (a NaN or infinite float) is
+// nil and an error: the wire carries null, as JSON.stringify writes a
+// NaN, and the caller logs why.
+func toWire(t schema.Type, v any) (any, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	var out any
 	if err := dec.Decode(&out); err != nil {
-		return nil
+		return nil, err
 	}
-	return rename(t, out)
+	return rename(t, out), nil
 }
 
 func rename(t schema.Type, v any) any {

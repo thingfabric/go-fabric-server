@@ -68,9 +68,12 @@ type Server struct {
 	meter *protocol.Meter
 	node  atomic.Pointer[node.Node]
 
-	// declMu serialises declare, remove and forget: the topology has one
-	// author, and a batch reassembles while it holds the lock.
-	declMu sync.Mutex
+	// declMu serialises declare, remove and forget (write-locked): the
+	// topology has one author, and a batch reassembles while it holds the
+	// lock. set and host read-lock it, so they act on the device a
+	// replacing declare leaves served, never on the outgoing one, and run
+	// beside each other.
+	declMu sync.RWMutex
 
 	// mu guards the devices, the connection and its listening flag and
 	// the pending results; every event is emitted under it.
@@ -79,6 +82,10 @@ type Server struct {
 	order   []string // the device keys in declaration order
 	conn    *bconn
 	pending map[uint64]*pending
+	// count is len(devices), kept by recountLocked: the connection's cap
+	// reads it under its own lock, which a sender takes while it holds mu
+	// (protocol.ConnOptions.Nodes).
+	count   atomic.Int64
 	closing bool
 	subs    int
 
@@ -118,7 +125,7 @@ func (s *Server) Observers() node.Observers {
 	return node.Observers{
 		OnFabricAdded:      func(f node.FabricInfo) { s.emit("fabric_added", fabricData(f)) },
 		OnFabricRemoved:    func(f node.FabricInfo) { s.emit("fabric_removed", fabricData(f)) },
-		OnWindowTransition: func(w node.WindowSnapshot) { s.emit("commissioning_window", windowData(w)) },
+		OnWindowTransition: func(w node.WindowSnapshot) { s.emit("commissioning_window", s.windowData(w)) },
 	}
 }
 
@@ -129,10 +136,12 @@ func (s *Server) Start(_ context.Context, n *node.Node) error {
 	if n == nil || n.Aggregator() == nil {
 		return errors.New("bridgeapi: Start needs a node with an Aggregator")
 	}
-	if !s.started.CompareAndSwap(false, true) {
+	// The node before the flag: ServeHTTP admits a client on started,
+	// and its commands use the node.
+	if !s.node.CompareAndSwap(nil, n) {
 		return errors.New("bridgeapi: already started")
 	}
-	s.node.Store(n)
+	s.started.Store(true)
 	go s.poll()
 	return nil
 }
@@ -164,6 +173,10 @@ func (s *Server) poll() {
 	}
 }
 
+// recountLocked updates count after devices changed; the caller holds
+// s.mu.
+func (s *Server) recountLocked() { s.count.Store(int64(len(s.devices))) }
+
 // Health is the bridge half's state for GET /health: healthy once
 // started and until shut down; devices is the declared device count.
 func (s *Server) Health() (healthy bool, devices int) {
@@ -174,7 +187,9 @@ func (s *Server) Health() (healthy bool, devices int) {
 
 // Shutdown sends server_shutdown to the client, waits until it is written
 // (or ctx ends) and closes it; pending results are answered. The node is
-// the caller's to stop.
+// the caller's to stop. It is a barrier: no client is admitted after it
+// began, and the client's calls in flight have ended when it returns
+// (within ctx).
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
 	if s.closing {
@@ -191,6 +206,10 @@ func (s *Server) Shutdown(ctx context.Context) {
 	if c != nil {
 		_ = c.send.Flush(ctx)
 		c.close(websocket.StatusGoingAway, "server shutting down")
+		select {
+		case <-c.done:
+		case <-ctx.Done():
+		}
 	}
 	if s.started.Load() {
 		close(s.stop)
@@ -217,15 +236,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := "bridge" + strconv.FormatUint(s.connSeq.Add(1), 10)
 	opts := s.opts.Conn
 	opts.ID, opts.Meter, opts.Logger = id, s.meter, s.log
-	opts.Nodes = func() int { _, n := s.Health(); return n }
-	c := &bconn{s: s, id: id, remote: r.RemoteAddr, since: time.Now(), ws: ws, sem: make(chan struct{}, s.opts.MaxInFlight)}
-	c.send = protocol.NewConn(protocol.WebSocket(ws), opts)
-	s.mu.Lock()
-	holder := s.conn
-	if holder == nil {
-		s.conn = c
+	opts.Nodes = &s.count
+	c := &bconn{s: s, id: id, remote: r.RemoteAddr, since: time.Now(), ws: ws, sem: make(chan struct{}, s.opts.MaxInFlight), done: make(chan struct{})}
+	holder, ok := s.admit(c, opts)
+	if !ok {
+		// Shutdown began after the check above: no client is admitted
+		// after it.
+		_ = ws.Close(websocket.StatusGoingAway, "server shutting down")
+		return
 	}
-	s.mu.Unlock()
 	if holder != nil {
 		s.refuse(r.Context(), c, holder)
 		return
@@ -233,6 +252,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("fabricserver.bridge.connected", slog.String("conn", id), slog.String("remote", r.RemoteAddr))
 	defer c.close(websocket.StatusNormalClosure, "")
 	c.run(r.Context())
+}
+
+// admit starts c's send path and makes c the client unless one holds
+// the half (holder, which c is refused for); false once Shutdown began,
+// which closes only the client admitted before it.
+func (s *Server) admit(c *bconn, opts protocol.ConnOptions) (holder *bconn, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return nil, false
+	}
+	c.send = protocol.NewConn(protocol.WebSocket(c.ws), opts)
+	if s.conn == nil {
+		s.conn = c
+	}
+	if s.conn != c {
+		return s.conn, true
+	}
+	return nil, true
 }
 
 // refuse answers a second client: one error frame stating the fact, then

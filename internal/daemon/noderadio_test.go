@@ -124,7 +124,10 @@ func TestRunRefusesNodeRadio(t *testing.T) {
 	central := stubCentral(t, &fakeCentral{}, nil)
 	adapters, ifaces := stubNodeRadio(t, newTestRadio(), nil, &testWiFi{wifiDriver: &wifiDriver{}}, nil)
 	base := func() Config {
-		return Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", StoragePath: t.TempDir()}
+		return Config{
+			Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", StoragePath: t.TempDir(),
+			BridgeDiscriminator: 3840, BridgeVendorID: 0xFFF1, BridgeProductID: 0x8001,
+		}
 	}
 	for _, tc := range []struct {
 		edit func(*Config)
@@ -305,7 +308,7 @@ func TestEraseKeepsRadio(t *testing.T) {
 	stopped := false
 	defer func() {
 		if !stopped {
-			def.stop(context.WithoutCancel(ctx))
+			def.stop(context.WithoutCancel(ctx), slog.New(slog.DiscardHandler))
 		}
 	}()
 	eventually(t, "the first node on the radio", func() bool { return serving(r.Radio) })
@@ -326,7 +329,7 @@ func TestEraseKeepsRadio(t *testing.T) {
 		t.Fatalf("the erase closed the radio (%d) or the driver (%d)", r.closed.Load(), w.closed.Load())
 	}
 
-	def.stop(context.WithoutCancel(ctx))
+	def.stop(context.WithoutCancel(ctx), slog.New(slog.DiscardHandler))
 	stopped = true
 	if s, _ := r.Serving(); s {
 		t.Fatal("the stopped node still serves on the radio")

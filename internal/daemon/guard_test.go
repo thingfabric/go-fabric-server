@@ -89,11 +89,15 @@ func TestRunRefusesExposure(t *testing.T) {
 		// /bridge on a tokenless TCP listener (decision 16).
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, StoragePath: t.TempDir()}, "--bridge on the TCP listener 127.0.0.1:0 needs --token"},
 		// The pages' token mode beyond loopback (decision 18).
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "0.0.0.0:0", WebAdmin: true, StoragePath: t.TempDir()}, "--web-admin on --web 0.0.0.0:0, which is not loopback"},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: ":0", WebAdmin: true, StoragePath: t.TempDir()}, "which is not loopback"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "0.0.0.0:0", WebAdmin: true, StoragePath: t.TempDir()}, "--web-admin on --web 0.0.0.0:0 without a credential"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: ":0", WebAdmin: true, StoragePath: t.TempDir()}, "every client that reaches the pages"},
 		// Both admin modes (auth-36).
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdmin: true, WebAdminSource: "172.30.32.2", StoragePath: t.TempDir()}, "--web-admin and --web-admin-source"},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdminBeyondLoopback: true, StoragePath: t.TempDir()}, "--web-admin-beyond-loopback needs --web-admin"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdminUnauthenticated: true, StoragePath: t.TempDir()}, "--web-admin-unauthenticated needs --web-admin"},
+		// The pages' token mode on loopback too (decision 26,
+		// SR-P1-auth-11): every local process would be their admin.
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdmin: true, StoragePath: t.TempDir()}, "--web-admin on --web 127.0.0.1:0 without a credential"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "localhost:0", WebAdmin: true, StoragePath: t.TempDir()}, "every local process"},
 		// The seal key inside the storage directory (seal-58).
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", SealKeyFile: filepath.Join(store, "seal.key"), StoragePath: store}, "inside --storage-path"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", ListenAllowedHosts: "a:1", StoragePath: t.TempDir()}, "--listen-allowed-hosts"},
@@ -103,11 +107,11 @@ func TestRunRefusesExposure(t *testing.T) {
 			t.Fatalf("%+v: %v, want %q", c.cfg, err, c.want)
 		}
 	}
-	// The override and the loopback pages pass the rule.
+	// The override and the admitted proxy pass the rule.
 	for _, c := range []Config{
-		{Web: "0.0.0.0:0", WebAdmin: true, WebAdminBeyondLoopback: true},
-		{Web: "127.0.0.1:0", WebAdmin: true},
-		{Web: "[::1]:8080", WebAdmin: true},
+		{Web: "0.0.0.0:0", WebAdmin: true, WebAdminUnauthenticated: true},
+		{Web: "127.0.0.1:0", WebAdmin: true, WebAdminUnauthenticated: true},
+		{Web: "[::1]:8080", WebAdmin: true, WebAdminUnauthenticated: true},
 		{Web: "0.0.0.0:0", WebAdminSource: "172.30.32.2"},
 		{Web: "0.0.0.0:0"},
 	} {
@@ -459,29 +463,6 @@ func TestTokenFileRace(t *testing.T) {
 	tok, created, err := apiToken(Config{TokenFile: path}, true)
 	if err != nil || created || tok != "other" {
 		t.Fatalf("%q %v %v", tok, created, err)
-	}
-}
-
-// TestWebBoundLoopback: the pages' token mode refuses a listener bound
-// beyond loopback (a localhost the resolver maps elsewhere).
-func TestWebBoundLoopback(t *testing.T) {
-	lan := &net.TCPAddr{IP: net.IPv4(192, 168, 1, 2), Port: 8099}
-	loop := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8099}
-	if err := checkWebBound(Config{WebAdmin: true}, lan); err == nil || !strings.Contains(err.Error(), "--web-admin") {
-		t.Fatalf("bound beyond loopback: %v", err)
-	}
-	for _, c := range []struct {
-		cfg  Config
-		addr net.Addr
-	}{
-		{Config{WebAdmin: true}, loop},
-		{Config{WebAdmin: true, WebAdminBeyondLoopback: true}, lan},
-		{Config{}, lan},
-		{Config{WebAdminSource: "172.30.32.2"}, lan},
-	} {
-		if err := checkWebBound(c.cfg, c.addr); err != nil {
-			t.Fatalf("%+v %v: %v", c.cfg, c.addr, err)
-		}
 	}
 }
 

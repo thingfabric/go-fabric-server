@@ -373,3 +373,27 @@ func TestSealedNodeStore(t *testing.T) {
 		t.Fatalf("the old key after the rotation: %v", err)
 	}
 }
+
+// TestSealKeyCreatedSynced pins the seal key file to the token's code path
+// (SR-P1-seal-07): created through createSecret, which syncs the file and
+// its directory before the controller seals anything with it.
+func TestSealKeyCreatedSynced(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "seal.key")
+	saved := createSecret
+	t.Cleanup(func() { createSecret = saved })
+	var through []string
+	createSecret = func(p string, b []byte) error {
+		through = append(through, p)
+		return saved(p, b)
+	}
+	key, err := createSealKey(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(through) != 1 || through[0] != path {
+		t.Fatalf("the key file did not go through createSecret: %v", through)
+	}
+	if got, err := readSealKey(path); err != nil || !bytes.Equal(got, key) {
+		t.Fatalf("read back: %x %v, want %x", got, err, key)
+	}
+}

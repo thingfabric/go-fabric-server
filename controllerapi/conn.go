@@ -31,6 +31,9 @@ type wsConn struct {
 	subs   map[subKey]*ownedSub
 	closed atomic.Bool
 	wg     sync.WaitGroup
+	// done is closed once run returned: no call of the connection runs
+	// any more.
+	done chan struct{}
 
 	// topology is set once the connection asked for get_network_topology:
 	// it gets network_topology_updated from then on
@@ -45,6 +48,7 @@ type wsConn struct {
 // Each request runs on its own goroutine, at most MaxInFlight at once, as
 // matterjs-server answers requests concurrently.
 func (c *wsConn) run(ctx context.Context) {
+	defer close(c.done)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
@@ -89,19 +93,25 @@ func (c *wsConn) run(ctx context.Context) {
 	c.wg.Wait()
 }
 
-// reply sends a response.
-func (c *wsConn) reply(v any) {
+// reply sends the response v to the request id; one that does not encode
+// is replaced by an UnknownError under the same id, so the caller's call
+// resolves (WebSocketControllerHandler.ts:1152-1155).
+func (c *wsConn) reply(id protocol.MessageID, v any) {
 	b, err := protocol.Encode(v)
 	if err != nil {
 		c.s.log.Error("fabricserver.ws.encode", slog.String("conn", c.id), slog.Any("err", err))
-		b = protocol.MustEncode(protocol.Errorf(protocol.UnknownError, "the response could not be encoded: %v", err))
+		e := protocol.Errorf(protocol.UnknownError, "the response could not be encoded: %v", err)
+		e.MessageID = id
+		b = protocol.MustEncode(e)
 	}
 	c.send.SendReliable(b)
 }
 
-// close ends the connection: its subscriptions close without
-// subscription_ended (docs/websockets_api.md:2232), the send path stops,
-// the socket closes.
+// close ends the connection: the send path stops, the socket closes,
+// the calls in flight end with it (waited for within ctx), and then its
+// subscriptions close without subscription_ended
+// (docs/websockets_api.md:2232) — after the calls, so a subscribe that
+// returned meanwhile is closed too.
 func (c *wsConn) close(ctx context.Context, code websocket.StatusCode, reason string) {
 	if !c.closed.CompareAndSwap(false, true) {
 		return
@@ -110,6 +120,20 @@ func (c *wsConn) close(ctx context.Context, code websocket.StatusCode, reason st
 	delete(c.s.conns, c)
 	c.s.mu.Unlock()
 	c.s.releaseLabel(c)
+	c.send.Close()
+	_ = c.ws.Close(code, reason)
+	select {
+	case <-c.done:
+	case <-ctx.Done():
+	}
+	c.closeSubs()
+	c.s.cameraReleased(ctx, c)
+}
+
+// closeSubs closes the connection's subscriptions without
+// subscription_ended; ServeHTTP calls it once more after run returned,
+// for one a call registered after close gave up waiting.
+func (c *wsConn) closeSubs() {
 	c.mu.Lock()
 	subs := c.subs
 	c.subs = map[subKey]*ownedSub{}
@@ -117,7 +141,4 @@ func (c *wsConn) close(ctx context.Context, code websocket.StatusCode, reason st
 	for _, o := range subs {
 		o.close(false)
 	}
-	c.send.Close()
-	_ = c.ws.Close(code, reason)
-	c.s.cameraReleased(ctx, c)
 }

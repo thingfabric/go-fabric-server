@@ -119,7 +119,7 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 	}
 	ws := httptest.NewServer(Mux(api, "", "test"))
 	src := controllerSource(ctrl, topo, api, hooks, c.ControllerKeepOnboardingCodes, log)
-	h, err := webHandler(c, nil, nil, nil, src, fabricui.NewEvents(), operations{ring: ring, started: time.Now()}, log, nil)
+	h, err := webHandler(c, nil, nil, nil, src, operations{ring: ring, started: time.Now()}, log, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

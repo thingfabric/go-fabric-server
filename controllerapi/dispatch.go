@@ -99,7 +99,7 @@ func init() {
 }
 
 // planned names why a command of matterjs-server's dispatch is not
-// answered (concept v8 C.2): the go-fabric work it waits for.
+// answered (concept v8 C.2): the work it waits for, in go-fabric or here.
 var planned = map[string]string{
 	"check_node_update":         otaRoute,
 	"update_node":               otaRoute,
@@ -108,15 +108,19 @@ var planned = map[string]string{
 	"get_thread_diagnostics":    threadRoute,
 }
 
-// The go-fabric routes the stubs wait for (brief S3 §3; brief S9 §2 for
-// the border routers: go-fabric's registry, thread/brdiscovery.Entry at
+// What the stubs wait for. OTA waits for this server: go-fabric's
+// controller has the OTA push (controller.Config.OTA and its update
+// manager), and wiring it — the three commands, an upload endpoint, a
+// consent and image storage design — is a bundle of its own (decision 28).
+// The Thread routes wait for go-fabric (brief S3 §3; brief S9 §2 for the
+// border routers: go-fabric's registry, thread/brdiscovery.Entry at
 // v0.19.1, carries no addresses, sources, ports or the rest of matter.js's
 // BorderRouterEntry, packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54
 // at db021da0, which get_thread_border_routers answers).
 const (
-	otaRoute          = "the OTA provider on go-fabric's controller (milestone 5 phase 25: a software update route on client.Node)"
-	threadRoute       = "a Thread border router route in go-fabric (milestone 6, ADR 0027: the OTBR client and ThreadNetworkDiagnostics)"
-	borderRouterRoute = "go-fabric's border-router registry carrying the whole entry (milestone 6, ADR 0027: addresses, sources, the meshcop and TREL ports, the TXT tv, sv, rv, dd/ai, sb, at, pt and dn)"
+	otaRoute          = "OTA updates are not wired in this server yet"
+	threadRoute       = "needs a Thread border router route in go-fabric (milestone 6, ADR 0027: the OTBR client and ThreadNetworkDiagnostics)"
+	borderRouterRoute = "needs go-fabric's border-router registry carrying the whole entry (milestone 6, ADR 0027: addresses, sources, the meshcop and TREL ports, the TXT tv, sv, rv, dd/ai, sb, at, pt and dn)"
 )
 
 // gap is the answer of a command whose route the backend does not offer:
@@ -156,11 +160,11 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, ready c
 	defer release()
 	req, perr := protocol.DecodeRequest(frame)
 	if perr != nil {
-		conn.reply(perr)
+		conn.reply(perr.MessageID, perr)
 		return
 	}
 	if s.log.Enabled(ctx, slog.LevelDebug) {
-		attrs := []slog.Attr{slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID)}
+		attrs := []slog.Attr{slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID.String())}
 		if args, ok := loggedArgs(req.Command, req.Args); ok {
 			attrs = append(attrs, slog.Any("args", args))
 		}
@@ -181,9 +185,9 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, ready c
 	if err != nil {
 		err.MessageID = req.MessageID
 		s.log.Info("fabricserver.ws.error", slog.String("conn", conn.id), slog.String("command", req.Command), slog.Int("code", int(err.ErrorCode)), slog.String("details", loggedDetails(req.Command, req.Args, err.Details)))
-		conn.reply(err)
+		conn.reply(req.MessageID, err)
 	} else {
-		conn.reply(protocol.Result{MessageID: req.MessageID, Result: result})
+		conn.reply(req.MessageID, protocol.Result{MessageID: req.MessageID, Result: result})
 	}
 	if c.after != nil {
 		c.after()
@@ -200,7 +204,7 @@ func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protoc
 	h, ok := handlers[c.req.Command]
 	if !ok {
 		if why, ok := planned[c.req.Command]; ok {
-			return nil, protocol.Errorf(protocol.InvalidCommand, "not implemented in go-fabric-server %s; needs %s", s.opts.Version, why)
+			return nil, protocol.Errorf(protocol.InvalidCommand, "not implemented in go-fabric-server %s; %s", s.opts.Version, why)
 		}
 		return nil, protocol.Errorf(protocol.InvalidCommand, "Unknown command: %s", c.req.Command)
 	}

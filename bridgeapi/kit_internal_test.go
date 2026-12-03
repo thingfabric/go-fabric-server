@@ -6,8 +6,11 @@ package bridgeapi
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
+
+	epmdef "thingfabric.dev/go-fabric/cluster/spec/electricalpowermeasurement"
 
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
@@ -87,19 +90,38 @@ func TestDecodePatch(t *testing.T) {
 	}
 }
 
+// TestWireNames renames go-fabric's own generated struct, not a stand-in
+// (SR-P1-test-82 d): members by the snapshot's property names, nested
+// lists of structs included. An absent optional member is still null
+// here: absent against null is go-fabric's to give a JSON form
+// (SR-P1-brdg-81, decision 27).
 func TestWireNames(t *testing.T) {
 	cl := schema.ClusterByName("ElectricalPowerMeasurement")
 	a := cl.AttributeByName("accuracy")
-	type rangeStruct struct{ RangeMin, RangeMax int64 }
-	type accuracy struct {
-		MeasurementType uint16
-		Measured        bool
-		AccuracyRanges  []rangeStruct
+	pct := uint16(50)
+	got, err := toWire(a.Type, []epmdef.MeasurementAccuracyStruct{{
+		MeasurementType: 5, Measured: true, MinMeasuredValue: -1, MaxMeasuredValue: 9,
+		AccuracyRanges: []epmdef.MeasurementAccuracyRangeStruct{{RangeMin: 1, RangeMax: 2, PercentMax: &pct}},
+	}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	got := toWire(a.Type, []accuracy{{MeasurementType: 5, Measured: true, AccuracyRanges: []rangeStruct{{1, 2}}}})
 	b, _ := json.Marshal(got)
-	if want := `[{"accuracyRanges":[{"rangeMax":2,"rangeMin":1}],"measured":true,"measurementType":5}]`; string(b) != want {
+	want := `[{"accuracyRanges":[{"fixedMax":null,"fixedMin":null,"fixedTypical":null,"percentMax":50,"percentMin":null,"percentTypical":null,"rangeMax":2,"rangeMin":1}],"maxMeasuredValue":9,"measured":true,"measurementType":5,"minMeasuredValue":-1}]`
+	if string(b) != want {
 		t.Fatalf("toWire %s, want %s", b, want)
+	}
+}
+
+// TestToWireReportsAFailure: a value encoding/json cannot write (a NaN)
+// is an error the caller logs, not a silent null (SR-P1-err-89).
+func TestToWireReportsAFailure(t *testing.T) {
+	v, err := toWire(schema.Type{}, math.NaN())
+	if err == nil || v != nil {
+		t.Fatalf("NaN: %v %v", v, err)
+	}
+	if _, err := wireFields(nil, struct{ X float32 }{X: float32(math.Inf(1))}); err == nil {
+		t.Fatal("Inf in a command's fields: no error")
 	}
 }
 

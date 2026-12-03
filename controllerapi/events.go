@@ -6,6 +6,7 @@ package controllerapi
 import (
 	"encoding/binary"
 	"fmt"
+	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
 
@@ -30,10 +31,13 @@ type nodeEventData struct {
 }
 
 // eventData converts an event of a report — matterjs-server's
-// convertEventToWebSocket (Converters.ts:759-800): the epoch timestamp
-// (type 1), else the system timestamp (type 0), else the delta forms the
-// event carried (the interaction layer's convenience Timestamp, type 2);
-// the data name-based through the event's fields.
+// convertEventToWebSocket (Converters.ts:769-779): the epoch timestamp
+// (type 1), else the system timestamp (type 0), else the reception time
+// (type 2). A delta the interaction layer resolved (ResolvedTimestamp, per
+// ReportData message as matter.js) goes out as the absolute time on its
+// clock: type 1 for a delta epoch, type 0 for a delta system timestamp;
+// matterjs-server resolves per peer instead (docs/protocol.md, "Event
+// timestamps"). The raw delta never goes out as a POSIX time.
 func eventData(nodeID uint64, e *client.EventData) nodeEventData {
 	d := nodeEventData{
 		NodeID: nodeID, EndpointID: e.Path.Endpoint, ClusterID: e.Path.Cluster, EventID: e.Path.Event,
@@ -44,8 +48,12 @@ func eventData(nodeID uint64, e *client.EventData) nodeEventData {
 		d.Timestamp, d.TimestampType = *e.EpochTimestamp, 1
 	case e.SystemTimestamp != nil:
 		d.Timestamp, d.TimestampType = *e.SystemTimestamp, 0
+	case e.ResolvedTimestamp != nil && e.DeltaEpochTimestamp != nil:
+		d.Timestamp, d.TimestampType = *e.ResolvedTimestamp, 1
+	case e.ResolvedTimestamp != nil && e.DeltaSystemTimestamp != nil:
+		d.Timestamp, d.TimestampType = *e.ResolvedTimestamp, 0
 	default:
-		d.Timestamp, d.TimestampType = e.Timestamp, 2
+		d.Timestamp, d.TimestampType = uint64(time.Now().UnixMilli()), 2 //nolint:gosec // the wall clock is after 1970
 	}
 	if e.HasValue {
 		d.Data = eventJSON(e.Path.Cluster, e.Path.Event, e.Value)

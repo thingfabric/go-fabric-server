@@ -112,7 +112,11 @@ type Server struct {
 	left    map[string]bool
 	conns   map[*wsConn]struct{}
 	history []any // the last node events, for diagnostics
-	closing bool
+	// nodeCount is len(nodes)+len(testNodes), kept by recountLocked: the
+	// connections' cap reads it under their own lock, which a sender
+	// takes while it holds mu (protocol.ConnOptions.Nodes).
+	nodeCount atomic.Int64
+	closing   bool
 
 	dirtyMu  sync.Mutex
 	dirty    map[string]bool
@@ -143,6 +147,11 @@ type Server struct {
 	labelPushes atomic.Int64
 	// bg are the background pushes Shutdown waits for.
 	bg sync.WaitGroup
+	// life ends when Shutdown begins: work a call detaches from its
+	// connection (a commissioning, resync_icd's restore) ends with it, so
+	// the barrier's wait for the calls in flight is short (detached).
+	life      context.Context
+	endOfLife context.CancelFunc
 
 	// camConns are the connections opted in for the camera's events, by
 	// id (camera_events.go); camMu guards them, never under mu.
@@ -210,7 +219,9 @@ func New(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	life, endOfLife := context.WithCancel(context.Background())
 	return &Server{
+		life: life, endOfLife: endOfLife,
 		opts: opts, log: log, meter: protocol.NewMeter(opts.Metrics), cfg: cfg,
 		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{},
 		dirty: map[string]bool{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}),
@@ -269,11 +280,12 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 			s.nodes[n.ID()] = st
 		}
 	}
+	s.recountLocked()
 	s.topoStop = []func(){topo.OnChanged(s.topologyChanged), topo.AddSource(testNodeSource{s})}
 	s.mu.Unlock()
 	go s.loop()
 	if f := b.Fabric(); f != nil && f.CurrentLabel() != s.FabricLabel() {
-		s.pushLabel(context.WithoutCancel(ctx), s.FabricLabel())
+		_ = s.pushLabel(context.WithoutCancel(ctx), s.FabricLabel())
 	}
 	return nil
 }
@@ -302,12 +314,13 @@ func (s *Server) cameraService() *camera.Service {
 	return nil
 }
 
-// NodeCount is the number of commissioned nodes the server knows.
-func (s *Server) NodeCount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.nodes) + len(s.testNodes)
-}
+// NodeCount is the number of commissioned nodes the server knows, the
+// imported test nodes included. It takes no lock.
+func (s *Server) NodeCount() int { return int(s.nodeCount.Load()) }
+
+// recountLocked updates nodeCount after nodes or testNodes changed; the
+// caller holds s.mu.
+func (s *Server) recountLocked() { s.nodeCount.Store(int64(len(s.nodes) + len(s.testNodes))) }
 
 // Health is the controller half's state for GET /health: healthy once
 // started and until shut down.
@@ -320,6 +333,17 @@ func (s *Server) Health() (healthy bool, nodes int) {
 // Shutdown sends server_shutdown to every connection, waits until it is
 // written (or ctx ends) and closes them; then the server stops following
 // the controller. The controller itself is the caller's to close.
+//
+// It is a barrier: no connection is registered after it began, the calls
+// in flight have ended when it returns (within ctx), and a label change
+// after it is refused with [ErrServerClosed], so no push starts on a
+// closing controller. Work a call detached from its connection — a
+// commissioning, resync_icd's restore — is cancelled first, so the wait
+// for the calls is short. A commissioning cut off here is given up as a
+// caller's cancellation (go-fabric PairOptions.CommissionTimeout's doc):
+// go-fabric expires the device's fail-safe, waiting at most 2 s, so the
+// device rolls back and can be commissioned again; one past
+// CommissioningComplete finishes.
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
 	if s.closing {
@@ -327,6 +351,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 		return
 	}
 	s.closing = true
+	s.endOfLife()
 	stops := s.topoStop
 	s.topoStop = nil
 	frame := protocol.MustEncode(protocol.Event{Event: "server_shutdown", Data: struct{}{}})
@@ -387,24 +412,50 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ws.SetReadLimit(16 << 20)
 	c := s.newConn(ws)
+	if c == nil {
+		// Shutdown began after the check above: no connection is served
+		// after it.
+		_ = ws.Close(websocket.StatusGoingAway, "server shutting down")
+		return
+	}
 	// The request's context ends with the connection; the release of its
 	// camera sessions keeps its values, not its end.
+	defer c.closeSubs()
 	defer c.close(context.WithoutCancel(r.Context()), websocket.StatusNormalClosure, "")
 	c.run(r.Context())
 }
 
+// newConn registers a connection over ws; nil once Shutdown began, which
+// closes only the connections registered before it.
 func (s *Server) newConn(ws *websocket.Conn) *wsConn {
 	id := "ws" + strconv.FormatUint(s.connSeq.Add(1), 10)
 	opts := s.opts.Conn
-	opts.ID, opts.Meter, opts.Logger, opts.Nodes = id, s.meter, s.log, s.NodeCount
+	opts.ID, opts.Meter, opts.Logger, opts.Nodes = id, s.meter, s.log, &s.nodeCount
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return nil
+	}
 	c := &wsConn{
 		s: s, id: id, ws: ws, send: protocol.NewConn(protocol.WebSocket(ws), opts),
-		subs: map[subKey]*ownedSub{}, sem: make(chan struct{}, s.opts.MaxInFlight),
+		subs: map[subKey]*ownedSub{}, sem: make(chan struct{}, s.opts.MaxInFlight), done: make(chan struct{}),
 	}
-	s.mu.Lock()
 	s.conns[c] = struct{}{}
-	s.mu.Unlock()
 	return c
+}
+
+// detached is a context for work that outlives the call's connection: it
+// keeps ctx's values, ends after timeout, and ends when Shutdown begins.
+func (s *Server) detached(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return detachedFrom(ctx, s.life, timeout)
+}
+
+// detachedFrom is ctx's values on a context that ends after timeout or
+// with life.
+func detachedFrom(ctx, life context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	stop := context.AfterFunc(life, cancel)
+	return dctx, func() { stop(); cancel() }
 }
 
 func (s *Server) vendors(ctx context.Context) (map[uint16]string, error) { return s.opts.Vendors(ctx) }

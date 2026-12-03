@@ -104,6 +104,16 @@ func cmdSetLogLevel(_ context.Context, s *Server, c *call) (any, *protocol.Error
 
 // --- credentials ---
 
+// settingError is a store mutation's failure on the wire: a value the
+// store refuses is InvalidArguments, anything else — a failed save of
+// server.json, after which nothing changed — UnknownError.
+func settingError(command string, err error) *protocol.Error {
+	if isInvalidSetting(err) {
+		return invalidArgs(command, "%v", err)
+	}
+	return protocol.Errorf(protocol.UnknownError, "%s: %v", command, err)
+}
+
 func cmdSetWifiCredentials(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		SSID        *string `json:"ssid"`
@@ -121,7 +131,7 @@ func cmdSetWifiCredentials(_ context.Context, s *Server, c *call) (any, *protoco
 		creds = *a.Credentials
 	}
 	if err := s.cfg.setWifi(credentialID(a.ID), *a.SSID, creds); err != nil {
-		return nil, invalidArgs(c.req.Command, "%v", err)
+		return nil, settingError(c.req.Command, err)
 	}
 	s.broadcastServerInfo()
 	return struct{}{}, nil
@@ -149,7 +159,7 @@ func cmdSetThreadDataset(_ context.Context, s *Server, c *call) (any, *protocol.
 		return nil, invalidArgs(c.req.Command, "Invalid Thread operational dataset: %v", err)
 	}
 	if err := s.cfg.setThread(credentialID(a.ID), *a.Dataset); err != nil {
-		return nil, protocol.Errorf(protocol.UnknownError, "%s: %v", c.req.Command, err)
+		return nil, settingError(c.req.Command, err)
 	}
 	s.broadcastServerInfo()
 	return struct{}{}, nil
@@ -270,6 +280,9 @@ func (s *Server) applyLabel(ctx context.Context, label string) error {
 		s.log.Debug("fabricserver.label.unchanged", slog.String("label", want))
 		return nil
 	}
+	if s.isClosing() {
+		return ErrServerClosed
+	}
 	if err := s.cfg.setLabel(want); err != nil {
 		return err
 	}
@@ -280,8 +293,14 @@ func (s *Server) applyLabel(ctx context.Context, label string) error {
 			}
 		}
 	}
-	s.pushLabel(context.WithoutCancel(ctx), want)
-	return nil
+	return s.pushLabel(context.WithoutCancel(ctx), want)
+}
+
+// isClosing reports whether Shutdown began.
+func (s *Server) isClosing() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closing
 }
 
 // fabricHolds reports whether our fabric carries label; without a backend
@@ -299,12 +318,22 @@ func (s *Server) fabricHolds(label string) bool {
 const labelPushTimeout = 2 * time.Minute
 
 // pushLabel sets our fabric's label and reconciles it to the connected
-// nodes in the background, cancelling a push still running.
-func (s *Server) pushLabel(parent context.Context, label string) {
+// nodes in the background, cancelling a push still running. Once
+// Shutdown began it starts none and returns [ErrServerClosed]: the push
+// is registered with Shutdown's wait under the lock Shutdown sets closing
+// under.
+func (s *Server) pushLabel(parent context.Context, label string) error {
 	b := s.b()
 	if b == nil {
-		return
+		return nil
 	}
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return ErrServerClosed
+	}
+	s.bg.Add(1)
+	s.mu.Unlock()
 	s.labelPushes.Add(1)
 	ctx, cancel := context.WithTimeout(parent, labelPushTimeout)
 	s.labelMu.Lock()
@@ -313,7 +342,6 @@ func (s *Server) pushLabel(parent context.Context, label string) {
 	}
 	s.labelCancel = cancel
 	s.labelMu.Unlock()
-	s.bg.Add(1)
 	go func() {
 		defer s.bg.Done()
 		defer cancel()
@@ -321,6 +349,7 @@ func (s *Server) pushLabel(parent context.Context, label string) {
 			s.log.Warn("fabricserver.label.push", slog.String("label", label), slog.Any("error", err))
 		}
 	}()
+	return nil
 }
 
 func cmdGetFabricLabel(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 )
 
@@ -53,22 +54,13 @@ func DecodeRequest(frame []byte) (Request, *Error) {
 	if err := dec.Decode(&raw); err != nil {
 		return Request{}, Errorf(InvalidArguments, "the message is not a JSON object: %v", err)
 	}
-	if dec.More() {
+	if End(dec) != nil {
 		return Request{}, Errorf(InvalidArguments, "the message has data after its JSON object")
 	}
 	var req Request
-	switch id := bytes.TrimSpace(raw.MessageID); {
-	case len(id) == 0 || string(id) == "null":
-	case id[0] == '"':
-		if err := json.Unmarshal(id, &req.MessageID); err != nil {
-			return req, Errorf(InvalidArguments, "message_id: %v", err)
-		}
-	case isNumberLiteral(id):
-		// A numeric id is answered under its own digits, so a client that
-		// numbers its messages still matches the answer.
-		req.MessageID = string(id)
-	default:
-		return req, Errorf(InvalidArguments, "message_id must be a string")
+	// A numeric id is answered as the same number (MessageID).
+	if err := req.MessageID.UnmarshalJSON(compact(raw.MessageID)); err != nil {
+		return req, Errorf(InvalidArguments, "message_id: %v", err)
 	}
 	if err := json.Unmarshal(raw.Command, &req.Command); err != nil || req.Command == "" {
 		e := Errorf(InvalidArguments, "the message names no command")
@@ -87,6 +79,25 @@ func DecodeRequest(frame []byte) (Request, *Error) {
 		return req, e
 	}
 	return req, nil
+}
+
+// End reports whether dec holds nothing but white space after the value
+// it decoded; otherwise an error. Decoder.More is no such check: it
+// reports false before a stray "}" or "]".
+func End(dec *json.Decoder) error {
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("data after the value")
+	}
+	return nil
+}
+
+// compact is b without insignificant white space (b when it is not JSON).
+func compact(b []byte) []byte {
+	var out bytes.Buffer
+	if json.Compact(&out, b) != nil {
+		return b
+	}
+	return out.Bytes()
 }
 
 func isNumberLiteral(b []byte) bool {

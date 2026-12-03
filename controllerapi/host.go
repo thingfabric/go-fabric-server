@@ -36,6 +36,8 @@ var (
 	// ErrLabelPinned is a label change while --default-fabric-label pins
 	// the label.
 	ErrLabelPinned = errors.New("controllerapi: the fabric label is pinned")
+	// ErrServerClosed is a label change after [Server.Shutdown] began.
+	ErrServerClosed = errors.New("controllerapi: the server is shut down")
 )
 
 // Credential is a stored credential's name, never its secret: Name is the
@@ -76,10 +78,20 @@ func (s *Server) SetWiFiCredential(id, ssid, passphrase string) error {
 		return fmt.Errorf("%w: ssid is required", ErrInvalidCredential)
 	}
 	if err := s.cfg.setWifi(credentialID(&id), ssid, passphrase); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidCredential, err)
+		return credentialError(err)
 	}
 	s.broadcastServerInfo()
 	return nil
+}
+
+// credentialError is a store mutation's failure on the host surface: a
+// value the store refuses wraps [ErrInvalidCredential] (the pages answer
+// 400), a failed save is returned as it is (500).
+func credentialError(err error) error {
+	if isInvalidSetting(err) {
+		return fmt.Errorf("%w: %w", ErrInvalidCredential, err)
+	}
+	return err
 }
 
 // SetThreadDataset is set_thread_dataset with the dataset's bytes: it must
@@ -93,7 +105,7 @@ func (s *Server) SetThreadDataset(id string, dataset []byte) error {
 		return fmt.Errorf("%w: %w", ErrInvalidCredential, err)
 	}
 	if err := s.cfg.setThread(credentialID(&id), hex.EncodeToString(dataset)); err != nil {
-		return err
+		return credentialError(err)
 	}
 	s.broadcastServerInfo()
 	return nil
@@ -154,7 +166,7 @@ func (s *Server) ThreadDataset(id string) (dataset []byte, ok bool) {
 // most 32 bytes, cut on a rune boundary), stored for the next start, set on the fabric at
 // once and pushed to the nodes in the background. It does not claim the
 // label for a connection; a pinned --default-fabric-label refuses it with
-// [ErrLabelPinned].
+// [ErrLabelPinned], and one after Shutdown began with [ErrServerClosed].
 func (s *Server) SetFabricLabel(ctx context.Context, label string) error {
 	if s.opts.DefaultFabricLabel != "" {
 		return ErrLabelPinned

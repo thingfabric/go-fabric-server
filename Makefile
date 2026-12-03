@@ -88,6 +88,7 @@ fuzz-smoke: ## every fuzz target: the decoders, the token and listener rules, th
 	$(GO) test -run '^$$' -fuzz '^FuzzParseUint64$$' -fuzztime $(FUZZTIME) ./protocol/
 	$(GO) test -run '^$$' -fuzz '^FuzzRequireToken$$' -fuzztime $(FUZZTIME) ./protocol/
 	$(GO) test -run '^$$' -fuzz '^FuzzParseListen$$' -fuzztime $(FUZZTIME) ./protocol/
+	$(GO) test -run '^$$' -fuzz '^FuzzAllowHosts$$' -fuzztime $(FUZZTIME) ./protocol/
 	$(GO) test -run '^$$' -fuzz '^FuzzParsePath$$' -fuzztime $(FUZZTIME) ./controllerapi/
 	$(GO) test -run '^$$' -fuzz '^FuzzEncodeFields$$' -fuzztime $(FUZZTIME) ./controllerapi/
 	$(GO) test -run '^$$' -fuzz '^FuzzLoggedArgs$$' -fuzztime $(FUZZTIME) ./controllerapi/

@@ -20,18 +20,23 @@ import (
 )
 
 // maxDiscoveryTimeout is matterjs-server's MAX_DISCOVERY_TIMEOUT_S, 48
-// hours (WebSocketControllerHandler.ts:1895-1896).
+// hours (WebSocketControllerHandler.ts:253-255 at 0bd06f22).
 const maxDiscoveryTimeout = 48 * time.Hour
 
 // discoveryTimeout reads discovery_timeout_s: above 0, at most 48 hours,
-// null as not given (docs/websockets_api.md:1582-1586).
+// null as not given (docs/websockets_api.md:1582-1586), refused with
+// matterjs-server's text (discoveryTimeoutOf,
+// WebSocketControllerHandler.ts:257-267). The bound is checked on the
+// number before it becomes a time.Duration, so no value wraps past it
+// (SR-P1-data-02).
 func discoveryTimeout(command string, raw json.RawMessage) (time.Duration, *protocol.Error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return 0, nil
 	}
 	var v float64
-	if err := json.Unmarshal(raw, &v); err != nil || v <= 0 || time.Duration(v*float64(time.Second)) > maxDiscoveryTimeout {
-		return 0, invalidArgs(command, "discovery_timeout_s must be a number above 0 and at most 172800")
+	if err := json.Unmarshal(raw, &v); err != nil || !(v > 0 && v <= maxDiscoveryTimeout.Seconds()) {
+		return 0, invalidArgs(command, "discovery_timeout_s must be a number of seconds above 0 and at most %d, got %s",
+			int(maxDiscoveryTimeout.Seconds()), raw)
 	}
 	return time.Duration(v * float64(time.Second)), nil
 }
@@ -51,12 +56,14 @@ func parseCode(code string) (controller.PairingCode, *protocol.Error) {
 
 // commissionContext bounds a commissioning: it outlives the connection that
 // asked for it (a half-done commissioning would leave the device with a
-// fail-safe armed) and ends after timeout.
+// fail-safe armed), ends after timeout, and ends when Shutdown begins —
+// given up as a caller's cancellation, for which go-fabric expires the
+// device's fail-safe (at most 2 s) so the device rolls back.
 func (s *Server) commissionContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	if timeout <= 0 {
 		timeout = s.opts.PairTimeout
 	}
-	return context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	return s.detached(ctx, timeout)
 }
 
 // pairOptions are the pairing options of the server's mode: with
@@ -178,26 +185,9 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	if a.SetupPinCode == nil {
 		return nil, invalidArgs(c.req.Command, "setup_pin_code is required")
 	}
-	id := discovery.AnyCommissionable()
-	ft := 0
-	if a.FilterType != nil {
-		ft = *a.FilterType
-	}
-	if ft != 0 && a.Filter == nil {
-		return nil, invalidArgs(c.req.Command, "filter_type %d needs a filter", ft)
-	}
-	switch ft {
-	case 0:
-	case 1:
-		id = discovery.ByShortDiscriminator(uint8(*a.Filter)) //nolint:gosec // a 4-bit discriminator
-	case 2:
-		id = discovery.ByLongDiscriminator(uint16(*a.Filter)) //nolint:gosec // a 12-bit discriminator
-	case 3:
-		id = discovery.ByVendor(uint16(*a.Filter)) //nolint:gosec // a vendor id
-	case 4:
-		id = discovery.ByDeviceType(uint32(*a.Filter)) //nolint:gosec // a device type id
-	default:
-		return nil, invalidArgs(c.req.Command, "filter_type %d is not one of 0 to 4", ft)
+	id, perr := commissionFilter(c.req.Command, a.FilterType, a.Filter)
+	if perr != nil {
+		return nil, perr
 	}
 	var want netip.Addr
 	if a.IPAddr != nil && *a.IPAddr != "" {
@@ -239,6 +229,45 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	return s.commissioned(n)
 }
+
+// commissionFilter is the discovery filter of commission_on_network
+// (WebSocketControllerHandler.ts:1409-1435 at 0bd06f22): 1 short
+// discriminator, 2 long discriminator, 3 vendor id, 4 device type, each
+// needing a filter; 0 and any other filter_type commission any device with
+// the passcode, as matterjs-server's "case 0: default:" (SR-P1-wire-04). A
+// filter beyond its field's width is refused, not truncated into another
+// device's value (SR-P1-data-05).
+func commissionFilter(command string, filterType *int, filter *uint64) (discovery.Identifier, *protocol.Error) {
+	ft := 0
+	if filterType != nil {
+		ft = *filterType
+	}
+	limit, ok := filterLimits[ft]
+	if !ok {
+		return discovery.AnyCommissionable(), nil
+	}
+	if filter == nil {
+		return discovery.Identifier{}, invalidArgs(command, "filter_type %d needs a filter", ft)
+	}
+	if *filter > limit {
+		return discovery.Identifier{}, invalidArgs(command, "filter %d is out of range for filter_type %d (0 to %d)", *filter, ft, limit)
+	}
+	switch ft {
+	case 1:
+		return discovery.ByShortDiscriminator(uint8(*filter)), nil //nolint:gosec // bounded by filterLimits
+	case 2:
+		return discovery.ByLongDiscriminator(uint16(*filter)), nil //nolint:gosec // bounded by filterLimits
+	case 3:
+		return discovery.ByVendor(uint16(*filter)), nil //nolint:gosec // bounded by filterLimits
+	default:
+		return discovery.ByDeviceType(uint32(*filter)), nil //nolint:gosec // bounded by filterLimits
+	}
+}
+
+// filterLimits is the largest filter of each filtering filter_type: the
+// width of the field it searches (a 4-bit short and a 12-bit long
+// discriminator, a 16-bit vendor id, a 32-bit device type).
+var filterLimits = map[int]uint64{1: 0xF, 2: 0xFFF, 3: 0xFFFF, 4: 0xFFFF_FFFF}
 
 func announces(d *client.Device, ip netip.Addr) bool {
 	for _, a := range d.Addresses {

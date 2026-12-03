@@ -80,7 +80,7 @@ func TestWebHostSecrets(t *testing.T) {
 	ops, _ := testOps()
 
 	admin := Config{Token: token, apiAddr: api, WebAdminSource: "172.30.32.2"}
-	h, err := webHandler(admin, nil, nil, nil, nil, nil, ops, log, nil)
+	h, err := webHandler(admin, nil, nil, nil, nil, ops, log, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestWebHostSecrets(t *testing.T) {
 		"token mode": {Token: token, apiAddr: api, WebAdmin: true},
 		"no token":   {apiAddr: api, WebAdminSource: "127.0.0.1"},
 	} {
-		h, err := webHandler(c, nil, nil, nil, nil, nil, ops, log, nil)
+		h, err := webHandler(c, nil, nil, nil, nil, ops, log, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

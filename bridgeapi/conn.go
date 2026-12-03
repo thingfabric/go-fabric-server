@@ -33,12 +33,16 @@ type bconn struct {
 
 	closed atomic.Bool
 	wg     sync.WaitGroup
+	// done is closed once run returned: no call of the client runs any
+	// more.
+	done chan struct{}
 }
 
 // run sends server_info, then reads requests until the connection ends;
 // each request runs on its own goroutine, at most MaxInFlight at once, so
 // a result is never stuck behind a declare.
 func (c *bconn) run(ctx context.Context) {
+	defer close(c.done)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
@@ -72,11 +76,16 @@ func (c *bconn) run(ctx context.Context) {
 	c.wg.Wait()
 }
 
-func (c *bconn) reply(v any) {
+// reply sends the response v to the request id; one that does not encode
+// is replaced by an UnknownError under the same id, so the client's call
+// resolves.
+func (c *bconn) reply(id protocol.MessageID, v any) {
 	b, err := protocol.Encode(v)
 	if err != nil {
 		c.s.log.Error("fabricserver.bridge.encode", slog.String("conn", c.id), slog.Any("err", err))
-		b = protocol.MustEncode(protocol.Errorf(protocol.UnknownError, "the response could not be encoded: %v", err))
+		e := protocol.Errorf(protocol.UnknownError, "the response could not be encoded: %v", err)
+		e.MessageID = id
+		b = protocol.MustEncode(e)
 	}
 	c.send.SendReliable(b)
 }
@@ -129,6 +138,12 @@ func init() {
 	}
 }
 
+// nodeCommands are the commands that act on the node itself; dispatch
+// answers them NodeNotReady while the half is bound to none.
+var nodeCommands = map[string]bool{
+	"declare": true, "remove": true, "forget": true, "pairing_codes": true, "node_info": true, "surface": true,
+}
+
 // Capabilities are the commands of the bridge half, sorted.
 func Capabilities() []string {
 	out := make([]string, 0, 1+len(handlers))
@@ -143,10 +158,10 @@ func Capabilities() []string {
 func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 	req, perr := protocol.DecodeRequest(frame)
 	if perr != nil {
-		conn.reply(perr)
+		conn.reply(perr.MessageID, perr)
 		return
 	}
-	s.log.Debug("fabricserver.bridge.request", slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID))
+	s.log.Debug("fabricserver.bridge.request", slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID.String()))
 	if req.Command == "start_listening" {
 		s.startListening(conn, req)
 		return
@@ -155,10 +170,10 @@ func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 	if err != nil {
 		err.MessageID = req.MessageID
 		s.log.Info("fabricserver.bridge.error", slog.String("conn", conn.id), slog.String("command", req.Command), slog.Int("code", int(err.ErrorCode)), slog.String("details", err.Details))
-		conn.reply(err)
+		conn.reply(req.MessageID, err)
 		return
 	}
-	conn.reply(protocol.Result{MessageID: req.MessageID, Result: result})
+	conn.reply(req.MessageID, protocol.Result{MessageID: req.MessageID, Result: result})
 }
 
 func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protocol.Error) {
@@ -171,6 +186,9 @@ func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protoc
 	h, ok := handlers[c.req.Command]
 	if !ok {
 		return nil, protocol.Errorf(protocol.InvalidCommand, "Unknown command: %s", c.req.Command)
+	}
+	if nodeCommands[c.req.Command] && s.node.Load() == nil {
+		return nil, protocol.Errorf(protocol.NodeNotReady, "%s: the bridge half is bound to no node yet", c.req.Command)
 	}
 	return h(ctx, s, c)
 }

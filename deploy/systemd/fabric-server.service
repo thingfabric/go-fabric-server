@@ -16,10 +16,16 @@ After=network-online.target
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/fabric-server
+# The API shutdown (5 s) and the teardown budget (30 s) fit in it
+# (docs/operations.md, Stopping).
+TimeoutStopSec=60
 # Home Assistant's Matter integration connects to ws://localhost:5580/ws
-# (with FABRIC_SERVER_TOKEN_FILE=/var/lib/fabric-server-token, say, it adds
-# ?token=<token>; a loopback listener without a token admits every local
-# user, and --bridge on TCP needs one).
+# (with a token it adds ?token=<token>; a loopback listener without a token
+# admits every local user, and --bridge on TCP needs one). The token file
+# lives in the StateDirectory, the one place this unit may write and the
+# dynamic user may read: created there with a random token on the first
+# start (read it as root, for the integration URL).
+#Environment=FABRIC_SERVER_TOKEN_FILE=/var/lib/fabric-server/api_token
 # A Unix socket instead: FABRIC_SERVER_LISTEN=unix:/run/fabric-server/fabric-server.sock
 Environment=FABRIC_SERVER_LISTEN=127.0.0.1:5580
 Environment=FABRIC_SERVER_STORAGE_PATH=/var/lib/fabric-server

@@ -52,8 +52,8 @@ Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
 | `--bluetooth-adapter` | — | the BLE adapter `commission_with_code` may commission over, an HCI id or an adapter name (matterjs-server's flag; `0` is `hci0`, `hci1` is taken as it is): go-fabric's BlueZ central over the system bus, which needs rights to `org.bluez` (the `bluetooth` group or a polkit rule); the start fails when the adapter cannot be opened; the BTP segment size follows the ATT_MTU BlueZ reports (BlueZ 5.62 and later; an older BlueZ settles at the minimum, 23) |
 | `--bluetooth-proxy` | — | an ESPHome Bluetooth proxy `commission_with_code` may commission through, `host[:port][,key]` (port 6053; `key` the base64 API encryption key, none for a plaintext API); repeatable; the environment variable gives a list, one entry per line (an entry keeps its spaces), which keeps the keys off the command line; not with `--bluetooth-adapter`. go-fabric's `ble/esphome` central, pure Go, no adapter or D-Bus; the start fails when a proxy refuses (wrong or missing key, no active connections) or none answers ([Bluetooth through ESPHome proxies](#bluetooth-through-esphome-proxies)) |
 | `--web` | — | serve go-fabric-ui's pages on this address: the device nodes' with `--bridge`, the controller's with `--controller`, the Operation page always; without `--web-admin` or `--web-admin-source` the status only ([The pages](#the-pages)) |
-| `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode); on a `--web` beyond loopback the start stops unless `--web-admin-beyond-loopback`; not with `--web-admin-source` |
-| `--web-admin-beyond-loopback` | `false` | accept `--web-admin` on a `--web` beyond loopback: every client that reaches the pages, over plain HTTP, is their admin |
+| `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode, no credential); the start stops unless `--web-admin-unauthenticated` accepts it; not with `--web-admin-source` |
+| `--web-admin-unauthenticated` | `false` | accept `--web-admin`: every client that reaches the pages, over plain HTTP, is their admin — every local process on a loopback `--web`, every network client beyond it |
 | `--web-admin-source` | — | answer only requests from this IP address, as an admin (an Ingress proxy: `172.30.32.2` in a Home Assistant add-on); not with `--web-admin` |
 | `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:320-329`). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights |
 | `--web-allowed-hosts` | — | the DNS names the pages answer under, `name[,name…]`, host names only (no scheme, port, path or wildcard; go-fabric-ui refuses one and the start stops naming the flag). Loopback names and IP addresses always pass; any other `Host` is 403 `host_not_allowed` |
@@ -475,12 +475,48 @@ the health check reads it too). Without a
 token every process on the host's network reaches the controller. Architectures: linux/amd64,
 linux/arm64, linux/arm/v7.
 
+### Stopping
+
+On SIGTERM or SIGINT the daemon shuts the API down — every half at once,
+each within 5 s: `server_shutdown` to its clients, the clients closed, the
+calls in flight ended — and then stops the camera service, the controller
+and the device nodes within one 30 s budget (a stop that outlasts it is
+logged as `fabricserver.teardown.budget_exceeded`, and the daemon exits
+without waiting for it); a second signal ends the process at once. A stop
+therefore needs up to about 40 s. Docker's default stop timeout is 10 s,
+after which it kills the process in the middle of the teardown; give the
+container more:
+
+```sh
+docker run -d --name fabric-server --network host --stop-timeout 60 \
+  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.10.0
+docker stop -t 60 fabric-server   # for a container started without it
+```
+
+Compose: `stop_grace_period: 60s`. The add-on sets `timeout: 60` for the
+Supervisor (its default is 10 s), and the systemd unit `TimeoutStopSec=60`.
+
+A commissioning in progress when the daemon stops is given up as a
+caller's cancellation: go-fabric expires the device's fail-safe (it waits
+at most 2 s for that), so the device rolls back to where it was before
+and can be commissioned again; one that already sent
+CommissioningComplete finishes. `resync_icd`'s restore of the server's
+subscription is cut off too; the choice was stored before, so the node
+keeps its subscription after the restart.
+
 ## systemd
 
 `deploy/systemd/fabric-server.service` runs the binary from
 `/usr/local/bin` as a dynamic user with its state in
 `/var/lib/fabric-server`, no capabilities and a read-only system. Settings go
 into `systemctl edit fabric-server` as `Environment=FABRIC_SERVER_…` lines.
+A token file belongs in the state directory,
+`FABRIC_SERVER_TOKEN_FILE=/var/lib/fabric-server/api_token`: under
+`ProtectSystem=strict` the daemon can create a file nowhere else, and a file
+root puts elsewhere is not readable by the dynamic user (and refused when
+group or others may read it). The first start creates it with a random
+token; root reads it there for the integration URL. The unit gives a stop
+`TimeoutStopSec=60` (Stopping, above).
 
 ## Logs
 
@@ -572,8 +608,12 @@ controller and log streams) follows the rule a node page's write follows:
 - `--web-admin` — the page's token mode: a random per-process token in
   `GET /api/v1/node/status` and `GET /api/v1/controller/status` the page
   sends with every write. That token is in an open answer, so whoever
-  reaches the pages is their admin: the start stops with a `--web` beyond
-  loopback unless `--web-admin-beyond-loopback` accepts it;
+  reaches the pages is their admin — on a loopback `--web` every local
+  process, which the threat model does not trust (as `--bridge` on a
+  tokenless TCP listener, which hands out the same pairing codes, is
+  refused): the start stops on every `--web` unless
+  `--web-admin-unauthenticated` accepts it, with a start warning
+  (`fabricserver.web.admin_unauthenticated`);
 - `--web-admin-source IP` — only requests from that address are answered,
   each as an admin: the Ingress proxy of a Home Assistant add-on
   authenticates the user ([addon.md](addon.md)).
@@ -605,9 +645,11 @@ before. The page's "open window" replaces that own window in place
 (go-fabric-ui `Options.ReplaceOwnWindow`, 0.17.0; it answered 409 before
 for as long as the node had no fabric); a window the page opened that
 still runs, and another administrator's window, are still 409. While the
-page's window runs, `/bridge`'s `pairing_codes` still names the
-configured codes, which pair again once that window closed and the own
-window is back.
+page's window runs, `/bridge`'s `pairing_codes` names that window
+(`basic`, its generation) with `null` codes — the page's fresh codes are
+the page's (go-fabric gives them to no other surface yet,
+thingfabric/go-fabric#665) — and the
+configured codes again once the own window is back.
 The device nodes state the Aggregator as their device type
 (`ProductDescription.DeviceType`), so the commissionable record names it
 before a device is declared, and keep go-fabric's `LocationCapability`

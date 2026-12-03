@@ -47,21 +47,21 @@ func serve(h http.Handler, method, url, peer, body string, hdr map[string]string
 // start, naming the flag.
 func TestWebHosts(t *testing.T) {
 	const url = "http://fabric.example/api/v1/node/status"
-	h, err := webHandler(Config{}, nil, nil, nil, nil, nil, nil, nil, nil)
+	h, err := webHandler(Config{}, nil, nil, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec := serve(h, http.MethodGet, url, "", "", nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "host_not_allowed") {
 		t.Fatalf("an unlisted name: %d %s", rec.Code, rec.Body)
 	}
-	listed, err := webHandler(Config{WebAllowedHosts: " fabric.example , other.example"}, nil, nil, nil, nil, nil, nil, nil, nil)
+	listed, err := webHandler(Config{WebAllowedHosts: " fabric.example , other.example"}, nil, nil, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec := serve(listed, http.MethodGet, url, "", "", nil); rec.Code != http.StatusOK {
 		t.Fatalf("a listed name: %d %s", rec.Code, rec.Body)
 	}
-	if _, err := webHandler(Config{WebAllowedHosts: "fabric.example:8080"}, nil, nil, nil, nil, nil, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "--web-allowed-hosts") {
+	if _, err := webHandler(Config{WebAllowedHosts: "fabric.example:8080"}, nil, nil, nil, nil, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "--web-allowed-hosts") {
 		t.Fatalf("an entry with a port: %v", err)
 	}
 	err = Run(context.Background(), Config{Listen: "127.0.0.1:0", LogLevel: "info", StoragePath: t.TempDir(), Web: freeTCP(t), WebAllowedHosts: "fabric.example:8080"}, io.Discard)
@@ -79,7 +79,7 @@ func TestWebHosts(t *testing.T) {
 // is refused.
 func TestWebRights(t *testing.T) {
 	ops, log := testOps()
-	h, err := webHandler(Config{}, nil, nil, nil, nil, nil, ops, log, nil)
+	h, err := webHandler(Config{}, nil, nil, nil, nil, ops, log, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,18 +96,18 @@ func TestWebRights(t *testing.T) {
 	}
 	const write = "http://homeassistant.local:8123/api/v1/operation/log/level"
 	// The admin source alone keeps go-fabric-ui's host check.
-	src, err := webHandler(Config{WebAdminSource: "172.30.32.2"}, nil, nil, nil, nil, nil, ops, log, nil)
+	src, err := webHandler(Config{WebAdminSource: "172.30.32.2"}, nil, nil, nil, nil, ops, log, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if rec := serve(src, http.MethodPut, write, "172.30.32.2:41000", `{"level":"debug"}`, ingress); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "host_not_allowed") {
 		t.Fatalf("the admin source without --web-proxy-source: %d %s", rec.Code, rec.Body)
 	}
-	if _, err := webHandler(Config{WebProxySource: "nope"}, nil, nil, nil, nil, nil, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "--web-proxy-source") {
+	if _, err := webHandler(Config{WebProxySource: "nope"}, nil, nil, nil, nil, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "--web-proxy-source") {
 		t.Fatalf("a malformed proxy source: %v", err)
 	}
 	// The add-on's shape: the proxy is the admin source and the proxy.
-	ing, err := webHandler(Config{WebAdminSource: "172.30.32.2", WebProxySource: "172.30.32.2"}, nil, nil, nil, nil, nil, ops, log, nil)
+	ing, err := webHandler(Config{WebAdminSource: "172.30.32.2", WebProxySource: "172.30.32.2"}, nil, nil, nil, nil, ops, log, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestWebRights(t *testing.T) {
 func TestWebStreamEndsAtStop(t *testing.T) {
 	ops, log := testOps()
 	addr := freeTCP(t)
-	stop, err := serveWeb(context.Background(), Config{Web: addr, WebAdminSource: "127.0.0.1"}, nil, nil, nil, nil, fabricui.NewEvents(), ops, log)
+	stop, err := serveWeb(context.Background(), Config{Web: addr, WebAdminSource: "127.0.0.1"}, nil, nil, nil, nil, ops, log)
 	if err != nil {
 		t.Fatal(err)
 	}

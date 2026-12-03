@@ -341,3 +341,28 @@ func TestConnKeepaliveQueuedModeResets(t *testing.T) {
 	}
 	<-c.Done()
 }
+
+// TestConnCapScalesWithNodes: the cap is max(CapBase, nodes ×
+// CapPerNode), the node count read from the half's counter at each
+// enqueue — a counter, so the read takes no lock a sender may hold.
+func TestConnCapScalesWithNodes(t *testing.T) {
+	sock := newSlowSocket()
+	var nodes atomic.Int64
+	nodes.Store(2)
+	c := protocol.NewConn(sock, protocol.ConnOptions{HighWater: 4, HighWaterCeiling: 8, CapBase: 1, CapPerNode: 2, Nodes: &nodes})
+	defer c.Close()
+	congest(t, c)
+	for _, v := range []string{"e1", "e2", "e3", "e4", "e5"} {
+		c.SendOrdered([]byte(v), true)
+	}
+	if c.OutboxLen() != 4 {
+		t.Fatalf("outbox %d, want the cap of 2 nodes × 2", c.OutboxLen())
+	}
+	nodes.Store(3)
+	for _, v := range []string{"e6", "e7", "e8"} {
+		c.SendOrdered([]byte(v), true)
+	}
+	if c.OutboxLen() != 6 {
+		t.Fatalf("outbox %d, want the cap of 3 nodes × 2", c.OutboxLen())
+	}
+}

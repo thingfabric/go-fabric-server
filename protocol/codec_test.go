@@ -25,7 +25,7 @@ func TestEncodeUint64AndNoEscaping(t *testing.T) {
 	if string(b) != `{"x":"<&>"}` {
 		t.Fatalf("%s", b)
 	}
-	r := protocol.MustEncode(protocol.Result{MessageID: "1"})
+	r := protocol.MustEncode(protocol.Result{MessageID: protocol.StringID("1")})
 	if string(r) != `{"message_id":"1","result":null}` {
 		t.Fatalf("%s", r)
 	}
@@ -55,17 +55,22 @@ func TestDecodeRequest(t *testing.T) {
 		{in: `{"message_id":"7"}`, code: protocol.InvalidArguments, id: "7"},
 		{in: `[1,2]`, code: protocol.InvalidArguments},
 		{in: `{"message_id":"8","command":"a"} trailing`, code: protocol.InvalidArguments},
+		// A stray closing bracket is data after the object too: Decoder.More
+		// reports false before it (SR-P1-data-86).
+		{in: `{"message_id":"9","command":"a"}}`, code: protocol.InvalidArguments},
+		{in: `{"message_id":"10","command":"a"}]`, code: protocol.InvalidArguments},
+		{in: "{\"message_id\":\"11\",\"command\":\"a\"} \n", args: "{}", id: "11"},
 		{in: `{"message_id":true,"command":"a"}`, code: protocol.InvalidArguments},
 	}
 	for _, c := range cases {
 		req, err := protocol.DecodeRequest([]byte(c.in))
 		if c.code != 0 || err != nil {
-			if err == nil || err.ErrorCode != c.code || err.MessageID != c.id {
+			if err == nil || err.ErrorCode != c.code || err.MessageID.String() != c.id {
 				t.Fatalf("%s: %+v", c.in, err)
 			}
 			continue
 		}
-		if req.MessageID != c.id || string(req.Args) != c.args {
+		if req.MessageID.String() != c.id || string(req.Args) != c.args {
 			t.Fatalf("%s: %+v", c.in, req)
 		}
 	}
@@ -171,6 +176,18 @@ func FuzzDecodeRequest(f *testing.F) {
 		if req.Command == "" || len(req.Args) == 0 || req.Args[0] != '{' {
 			t.Fatalf("accepted %q as %+v", b, req)
 		}
+		// The id is answered as it was sent: it encodes, and reads back
+		// as the same id of the same JSON type.
+		enc, e := protocol.Encode(protocol.Result{MessageID: req.MessageID})
+		if e != nil {
+			t.Fatal(e)
+		}
+		var back struct {
+			MessageID protocol.MessageID `json:"message_id"`
+		}
+		if e := json.Unmarshal(enc, &back); e != nil || back.MessageID != req.MessageID {
+			t.Fatalf("id %+v answered as %s (%v)", req.MessageID, enc, e)
+		}
 		var a struct {
 			NodeID *protocol.Uint64 `json:"node_id"`
 		}
@@ -191,4 +208,34 @@ func FuzzParseUint64(f *testing.F) {
 			t.Fatalf("%q parsed as %d", s, v)
 		}
 	})
+}
+
+// TestMessageIDEchoedAsSent: a numeric message_id is answered as the
+// same number, a string one as the string, as matterjs-server echoes the
+// parsed value (WebSocketControllerHandler.ts:939, :1142, :1152 at
+// 0bd06f22) (SR-P1-wire-140).
+func TestMessageIDEchoedAsSent(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"message_id":7,"command":"x"}`:                `{"message_id":7,"result":null}`,
+		`{"message_id":-1.5e3,"command":"x"}`:           `{"message_id":-1.5e3,"result":null}`,
+		`{"message_id":"7","command":"x"}`:              `{"message_id":"7","result":null}`,
+		`{"message_id":"<&>","command":"x"}`:            `{"message_id":"<&>","result":null}`,
+		`{"command":"x"}`:                               `{"message_id":"","result":null}`,
+		`{"message_id":null,"command":"x"}`:             `{"message_id":"","result":null}`,
+		`{"message_id": 12 ,"command":"x"}`:             `{"message_id":12,"result":null}`,
+		`{"message_id":9007199254740993,"command":"x"}`: `{"message_id":9007199254740993,"result":null}`,
+	} {
+		req, perr := protocol.DecodeRequest([]byte(in))
+		if perr != nil {
+			t.Fatalf("%s: %v", in, perr)
+		}
+		if got := string(protocol.MustEncode(protocol.Result{MessageID: req.MessageID})); got != want {
+			t.Fatalf("%s answered %s, want %s", in, got, want)
+		}
+	}
+	// A failure of a numeric id carries the number too.
+	_, perr := protocol.DecodeRequest([]byte(`{"message_id":3,"args":1}`))
+	if perr == nil || string(protocol.MustEncode(perr))[:16] != `{"message_id":3,` {
+		t.Fatalf("failure %v", perr)
+	}
 }
