@@ -123,6 +123,9 @@ func (s *Server) decodeDeclaration(ctx context.Context, raw json.RawMessage) ([]
 	var doc struct {
 		Devices []json.RawMessage `json:"devices"`
 	}
+	if err := uniqueKeys(raw, "declare"); err != nil {
+		return nil, err
+	}
 	if err := strict(raw, "declare", &doc); err != nil {
 		return nil, err
 	}
@@ -297,4 +300,48 @@ func featureBit(cl *schema.Cluster, name string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// uniqueKeys refuses a JSON document in which an object gives a member
+// twice, naming the object's path under path: encoding/json takes the
+// last one silently, while a declaration and a patch are read strictly.
+// A document that is not JSON passes; its decoder reports that.
+func uniqueKeys(raw json.RawMessage, path string) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var walk func(at string) error
+	walk = func(at string) error {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil //nolint:nilerr // not JSON: the strict decoder words it
+		}
+		switch tok {
+		case json.Delim('{'):
+			seen := map[string]bool{}
+			for dec.More() {
+				kt, err := dec.Token()
+				if err != nil {
+					return nil //nolint:nilerr // as above
+				}
+				key, _ := kt.(string)
+				if seen[key] {
+					return fmt.Errorf("%s: member %q is given twice", at, key)
+				}
+				seen[key] = true
+				if err := walk(at + "." + key); err != nil {
+					return err
+				}
+			}
+			_, _ = dec.Token()
+		case json.Delim('['):
+			for i := 0; dec.More(); i++ {
+				if err := walk(fmt.Sprintf("%s[%d]", at, i)); err != nil {
+					return err
+				}
+			}
+			_, _ = dec.Token()
+		}
+		return nil
+	}
+	return walk(path)
 }

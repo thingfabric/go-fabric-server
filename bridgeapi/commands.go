@@ -80,8 +80,12 @@ func (s *Server) follow(b *bridged) {
 					names = append(names, at.Property)
 				}
 			}
+			st, err := k.state(srv)
+			if err != nil {
+				s.encodeFailed(b.key, cl.Name, err)
+			}
 			data := map[string]any{
-				"device": b.key, "cluster": cl.Name, "state": k.state(srv),
+				"device": b.key, "cluster": cl.Name, "state": st,
 				"attributes": names, "origin": originName(c.Origin),
 			}
 			if ep, ok := b.dev.EndpointNumber(); ok {
@@ -681,7 +685,11 @@ func (s *Server) dumpLocked() []map[string]any {
 		clusters := map[string]any{}
 		for _, srv := range b.dev.Servers() {
 			if k, ok := kits[srv.MatterClusterID()]; ok && k.err() == nil {
-				clusters[k.cluster().Name] = k.state(srv)
+				st, err := k.state(srv)
+				if err != nil {
+					s.encodeFailed(b.key, k.cluster().Name, err)
+				}
+				clusters[k.cluster().Name] = st
 			}
 		}
 		e := map[string]any{"key": b.key, "type": b.typeName, "reachable": b.dev.Reachable(), "clusters": clusters}
@@ -691,6 +699,12 @@ func (s *Server) dumpLocked() []map[string]any {
 		out = append(out, e)
 	}
 	return out
+}
+
+// encodeFailed logs a value of device's cluster that the wire carries as
+// null because it does not encode (toWire).
+func (s *Server) encodeFailed(device, cluster string, err error) {
+	s.log.Warn("fabricserver.bridge.encode", slog.String("device", device), slog.String("cluster", cluster), slog.Any("err", err))
 }
 
 func fabricData(f node.FabricInfo) map[string]any {
