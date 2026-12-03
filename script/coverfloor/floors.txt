@@ -1,10 +1,15 @@
 # Statement coverage floors per package (script/coverfloor). A ratchet:
-# raise a floor with the change that raises the coverage.
-bridgeapi        86
-client           81
-controllerapi    82
-internal/daemon  84
-internal/gen     89
-internal/version 68
-protocol         93
-protocol/schema  75
+# raise a floor with the change that raises the coverage; coverfloor
+# fails a package below its floor or more than 3 points above it.
+# "own <percent>" is a second floor against the package's own tests alone
+# (the first counts every package's tests, -coverpkg=./...).
+bridgeapi         88
+client            96 own 96
+controllerapi     83
+internal/daemon   88
+internal/gen      89
+internal/version  68
+protocol          94
+protocol/schema   85
+script/citecheck  61
+script/coverfloor 65
