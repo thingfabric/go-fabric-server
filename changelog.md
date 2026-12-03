@@ -199,7 +199,9 @@ All notable changes to this project are documented here. The format follows
 - A registry node whose delete cannot remove its fabrics (the factory
   reset fails) is no longer reported deleted: the page gets the error, the
   node stays listed with its store, and a delete again finishes it. A
-  create whose rollback cannot stop the node keeps its store.
+  create whose rollback cannot stop the node keeps its store and its key
+  (the next node of the label gets another). Either node, still running,
+  is stopped with the daemon.
 - The daemon no longer removes its Unix socket's path after the listener
   closed (which unlinks its own file): the live socket of an instance that
   started in between survives.
