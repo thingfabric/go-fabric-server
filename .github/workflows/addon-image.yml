@@ -4,8 +4,8 @@ name: "Add-on: Build and Push"
 # run.sh entrypoint) once per architecture and pushes per-arch tags to ghcr.io.
 # The add-on manifest references ghcr.io/thingfabric/go-fabric-server-addon-{arch};
 # the Supervisor substitutes {arch} (amd64/aarch64) and pulls it. No armv7:
-# Home Assistant publishes no armv7 base after 2025.11.1 (decision 24); the
-# stand-alone linux/arm/v7 archives and image (release.yml) stay.
+# Home Assistant publishes no armv7 base after 2025.11.1 (decision 24), and
+# the stand-alone archives and image (release.yml) are 64-bit only too.
 #
 # This is deliberately separate from the distroless daemon image
 # (deploy/Dockerfile, release.yml): that image runs the binary directly and has no run.sh

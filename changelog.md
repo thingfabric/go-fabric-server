@@ -56,6 +56,9 @@ All notable changes to this project are documented here. The format follows
   device key longer than 256 bytes (`InvalidArguments` naming the cap).
 - The add-on image's Home Assistant base images are pinned by digest
   (amd64, aarch64 at 2026.11.1).
+- No 32-bit builds any more: the release archives, the image and the Home
+  Assistant add-on are built for linux/amd64 and linux/arm64 (aarch64)
+  only. An armv7 installation stays at its version.
 - `/ws`: a node's `available` follows matterjs-server — true while its
   connection is Connected or Reconnecting; a node restored at start is
   unavailable until it was Connected once. A node that briefly
