@@ -283,6 +283,10 @@ disconnected (a ping sent while the connection queues does not count).
 Metrics: `ws.connections`, `ws.queued_bytes`, `ws.dropped`,
 `ws.closed_overflow` (expvar, prefix `fabricserver.`).
 
+At most `--max-connections` clients (32 by default,
+`controllerapi.Options.MaxConnections`) are served at once; one more gets
+HTTP 503 before the upgrade, a limit matterjs-server does not have.
+
 ## Extensions
 
 Ignorable by a client that does not know them:
@@ -481,8 +485,9 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   half's schema number counts on its own, from 1.
 - **One bridge client at a time, per node.** A node has one author. A second
   connection gets one error frame, `{"error_code": 200, "details": "the
-  bridge half has a client: bridge1 from 127.0.0.1:… since …"}`, and the
-  close status 4409. The next client is served once the holder is gone.
+  bridge half has a client; one bridge client at a time"}`, and the close
+  status 4409; the holder's connection id, address and connect time are
+  logged server side only (`fabricserver.bridge.refused`). The next client is served once the holder is gone.
   Clients of different nodes do not exclude each other.
 - Events reach the client after its `start_listening` was answered;
   `server_shutdown` reaches it either way.
@@ -522,7 +527,9 @@ Names, not ids; every name is matched without regard to case:
 ```
 
 - `key` is the host's stable key: the device keeps its endpoint number under
-  it across restarts. `type` is a device type of the snapshot that
+  it across restarts; at most 256 bytes. A declaration holds at most 8192
+  devices; beyond either cap it is refused with `InvalidArguments` naming
+  the cap. `type` is a device type of the snapshot that
   go-fabric's kit builds.
 - Per cluster: `initial` (a patch, below), `features` (titles or codes of
   the cluster's features), `handle_writes`, `handle_commands`. A cluster the

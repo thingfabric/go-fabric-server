@@ -16,8 +16,11 @@ Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--listen` | `unix:$XDG_RUNTIME_DIR/fabric-server.sock` | the API listener: `host:port` or `unix:/path` |
-| `--token` | — | the bearer token every HTTP request must carry; required on a TCP listener beyond loopback |
+| `--listen` | `unix:$XDG_RUNTIME_DIR/fabric-server.sock` | the API listener: `host:port` or `unix:/path`; without `--listen` and without `$XDG_RUNTIME_DIR` the start stops (no default in a shared directory such as `/tmp`). A socket already at the path is dialled first: a live one (another instance) stops the start, a stale one is replaced |
+| `--token` | — | the bearer token every HTTP request must carry; required on a TCP listener beyond loopback, and with `--bridge` on any TCP listener. Prefer `--token-file` or `FABRIC_SERVER_TOKEN`: a flag is on the command line every local user can read |
+| `--token-file` | — | read the token from this file instead (white space trimmed); created with a new random token (64 hex digits, mode 0600) when missing, refused when group or others may read it or when empty; not with `--token` |
+| `--max-connections` | `0` (32) | the `/ws` clients served at once (`controllerapi.Options.MaxConnections`); one more is answered 503 before the upgrade; negative stops the start |
+| `--listen-allowed-hosts` | — | the DNS names a TCP `--listen` without a token answers under, `name[,name…]` (host names only); loopback IP literals, `localhost` and names under `.localhost` always pass, any other `Host` is 403 on every route ([Authentication](#authentication)) |
 | `--storage-path` | `$STATE_DIRECTORY`, else `$XDG_STATE_HOME/fabric-server`, else `./data` | the controller's database and the server's settings |
 | `--matter-listen` | `[::]:0` | the controller's UDP address for Matter; the controller also opens outgoing TCP to a peer that serves it (a camera's offers need it) and serves a Camera Controller endpoint (endpoint 1) |
 | `--vendor-id` | `0xFFF1` | our fabric's vendor id, on the first run |
@@ -28,7 +31,7 @@ Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
 | `--controller` | `true` | run the controller half (`/ws`) |
 | `--bridge` | `false` | run the bridge half (`/bridge`) and its bridge node |
 | `--bridge-listen` | `:5540` | the bridge node's UDP address for Matter |
-| `--bridge-passcode` | `20202021` | the bridge node's setup passcode — the public test value: change it before pairing for real |
+| `--bridge-passcode` | drawn | the bridge node's setup passcode; unset, a random one is drawn on the first start (go-fabric `node.NewCommissioningCredentials`) and kept in `bridge-credentials.json` under `--storage-path`; the flag overrides it, and the public test passcode `20202021` logs a warning (`fabricserver.bridge.public_passcode`) |
 | `--bridge-discriminator` | `3840` | the bridge node's discriminator |
 | `--bridge-vendor-id`, `--bridge-product-id` | `0xFFF1`, `0x8001` | the bridge node's vendor and product (the CSA test vendor) |
 | `--bridge-label` | `fabric-server bridge` | the bridge node's NodeLabel, at most 32 bytes: a longer one stops the start with `--bridge` (naming the byte count). A registry node's label holds the pages' 64 characters and the node serves it cut to 32 bytes on a rune boundary |
@@ -41,16 +44,17 @@ Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
 | `--bridge-wifi-interface` | — | the Wi-Fi interface (`wlan0`) the first device node joins the network a commissioner provisions on, through wpa_supplicant; the node then serves NetworkCommissioning with the Wi-Fi feature. Needs `--bridge`; the host runs wpa_supplicant with its D-Bus interface (`fi.w1.wpa_supplicant1` on the system bus) and NetworkManager does not manage the interface; the start fails when the driver cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
 | `--node-limit` | `8` | the most device nodes the pages may create beside the `--bridge-*` one ([Several device nodes](#several-device-nodes)); `0` creates none |
 | `--controller-keep-onboarding-codes` | `false` | keep the pairing code of a device paired in its own (Basic) commissioning mode; the code of a window another controller opened (an Enhanced Commissioning Window), of a pairing by address and of a pairing that replaced the passcode is not kept (go-fabric `controller.Config.KeepOnboardingCodes`, `controller/controller.go:147-158`) and show it in the controller pages' onboarding inventory, to an admin by `--web-admin-source` only (501 in token mode). The database then holds one setup code per paired device, unsealed unless `--seal-key-file` ([Sealing at rest](#sealing-at-rest)); without `--web` the start warns, nothing shows them; without `--seal-key-file` the start warns (`fabricserver.seal.off`); add-on option `keep_onboarding_codes` |
-| `--seal-key-file` | — | seal the secrets of `fabric-server.db` and of every device node's store at rest under the key in this file: 64 hex digits, created with a new random key (mode 0600) when missing; a file readable by group or others stops the start (not checked on Windows, which has no such bits). One-way: the controller's database and a commissioned device node's store do not open again without the same file ([Sealing at rest](#sealing-at-rest)). Standalone daemon only, no add-on option |
+| `--seal-key-file` | — | seal the secrets of `fabric-server.db` and of every device node's store at rest under the key in this file: 64 hex digits, created with a new random key (mode 0600) when missing; a file readable by group or others stops the start (not checked on Windows, which has no such bits), and so does a file inside `--storage-path` (it would be in the same backup); a file of another user logs `fabricserver.seal.key_foreign_owner`. One-way: the controller's database and a commissioned device node's store do not open again without the same file ([Sealing at rest](#sealing-at-rest)). Standalone daemon only, no add-on option |
 | `--seal-key-previous-file` | — | rotate the key: at start each store is resealed from the key in this file to `--seal-key-file`'s; needs `--seal-key-file`; a store already under the new key is left as it is ([Sealing at rest](#sealing-at-rest)) |
 | `--controller-diagnostics-capacity` | `0` (go-fabric's `256`) | the events the controller's diagnostic trace keeps, the oldest dropped first (the controller pages' Diagnostics tab, [The pages](#the-pages)); `0` is go-fabric's `diag.DefaultDiagnosticsCapacity`; a negative value stops the start. No add-on option |
 | `--bridge-node`, `--node-default` | — | removed: further device nodes are created in the pages; either flag (or its environment variable) stops the start with that message |
-| `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag) |
+| `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart |
 | `--bluetooth-adapter` | — | the BLE adapter `commission_with_code` may commission over, an HCI id or an adapter name (matterjs-server's flag; `0` is `hci0`, `hci1` is taken as it is): go-fabric's BlueZ central over the system bus, which needs rights to `org.bluez` (the `bluetooth` group or a polkit rule); the start fails when the adapter cannot be opened; the BTP segment size follows the ATT_MTU BlueZ reports (BlueZ 5.62 and later; an older BlueZ settles at the minimum, 23) |
-| `--bluetooth-proxy` | — | an ESPHome Bluetooth proxy `commission_with_code` may commission through, `host[:port][,key]` (port 6053; `key` the base64 API encryption key, none for a plaintext API); repeatable, the environment variable gives one; not with `--bluetooth-adapter`. go-fabric's `ble/esphome` central, pure Go, no adapter or D-Bus; the start fails when a proxy refuses (wrong or missing key, no active connections) or none answers ([Bluetooth through ESPHome proxies](#bluetooth-through-esphome-proxies)) |
+| `--bluetooth-proxy` | — | an ESPHome Bluetooth proxy `commission_with_code` may commission through, `host[:port][,key]` (port 6053; `key` the base64 API encryption key, none for a plaintext API); repeatable; the environment variable gives a list, one entry per line (an entry keeps its spaces), which keeps the keys off the command line; not with `--bluetooth-adapter`. go-fabric's `ble/esphome` central, pure Go, no adapter or D-Bus; the start fails when a proxy refuses (wrong or missing key, no active connections) or none answers ([Bluetooth through ESPHome proxies](#bluetooth-through-esphome-proxies)) |
 | `--web` | — | serve go-fabric-ui's pages on this address: the device nodes' with `--bridge`, the controller's with `--controller`, the Operation page always; without `--web-admin` or `--web-admin-source` the status only ([The pages](#the-pages)) |
-| `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode) |
-| `--web-admin-source` | — | answer only requests from this IP address, as an admin (an Ingress proxy: `172.30.32.2` in a Home Assistant add-on) |
+| `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode); on a `--web` beyond loopback the start stops unless `--web-admin-beyond-loopback`; not with `--web-admin-source` |
+| `--web-admin-beyond-loopback` | `false` | accept `--web-admin` on a `--web` beyond loopback: every client that reaches the pages, over plain HTTP, is their admin |
+| `--web-admin-source` | — | answer only requests from this IP address, as an admin (an Ingress proxy: `172.30.32.2` in a Home Assistant add-on); not with `--web-admin` |
 | `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:320-329`). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights |
 | `--web-allowed-hosts` | — | the DNS names the pages answer under, `name[,name…]`, host names only (no scheme, port, path or wildcard; go-fabric-ui refuses one and the start stops naming the flag). Loopback names and IP addresses always pass; any other `Host` is 403 `host_not_allowed` |
 | `--health-check URL` | — | probe a `/health` URL and exit 0 when healthy, instead of running |
@@ -78,11 +82,13 @@ id they were given, so changing it means a new fabric and pairing again.
 With `--bridge` the daemon runs a Matter bridge node besides (or, with
 `--controller=false`, instead of) the controller: an Aggregator whose
 bridged devices the `/bridge` client declares (`docs/protocol.md`, the
-bridge half). At start it logs its pairing codes
-(`fabricserver.bridge.pairing`); the client reads them with
-`pairing_codes`. The node carries the CSA test vendor and go-fabric's test
-attestation chain, so a controller may warn that it is uncertified; set
-`--bridge-passcode` and `--bridge-discriminator` before pairing for real.
+bridge half). Its pairing codes are never logged: the client reads them
+with `pairing_codes`, an admin on the pages. Its passcode is drawn at
+random on the first start and kept in `bridge-credentials.json`
+(`--bridge-passcode` overrides it); a daemon that ran on the former
+default `20202021` gets new codes once. The node carries the CSA test
+vendor and go-fabric's test attestation chain, so a controller may warn
+that it is uncertified.
 The declared devices are not stored by the server: the client declares
 them after every connect, and each keeps its endpoint number under its key.
 On a host with more than one network, `--bridge-mdns-interfaces` names the
@@ -227,7 +233,13 @@ the next start.
 
 ## Files
 
-Under `--storage-path` (created with mode 0700):
+Under `--storage-path`: a new directory is created with mode 0700, an
+existing one of the daemon's user is tightened to 0700 at start
+(`fabricserver.storage.tightened`); one of another user is refused when
+group or others may write it, else kept with a warning
+(`fabricserver.storage.foreign_owner`). `nodes.json` and
+`bridge-credentials.json` are written through a new temporary file,
+synced, renamed into place and the directory synced.
 
 | File | Content |
 | --- | --- |
@@ -236,6 +248,7 @@ Under `--storage-path` (created with mode 0700):
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |
 | `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}]}` — the nodes created in the pages, in their order; it holds their passcodes; not sealed by `--seal-key-file` |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
+| `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; not sealed by `--seal-key-file` |
 
 Back up the whole directory with the daemon stopped (or with
 `sqlite3 fabric-server.db .backup`). Losing `fabric-server.db` loses the
@@ -386,23 +399,42 @@ never sealed (`store/seal.go:122-126`, `:137-138`).
 
 ## Authentication
 
-- A Unix socket or a loopback TCP listener needs no token: whoever can reach
-  it is on the host.
-- A TCP listener beyond loopback requires `--token`; the daemon refuses to
-  start without one. Clients send `Authorization: Bearer <token>` or the
-  query parameter `?token=<token>`. Every route (`/ws`, `/health`,
-  `/metrics`, `/schema`, `/bridge`) is behind it.
-- Home Assistant's Matter integration sends no token: run it on the same
-  host against a loopback listener.
-- The WebSocket handshake refuses a cross-origin browser request (its
-  `Origin` must match the host), so a web page cannot use a loopback
-  listener behind the user's back.
+- A loopback TCP listener without a token admits **every local user and
+  every process in the host's network namespace** (another container with
+  host networking, a host service). Prefer a Unix socket in a directory of
+  the daemon's own (mode 0700; the socket itself is 0660, so the daemon
+  user's group may connect) or a token.
+- A TCP listener beyond loopback requires `--token` or `--token-file`; the
+  daemon refuses to start without one, and refuses a tokenless listener
+  whose bound address is not loopback (a `localhost` the resolver maps
+  elsewhere). Clients send `Authorization: Bearer <token>` (the scheme in
+  any case) or the query parameter `?token=<token>`. Every route (`/ws`,
+  `/health`, `/metrics`, `/schema`, `/bridge`) is behind it.
+- `--bridge` on a TCP listener needs a token, loopback included: `/bridge`
+  hands its client every node's pairing codes and the bridged devices'
+  writes. A Unix socket needs none.
+- A TCP listener without a token answers only a `Host` that is a loopback
+  IP literal, `localhost`, a name under `.localhost` or a name of
+  `--listen-allowed-hosts`; any other `Host` is 403, on every route, before
+  the WebSocket upgrade. A web page in a browser on the host that rebinds
+  its own name to `127.0.0.1` still sends that name and is refused; the
+  WebSocket's own origin rule alone (an `Origin` equal to `Host` passes)
+  would not stop it. A client naming the host otherwise (Debian's
+  `127.0.1.1` hostname) is listed in `--listen-allowed-hosts`.
+- The listener is plain HTTP: beyond the host, the token and every frame
+  (pairing codes, Wi-Fi credentials, Thread datasets) cross the network in
+  clear. Put a TLS proxy or an SSH tunnel in front, and prefer the header
+  to `?token=`, which lands in URLs and whatever logs them.
+- `--token` does not cover the pages: `--web` is a server of its own with
+  its own admin modes ([The pages](#the-pages)).
+- Home Assistant's Matter integration takes the token in the URL:
+  `ws://localhost:5580/ws?token=<token>` (the add-on's form, [addon.md](addon.md)).
 
 ## HTTP routes
 
 | Route | Answer |
 | --- | --- |
-| `/ws` | the controller half (WebSocket) |
+| `/ws` | the controller half (WebSocket); at most `--max-connections` clients at once (32 by default), one more is answered 503 before the upgrade |
 | `/bridge` | the bridge half (WebSocket), with `--bridge`; one client at a time |
 | `GET /health` | `{"version", "node_count", "healthy"}`, with `--bridge` also `"device_count"`; 503 while a half is not healthy |
 | `GET /metrics` | the daemon's expvar variables — those under `fabricserver.` and the Go runtime's `memstats`, nothing else (not expvar's `cmdline`, which would publish `--token` and `--bridge-passcode` given as flags): `fabricserver.ws.connections`, `fabricserver.ws.queued_bytes`, `fabricserver.ws.dropped`, `fabricserver.ws.closed_overflow`; the controller's (go-fabric `controller.Config.Metrics`) under `fabricserver.controller.`: `sessions.open` (a gauge), `mrp.retransmits`, `pair.failures`, `case.unresponsive`, `reachability.probes`, `icd.checkins_missed` (counters) — the expvar adapter publishes every go-fabric metric name under the prefix, the others stay `0` on the controller; the bridge nodes' under `fabricserver.bridge.`; the Go runtime's `memstats` |
@@ -422,12 +454,17 @@ host, name the LAN interface beside it:
 ```sh
 docker run -d --name fabric-server --network host \
   -e FABRIC_SERVER_BRIDGE=true -e FABRIC_SERVER_BRIDGE_MDNS_INTERFACES=enp1s0 \
+  -e FABRIC_SERVER_TOKEN_FILE=/data/api_token \
   -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.10.0
 ```
 
 The image (`deploy/Dockerfile`) is distroless and runs as `nonroot`; it
 listens on `127.0.0.1:5580` (`FABRIC_SERVER_LISTEN`), keeps its state in
-`/data` and checks itself with `--health-check`. Architectures: linux/amd64,
+`/data` and checks itself with `--health-check`. `--bridge` on that TCP
+listener needs a token, as in the example above:
+`-e FABRIC_SERVER_TOKEN_FILE=/data/api_token` (created on the first start;
+the health check reads it too). Without a
+token every process on the host's network reaches the controller. Architectures: linux/amd64,
 linux/arm64, linux/arm/v7.
 
 ## systemd
@@ -452,9 +489,10 @@ At debug, `fabricserver.ws.request` carries `args` for `device_command`
 and `write_attribute`: a value the model marks secret is `"[redacted]"`,
 one the model cannot judge `"[unjudged]"` ([protocol](protocol.md),
 Deliberate differences); every other command logs no argument. Give the
-passcode and the token as `FABRIC_SERVER_BRIDGE_PASSCODE` and
-`FABRIC_SERVER_TOKEN` rather than as flags: a flag is in the process's
-command line, which other users of the host can read.
+token as `--token-file` or `FABRIC_SERVER_TOKEN`, a passcode as
+`FABRIC_SERVER_BRIDGE_PASSCODE` and the Bluetooth proxies (their keys) as
+`FABRIC_SERVER_BLUETOOTH_PROXY` rather than as flags: a flag is in the
+process's command line, which other users of the host can read.
 
 go-fabric's DCL client connects to public addresses only for a URL a
 ledger record names and for the development-certificate mirror: a
@@ -525,10 +563,16 @@ controller and log streams) follows the rule a node page's write follows:
   rights on the reading routes");
 - `--web-admin` — the page's token mode: a random per-process token in
   `GET /api/v1/node/status` and `GET /api/v1/controller/status` the page
-  sends with every write;
+  sends with every write. That token is in an open answer, so whoever
+  reaches the pages is their admin: the start stops with a `--web` beyond
+  loopback unless `--web-admin-beyond-loopback` accepts it;
 - `--web-admin-source IP` — only requests from that address are answered,
   each as an admin: the Ingress proxy of a Home Assistant add-on
   authenticates the user ([addon.md](addon.md)).
+
+`--web-admin` and `--web-admin-source` together stop the start: one admin
+mode. The pages are plain HTTP and not behind `--token`; beyond the host,
+put a TLS proxy in front.
 
 An admin request carries `X-Fabric-UI: 1` (the shipped page sends it); a
 writing request's body is `Content-Type: application/json`. Every request
@@ -692,7 +736,7 @@ fabric-server --bridge --bridge-bluetooth-adapter hci1 --bridge-wifi-interface w
   it has no fabric: the BLE link is neither paired nor encrypted, and what
   protects the node is the passcode under PASE's attempt limit. So the
   daemon refuses to start with `--bridge-bluetooth-adapter` and the public
-  test passcode `20202021` (`--bridge-passcode`'s default), naming both
+  test passcode `20202021` given as `--bridge-passcode`, naming both
   flags: anyone in Bluetooth range could commission the node. There is no
   override; set a passcode of your own ([by_design.md](by_design.md) B27).
   One central at a time. The Wi-Fi credential arrives inside the PASE

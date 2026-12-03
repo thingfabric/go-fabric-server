@@ -24,8 +24,21 @@ All notable changes to this project are documented here. The format follows
   sealed. Standalone daemon only, no add-on option yet
   (`docs/operations.md`, Sealing at rest; #76).
 
+- A cap on concurrent `/ws` clients (`controllerapi.Options.MaxConnections`,
+  default 32, the new flag `--max-connections`); a client beyond it gets
+  HTTP 503 before the upgrade.
+- CI job `test (386)` and `make test-386`, which vet and test on 32 bit
+  (the release ships linux/arm/v7); the controller tests now build on
+  32 bit.
+- `--token-file`, `--listen-allowed-hosts` and
+  `--web-admin-beyond-loopback` (see Security).
+
 ### Changed
 
+- `/bridge` `declare` refuses more than 8192 devices per declaration and a
+  device key longer than 256 bytes (`InvalidArguments` naming the cap).
+- The add-on image's Home Assistant base images are pinned by digest
+  (amd64, aarch64 at 2026.11.1).
 - `/ws`: a node's `available` follows matterjs-server — true while its
   connection is Connected or Reconnecting; a node restored at start is
   unavailable until it was Connected once. A node that briefly
@@ -67,6 +80,92 @@ All notable changes to this project are documented here. The format follows
   through go-fabric-ui).
 - Tools: golangci-lint `v2.14.0` → `v2.15.0`, govulncheck `v1.8.0` →
   `v1.10.0` (Makefile and CI together).
+
+### Fixed
+
+- A second `/bridge` client's refusal no longer names the holder's
+  connection id, address or connect time; those are logged server side
+  (`fabricserver.bridge.refused`).
+- A stored Thread dataset in `server.json` that is not a valid operational
+  dataset is logged at start (`fabricserver.thread.invalid`, by id), and a
+  commissioning that names it is refused with `InvalidArguments` naming
+  the entry, instead of going on silently without the Thread network.
+
+- `server.json` is written through a fresh temporary file that is synced,
+  then renamed, and its directory synced; a crash cannot leave a torn
+  settings file, and a planted `server.json.tmp` is never followed.
+
+### Removed
+
+- The add-on no longer builds for armv7 (no Home Assistant armv7 base
+  after 2025.11.1); the stand-alone `linux/arm/v7` archives and container
+  image stay.
+
+### Security
+
+- **The add-on's API needs a token (breaking).** The add-on runs the daemon
+  with `--token-file /data/api_token`, which the daemon creates on the
+  first start (64 hex digits, mode 0600) and reads at every start; `/ws`
+  and `/bridge` answer only requests carrying it. Home Assistant's Matter
+  integration is reconfigured once with
+  `ws://localhost:5580/ws?token=<token>`. The add-on maps its config folder
+  (`app_config`) and copies the token there, so an admin reads it as
+  `app_configs/<slug>/api_token` (`addon_configs/` before Supervisor
+  2026.07) in the File editor or Samba; the value is never logged. The
+  integration takes the new URL through **Add integration → Matter → No**,
+  which updates the existing entry (`addon/DOCS.md`). New flag `--token-file` (not with `--token`; refused
+  when group or others may read it, or empty); `--health-check` reads it
+  too.
+- `--bridge` on a TCP listener without a token stops the start, loopback
+  included (breaking for a stand-alone `--bridge` on `127.0.0.1`: add a
+  token, or use a Unix socket).
+- A TCP listener without a token answers only a `Host` that is a loopback
+  IP literal, `localhost` or a name under `.localhost`, plus the names of
+  the new `--listen-allowed-hosts`; every other `Host` is 403 on every
+  route, before the WebSocket upgrade. `docs/operations.md` no longer
+  claims the WebSocket origin rule alone keeps web pages out.
+- A tokenless listener whose bound address is not loopback (`localhost`
+  resolved elsewhere) stops the start, and so does `--web-admin` whose
+  pages' listener is bound beyond loopback. The API listener now opens
+  first: a second instance on a live socket refuses before it opens the
+  controller's database or a node's store.
+- Two starts creating the same missing `--token-file` at once: the second
+  reads the first one's token instead of failing.
+- `--web-admin` on a `--web` beyond loopback stops the start unless the
+  new `--web-admin-beyond-loopback` accepts it; `--web-admin` together
+  with `--web-admin-source` stops the start. The docs say the pages are
+  plain HTTP and not behind `--token`.
+- The bridge node's passcode is no longer the public test passcode by
+  default: without `--bridge-passcode` a random one is drawn on the first
+  start (go-fabric `node.NewCommissioningCredentials`) and kept in
+  `bridge-credentials.json` under `--storage-path`; a node not yet paired
+  gets new pairing codes once. `--bridge-passcode 20202021` logs
+  `fabricserver.bridge.public_passcode`. Reopens B27
+  (`docs/by_design.md`).
+- Without `--listen` and without `$XDG_RUNTIME_DIR` the start stops
+  instead of placing the socket in the temporary directory. A live socket
+  at the `--listen` path (another instance) stops the start instead of
+  being replaced; a stale one is still replaced. A failed `chmod` of the
+  socket stops the start.
+- The storage directory is made 0700 (an existing one of the daemon's
+  user is tightened; another user's that group or others may write stops
+  the start). `nodes.json` and `bridge-credentials.json` are written
+  through `os.CreateTemp`, synced, renamed and the directory synced.
+- `--seal-key-file` inside `--storage-path` stops the start; a key file
+  of another user logs `fabricserver.seal.key_foreign_owner`.
+- `--trust development` and `--enable-test-net-dcl` log
+  `fabricserver.trust.development`, saying `--enable-test-net-dcl` wins
+  over `--trust production`.
+- `FABRIC_SERVER_BLUETOOTH_PROXY` takes a list, one entry per line (an
+  entry keeps its spaces, as one `--bluetooth-proxy` argument did); the
+  add-on passes the proxies' keys that way, off the command line.
+- The API and the pages' servers close a keep-alive connection idle for
+  120 s and read a request within 30 s (`IdleTimeout`, `ReadTimeout`);
+  WebSocket connections are not affected.
+- `Authorization: bearer <token>` is accepted with the scheme in any case.
+- The add-on's pages bind the hassio gateway `172.30.32.1:8099` when the
+  host has that address; `addon/Dockerfile`'s `BUILD_FROM` defaults to a
+  base pinned by digest.
 
 ## [0.10.0] - 2026-11-25
 

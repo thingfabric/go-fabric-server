@@ -5,7 +5,6 @@ package controllerapi
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"net/netip"
@@ -88,10 +87,14 @@ func (s *Server) bleNetwork(command string, wifiID, threadID *string) (*commissi
 	}
 	var tn *commissioner.ThreadNetwork
 	if t != nil && t.Dataset != "" {
-		b, err := hex.DecodeString(t.Dataset)
-		if err == nil {
-			tn = &commissioner.ThreadNetwork{OperationalDataset: b}
+		// A stored dataset that is not one (openSettings logs it) is
+		// refused by its id, not dropped: commissioning without the
+		// Thread network would fail later for a reason it does not name.
+		b, err := t.bytes()
+		if err != nil {
+			return nil, nil, invalidArgs(command, "the stored Thread dataset %q is not a valid operational dataset: %v", t.ID, err)
 		}
+		tn = &commissioner.ThreadNetwork{OperationalDataset: b}
 	}
 	return wn, tn, nil
 }

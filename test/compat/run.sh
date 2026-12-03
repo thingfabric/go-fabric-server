@@ -46,18 +46,21 @@ fi
 
 port=$(free_port)
 # The reference bridge carries the CSA test attestation chain:
-# --enable-test-net-dcl trusts its roots.
-"$work/fabric-server" --listen "127.0.0.1:$port" --storage-path "$work/store" \
+# --enable-test-net-dcl trusts its roots. The token as the add-on has it:
+# a --token-file the daemon creates, the client sending ?token=.
+token_file="$work/api_token"
+"$work/fabric-server" --listen "127.0.0.1:$port" --storage-path "$work/store" --token-file "$token_file" \
 	--enable-test-net-dcl --log-level info >"$work/server.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 100); do
-	if "$work/fabric-server" --health-check "http://127.0.0.1:$port/health" 2>/dev/null; then break; fi
+	if "$work/fabric-server" --token-file "$token_file" --health-check "http://127.0.0.1:$port/health" 2>/dev/null; then break; fi
 	sleep 0.2
 done
-"$work/fabric-server" --health-check "http://127.0.0.1:$port/health"
+"$work/fabric-server" --token-file "$token_file" --health-check "http://127.0.0.1:$port/health"
+token=$(tr -d '[:space:]' <"$token_file")
 
 status=0
-FABRIC_SERVER_URL="ws://127.0.0.1:$port/ws" "$python" -m pytest -q -p no:cacheprovider "$root/test/compat/test_python_client.py" || status=$?
+FABRIC_SERVER_URL="ws://127.0.0.1:$port/ws?token=$token" FABRIC_SERVER_URL_NO_TOKEN="ws://127.0.0.1:$port/ws" "$python" -m pytest -q -p no:cacheprovider "$root/test/compat/test_python_client.py" || status=$?
 if [[ $status -ne 0 ]]; then
 	echo "--- server log (tail)"; tail -n 60 "$work/server.log"
 	[[ -f "$work/bridge.log" ]] && { echo "--- bridge log (tail)"; tail -n 30 "$work/bridge.log"; }

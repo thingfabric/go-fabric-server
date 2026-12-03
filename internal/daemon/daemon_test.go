@@ -35,7 +35,7 @@ func TestParseFlagsAndEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Listen != "127.0.0.1:5580" || c.Token != "from-env" || !c.DisableAutoSubscription || !c.Controller || c.Trust != "production" ||
-		c.Bridge || c.BridgePasscode != 20202021 || c.BridgeDiscriminator != 3840 || c.BridgeResultTimeout.Seconds() != 5 {
+		c.Bridge || c.BridgePasscode != 0 || c.BridgeDiscriminator != 3840 || c.BridgeResultTimeout.Seconds() != 5 {
 		t.Fatalf("%+v", c)
 	}
 	if c.NodeLimit != defaultNodeLimit {
@@ -77,17 +77,18 @@ func TestRunRefuses(t *testing.T) {
 	}{
 		{Config{Listen: "0.0.0.0:5580", LogLevel: "info", StoragePath: t.TempDir()}, "needs --token"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "loud", StoragePath: t.TempDir()}, "--log-level"},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, StoragePath: t.TempDir()}, "bridge node: "},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, BridgeVendorID: 70000, StoragePath: t.TempDir()}, "wider than its field"},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, BridgeExtensions: "BD-nope", StoragePath: t.TempDir()}, `--bridge-extensions: "BD-nope" is no extension go-fabric declares; known: `},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, BridgeSpecLevel: "1.5", StoragePath: t.TempDir()}, "--bridge-spec-level: "},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, BridgeMDNSInterfaces: "eth0,", StoragePath: t.TempDir()}, "Network.MDNS.Interfaces[1] is empty"},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, BridgeMDNSInterfaces: "eth0,eth0", StoragePath: t.TempDir()}, `Network.MDNS.Interfaces names "eth0" twice`},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, BridgeProfile: "nope", StoragePath: t.TempDir()}, "--bridge-profile: "},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
+		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, StoragePath: t.TempDir()}, "bridge node: "},
+		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeVendorID: 70000, StoragePath: t.TempDir()}, "wider than its field"},
+		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeExtensions: "BD-nope", StoragePath: t.TempDir()}, `--bridge-extensions: "BD-nope" is no extension go-fabric declares; known: `},
+		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeSpecLevel: "1.5", StoragePath: t.TempDir()}, "--bridge-spec-level: "},
+		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeMDNSInterfaces: "eth0,", StoragePath: t.TempDir()}, "Network.MDNS.Interfaces[1] is empty"},
+		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeMDNSInterfaces: "eth0,eth0", StoragePath: t.TempDir()}, `Network.MDNS.Interfaces names "eth0" twice`},
+		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeProfile: "nope", StoragePath: t.TempDir()}, "--bridge-profile: "},
+		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, ControllerDiagnosticsCapacity: -1, StoragePath: t.TempDir()}, "--controller-diagnostics-capacity -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "none", StoragePath: t.TempDir()}, "--trust"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", VendorID: 70000, StoragePath: t.TempDir()}, "--vendor-id"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, MaxConnections: -1, StoragePath: t.TempDir()}, "--max-connections -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", BluetoothAdapter: "0", StoragePath: t.TempDir()}, "--bluetooth-adapter 0: bluez: no such adapter"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdminSource: "nope", StoragePath: t.TempDir()}, "--web-admin-source"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", SealKeyPreviousFile: "old.key", StoragePath: t.TempDir()}, "--seal-key-previous-file needs --seal-key-file"},

@@ -64,10 +64,13 @@ the two are separate composition roots in go-fabric (`controller.New`,
   bundle that brings it. A `capabilities` list in `server_info` (clients ignore
   unknown keys) names the implemented commands. `/bridge` has its own number
   from 1.
-- **Authentication (our addition):** an optional bearer token (`--token`,
-  header `Authorization` or query `?token=`); the Unix socket is the default
-  when `--listen` is not given; without a token only loopback. Compatible
-  clients without a token keep working over loopback or the Unix socket.
+- **Authentication (our addition):** a bearer token (`--token` or
+  `--token-file`, header `Authorization` or query `?token=`); the Unix
+  socket is the default when `--listen` is not given; without a token only
+  loopback, and there only for a loopback `Host` (no DNS rebinding) and
+  without `/bridge` on TCP. The add-on creates a token (security review
+  2026-11-28, decision 16): loopback under host networking is not
+  private. Compatible clients send it in the URL's query.
 - **Backpressure:** matterjs-server's model, because it is right (direct, then
   a queue with a window; `node_updated` coalesced; reports droppable;
   structural events never; overflow closes), with metrics.

@@ -54,6 +54,10 @@ test: ## go test -count=1 ./...
 race: ## go test -race (CGO_ENABLED=1 for this run only)
 	CGO_ENABLED=1 $(GO) test -race -count=1 -timeout 600s ./...
 
+test-386: ## go vet and go test on 32 bit (GOARCH=386, native on amd64); the release ships linux/arm/v7
+	GOARCH=386 $(GO) vet ./...
+	GOARCH=386 $(GO) test -count=1 -timeout 600s ./...
+
 fmt: ## gofumpt -w .
 	gofumpt -w .
 
@@ -79,11 +83,19 @@ cover: ## coverage profile of every package, as the floors count it
 cover-check: cover ## fail when a package is below its floor (script/coverfloor/floors.txt)
 	$(GO) run ./script/coverfloor coverage.out
 
-fuzz-smoke: ## every fuzz target of the JSON decoders, the declaration and the paths, $(FUZZTIME) each
+fuzz-smoke: ## every fuzz target: the decoders, the token and listener rules, the loaders, the redaction, $(FUZZTIME) each
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodeRequest$$' -fuzztime $(FUZZTIME) ./protocol/
 	$(GO) test -run '^$$' -fuzz '^FuzzParseUint64$$' -fuzztime $(FUZZTIME) ./protocol/
+	$(GO) test -run '^$$' -fuzz '^FuzzRequireToken$$' -fuzztime $(FUZZTIME) ./protocol/
+	$(GO) test -run '^$$' -fuzz '^FuzzParseListen$$' -fuzztime $(FUZZTIME) ./protocol/
 	$(GO) test -run '^$$' -fuzz '^FuzzParsePath$$' -fuzztime $(FUZZTIME) ./controllerapi/
 	$(GO) test -run '^$$' -fuzz '^FuzzEncodeFields$$' -fuzztime $(FUZZTIME) ./controllerapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzLoggedArgs$$' -fuzztime $(FUZZTIME) ./controllerapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzCameraArgs$$' -fuzztime $(FUZZTIME) ./controllerapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzImportTestNode$$' -fuzztime $(FUZZTIME) ./controllerapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzOpenSettings$$' -fuzztime $(FUZZTIME) ./controllerapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzReadSealKey$$' -fuzztime $(FUZZTIME) ./internal/daemon/
+	$(GO) test -run '^$$' -fuzz '^FuzzOpenRegistry$$' -fuzztime $(FUZZTIME) ./internal/daemon/
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodeDeclaration$$' -fuzztime $(FUZZTIME) ./bridgeapi/
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodePatch$$' -fuzztime $(FUZZTIME) ./bridgeapi/
 
@@ -107,7 +119,10 @@ licenses: ## fail on a forbidden, restricted or reciprocal dependency licence (g
 secrets: ## scan the tracked git history for committed secrets (gitleaks)
 	$(GO) run github.com/zricethezav/gitleaks/v8@$(GITLEAKS_VERSION) git --no-banner --redact .
 
-ADDON_BASE ?= ghcr.io/home-assistant/amd64-base:latest
+# The amd64 base pinned by digest, as addon/Dockerfile's default and the
+# image workflow's matrix (io.hass.base.version 2026.11.1, read on
+# 2026-12-02 with docker buildx imagetools inspect); bump all three together.
+ADDON_BASE ?= ghcr.io/home-assistant/amd64-base:latest@sha256:d4d8bc2b0b4b6158a2c8c863f2a4d20e84d98f829724bf34c3b165f8e3cee33f
 
 addon-image: ## build the add-on image for amd64 (addon/Dockerfile on ADDON_BASE)
 	$(DOCKER) build --build-arg BUILD_FROM=$(ADDON_BASE) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -f addon/Dockerfile -t $(DOCKER_IMAGE)-addon:$(VERSION) .
@@ -148,4 +163,4 @@ version: ## print the resolved build metadata
 	@echo "COMMIT     = $(COMMIT)"
 	@echo "BUILD_DATE = $(BUILD_DATE)"
 
-.PHONY: help setup build vet test race fmt fmt-check lint tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses secrets docker addon-image version-check release ci clean version
+.PHONY: help setup build vet test race test-386 fmt fmt-check lint tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses secrets docker addon-image version-check release ci clean version

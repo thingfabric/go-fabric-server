@@ -70,6 +70,9 @@ type Options struct {
 	Conn protocol.ConnOptions
 	// MaxInFlight bounds the requests a connection runs at once; 0 is 64.
 	MaxInFlight int
+	// MaxConnections bounds the /ws clients served at once; one more is
+	// refused with 503 before the upgrade. 0 is DefaultMaxConnections.
+	MaxConnections int
 	// Vendors lists the vendor names of get_vendor_names; nil is the
 	// production DCL's vendor records.
 	Vendors VendorSource
@@ -128,6 +131,8 @@ type Server struct {
 	topoStop []func()
 
 	connSeq atomic.Uint64
+	// active counts the /ws clients served, against MaxConnections.
+	active  atomic.Int64
 	labelMu sync.Mutex
 	// labelOwner is the connection whose set_default_fabric_label owns
 	// the label (docs/websockets_api.md:1521-1527).
@@ -170,6 +175,12 @@ type Services struct {
 	Camera *camera.Service
 }
 
+// DefaultMaxConnections is Options.MaxConnections' default: well above
+// the clients a home runs (the Home Assistant integration, an admin page, a
+// tool or two), well below what the descriptors and memory of a small host
+// carry when each client may hold MaxInFlight requests of up to 16 MiB.
+const DefaultMaxConnections = 32
+
 // New returns a server; it loads the settings under opts.StoragePath.
 func New(opts Options) (*Server, error) {
 	if opts.PairTimeout <= 0 {
@@ -177,6 +188,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.MaxInFlight <= 0 {
 		opts.MaxInFlight = 64
+	}
+	if opts.MaxConnections <= 0 {
+		opts.MaxConnections = DefaultMaxConnections
 	}
 	if opts.Vendors == nil {
 		opts.Vendors = dclVendors()
@@ -358,6 +372,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "server is not running", http.StatusServiceUnavailable)
 		return
 	}
+	// A slot is taken before the upgrade and given back when the
+	// connection ends; one beyond the cap costs no WebSocket.
+	if n := s.active.Add(1); n > int64(s.opts.MaxConnections) {
+		s.active.Add(-1)
+		s.log.Warn("fabricserver.ws.refused", slog.String("remote", r.RemoteAddr), slog.Int("max_connections", s.opts.MaxConnections))
+		http.Error(w, "too many connections: at most "+strconv.Itoa(s.opts.MaxConnections)+" clients at once", http.StatusServiceUnavailable)
+		return
+	}
+	defer s.active.Add(-1)
 	ws, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return

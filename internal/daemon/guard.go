@@ -1,0 +1,417 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
+package daemon
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"thingfabric.dev/go-fabric/node"
+
+	"thingfabric.dev/go-fabric-server/controllerapi"
+	"thingfabric.dev/go-fabric-server/internal/version"
+	"thingfabric.dev/go-fabric-server/protocol"
+)
+
+// The start rules of the daemon's exposure: the API credential, the Host
+// check of a tokenless listener, the pages' admin modes, the storage
+// directory, the bridge node's passcode and the HTTP servers' timeouts.
+
+// tokenSize is the bytes of a token --token-file creates; written as hex,
+// so it travels unescaped in a ?token= query.
+const tokenSize = 32
+
+// apiToken is the API listener's token: --token, or the content of
+// --token-file (white space trimmed). With create, a missing token file is
+// created with a new random token, mode 0600 (created reports it); a
+// probe (--health-check) only reads. A token file readable by group or
+// others, an empty one, or both flags are refused.
+func apiToken(c Config, create bool) (token string, created bool, err error) {
+	if c.TokenFile == "" {
+		return c.Token, false, nil
+	}
+	if c.Token != "" {
+		return "", false, errors.New("--token and --token-file: one credential, not both")
+	}
+	b, err := readSecretFile(c.TokenFile)
+	if errors.Is(err, fs.ErrNotExist) && create {
+		raw := make([]byte, tokenSize)
+		if _, err := rand.Read(raw); err != nil {
+			return "", false, err
+		}
+		token = hex.EncodeToString(raw)
+		err = createSecret(c.TokenFile, []byte(token+"\n"))
+		if err == nil {
+			return token, true, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", false, fmt.Errorf("--token-file: %w", err)
+		}
+		// Another start created it since the read: use that one.
+		b, err = readSecretFile(c.TokenFile)
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("--token-file: %w", err)
+	}
+	token = string(bytes.TrimSpace(b))
+	if token == "" {
+		return "", false, fmt.Errorf("--token-file: %s is empty", c.TokenFile)
+	}
+	return token, false, nil
+}
+
+// readSecretFile reads a file only its owner may read.
+func readSecretFile(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	// Windows has no group or other bits (see readSealKey).
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%s is readable by group or others (mode %v): chmod 600 it", path, info.Mode().Perm())
+	}
+	return os.ReadFile(path) //nolint:gosec // G304: the operator names the file
+}
+
+// createSecret is createSecretFile; a variable so a test can create the
+// file first, as a concurrent start would.
+var createSecret = createSecretFile
+
+// createSecretFile writes b to path, which must not exist, mode 0600,
+// synced.
+func createSecretFile(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the operator names the file
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
+// checkBridgeListen refuses --bridge on a TCP listener without a token
+// (decision 16): /bridge hands its client every node's pairing codes and
+// the devices' writes, so it is never served to an unauthenticated peer
+// over TCP. A Unix socket is the file system's to guard.
+func checkBridgeListen(c Config, l protocol.Listen) error {
+	if c.Bridge && c.Token == "" && l.Network == "tcp" {
+		return fmt.Errorf("--bridge on the TCP listener %s needs --token or --token-file (or a Unix socket, --listen unix:/path)", l)
+	}
+	return nil
+}
+
+// checkWebAdmin is the pages' admin rule (decisions 18, 20): one admin
+// mode, not both; the token mode (--web-admin) only on a loopback --web,
+// unless --web-admin-beyond-loopback accepts that every client reaching
+// the pages over plain HTTP is their admin.
+func checkWebAdmin(c Config) error {
+	if c.WebAdmin && c.WebAdminSource != "" {
+		return errors.New("--web-admin and --web-admin-source: one admin mode, not both (the token mode, or the admitted proxy)")
+	}
+	if c.WebAdminBeyondLoopback && !c.WebAdmin {
+		return errors.New("--web-admin-beyond-loopback needs --web-admin")
+	}
+	if c.Web == "" || !c.WebAdmin || c.WebAdminBeyondLoopback {
+		return nil
+	}
+	if !(protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
+		return fmt.Errorf("--web-admin on --web %s, which is not loopback: every client that reaches the pages (plain HTTP) would be their admin; bind --web to loopback, use --web-admin-source behind an authenticating proxy, or accept it with --web-admin-beyond-loopback", c.Web)
+	}
+	return nil
+}
+
+// checkWebBound is checkWebAdmin on the pages' bound address: the token
+// mode without --web-admin-beyond-loopback must be bound to a loopback
+// IP, also when --web named "localhost" and the resolver maps it
+// elsewhere.
+func checkWebBound(c Config, addr net.Addr) error {
+	if !c.WebAdmin || c.WebAdminBeyondLoopback {
+		return nil
+	}
+	if err := protocol.CheckBound(addr, ""); err != nil {
+		return fmt.Errorf("--web-admin on --web %s: bound to %s, which is not loopback; bind --web to a loopback IP or accept it with --web-admin-beyond-loopback", c.Web, addr)
+	}
+	return nil
+}
+
+// apiHandler is the API listener's handler: the routes behind the token
+// and, on a tokenless TCP listener, behind the Host check
+// (protocol.AllowHosts, decision 17: loopback names and IP literals and
+// --listen-allowed-hosts), which runs first, on every route.
+func apiHandler(c Config, l protocol.Listen, api *controllerapi.Server, routes *bridgeRoutes) (http.Handler, error) {
+	h := muxRoutes(api, routes, c.Token, version.Version)
+	if c.Token != "" || l.Network != "tcp" {
+		return h, nil
+	}
+	guarded, err := protocol.AllowHosts(hostList(c.ListenAllowedHosts), h)
+	if err != nil {
+		return nil, fmt.Errorf("--listen-allowed-hosts: %w", err)
+	}
+	return guarded, nil
+}
+
+// bridgeCredentialsFile keeps the default node's drawn passcode beside
+// the stores (decision 19), as nodes.json keeps the registry nodes'.
+const bridgeCredentialsFile = "bridge-credentials.json" //nolint:gosec // G101: a file name, not a credential
+
+type bridgeCredentials struct {
+	Passcode uint32 `json:"passcode"`
+}
+
+// bridgePasscode is the default node's passcode: --bridge-passcode when
+// given, else the one drawn on the first start with go-fabric's
+// node.NewCommissioningCredentials and kept in bridgeCredentialsFile
+// (drawn reports a new one). A kept passcode is not drawn again when the
+// node refuses it (node.Config.Validate names it at the start): the
+// node's pairing codes would change silently.
+func bridgePasscode(c Config) (passcode uint, drawn bool, err error) {
+	if c.BridgePasscode != 0 {
+		return c.BridgePasscode, false, nil
+	}
+	path := filepath.Join(c.StoragePath, bridgeCredentialsFile)
+	b, err := readSecretFile(path)
+	if err == nil {
+		var kept bridgeCredentials
+		if err := json.Unmarshal(b, &kept); err != nil {
+			return 0, false, fmt.Errorf("%s: %w", path, err)
+		}
+		if kept.Passcode == 0 {
+			return 0, false, fmt.Errorf("%s: no passcode", path)
+		}
+		return uint(kept.Passcode), false, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return 0, false, err
+	}
+	creds, err := node.NewCommissioningCredentials()
+	if err != nil {
+		return 0, false, err
+	}
+	out, err := json.Marshal(bridgeCredentials{Passcode: creds.Passcode})
+	if err != nil {
+		return 0, false, err
+	}
+	if err := writeFileAtomic(c.StoragePath, bridgeCredentialsFile, out); err != nil {
+		return 0, false, fmt.Errorf("the bridge node's passcode: %w", err)
+	}
+	return uint(creds.Passcode), true, nil
+}
+
+// prepareStorage makes the storage directory private: a new one is
+// created 0700; an existing one of the daemon's user is tightened to
+// 0700; one of another user is refused when group or others may write it
+// and otherwise kept with a warning (seal-57).
+func prepareStorage(dir string, log *slog.Logger) error {
+	fi, err := os.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("--storage-path: %w", err)
+		}
+		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory, owner-only with its search bit
+			return fmt.Errorf("--storage-path: %w", err)
+		}
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("--storage-path: %w", err)
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("--storage-path %s is not a directory", dir)
+	}
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	perm := fi.Mode().Perm()
+	if uid, ok := fileOwner(fi); ok && uid != os.Getuid() {
+		if perm&0o022 != 0 {
+			return fmt.Errorf("--storage-path %s belongs to another user and group or others may write it (mode %v)", dir, perm)
+		}
+		log.Warn("fabricserver.storage.foreign_owner", slog.String("path", dir), slog.Int("owner", uid), slog.String("mode", perm.String()))
+		return nil
+	}
+	if perm&0o077 != 0 {
+		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory, owner-only with its search bit
+			return fmt.Errorf("--storage-path: %w", err)
+		}
+		log.Info("fabricserver.storage.tightened", slog.String("path", dir), slog.String("was", perm.String()), slog.String("now", "drwx------"))
+	}
+	return nil
+}
+
+// writeFileAtomic replaces dir/name with b: a new temporary file in dir
+// (os.CreateTemp: mode 0600, never an existing file or a symlink),
+// synced, renamed over name, and the directory synced, so a crash leaves
+// the old content or the new one.
+func writeFileAtomic(dir, name string, b []byte) error {
+	f, err := os.CreateTemp(dir, name+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	fail := func(err error) error {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		return fail(err)
+	}
+	if err := f.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return syncDir(dir)
+}
+
+// syncDir makes a rename or create in dir durable; Windows cannot open a
+// directory for it.
+func syncDir(dir string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(dir) //nolint:gosec // G304: the storage directory
+	if err != nil {
+		return err
+	}
+	if err := d.Sync(); err != nil {
+		_ = d.Close()
+		return err
+	}
+	return d.Close()
+}
+
+// checkSealKeyPlace refuses a --seal-key-file inside --storage-path
+// (seal-58): the key would sit in the same backup as the stores it seals.
+func checkSealKeyPlace(c Config) error {
+	if c.SealKeyFile == "" {
+		return nil
+	}
+	inside, err := within(c.StoragePath, c.SealKeyFile)
+	if err != nil {
+		return fmt.Errorf("--seal-key-file: %w", err)
+	}
+	if inside {
+		return fmt.Errorf("--seal-key-file %s is inside --storage-path %s: the key would be in the same backup as the stores it seals; keep it elsewhere", c.SealKeyFile, c.StoragePath)
+	}
+	return nil
+}
+
+// warnForeignOwner logs when the file at path belongs to another user
+// than the daemon's (seal-58): that user can read or replace the key.
+func warnForeignOwner(path string, log *slog.Logger) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	if uid, ok := fileOwner(fi); ok && uid != os.Getuid() {
+		log.Warn("fabricserver.seal.key_foreign_owner", slog.String("path", path), slog.Int("owner", uid),
+			slog.String("reason", "the key file belongs to another user, who can read or replace it"))
+	}
+}
+
+// within reports whether path lies under dir, both made absolute and with
+// the symlinks of their existing parts resolved.
+func within(dir, path string) (bool, error) {
+	d, err := resolved(dir)
+	if err != nil {
+		return false, err
+	}
+	p, err := resolved(path)
+	if err != nil {
+		return false, err
+	}
+	rel, err := filepath.Rel(d, p)
+	if err != nil {
+		return false, nil //nolint:nilerr // another volume: not inside
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
+}
+
+// resolved is path absolute, the symlinks of its longest existing prefix
+// resolved.
+func resolved(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	rest := ""
+	for p := abs; ; p = filepath.Dir(p) {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return filepath.Join(r, rest), nil
+		}
+		if filepath.Dir(p) == p {
+			return abs, nil
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+	}
+}
+
+// warnTrust logs what --trust development and --enable-test-net-dcl
+// admit (cfg-47): roots whose keys are public, so attestation no longer
+// tells a counterfeit device apart; and that the test DCL wins over
+// --trust production.
+func warnTrust(c Config, log *slog.Logger) {
+	if !c.EnableTestNetDCL && c.Trust != "development" {
+		return
+	}
+	reason := "--trust development: the CSA test roots are trusted, whose keys are public; attestation then admits devices with test certificates and no longer tells a counterfeit apart"
+	if c.EnableTestNetDCL {
+		reason = "--enable-test-net-dcl: the CSA test roots are trusted, whose keys are public; attestation then admits devices with test certificates and no longer tells a counterfeit apart"
+		if c.Trust == "production" {
+			reason += " (--enable-test-net-dcl wins over --trust production)"
+		}
+	}
+	log.Warn("fabricserver.trust.development", slog.String("reason", reason))
+}
+
+// timeouts are the HTTP servers' timeouts (bound-65); a variable so a
+// test can shorten them.
+type timeouts struct{ header, read, idle time.Duration }
+
+var serverTimeouts = timeouts{header: 10 * time.Second, read: 30 * time.Second, idle: 120 * time.Second}
+
+// newHTTPServer is the API's and the pages' server: a request (headers
+// and body) must arrive within the read timeout, and a keep-alive
+// connection idle for the idle timeout is closed. A WebSocket upgrade
+// hijacks the connection, which clears its deadlines (net/http's
+// hijackLocked), so /ws and /bridge are not cut; no write timeout, as the
+// pages' event streams write for as long as they are open.
+func newHTTPServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler: h, ReadHeaderTimeout: serverTimeouts.header,
+		ReadTimeout: serverTimeouts.read, IdleTimeout: serverTimeouts.idle,
+	}
+}

@@ -74,6 +74,7 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 	if s.current, err = controller.NewAESGCMSealer(key); err != nil {
 		return nil, fmt.Errorf("--seal-key-file: %w", err)
 	}
+	warnForeignOwner(c.SealKeyFile, log)
 	if created {
 		log.Warn("fabricserver.seal.key_created", slog.String("path", c.SealKeyFile),
 			slog.String("reason", "a new key: keep a copy outside the storage directory's backup; without it the sealed stores do not open"))

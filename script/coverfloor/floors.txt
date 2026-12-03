@@ -1,10 +1,10 @@
 # Statement coverage floors per package (script/coverfloor). A ratchet:
 # raise a floor with the change that raises the coverage.
-bridgeapi        84
-client           78
+bridgeapi        86
+client           81
 controllerapi    82
-internal/daemon  74
-internal/gen     88
-internal/version 60
-protocol         86
-protocol/schema  55
+internal/daemon  84
+internal/gen     89
+internal/version 68
+protocol         93
+protocol/schema  75

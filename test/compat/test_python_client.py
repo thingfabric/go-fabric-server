@@ -7,7 +7,10 @@ integration pins (matter-python-client==1.5.5, core 2026.11.0) against a
 running fabric-server: the calls the integration makes after connect, the
 camera commands its camera platform calls, and the commands of schema 14
 the client has no method for, sent through its generic send_command.
-FABRIC_SERVER_URL names the server; with FABRIC_SERVER_BRIDGE_DISCRIMINATOR
+FABRIC_SERVER_URL names the server, with the add-on's ?token= query
+(the client hands the URL to aiohttp verbatim, so the query reaches the
+upgrade); FABRIC_SERVER_URL_NO_TOKEN the same without it, which the server
+refuses. With FABRIC_SERVER_BRIDGE_DISCRIMINATOR
 and FABRIC_SERVER_BRIDGE_PASSCODE a commissionable device with a simulated
 camera is on the network and is commissioned first.
 """
@@ -21,6 +24,7 @@ import aiohttp
 import pytest
 import pytest_asyncio
 from matter_server.client import MatterClient
+from matter_server.client.exceptions import CannotConnect
 from matter_server.common.errors import (
     InvalidArguments,
     InvalidCommand,
@@ -30,6 +34,7 @@ from matter_server.common.errors import (
 from matter_server.common.models import EventType
 
 URL = os.environ.get("FABRIC_SERVER_URL", "ws://127.0.0.1:5580/ws")
+URL_NO_TOKEN = os.environ.get("FABRIC_SERVER_URL_NO_TOKEN")
 BRIDGE_DISCRIMINATOR = os.environ.get("FABRIC_SERVER_BRIDGE_DISCRIMINATOR")
 BRIDGE_PASSCODE = os.environ.get("FABRIC_SERVER_BRIDGE_PASSCODE")
 
@@ -48,6 +53,17 @@ async def client():
         finally:
             await c.disconnect()
             task.cancel()
+
+
+@pytest.mark.asyncio
+async def test_token_required():
+    """The URL without the token is refused at the upgrade (401)."""
+    if not URL_NO_TOKEN:
+        pytest.skip("FABRIC_SERVER_URL_NO_TOKEN not set")
+    async with aiohttp.ClientSession() as session:
+        c = MatterClient(URL_NO_TOKEN, session)
+        with pytest.raises(CannotConnect, match="401"):
+            await c.connect()
 
 
 @pytest.mark.asyncio

@@ -10,10 +10,39 @@ set -e
 
 bashio::log.info "Starting go-fabric-server add-on..."
 
-# --- The controller half (/ws) ---
-# Loopback only: Home Assistant's integration connects to
-# ws://localhost:<port>/ws on the same host and sends no token.
+# --- The controller half (/ws) and the bridge half (/bridge) ---
+# Loopback only, behind a token: with host networking every process in the
+# host's network namespace reaches loopback. The daemon creates the token
+# under /data on the first start (mode 0600) and reads it from there, so it
+# is on neither the command line nor in the environment. Home Assistant's
+# integration connects to ws://localhost:<port>/ws?token=<token>.
 export FABRIC_SERVER_LISTEN="127.0.0.1:$(bashio::config 'port')"
+export FABRIC_SERVER_TOKEN_FILE="/data/api_token"
+
+# The user reads the token in the add-on's public config folder
+# (app_config, mounted at /config; app_configs/<slug>/api_token in the
+# File editor or Samba, addon_configs/ on older Supervisors): /data is not visible to them (decision 22). The
+# token is created here when missing, in the daemon's format (64 hex digits,
+# mode 0600), so the copy exists before the daemon starts; the copy is
+# rewritten only when missing or different. Never logged. A file that is
+# not 64 hex digits (a failed earlier draw) is drawn again; a draw that does
+# not give 64 hex digits stops the add-on instead of leaving an empty token.
+token_valid() { grep -qxE '[0-9a-f]{64}' "$1" 2>/dev/null; }
+if ! token_valid "${FABRIC_SERVER_TOKEN_FILE}"; then
+    (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"${FABRIC_SERVER_TOKEN_FILE}.new" \
+        && echo >>"${FABRIC_SERVER_TOKEN_FILE}.new")
+    if ! token_valid "${FABRIC_SERVER_TOKEN_FILE}.new"; then
+        rm -f "${FABRIC_SERVER_TOKEN_FILE}.new"
+        bashio::exit.nok "Could not draw an API token (od /dev/urandom failed)."
+    fi
+    mv "${FABRIC_SERVER_TOKEN_FILE}.new" "${FABRIC_SERVER_TOKEN_FILE}"
+    bashio::log.info "Created a new API token in ${FABRIC_SERVER_TOKEN_FILE}."
+fi
+if [ -d /config ] && ! cmp -s "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token; then
+    (umask 077 && cp "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token.new \
+        && chmod 600 /config/api_token.new && mv /config/api_token.new /config/api_token)
+    bashio::log.info "Copied the API token to the add-on config folder (app_configs/<slug>/api_token)."
+fi
 export FABRIC_SERVER_STORAGE_PATH="/data"
 export FABRIC_SERVER_LOG_LEVEL="$(bashio::config 'log_level')"
 export FABRIC_SERVER_ENABLE_TEST_NET_DCL="$(bashio::config 'enable_test_net_dcl')"
@@ -56,22 +85,38 @@ fi
 # proxy, which is also the pages' administrator. It forwards the browser's
 # Host unchanged and authenticates the user, so its requests pass the
 # pages' host check under any name (--web-proxy-source).
-export FABRIC_SERVER_WEB="0.0.0.0:8099"
+#
+# The Supervisor's Ingress proxy dials the add-on on the hassio network's
+# gateway, 172.30.32.1: bind there when the host has that address, so the
+# pages are not on the LAN at all; else every interface, where the daemon
+# still answers the proxy only.
+if ip -4 addr show 2>/dev/null | grep -q 'inet 172\.30\.32\.1/'; then
+    export FABRIC_SERVER_WEB="172.30.32.1:8099"
+else
+    bashio::log.info "No hassio gateway address 172.30.32.1: the pages listen on every interface and answer the Ingress proxy only."
+    export FABRIC_SERVER_WEB="0.0.0.0:8099"
+fi
 export FABRIC_SERVER_WEB_ADMIN_SOURCE="172.30.32.2"
 export FABRIC_SERVER_WEB_PROXY_SOURCE="172.30.32.2"
 
 # --- BLE commissioning through ESPHome Bluetooth proxies ---
-# One --bluetooth-proxy per entry (host[:port][,key]); the keys stay out of
-# the log, the count goes in, so a list that did not arrive is visible.
-args=()
+# The entries (host[:port][,key]) go into FABRIC_SERVER_BLUETOOTH_PROXY,
+# one per line, never onto the command line, which every local user can
+# read (/proc/<pid>/cmdline); the keys stay out of the log, the count goes
+# in, so a list that did not arrive is visible.
+proxy_list=""
 proxies=0
 if bashio::config.has_value 'bluetooth_proxies'; then
     while IFS= read -r proxy || [ -n "${proxy}" ]; do
         [ -n "${proxy}" ] || continue
-        args+=(--bluetooth-proxy "${proxy}")
+        proxy_list="${proxy_list:+${proxy_list}
+}${proxy}"
         proxies=$((proxies + 1))
         bashio::log.info "Bluetooth proxy ${proxy%%,*}"
     done < <(bashio::config 'bluetooth_proxies')
+fi
+if [ -n "${proxy_list}" ]; then
+    export FABRIC_SERVER_BLUETOOTH_PROXY="${proxy_list}"
 fi
 if [ "${proxies}" -eq 0 ]; then
     bashio::log.info "No Bluetooth proxies configured; BLE commissioning is off."
@@ -79,6 +124,6 @@ else
     bashio::log.info "Bluetooth proxies: ${proxies}"
 fi
 
-bashio::log.info "API on ws://${FABRIC_SERVER_LISTEN}/ws, store /data; node pages through Ingress."
+bashio::log.info "API on ws://${FABRIC_SERVER_LISTEN}/ws?token=<token>, the token in app_configs/<slug>/api_token; store /data; node pages through Ingress."
 
-exec /usr/bin/fabric-server "${args[@]}"
+exec /usr/bin/fabric-server

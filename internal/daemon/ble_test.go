@@ -63,6 +63,9 @@ func TestBluetoothAdapterWired(t *testing.T) {
 	if _, err := controllerapi.New(opts); err != nil {
 		t.Fatal(err)
 	}
+	if o := controllerOptions(Config{MaxConnections: 5}, slog.New(slog.DiscardHandler), new(slog.LevelVar), nil); o.MaxConnections != 5 {
+		t.Fatalf("--max-connections: Options.MaxConnections %d", o.MaxConnections)
+	}
 
 	stubCentral(t, nil, errors.New("bluez: no such adapter"))
 	if _, err := adapterCentral("7"); err == nil || err.Error() != "--bluetooth-adapter 7: bluez: no such adapter" {

@@ -11,16 +11,21 @@ its URL; it never selects the server on its own.
 
 1. Run the server on the Home Assistant host with its API on loopback:
    the add-on ([addon.md](addon.md)) does that, or
-   `fabric-server --listen 127.0.0.1:5580`. Home Assistant sends no token,
-   so a listener beyond loopback (which needs one) is not reachable for it.
+   `fabric-server --listen 127.0.0.1:5580 --token-file <file>`. Home
+   Assistant sends the token in the URL's query, `?token=<token>`
+   (matter-python-client 1.5.5 hands the URL to aiohttp unchanged;
+   `test/compat` connects that way).
 2. In Home Assistant: **Settings → Devices & services → Add integration →
    Matter**.
 3. On a Home Assistant OS or Supervised installation the flow asks whether
    to use the official Matter Server add-on: answer **No** (submit with
    the checkbox cleared).
-4. Enter the URL `ws://localhost:5580/ws` — the flow's default
-   (`config_flow.py:38`, `DEFAULT_URL`) — or `ws://<host>:<port>/ws` when
-   the server runs elsewhere and is reachable without a token.
+4. Enter the URL `ws://localhost:5580/ws?token=<token>` — the flow's
+   default (`config_flow.py:38`, `DEFAULT_URL`) with the token appended —
+   or `ws://<host>:<port>/ws?token=<token>` when the server runs
+   elsewhere (plain HTTP: [operations.md](operations.md#authentication)).
+   Without a token (a loopback listener without `--token`) the plain URL
+   works, but every local process then has the controller.
 
 Only one of the official add-on and this server can run on a host: both
 listen on port 5580, and the controller needs the host's Matter port and

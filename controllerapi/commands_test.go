@@ -209,7 +209,7 @@ func TestNodeCommands(t *testing.T) {
 			{[]any{1}, "command 0 must be an object"},
 			{[]any{map[string]any{"cluster_id": 6, "command_name": "On"}}, "needs endpoint_id"},
 			{[]any{map[string]any{"endpoint_id": ep, "cluster_id": 6, "command_name": "Fly"}}, `Command "Fly" does not exist`},
-			{[]any{map[string]any{"endpoint_id": ep, "cluster_id": 0xFFF1FC01, "command_name": "On"}}, "unknown"},
+			{[]any{map[string]any{"endpoint_id": ep, "cluster_id": uint32(0xFFF1FC01), "command_name": "On"}}, "unknown"},
 			{[]any{map[string]any{"endpoint_id": ep, "cluster_id": 8, "command_name": "MoveToLevel", "payload": map[string]any{"level": "x"}}}, "Invalid command fields"},
 		} {
 			err := e.client.Call(ctx, "batched_device_commands", map[string]any{"node_id": id, "commands": bad.cmds}, nil)

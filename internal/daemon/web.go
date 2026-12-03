@@ -170,7 +170,11 @@ func serveWeb(ctx context.Context, c Config, life *nodeLifecycle, def *bridgeHal
 	if err != nil {
 		return nil, fmt.Errorf("--web: %w", err)
 	}
-	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	if err := checkWebBound(c, ln.Addr()); err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
+	srv := newHTTPServer(h)
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("fabricserver.web.serve", slog.Any("error", err))

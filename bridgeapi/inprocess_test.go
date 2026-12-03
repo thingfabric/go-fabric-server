@@ -292,8 +292,13 @@ func TestBridgeOneClient(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	_, err := fsclient.DialBridge(e.ctx, e.base+"/bridge", fsclient.Options{})
 	var perr *protocol.Error
-	if !errors.As(err, &perr) || perr.ErrorCode != protocol.BridgeClientConnected || !strings.Contains(perr.Details, "bridge1") {
+	if !errors.As(err, &perr) || perr.ErrorCode != protocol.BridgeClientConnected || !strings.Contains(perr.Details, "one bridge client at a time") {
 		t.Fatalf("second client: %v", err)
+	}
+	// The refused peer learns the fact only: not the holder's connection
+	// id, address or connect time (those are logged server side).
+	if strings.Contains(perr.Details, "bridge1") || strings.Contains(perr.Details, "127.0.0.1") || strings.Contains(perr.Details, " since ") {
+		t.Fatalf("the refusal names the holder: %q", perr.Details)
 	}
 	// Once the holder leaves, the next client is served.
 	e.host.Close()
@@ -323,12 +328,21 @@ func TestBridgeErrors(t *testing.T) {
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Identify":{"initial":{"identifyTime":1}}}}]}`, "Identify"},
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"handle_commands":["Toggle","Nope"]}}}]}`, `no command "Nope"`},
 		{`{"devices":[{"key":"a","type":"OnOffLight"},{"key":"a","type":"OnOffLight"}]}`, "also the key of devices[0]"},
+		// The caps: a key's length in bytes and the devices per declaration,
+		// each refusal naming its cap.
+		{`{"devices":[{"key":"` + strings.Repeat("k", 257) + `","type":"OnOffLight"}]}`, "devices[0].key: 257 bytes, at most 256"},
+		{`{"devices":[{"key":"` + strings.Repeat("ä", 129) + `","type":"OnOffLight"}]}`, "devices[0].key: 258 bytes, at most 256"},
+		{`{"devices":[` + strings.Repeat(`{"key":"x","type":"OnOffLight"},`, 8192) + `{"key":"y","type":"OnOffLight"}]}`, "8193 devices, at most 8192 per declaration"},
 	} {
 		_, err := e.host.Declare(e.ctx, doc(c.doc))
 		var perr *protocol.Error
 		if !errors.As(err, &perr) || perr.ErrorCode != protocol.InvalidArguments || !strings.Contains(perr.Details, c.want) {
 			t.Errorf("%s: %v, want %q", c.doc, err, c.want)
 		}
+	}
+	// A key at the cap is accepted.
+	if _, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"`+strings.Repeat("k", 256)+`","type":"OnOffLight"}]}`)); err != nil {
+		t.Fatalf("a key of 256 bytes: %v", err)
 	}
 	// VideoDoorbell, a composite the kit did not build before go-fabric
 	// v0.13.12 (CHANGELOG: device.NewVideoDoorbell; v0.14.0 generates every

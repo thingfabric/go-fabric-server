@@ -329,19 +329,14 @@ func (r *nodeRegistry) index(key string) int {
 	return slices.IndexFunc(r.entries, func(e registryEntry) bool { return e.Key == key })
 }
 
-// save writes nodes.json atomically, readable by the owner only: it holds
-// the nodes' passcodes.
+// save writes nodes.json atomically and durably (writeFileAtomic),
+// readable by the owner only: it holds the nodes' passcodes.
 func (r *nodeRegistry) save(entries []registryEntry) error {
 	b, err := json.MarshalIndent(registryData{Nodes: entries}, "", "  ")
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(r.dir, registryFile)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil { //nolint:gosec // the operator's --storage-path
-		return fmt.Errorf("node registry: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil { //nolint:gosec // as above
+	if err := writeFileAtomic(r.dir, registryFile, b); err != nil {
 		return fmt.Errorf("node registry: %w", err)
 	}
 	return nil

@@ -3,6 +3,27 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## Unreleased
+
+- **The integration's URL changes once**: the API now requires a token,
+  which the add-on creates on its first start in `/data/api_token`. After
+  the update Home Assistant's Matter integration is refused until its URL
+  is `ws://localhost:5580/ws?token=<token>`. Read the token in
+  `app_configs/<slug>/api_token` (`addon_configs/` before Supervisor
+  2026.07; File editor or Samba; the add-on now maps its config folder).
+  Then **Add integration → Matter**, answer **No**, enter the new URL: the
+  flow updates the existing entry. Do not remove the integration and add
+  it again, which deletes Home Assistant's devices and entities. A `/bridge` client sends the same
+  token.
+- With **bridge**, the bridge node's passcode is drawn at random on the
+  first start instead of the public test passcode `20202021`; a node not
+  yet paired gets new pairing codes once (the web UI shows them).
+- **No armv7 build any more**: Home Assistant publishes no armv7 base
+  after 2025.11.1.
+- The web UI listens on the hassio gateway address only, when the host has
+  it; the Bluetooth proxies' keys are no longer on the daemon's command
+  line; **enable_test_net_dcl** logs a warning at start.
+
 ## 0.10.0
 
 - **Back up the add-on before this update**: the first start upgrades the

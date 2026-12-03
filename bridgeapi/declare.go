@@ -75,6 +75,18 @@ func strict(raw json.RawMessage, path string, dst any) error {
 	return nil
 }
 
+// The caps of a declaration. A key is stored with its endpoint number in
+// the node's store until forget, so neither the device count nor a key's
+// length is left to the 16 MiB frame. MaxDeclaredDevices sits far above a
+// large home (a Home Assistant install of a few thousand entities) and
+// below the endpoint space a node has to give (16-bit endpoint numbers,
+// with composite devices taking several); MaxKeyBytes takes a Home
+// Assistant entity id (at most 255 characters), a UUID or a topic path.
+const (
+	MaxDeclaredDevices = 8192
+	MaxKeyBytes        = 256
+)
+
 // decodeDeclaration decodes a declare's args into devices built by the
 // kit, nothing applied yet. A malformed document is an error naming the
 // path; the kit's refusal of a device (device.New) is returned with the
@@ -90,6 +102,9 @@ func (s *Server) decodeDeclaration(ctx context.Context, raw json.RawMessage) ([]
 	}
 	if doc.Devices == nil {
 		return nil, errors.New("declare: devices is required (an empty list removes every device)")
+	}
+	if len(doc.Devices) > MaxDeclaredDevices {
+		return nil, fmt.Errorf("declare: %d devices, at most %d per declaration", len(doc.Devices), MaxDeclaredDevices)
 	}
 	out := make([]*bridged, 0, len(doc.Devices))
 	keys := map[string]int{}
@@ -122,6 +137,9 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	}
 	if d.Key == "" {
 		return nil, fmt.Errorf("%s.key: a device needs its stable key", path)
+	}
+	if len(d.Key) > MaxKeyBytes {
+		return nil, fmt.Errorf("%s.key: %d bytes, at most %d", path, len(d.Key), MaxKeyBytes)
 	}
 	dt := schema.DeviceTypeByName(d.Type)
 	if dt == nil {
