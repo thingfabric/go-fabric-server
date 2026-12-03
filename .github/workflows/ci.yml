@@ -200,8 +200,19 @@ jobs:
           grep -q '"S6_KILL_GRACETIME=45000"' "$RUNNER_TEMP/env.json"
           data="$RUNNER_TEMP/addon-data"
           mkdir -p "$data"
-          echo '{"port":5580,"log_level":"info","enable_test_net_dcl":false,"keep_onboarding_codes":false,"bridge":false,"bridge_port":5540,"bluetooth_proxies":[],"surface_extensions":[],"surface_profiles":[]}' >"$data/options.json"
-          docker run -d --name addon -e SUPERVISOR_TOKEN=ci-stub -v "$data:/data" go-fabric-server-addon:ci
+          options='{"port":5580,"log_level":"info","enable_test_net_dcl":false,"keep_onboarding_codes":false,"bridge":false,"bridge_port":5540,"bluetooth_proxies":[],"surface_extensions":[],"surface_profiles":[]}'
+          echo "$options" >"$data/options.json"
+          # bashio::config reads the options from the Supervisor API
+          # (GET http://supervisor/addons/self/options/config), not from
+          # /data/options.json: a static stub answers it on the container's
+          # network under the name "supervisor".
+          www="$RUNNER_TEMP/supervisor-stub"
+          mkdir -p "$www/addons/self/options"
+          echo "{\"result\":\"ok\",\"data\":$options}" >"$www/addons/self/options/config"
+          docker network create addon-ci >/dev/null
+          docker run -d --name supervisor-stub --network addon-ci --network-alias supervisor -v "$www:/www:ro" \
+            busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec httpd -f -p 80 -h /www
+          docker run -d --name addon --network addon-ci -e SUPERVISOR_TOKEN=ci-stub -v "$data:/data" go-fabric-server-addon:ci
           up=0
           for _ in $(seq 1 60); do
             if docker exec addon /usr/bin/fabric-server --token-file /data/api_token --health-check http://127.0.0.1:5580/health 2>/dev/null; then up=1; break; fi
@@ -228,6 +239,7 @@ jobs:
           if grep -q 'fabricserver.teardown.budget_exceeded' "$RUNNER_TEMP/addon.log"; then echo "the teardown budget ran out"; exit 1; fi
           [ "$took" -lt 55 ] || { echo "the stop took ${took}s: Docker's kill was near"; exit 1; }
           docker rm addon >/dev/null
+          docker rm -f supervisor-stub >/dev/null
 
   compat-python:
     name: compat-python
