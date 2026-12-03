@@ -42,17 +42,27 @@ add-on therefore sends no discovery, and the URL step above is the way in.
 
 ## What the integration calls
 
-After `connect` the integration calls `start_listening`, `get_nodes`,
-`get_node`, `commission_with_code`, `commission_on_network`,
-`set_wifi_credentials`, `set_thread_operational_dataset`
-(`set_thread_dataset`), `open_commissioning_window`, `remove_node`,
-`remove_matter_fabric`, `interview_node`, `ping_node`, `node_diagnostics`,
-`get_network_topology`, `set_default_fabric_label` and `subscribe_events`.
-`node_diagnostics` is computed in the client from `get_node_ip_addresses`,
-`get_matter_fabrics`, `get_vendor_names` and the node data. Every one of
-these is answered ([protocol.md](protocol.md#commands)); the CI job
-`compat-python` runs them with the pinned client against the daemon and a
-commissioned device ([compat.md](compat.md)).
+After `connect` the integration calls `start_listening`,
+`set_default_fabric_label`, `commission_with_code`,
+`commission_on_network`, `set_wifi_credentials`,
+`set_thread_operational_dataset` (`set_thread_dataset`),
+`open_commissioning_window`, `remove_node`, `remove_matter_fabric` (a
+`device_command`), `interview_node`, `ping_node`, `node_diagnostics`,
+`get_network_topology`, `send_device_command` and `write_attribute` (the
+entities' control), `get_diagnostics`, `check_node_update` and
+`update_node` (the update entity), and the camera's `camera_snapshot`,
+`camera_start_stream`, `camera_provide_ice_candidates` and
+`camera_stop_stream`; it reads `get_nodes` and `get_node` from the client's
+copy and subscribes to `attribute_updated`, `node_added`, `node_updated`,
+`node_removed`, `endpoint_added`, `endpoint_removed`, `node_event`,
+`network_topology_updated`, `webrtc_callback` and `camera_session_ended`.
+`node_diagnostics` is computed in the client from `get_node_ip_addresses`
+and the node data. `test/compat/ha-commands.txt` holds the list with the
+call sites at core `2026.11.0`, and the CI job `compat-python` runs every
+entry with the pinned client against the daemon and a commissioned device,
+failing when one is not exercised ([compat.md](compat.md)). Every call is
+answered ([protocol.md](protocol.md#commands)); `check_node_update` and
+`update_node` with InvalidCommand, as OTA is not wired in this server yet.
 
 Devices on BLE need a BLE backend and a stored Wi-Fi or Thread credential:
 `--bluetooth-proxy` (ESPHome Bluetooth proxies, the add-on's
