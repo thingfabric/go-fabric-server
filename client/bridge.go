@@ -37,18 +37,38 @@ type BridgedDevice struct {
 	Clusters  map[string]map[string]any `json:"clusters"`
 }
 
+// bridgeURL is the URL DialBridge dials and the path a "unix:" URL
+// requests: the node's key, when set, is appended as one escaped path
+// segment to the URL's path, never to its query.
+func bridgeURL(url, node string) (dial, path string, err error) {
+	path = "/bridge"
+	if node == "" {
+		return url, path, nil
+	}
+	seg := "/" + neturl.PathEscape(node)
+	path += seg
+	if strings.HasPrefix(url, "unix:") {
+		return url, path, nil
+	}
+	u, err := neturl.Parse(url)
+	if err != nil {
+		return "", "", fmt.Errorf("client: %w", err)
+	}
+	// One segment even when the key holds a "/": the escaped form goes
+	// into RawPath, which String prefers.
+	u.RawPath = strings.TrimSuffix(u.EscapedPath(), "/") + seg
+	u.Path = strings.TrimSuffix(u.Path, "/") + "/" + node
+	return u.String(), path, nil
+}
+
 // DialBridge connects to the bridge half: url is "ws://host:port/bridge"
 // or "unix:/path". Unless opts.NoListen, it sends start_listening, whose
 // answer is [Bridge.Devices]. A second client while one is connected gets
 // the server's refusal as a *protocol.Error.
 func DialBridge(ctx context.Context, url string, opts Options) (*Bridge, error) {
-	path := "/bridge"
-	if opts.Node != "" {
-		seg := "/" + neturl.PathEscape(opts.Node)
-		path += seg
-		if !strings.HasPrefix(url, "unix:") {
-			url += seg
-		}
+	url, path, err := bridgeURL(url, opts.Node)
+	if err != nil {
+		return nil, err
 	}
 	c, first, err := open(ctx, url, path, opts)
 	if err != nil {
