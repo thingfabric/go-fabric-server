@@ -137,6 +137,22 @@ All notable changes to this project are documented here. The format follows
   one 30-second budget (`fabricserver.teardown.budget_exceeded` when it
   runs out; a failed stop is logged), and a second SIGINT or SIGTERM ends
   the process at once.
+- `/ws` and `/bridge`: a numeric `message_id` is answered as the same
+  number (its literal), as matterjs-server echoes the parsed value;
+  before, it came back as a string (`7` → `"7"`). String ids are
+  unchanged.
+- `/bridge` `pairing_codes` answers `{qr_code, manual_code, window,
+  generation}`, and the `commissioning_window` event carries the same four
+  keys beside its others: the codes of the window that is open (its kind
+  and go-fabric generation), the configured ones while none is. While a
+  window opened with other credentials runs (the pages' fresh window, an
+  administrator's enhanced window) `qr_code` and `manual_code` are `null`,
+  since go-fabric does not give its codes yet; before, the configured
+  codes were named, which did not pair then.
+- Go API: `protocol.ConnOptions.Nodes` is an `*atomic.Int64` the caller
+  keeps, no longer a callback; `protocol.Request`, `Result` and `Error`
+  carry `protocol.MessageID` instead of a string; new
+  `controllerapi.ErrServerClosed` and `client.Bridge.Pairing`.
 
 ### Fixed
 
@@ -165,7 +181,10 @@ All notable changes to this project are documented here. The format follows
   that goes away) restores the server's subscription instead of leaving
   the node persisted without one.
 - `server.json`: a change whose save fails leaves the credentials and the
-  fabric label in memory as the file holds them.
+  fabric label in memory as the file holds them, and is answered
+  `UnknownError` on `/ws` (`set_wifi_credentials` answered
+  `InvalidArguments`) and as a server error on the pages, not as an
+  invalid credential.
 - `GET /schema`'s `x-bitmap-bits` gives a member of several bits its first
   bit (`OperationalStatusBitmap` `Lift` 2, `Tilt` 4), not its field index.
 - The seal key file is synced with its directory when it is created, as
@@ -185,6 +204,34 @@ All notable changes to this project are documented here. The format follows
 - `deploy/systemd/fabric-server.service`: the token file example is
   `/var/lib/fabric-server/api_token` (the state directory), where the
   hardened unit can create and read it.
+- Both halves deadlocked for good once a client's connection was in
+  backpressure mode (a slow or stalled reader — any `/bridge` client could
+  cause it): the outbox cap read the node count through the server's lock,
+  which the sender held. `/health`, shutdown and every command hung.
+- Shutdown is a barrier in both halves: a connection that arrived while it
+  began is no longer served on the closed half, the calls in flight end
+  before it returns, a subscription a call opened meanwhile is closed, and
+  a fabric label change after it (the pages) is refused instead of
+  panicking on the closing controller.
+- `/ws`: `interview_node` on an imported test node no longer races
+  `get_node`, `get_nodes` and `diagnostics`.
+- `/ws`, `/bridge`: a response that does not encode is answered with an
+  error under the request's `message_id`, so the call resolves.
+- `/ws`, `/bridge`: a frame with a stray `}` or `]` after its object is
+  refused.
+- `/bridge`: re-declaring a device with its members in another order or
+  its names in another case is `unchanged`, no longer a replacement that
+  reset its state.
+- `/bridge`: declarations are decoded and built one at a time; `set` and
+  `host` wait for a `declare`, `remove` or `forget` in progress, so they
+  act on the device that is served.
+- `/bridge`: `result` refuses a status or cluster status outside 0–255
+  (the event stays pending); a member given twice in a declaration or a
+  patch is refused; a value that does not encode (a NaN) is logged; a
+  command right after start answers `NodeNotReady` instead of a runtime
+  error.
+- `client.DialBridge` with `Options.Node` dials the right path for a URL
+  with a query or a trailing slash.
 
 ### Removed
 

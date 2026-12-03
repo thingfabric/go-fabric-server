@@ -42,7 +42,12 @@ the daemon and a commissioned device ([compat.md](compat.md)).
 - `args` may be absent or `null` (the empty set); any other non-object is
   refused with `InvalidArguments` (8) naming the command. Unknown argument
   keys are ignored, as python-matter-server ignores them.
-- A numeric `message_id` is answered under its digits.
+- A `message_id` is answered as sent: a string as the string, a number as
+  the same number literal — matterjs-server echoes the parsed value
+  (`WebSocketControllerHandler.ts:939`, `:1142`, `:1152` at `0bd06f22`);
+  absent or `null` is answered `""`. The same holds on `/bridge`. A frame
+  with anything but white space after its object is refused with
+  `InvalidArguments` (8).
 - Events reach a connection only after its `start_listening` was answered;
   `subscription_report` and `subscription_ended` reach the owning connection
   whether or not it listens; `server_info_updated` and `server_shutdown`
@@ -548,14 +553,17 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 | `host` | `{device, name?, device_address?, channel_address?, reachable?, label?}` | `{}` |
 | `remove` | `{device}` | `{}` |
 | `forget` | `{device}` | `{device}` |
-| `result` | `{correlation, ok? \| error: {status?, cluster_status?}, response?}` | `{}` |
-| `pairing_codes` | — | `{qr_code, manual_code}` |
+| `result` | `{correlation, ok? \| error: {status?, cluster_status?}, response?}` | `{}`; `status` and `cluster_status` are 0–255, another value is refused and the event stays pending |
+| `pairing_codes` | — | `{qr_code, manual_code, window, generation}`: the codes that pair now — those of the open window (`window`: go-fabric's `WindowKind`, `none`, `own`, `basic`, `enhanced` or `administrator-basic`; `generation`: go-fabric's `WindowSnapshot.Generation`, the last window's while none is open), the configured ones while none is open and for a window opened on them; `null` codes while a window opened with other credentials runs (the pages' fresh window, an administrator's enhanced window), whose codes go-fabric does not give yet |
 | `node_info` | — | `{aggregator_endpoint, devices: [{key, endpoint, device_type, name, reachable}], fabrics: [...], commissioning_window: {open, own}, subscriptions}` |
 | `surface` | — | the node's surface report, go-fabric's `surface.Report` (below) |
 
 ### `declare`
 
-Names, not ids; every name is matched without regard to case:
+Names, not ids; every name is matched without regard to case. A device
+whose declaration states the same as the served one — members in any
+order, names in any case — is `unchanged`; a member given twice in an
+object is refused:
 
 ```json
 {"devices": [
@@ -721,7 +729,7 @@ go-fabric to 32 UTF-8 bytes on a rune boundary
 | `command` | `{correlation, device, cluster, command, fields, deadline, timeout_ms}` — only for a command named in `handle_commands` |
 | `result_timeout` | `{correlation, device, cluster, attribute \| command}`: the deadline passed without a result |
 | `fabric_added`, `fabric_removed` | `{fabric_index, fabric_id, node_id, vendor_id, label, compressed_fabric_id}` |
-| `commissioning_window` | `{open, own, commissioning_mode, discriminator, window_status}` |
+| `commissioning_window` | `{open, own, commissioning_mode, discriminator, window_status, qr_code, manual_code, window, generation}`, the last four as `pairing_codes` answers them for this window |
 | `subscriptions` | `{count}` when the node's subscription count moved (read every 5 s) |
 | `server_shutdown` | `{}` |
 

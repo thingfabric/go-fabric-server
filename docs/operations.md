@@ -615,9 +615,10 @@ before. The page's "open window" replaces that own window in place
 (go-fabric-ui `Options.ReplaceOwnWindow`, 0.17.0; it answered 409 before
 for as long as the node had no fabric); a window the page opened that
 still runs, and another administrator's window, are still 409. While the
-page's window runs, `/bridge`'s `pairing_codes` still names the
-configured codes, which pair again once that window closed and the own
-window is back.
+page's window runs, `/bridge`'s `pairing_codes` names that window
+(`basic`, its generation) with `null` codes — the page's fresh codes are
+the page's (go-fabric gives them to no other surface yet) — and the
+configured codes again once the own window is back.
 The device nodes state the Aggregator as their device type
 (`ProductDescription.DeviceType`), so the commissionable record names it
 before a device is declared, and keep go-fabric's `LocationCapability`
