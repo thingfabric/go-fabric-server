@@ -115,6 +115,17 @@ func clusterName(path string) (string, error) {
 // bridgeSource is bridgeapi/clusters_gen.go: one entry per snapshot
 // cluster go-fabric has a typed package for, in the snapshot's order —
 // the per-cluster switch of the declaration decoder (brief S2 §1.3).
+// maxDeclaredDevices and maxKeyBytes are bridgeapi.MaxDeclaredDevices and
+// MaxKeyBytes, the declaration decoder's caps, stated in the schema
+// (SR-P1-gen-116); kept here so the generator does not build the package it
+// writes clusters_gen.go into, and held equal by TestDeclarationSchemaCaps.
+// JSON Schema's maxLength counts characters, so the key's byte bound is in
+// its description.
+const (
+	maxDeclaredDevices = 8192
+	maxKeyBytes        = 256
+)
+
 func (g *gen) bridgeSource(pkgs map[string]defPackage) ([]byte, error) {
 	var imports, entries bytes.Buffer
 	var missing []string
@@ -222,7 +233,7 @@ func (g *gen) declarationSchema(pkgs map[string]defPackage) ([]byte, error) {
 		"title": "device",
 		"type":  "object",
 		"properties": map[string]any{
-			"key":             map[string]any{"type": "string", "minLength": 1, "description": "the host's stable key: the device keeps its endpoint number under it"},
+			"key":             map[string]any{"type": "string", "minLength": 1, "description": fmt.Sprintf("the host's stable key: the device keeps its endpoint number under it; at most %d bytes of UTF-8", maxKeyBytes)},
 			"type":            map[string]any{"enum": types, "description": "the device type by name"},
 			"name":            str,
 			"vendor":          str,
@@ -244,7 +255,7 @@ func (g *gen) declarationSchema(pkgs map[string]defPackage) ([]byte, error) {
 		"x-matter-source-commit": g.s.Matter.SourceCommit,
 		"type":                   "object",
 		"properties": map[string]any{
-			"devices": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/device"}},
+			"devices": map[string]any{"type": "array", "maxItems": maxDeclaredDevices, "items": map[string]any{"$ref": "#/$defs/device"}},
 		},
 		"required":             []string{"devices"},
 		"additionalProperties": false,

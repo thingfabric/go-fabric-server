@@ -18,6 +18,9 @@
    "type": "integer",
    "x-bitmap-bits": {
     "GroupNames": 7
+   },
+   "x-bitmap-widths": {
+    "GroupNames": 1
    }
   },
   "0006_StartUpOnOffEnum": {
@@ -36,6 +39,10 @@
    "x-bitmap-bits": {
     "CoupleColorTempToLevel": 1,
     "ExecuteIfOff": 0
+   },
+   "x-bitmap-widths": {
+    "CoupleColorTempToLevel": 1,
+    "ExecuteIfOff": 1
    }
   },
   "001D_DeviceTypeStruct": {
@@ -184,6 +191,20 @@
     "StartAction": 2,
     "StartActionWithDuration": 3,
     "StopAction": 4
+   },
+   "x-bitmap-widths": {
+    "DisableAction": 1,
+    "DisableActionWithDuration": 1,
+    "EnableAction": 1,
+    "EnableActionWithDuration": 1,
+    "InstantAction": 1,
+    "InstantActionWithTransition": 1,
+    "PauseAction": 1,
+    "PauseActionWithDuration": 1,
+    "ResumeAction": 1,
+    "StartAction": 1,
+    "StartActionWithDuration": 1,
+    "StopAction": 1
    }
   },
   "0025_EndpointListStruct": {
@@ -723,6 +744,13 @@
     "IsRouterCapable": 1,
     "IsSleepyEndDeviceCapable": 2,
     "IsSynchronizedSleepyEndDeviceCapable": 4
+   },
+   "x-bitmap-widths": {
+    "IsBorderRouterCapable": 1,
+    "IsFullThreadDevice": 1,
+    "IsRouterCapable": 1,
+    "IsSleepyEndDeviceCapable": 1,
+    "IsSynchronizedSleepyEndDeviceCapable": 1
    }
   },
   "0031_WiFiBandEnum": {
@@ -1671,6 +1699,25 @@
     "SetupButtonLightsBlink": 14,
     "SetupButtonSeconds": 13,
     "SetupButtonTimes": 15
+   },
+   "x-bitmap-widths": {
+    "ActuateSensor": 1,
+    "ActuateSensorLightsBlink": 1,
+    "ActuateSensorSeconds": 1,
+    "ActuateSensorTimes": 1,
+    "AppDefinedButton": 1,
+    "CustomInstruction": 1,
+    "DeviceManual": 1,
+    "PowerCycle": 1,
+    "ResetButton": 1,
+    "ResetButtonLightsBlink": 1,
+    "ResetButtonSeconds": 1,
+    "ResetButtonTimes": 1,
+    "SettingsMenu": 1,
+    "SetupButton": 1,
+    "SetupButtonLightsBlink": 1,
+    "SetupButtonSeconds": 1,
+    "SetupButtonTimes": 1
    }
   },
   "0048_ErrorStateEnum": {
@@ -2162,6 +2209,9 @@
    "type": "integer",
    "x-bitmap-bits": {
     "DoorOpen": 0
+   },
+   "x-bitmap-widths": {
+    "DoorOpen": 1
    }
   },
   "0059_ModeOptionStruct": {
@@ -2316,6 +2366,14 @@
     "TempTooHigh": 4,
     "TempTooLow": 3,
     "WaterLevelError": 5
+   },
+   "x-bitmap-widths": {
+    "DoorError": 1,
+    "DrainError": 1,
+    "InflowError": 1,
+    "TempTooHigh": 1,
+    "TempTooLow": 1,
+    "WaterLevelError": 1
    }
   },
   "005E_ModeOptionStruct": {
@@ -2587,6 +2645,14 @@
     "MajorUnderTemperatureAlarm": 4,
     "MinorOverTemperatureAlarm": 2,
     "MinorUnderTemperatureAlarm": 3
+   },
+   "x-bitmap-widths": {
+    "CriticalOverTemperatureAlarm": 1,
+    "CriticalUnderTemperatureAlarm": 1,
+    "MajorOverTemperatureAlarm": 1,
+    "MajorUnderTemperatureAlarm": 1,
+    "MinorOverTemperatureAlarm": 1,
+    "MinorUnderTemperatureAlarm": 1
    }
   },
   "0065_MembershipStruct": {
@@ -2793,6 +2859,10 @@
    "x-bitmap-bits": {
     "Audible": 1,
     "Visual": 0
+   },
+   "x-bitmap-widths": {
+    "Audible": 1,
+    "Visual": 1
    }
   },
   "0080_SensorFaultBitmap": {
@@ -2801,6 +2871,9 @@
    "type": "integer",
    "x-bitmap-bits": {
     "GeneralFault": 0
+   },
+   "x-bitmap-widths": {
+    "GeneralFault": 1
    }
   },
   "0081_ValveFaultBitmap": {
@@ -2814,6 +2887,14 @@
     "Leaking": 2,
     "NotConnected": 3,
     "ShortCircuit": 4
+   },
+   "x-bitmap-widths": {
+    "Blocked": 1,
+    "CurrentExceeded": 1,
+    "GeneralFault": 1,
+    "Leaking": 1,
+    "NotConnected": 1,
+    "ShortCircuit": 1
    }
   },
   "0081_ValveStateEnum": {
@@ -3084,6 +3165,13 @@
     "ImmersionElement1": 0,
     "ImmersionElement2": 1,
     "Other": 4
+   },
+   "x-bitmap-widths": {
+    "Boiler": 1,
+    "HeatPump": 1,
+    "ImmersionElement1": 1,
+    "ImmersionElement2": 1,
+    "Other": 1
    }
   },
   "0095_CommodityPriceComponentStruct": {
@@ -3177,6 +3265,13 @@
     "MessageConfirmed": 3,
     "MessageProtected": 4,
     "ReplyMessage": 2,
+    "ResponseRequired": 1
+   },
+   "x-bitmap-widths": {
+    "ConfirmationRequired": 1,
+    "MessageConfirmed": 1,
+    "MessageProtected": 1,
+    "ReplyMessage": 1,
     "ResponseRequired": 1
    }
   },
@@ -4006,6 +4101,14 @@
     "LocalProgramming": 0,
     "RemoteInterface": 2,
     "SoundVolume": 5
+   },
+   "x-bitmap-widths": {
+    "AutoRelockTime": 1,
+    "KeypadInterface": 1,
+    "LedSettings": 1,
+    "LocalProgramming": 1,
+    "RemoteInterface": 1,
+    "SoundVolume": 1
    }
   },
   "0101_CredentialRulesBitmap": {
@@ -4016,6 +4119,11 @@
     "Dual": 1,
     "Single": 0,
     "Tri": 2
+   },
+   "x-bitmap-widths": {
+    "Dual": 1,
+    "Single": 1,
+    "Tri": 1
    }
   },
   "0101_DoorStateEnum": {
@@ -4047,6 +4155,12 @@
     "AddUsersCredentialsSchedules": 0,
     "AdjustSettings": 3,
     "ClearUsersCredentialsSchedules": 2,
+    "ModifyUsersCredentialsSchedules": 1
+   },
+   "x-bitmap-widths": {
+    "AddUsersCredentialsSchedules": 1,
+    "AdjustSettings": 1,
+    "ClearUsersCredentialsSchedules": 1,
     "ModifyUsersCredentialsSchedules": 1
    }
   },
@@ -4100,6 +4214,14 @@
     "Passage": 4,
     "Privacy": 2,
     "Vacation": 1
+   },
+   "x-bitmap-widths": {
+    "AlwaysSet": 11,
+    "NoRemoteLockUnlock": 1,
+    "Normal": 1,
+    "Passage": 1,
+    "Privacy": 1,
+    "Vacation": 1
    }
   },
   "0101_SoundVolumeEnum": {
@@ -4124,6 +4246,15 @@
     "Operational": 0,
     "TiltEncoderControlled": 6,
     "TiltPositionAware": 4
+   },
+   "x-bitmap-widths": {
+    "LiftEncoderControlled": 1,
+    "LiftMovementReversed": 1,
+    "LiftPositionAware": 1,
+    "OnlineReserved": 1,
+    "Operational": 1,
+    "TiltEncoderControlled": 1,
+    "TiltPositionAware": 1
    }
   },
   "0102_EndProductTypeEnum": {
@@ -4166,6 +4297,12 @@
     "LedFeedback": 3,
     "MaintenanceMode": 2,
     "MotorDirectionReversed": 0
+   },
+   "x-bitmap-widths": {
+    "CalibrationMode": 1,
+    "LedFeedback": 1,
+    "MaintenanceMode": 1,
+    "MotorDirectionReversed": 1
    }
   },
   "0102_OperationalStatusBitmap": {
@@ -4174,7 +4311,12 @@
    "type": "integer",
    "x-bitmap-bits": {
     "Global": 0,
-    "Lift": 1,
+    "Lift": 2,
+    "Tilt": 4
+   },
+   "x-bitmap-widths": {
+    "Global": 2,
+    "Lift": 2,
     "Tilt": 2
    }
   },
@@ -4195,6 +4337,20 @@
     "StopInput": 7,
     "TamperDetection": 1,
     "ThermalProtection": 4
+   },
+   "x-bitmap-widths": {
+    "FailedCommunication": 1,
+    "HardwareFailure": 1,
+    "ManualOperation": 1,
+    "MotorJammed": 1,
+    "ObstacleDetected": 1,
+    "PositionFailure": 1,
+    "Power": 1,
+    "Protection": 1,
+    "RemoteLockout": 1,
+    "StopInput": 1,
+    "TamperDetection": 1,
+    "ThermalProtection": 1
    }
   },
   "0102_TypeEnum": {
@@ -4243,6 +4399,10 @@
    "type": "integer",
    "x-bitmap-bits": {
     "RemoteLatching": 0,
+    "RemoteUnlatching": 1
+   },
+   "x-bitmap-widths": {
+    "RemoteLatching": 1,
     "RemoteUnlatching": 1
    }
   },
@@ -4400,6 +4560,10 @@
    "type": "integer",
    "x-bitmap-bits": {
     "RemoteLatching": 0,
+    "RemoteUnlatching": 1
+   },
+   "x-bitmap-widths": {
+    "RemoteLatching": 1,
     "RemoteUnlatching": 1
    }
   },
@@ -4724,6 +4888,17 @@
     "SpeedHigh": 3,
     "SpeedLow": 2,
     "SupplyFault": 1
+   },
+   "x-bitmap-widths": {
+    "DeviceFault": 1,
+    "LocalOverride": 1,
+    "RemoteFlow": 1,
+    "RemotePressure": 1,
+    "RemoteTemperature": 1,
+    "Running": 1,
+    "SpeedHigh": 1,
+    "SpeedLow": 1,
+    "SupplyFault": 1
    }
   },
   "0201_ACCapacityFormatEnum": {
@@ -4752,6 +4927,13 @@
     "CompressorFail": 0,
     "FanFail": 4,
     "OutdoorSensorFail": 2,
+    "RoomSensorFail": 1
+   },
+   "x-bitmap-widths": {
+    "CoilSensorFail": 1,
+    "CompressorFail": 1,
+    "FanFail": 1,
+    "OutdoorSensorFail": 1,
     "RoomSensorFail": 1
    }
   },
@@ -4806,8 +4988,14 @@
    "x-bitmap-bits": {
     "CoolingStage": 0,
     "HeatingIsHeatPump": 4,
-    "HeatingStage": 1,
+    "HeatingStage": 2,
     "HeatingUsesFuel": 5
+   },
+   "x-bitmap-widths": {
+    "CoolingStage": 2,
+    "HeatingIsHeatPump": 1,
+    "HeatingStage": 2,
+    "HeatingUsesFuel": 1
    }
   },
   "0201_OccupancyBitmap": {
@@ -4816,6 +5004,9 @@
    "type": "integer",
    "x-bitmap-bits": {
     "Occupied": 0
+   },
+   "x-bitmap-widths": {
+    "Occupied": 1
    }
   },
   "0201_PresetScenarioEnum": {
@@ -4900,6 +5091,10 @@
    "x-bitmap-bits": {
     "Automatic": 0,
     "SupportsNames": 1
+   },
+   "x-bitmap-widths": {
+    "Automatic": 1,
+    "SupportsNames": 1
    }
   },
   "0201_PresetTypeStruct": {
@@ -4936,6 +5131,11 @@
     "AutoRecovery": 1,
     "Economy": 2,
     "ScheduleActive": 0
+   },
+   "x-bitmap-widths": {
+    "AutoRecovery": 1,
+    "Economy": 1,
+    "ScheduleActive": 1
    }
   },
   "0201_RelayStateBitmap": {
@@ -4950,6 +5150,15 @@
     "FanStage3": 6,
     "Heat": 0,
     "HeatStage2": 3
+   },
+   "x-bitmap-widths": {
+    "Cool": 1,
+    "CoolStage2": 1,
+    "Fan": 1,
+    "FanStage2": 1,
+    "FanStage3": 1,
+    "Heat": 1,
+    "HeatStage2": 1
    }
   },
   "0201_RemoteSensingBitmap": {
@@ -4959,6 +5168,11 @@
    "x-bitmap-bits": {
     "LocalTemperature": 0,
     "Occupancy": 2,
+    "OutdoorTemperature": 1
+   },
+   "x-bitmap-widths": {
+    "LocalTemperature": 1,
+    "Occupancy": 1,
     "OutdoorTemperature": 1
    }
   },
@@ -4975,6 +5189,16 @@
     "Thursday": 4,
     "Tuesday": 2,
     "Wednesday": 3
+   },
+   "x-bitmap-widths": {
+    "Away": 1,
+    "Friday": 1,
+    "Monday": 1,
+    "Saturday": 1,
+    "Sunday": 1,
+    "Thursday": 1,
+    "Tuesday": 1,
+    "Wednesday": 1
    }
   },
   "0201_ScheduleStruct": {
@@ -5084,6 +5308,12 @@
     "SupportsOff": 3,
     "SupportsPresets": 0,
     "SupportsSetpoints": 1
+   },
+   "x-bitmap-widths": {
+    "SupportsNames": 1,
+    "SupportsOff": 1,
+    "SupportsPresets": 1,
+    "SupportsSetpoints": 1
    }
   },
   "0201_ScheduleTypeStruct": {
@@ -5166,6 +5396,16 @@
     "Schedule": 2,
     "TimeOfUseCostSavings": 5,
     "VacationMode": 4
+   },
+   "x-bitmap-widths": {
+    "ConflictingSuggestions": 1,
+    "DemandResponseEvent": 1,
+    "Occupancy": 1,
+    "OngoingHold": 1,
+    "PreCoolingOrPreHeating": 1,
+    "Schedule": 1,
+    "TimeOfUseCostSavings": 1,
+    "VacationMode": 1
    }
   },
   "0201_ThermostatSuggestionStruct": {
@@ -5243,6 +5483,11 @@
     "RockLeftRight": 0,
     "RockRound": 2,
     "RockUpDown": 1
+   },
+   "x-bitmap-widths": {
+    "RockLeftRight": 1,
+    "RockRound": 1,
+    "RockUpDown": 1
    }
   },
   "0202_WindBitmap": {
@@ -5252,6 +5497,10 @@
    "x-bitmap-bits": {
     "NaturalWind": 1,
     "SleepWind": 0
+   },
+   "x-bitmap-widths": {
+    "NaturalWind": 1,
+    "SleepWind": 1
    }
   },
   "0204_KeypadLockoutEnum": {
@@ -5292,6 +5541,13 @@
     "EnhancedHue": 1,
     "HueSaturation": 0,
     "Xy": 3
+   },
+   "x-bitmap-widths": {
+    "ColorLoop": 1,
+    "ColorTemperature": 1,
+    "EnhancedHue": 1,
+    "HueSaturation": 1,
+    "Xy": 1
    }
   },
   "0300_ColorLoopDirectionEnum": {
@@ -5338,6 +5594,9 @@
    "type": "integer",
    "x-bitmap-bits": {
     "ExecuteIfOff": 0
+   },
+   "x-bitmap-widths": {
+    "ExecuteIfOff": 1
    }
   },
   "0400_LightSensorTypeEnum": {
@@ -5384,6 +5643,9 @@
    "type": "integer",
    "x-bitmap-bits": {
     "Occupied": 0
+   },
+   "x-bitmap-widths": {
+    "Occupied": 1
    }
   },
   "0406_OccupancySensorTypeBitmap": {
@@ -5393,6 +5655,11 @@
    "x-bitmap-bits": {
     "PhysicalContact": 2,
     "Pir": 0,
+    "Ultrasonic": 1
+   },
+   "x-bitmap-widths": {
+    "PhysicalContact": 1,
+    "Pir": 1,
     "Ultrasonic": 1
    }
   },
@@ -6161,6 +6428,10 @@
    "x-bitmap-bits": {
     "Dash": 0,
     "Hls": 1
+   },
+   "x-bitmap-widths": {
+    "Dash": 1,
+    "Hls": 1
    }
   },
   "050B_OutputInfoStruct": {
@@ -6347,6 +6618,15 @@
     "Thursday": 4,
     "Tuesday": 2,
     "Wednesday": 3
+   },
+   "x-bitmap-widths": {
+    "Friday": 1,
+    "Monday": 1,
+    "Saturday": 1,
+    "Sunday": 1,
+    "Thursday": 1,
+    "Tuesday": 1,
+    "Wednesday": 1
    }
   },
   "050F_RatingNameStruct": {
@@ -7653,6 +7933,15 @@
     "Thursday": 4,
     "Tuesday": 2,
     "Wednesday": 3
+   },
+   "x-bitmap-widths": {
+    "Friday": 1,
+    "Monday": 1,
+    "Saturday": 1,
+    "Sunday": 1,
+    "Thursday": 1,
+    "Tuesday": 1,
+    "Wednesday": 1
    }
   },
   "0700_DayPatternStruct": {
@@ -8072,6 +8361,9 @@
    "type": "integer",
    "x-bitmap-bits": {
     "FabricSynchronization": 0
+   },
+   "x-bitmap-widths": {
+    "FabricSynchronization": 1
    }
   },
   "0752_DatastoreACLEntryStruct": {
@@ -14090,7 +14382,7 @@
      "type": "string"
     },
     "key": {
-     "description": "the host's stable key: the device keeps its endpoint number under it",
+     "description": "the host's stable key: the device keeps its endpoint number under it; at most 256 bytes of UTF-8",
      "minLength": 1,
      "type": "string"
     },
@@ -23452,6 +23744,7 @@
    "items": {
     "$ref": "#/$defs/device"
    },
+   "maxItems": 8192,
    "type": "array"
   }
  },

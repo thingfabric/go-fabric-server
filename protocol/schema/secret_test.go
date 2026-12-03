@@ -6,6 +6,7 @@ package schema_test
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 	"testing"
 
 	"thingfabric.dev/go-fabric/parity"
@@ -160,7 +161,11 @@ func TestSecretMarks(t *testing.T) {
 					cmd = c.Response(x.ID)
 				default:
 					if cmd = c.CommandByName(x.Name); cmd == nil {
-						cmd = c.ResponseByName(x.Name)
+						for i := range c.Commands {
+							if r := &c.Commands[i]; !r.Request && strings.EqualFold(r.Name, x.Name) {
+								cmd = r
+							}
+						}
 					}
 				}
 				if cmd == nil {

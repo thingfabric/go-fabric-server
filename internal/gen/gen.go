@@ -255,21 +255,29 @@ func (g *gen) emitDatatype(dt *sDatatype, name string, cl *sCluster) {
 		fmt.Fprintf(&g.vars, "var %s = &Bitmap{Name: %q, Members: []BitmapMember{\n", name, dt.Name)
 		for i := range dt.Fields {
 			f := &dt.Fields[i]
-			bit, width := f.ID, uint32(1)
-			switch {
-			case f.Constraint.Value != nil:
-				bit = uint32(*f.Constraint.Value) //nolint:gosec // a bit number of the snapshot
-			case f.Constraint.Min != nil && f.Constraint.Max != nil:
-				lo, lok := f.Constraint.Min.(float64)
-				hi, hok := f.Constraint.Max.(float64)
-				if lok && hok && hi >= lo {
-					bit, width = uint32(lo), uint32(hi-lo+1)
-				}
-			}
+			bit, width := bitmapMember(f)
 			fmt.Fprintf(&g.vars, "{Name: %q, Bit: %d, Width: %d},\n", f.Name, bit, width)
 		}
 		g.vars.WriteString("}}\n\n")
 	}
+}
+
+// bitmapMember is a bitmap member's first bit and width: a single bit
+// (Constraint.Value), a range of bits (Constraint.Min to Max), else the
+// field id as one bit.
+func bitmapMember(f *sField) (bit, width uint32) {
+	bit, width = f.ID, 1
+	switch {
+	case f.Constraint.Value != nil:
+		bit = uint32(*f.Constraint.Value) //nolint:gosec // a bit number of the snapshot
+	case f.Constraint.Min != nil && f.Constraint.Max != nil:
+		lo, lok := f.Constraint.Min.(float64)
+		hi, hok := f.Constraint.Max.(float64)
+		if lok && hok && hi >= lo {
+			bit, width = uint32(lo), uint32(hi-lo+1)
+		}
+	}
+	return bit, width
 }
 
 func (g *gen) goSource() ([]byte, error) {
@@ -493,15 +501,16 @@ func (g *gen) datatypeSchema(dt *sDatatype, cl *sCluster, defs map[string]any) m
 		}
 		return map[string]any{"title": dt.Name, "type": "integer", "x-enum-names": names}
 	case "bitmap":
-		bits := map[string]any{}
+		// x-bitmap-bits is each member's first bit, x-bitmap-widths its
+		// number of bits — the tables' Bit and Width (bitmapMember), so a
+		// member given by a range of bits is not shown at its field index
+		// (SR-P1-gen-111).
+		bits, widths := map[string]any{}, map[string]any{}
 		for i := range dt.Fields {
 			f := &dt.Fields[i]
-			bits[f.Name] = f.ID
-			if f.Constraint.Value != nil {
-				bits[f.Name] = *f.Constraint.Value
-			}
+			bits[f.Name], widths[f.Name] = bitmapMember(f)
 		}
-		return map[string]any{"title": dt.Name, "type": "integer", "minimum": 0, "x-bitmap-bits": bits}
+		return map[string]any{"title": dt.Name, "type": "integer", "minimum": 0, "x-bitmap-bits": bits, "x-bitmap-widths": widths}
 	}
 	props := map[string]any{}
 	var required []string

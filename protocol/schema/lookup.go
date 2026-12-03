@@ -4,7 +4,9 @@
 package schema
 
 import (
+	"bytes"
 	_ "embed"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -13,16 +15,16 @@ import (
 var jsonSchema []byte
 
 // JSONSchema is the JSON Schema (draft 2020-12) of the node data values,
-// as GET /schema serves it. The caller must not modify it.
-func JSONSchema() []byte { return jsonSchema }
+// as GET /schema serves it: the caller's own copy (SR-P1-api-118).
+func JSONSchema() []byte { return bytes.Clone(jsonSchema) }
 
 //go:embed declaration.schema.json
 var declarationSchema []byte
 
 // DeclarationSchema is the JSON Schema (draft 2020-12) of the bridge
 // half's declaration document and of a set's patch, as GET
-// /schema/declaration serves it. The caller must not modify it.
-func DeclarationSchema() []byte { return declarationSchema }
+// /schema/declaration serves it: the caller's own copy (SR-P1-api-118).
+func DeclarationSchema() []byte { return bytes.Clone(declarationSchema) }
 
 type index struct {
 	byID     map[uint32]*Cluster
@@ -54,14 +56,16 @@ func lookup() *index {
 			idx.dtByName[strings.ToLower(d.Name)] = d
 		}
 		for _, g := range globalAttributes {
-			idx.global[g.Name] = g.ID
+			idx.global[strings.ToLower(g.Name)] = g.ID
 		}
 	})
 	return &idx
 }
 
-// Clusters are the snapshot's clusters, in its order.
-func Clusters() []*Cluster { return clusters }
+// Clusters are the snapshot's clusters, in its order: the caller's own
+// slice. The clusters it points to, and every lookup's result, are the
+// package's tables, shared and read-only.
+func Clusters() []*Cluster { return slices.Clone(clusters) }
 
 // ClusterByID is the cluster with id, or nil for one the snapshot does not
 // know (a manufacturer cluster).
@@ -79,9 +83,10 @@ func DeviceTypeByID(id uint32) *DeviceType { return lookup().dtByID[id] }
 func DeviceTypeByName(name string) *DeviceType { return lookup().dtByName[strings.ToLower(name)] }
 
 // GlobalAttributeID is the id of the global attribute the snapshot names
-// name ("FeatureMap"); false when it names none.
+// name ("FeatureMap"), compared without regard to case as the other name
+// lookups; false when it names none.
 func GlobalAttributeID(name string) (uint32, bool) {
-	id, ok := lookup().global[name]
+	id, ok := lookup().global[strings.ToLower(name)]
 	return id, ok
 }
 
@@ -133,7 +138,7 @@ func (c *Cluster) command(id uint32, request bool) *Command {
 // CommandByName is the cluster's request command with name, compared
 // without regard to case ("on", "On", "moveToLevelWithOnOff"), or nil —
 // matterjs-server camelizes command_name and looks it up the same way
-// (WebSocketControllerHandler.ts:1783).
+// (WebSocketControllerHandler.ts:1781 at 0bd06f22).
 func (c *Cluster) CommandByName(name string) *Command {
 	if c == nil {
 		return nil
@@ -141,20 +146,6 @@ func (c *Cluster) CommandByName(name string) *Command {
 	for i := range c.Commands {
 		x := &c.Commands[i]
 		if x.Request && (strings.EqualFold(x.Name, name) || strings.EqualFold(x.Property, name)) {
-			return x
-		}
-	}
-	return nil
-}
-
-// ResponseByName is the cluster's response command with name, or nil.
-func (c *Cluster) ResponseByName(name string) *Command {
-	if c == nil {
-		return nil
-	}
-	for i := range c.Commands {
-		x := &c.Commands[i]
-		if !x.Request && strings.EqualFold(x.Name, name) {
 			return x
 		}
 	}
