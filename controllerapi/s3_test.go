@@ -94,8 +94,18 @@ func TestICDCommands(t *testing.T) {
 	if err := e.client.Call(ctx, "unregister_icd", map[string]any{"node_id": n.NodeID}, &st); err != nil && st.Registered {
 		t.Fatalf("unregister_icd: %+v %v", st, err)
 	}
-	if err := e.client.Call(ctx, "register_icd", map[string]any{"node_id": n.NodeID, "allow_multi_admin": false, "ignored_vendors": []int{4874}}, &st); err != nil || !st.Registered {
-		t.Fatalf("register_icd: %+v %v", st, err)
+	// available is true while Reconnecting too (matterjs-server's rule,
+	// S16), so under load the subscription may be re-established right
+	// then and go-fabric refuses the registration as stale: retry that
+	// refusal only, until the subscription is active again.
+	var regErr error
+	waitFor(t, func() bool {
+		st = icdState{}
+		regErr = e.client.Call(ctx, "register_icd", map[string]any{"node_id": n.NodeID, "allow_multi_admin": false, "ignored_vendors": []int{4874}}, &st)
+		return regErr == nil || !strings.Contains(regErr.Error(), "requires an active subscription")
+	})
+	if regErr != nil || !st.Registered {
+		t.Fatalf("register_icd: %+v %v", st, regErr)
 	}
 	e.waitEvent(e.client, "node_updated", nil)
 	if err := e.client.Call(ctx, "resync_icd", map[string]any{"node_id": n.NodeID}, nil); err != nil {
