@@ -13,13 +13,13 @@ import (
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
 
-// TestP2X1BrowserOrigin (held): on a tokenless listener a browser page
+// TestBrowserOrigin (held): on a tokenless listener a browser page
 // of another origin — a site, the "null" origin of a sandboxed frame or a
 // file, Home Assistant's own frontend on another port of the same host —
 // is refused at the upgrade (coder/websocket's origin rule: Origin host
 // equal to Host, ws:accept.go); a client without Origin (the python
 // client) passes.
-func TestP2X1BrowserOrigin(t *testing.T) {
+func TestBrowserOrigin(t *testing.T) {
 	e := newEnv(t, envOptions{noDial: true})
 	for _, origin := range []string{"http://evil.example", "null", "http://localhost:8123", "http://127.0.0.1:8123", "https://homeassistant.local:8123", "file://"} {
 		ws, resp, err := websocket.Dial(e.ctx, e.url, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {origin}}})
@@ -42,11 +42,11 @@ func TestP2X1BrowserOrigin(t *testing.T) {
 	_ = c.Close()
 }
 
-// TestP2X1UnauthenticatedTakesNoSlot (held): on a token listener an
+// TestUnauthenticatedTakesNoSlot (held): on a token listener an
 // unauthenticated peer is answered 401 before /ws's connection cap, so
 // it cannot hold the slots Home Assistant needs; the token's client is
 // served, and the cap still holds for it.
-func TestP2X1UnauthenticatedTakesNoSlot(t *testing.T) {
+func TestUnauthenticatedTakesNoSlot(t *testing.T) {
 	const token = "tok"
 	e := newEnv(t, envOptions{noDial: true, token: token, server: controllerapi.Options{MaxConnections: 1}})
 	var held []*websocket.Conn

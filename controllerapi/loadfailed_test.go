@@ -1,9 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
 package controllerapi_test
 
-// Unit X3 of the phase-2 review: life-cycle flows of the controller half
-// across a restart. Carried item (a), #75's rest: a node that failed to
-// load (fabrictest.FailNodeLoad, go-fabric v0.31.0) cannot be removed
-// through /ws.
+// Life-cycle flows of the controller half across a restart: a node that
+// failed to load (fabrictest.FailNodeLoad, go-fabric v0.31.0) is removed
+// through /ws (#75, decision 34).
 
 import (
 	"context"
@@ -105,14 +107,14 @@ func (r *lifeRig) start() *lifeRun {
 	return &lifeRun{api: api, ctrl: ctrl, client: c, stop: stop}
 }
 
-// TestP2X3RemoveLoadFailedNode (#75's rest, decision 11): a node whose
+// TestRemoveLoadFailedNode (SR-P2-err-80, #75, decision 34): a node whose
 // stored record fails to load is kept by the registry (client.ErrLoadFailed,
 // found by its address) and hidden on /ws (owner decision 2026-11-27);
-// remove_node of its node id must drop it (Registry.Forget, the owner's
-// decision on #75 once a test path exists — fabrictest.FailNodeLoad,
-// go-fabric v0.31.0). At the baseline remove_node answers NodeNotExists
-// and the node and its rows stay for good.
-func TestP2X3RemoveLoadFailedNode(t *testing.T) {
+// remove_node of its node id forgets it (Registry.Forget) — a deliberate
+// difference from matterjs-server, which answers NodeNotExists — and it
+// stays gone after a restart. Before the fix remove_node answered
+// NodeNotExists and the node and its rows stayed for good.
+func TestRemoveLoadFailedNode(t *testing.T) {
 	r := newLifeRig(t)
 	first := r.start()
 	payload, err := r.dev.Node().SetupPayload()
@@ -152,9 +154,16 @@ func TestP2X3RemoveLoadFailedNode(t *testing.T) {
 	if again.ctrl.Registry().GetByAddress(addr) != nil {
 		t.Errorf("the load-failed node %s is still in the registry after remove_node", id)
 	}
+	if err := again.client.RemoveNode(r.ctx, n.NodeID); !errors.As(err, &perr) || perr.ErrorCode != protocol.NodeNotExists {
+		t.Errorf("remove_node again: %v, want NodeNotExists", err)
+	}
+	again.stop()
+	if third := r.start(); third.ctrl.Registry().GetByAddress(addr) != nil {
+		t.Errorf("the forgotten node %s is back after a restart", id)
+	}
 }
 
-// TestP2X3ProbeUnfilteredReadLeavesTheCache (a probe, held): without the
+// TestUnfilteredReadLeavesTheCache (a probe, held): without the
 // server's own subscription a read_attribute with the default
 // fabric_filtered false does not reach the controller's image — go-fabric
 // stores nothing from an interaction whose fabric filter differs from the
@@ -162,7 +171,7 @@ func TestP2X3RemoveLoadFailedNode(t *testing.T) {
 // #mutateAttribute) — so get_node keeps the old value. matterjs-server
 // reads unfiltered by default too (ControllerCommandHandler.ts:1278-1292 at
 // 0bd06f22) over the same matter.js rule: parity, not a finding. It logs.
-func TestP2X3ProbeUnfilteredReadLeavesTheCache(t *testing.T) {
+func TestUnfilteredReadLeavesTheCache(t *testing.T) {
 	e := newEnv(t, envOptions{server: controllerapi.Options{DisableAutoSubscription: true}})
 	n := e.commission()
 	ep := e.lightEndpoint()

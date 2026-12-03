@@ -1,6 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
 package controllerapi_test
 
-// Unit X3 of the phase-2 review: goroutine life cycle of the controller
+// The goroutine life cycle of the controller
 // half's connections — clients that connect, listen, subscribe, call and
 // go (cleanly or by dropping the socket) leave no goroutine behind.
 
@@ -18,7 +21,7 @@ import (
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
 
-func goroutinesSettled(base int, slack int, wait time.Duration) int {
+func goroutinesSettled(base, slack int, wait time.Duration) int {
 	deadline := time.Now().Add(wait)
 	n := runtime.NumGoroutine()
 	for n > base+slack && time.Now().Before(deadline) {
@@ -33,15 +36,15 @@ func goroutineDump() string {
 	return string(buf[:runtime.Stack(buf, true)])
 }
 
-// TestP2X3NoGoroutineLeakPerClient: 50 rounds of a client listening,
+// TestNoGoroutineLeakPerClient: 50 rounds of a client listening,
 // reading a node, subscribing and closing, and of a client dropping its
 // socket right after a subscribe_attribute.
-func TestP2X3NoGoroutineLeakPerClient(t *testing.T) {
+func TestNoGoroutineLeakPerClient(t *testing.T) {
 	e := newEnv(t, envOptions{server: controllerapi.Options{DisableAutoSubscription: true}})
 	n := e.commission()
 	time.Sleep(200 * time.Millisecond)
 	base := goroutinesSettled(runtime.NumGoroutine(), 0, 0)
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 		c, err := fsclient.Dial(ctx, e.url, fsclient.Options{})
 		if err != nil {
