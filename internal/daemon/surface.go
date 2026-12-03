@@ -73,6 +73,19 @@ func retiredExtensions(c Config) []string {
 	return ids
 }
 
+// extensionHelp is --bridge-extensions' list for the help, from
+// go-fabric's rows alone (SR-P3-doc-44): the IDs that select a feature
+// (node.AheadRows without the retired), then the retired ones
+// (surface.RetiredExtensions), which are accepted and select nothing.
+func extensionHelp() string {
+	active := slices.DeleteFunc(extensionList(), surface.ExtensionRetired)
+	help := "known: " + strings.Join(active, ", ")
+	if retired := surface.RetiredExtensions(); len(retired) > 0 {
+		help += "; retired (accepted with a start warning, selects nothing): " + strings.Join(retired, ", ")
+	}
+	return help
+}
+
 // extensionList is the "Ahead of matter.js" register IDs go-fabric
 // declares (node.AheadRows: the root servers' and the device layer's
 // rows), sorted, each once.

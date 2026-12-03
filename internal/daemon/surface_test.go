@@ -59,6 +59,27 @@ func TestSurfacePolicies(t *testing.T) {
 	}
 }
 
+// TestExtensionHelpFromGoFabric (SR-P3-doc-44): --bridge-extensions'
+// help lists go-fabric's register IDs as go-fabric declares them: every
+// ID that selects a feature as known, every retired one as retired, and
+// no other.
+func TestExtensionHelpFromGoFabric(t *testing.T) {
+	help := extensionHelp()
+	known, retired, _ := strings.Cut(help, "; retired")
+	for _, id := range extensionList() {
+		in := known
+		if surface.ExtensionRetired(id) {
+			in = retired
+		}
+		if !strings.Contains(in, id) {
+			t.Errorf("%s is not where it belongs in %q", id, help)
+		}
+	}
+	if len(surface.RetiredExtensions()) > 0 && retired == "" {
+		t.Errorf("the help names no retired ID: %q", help)
+	}
+}
+
 // TestBridgeMDNSInterfaces: --bridge-mdns-interfaces reaches every device
 // node's node.MDNS.Interfaces — the configured node's and a registry
 // node's — trimmed, an empty name kept for Config.Validate to refuse.

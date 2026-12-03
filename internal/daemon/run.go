@@ -185,8 +185,16 @@ func env(flagName string) string {
 	return "FABRIC_SERVER_" + strings.ToUpper(strings.ReplaceAll(flagName, "-", "_"))
 }
 
+// actionFlags are the flags that are actions, not configuration: they
+// make the binary print its version or probe a URL instead of running,
+// so no environment variable supplies them (SR-P3-cfg-54) — a
+// FABRIC_SERVER_VERSION left in a unit's environment would otherwise stop
+// the daemon (a parse error) or make it exit 0, which Restart=on-failure
+// does not restart.
+var actionFlags = map[string]bool{"version": true, "health-check": true}
+
 // ParseFlags reads the flags; an environment variable FABRIC_SERVER_<FLAG>
-// supplies a flag that is not given.
+// supplies a flag that is not given, except the actionFlags.
 func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	var c Config
 	fs := flag.NewFlagSet("fabric-server", flag.ContinueOnError)
@@ -212,7 +220,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.BridgeLabel, "bridge-label", "fabric-server bridge", "the bridge node's NodeLabel, at most 32 bytes")
 	fs.StringVar(&c.BridgeMDNSInterfaces, "bridge-mdns-interfaces", "", "the host interfaces the device nodes announce and answer mDNS on, name[,name...] (a dual-homed host behind an mDNS reflector names its LAN interface); empty is every multicast-capable interface")
 	fs.DurationVar(&c.BridgeResultTimeout, "bridge-result-timeout", 5*time.Second, "how long a write or command event waits for the bridge client's result")
-	fs.StringVar(&c.BridgeExtensions, "bridge-extensions", "", "the ahead-of-matter.js register IDs the bridge node enables, id[,id...] (go-fabric notes/parity/by_design.md); a declaration selecting a feature of one not enabled is refused; known: "+strings.Join(extensionList(), ", "))
+	fs.StringVar(&c.BridgeExtensions, "bridge-extensions", "", "the ahead-of-matter.js register IDs the bridge node enables, id[,id...] (go-fabric notes/parity/by_design.md); a declaration selecting a feature of one not enabled is refused; "+extensionHelp())
 	fs.StringVar(&c.BridgeSpecLevel, "bridge-spec-level", "", "the specification level the bridge node composes at (default the pin's): "+levelList())
 	fs.StringVar(&c.BridgeProfile, "bridge-profile", "", "the controller profiles the bridge node composes for, name[,name...]: "+profileList())
 	fs.StringVar(&c.BridgeBluetoothAdapter, "bridge-bluetooth-adapter", "", "the BLE adapter (0 for hci0, or an adapter name) the first device node is commissioned over while it has no fabric — a node without a network at first boot; needs --bridge and a --bridge-passcode other than the public test passcode 20202021 (anyone in Bluetooth range could commission the node), and not the --bluetooth-adapter one; the host runs bluetoothd and lets the daemon use org.bluez on the system bus (Linux, BlueZ); empty is no radio")
@@ -243,7 +251,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	var errs []error
 	fs.VisitAll(func(f *flag.Flag) {
-		if set[f.Name] {
+		if set[f.Name] || actionFlags[f.Name] {
 			return
 		}
 		v, ok := os.LookupEnv(env(f.Name))

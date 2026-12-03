@@ -72,6 +72,25 @@ func TestParseFlagsAndEnvironment(t *testing.T) {
 	}
 }
 
+// TestActionFlagsNotFromEnvironment (SR-P3-cfg-54): --version and
+// --health-check are actions, not configuration: FABRIC_SERVER_VERSION
+// (a version string, or true) and FABRIC_SERVER_HEALTH_CHECK leave the
+// daemon running as configured; on the command line they still act.
+func TestActionFlagsNotFromEnvironment(t *testing.T) {
+	for _, v := range []string{"0.11.0", "true"} {
+		t.Setenv("FABRIC_SERVER_VERSION", v)
+		t.Setenv("FABRIC_SERVER_HEALTH_CHECK", "http://127.0.0.1:1/health")
+		c, err := ParseFlags([]string{"--listen", "127.0.0.1:0"}, io.Discard)
+		if err != nil || c.ShowVersion || c.HealthCheck != "" {
+			t.Fatalf("FABRIC_SERVER_VERSION=%s: version %v, health check %q, %v", v, c.ShowVersion, c.HealthCheck, err)
+		}
+	}
+	c, err := ParseFlags([]string{"--version", "--health-check", "http://127.0.0.1:1/health"}, io.Discard)
+	if err != nil || !c.ShowVersion || c.HealthCheck == "" {
+		t.Fatalf("on the command line: %+v %v", c, err)
+	}
+}
+
 func TestRunRefuses(t *testing.T) {
 	ctx := context.Background()
 	stubCentral(t, nil, errors.New("bluez: no such adapter"))
