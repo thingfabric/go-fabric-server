@@ -265,12 +265,18 @@ func CheckToken(token string) error {
 }
 
 // CheckListen enforces the authentication rule of the server: a TCP
-// listener that is not loopback needs a token. It returns the error the
-// daemon refuses to start with. The token's own rule is [CheckToken],
-// which the daemon applies to --token and --token-file first.
+// listener that is not loopback needs a token, and a token given follows
+// [CheckToken] on every listener (SR-P2-auth-03). It returns the error
+// the daemon refuses to start with.
 func CheckListen(l Listen, token string) error {
-	if token == "" && !l.Loopback() {
-		return fmt.Errorf("listen %s: a listener beyond loopback needs --token (or FABRIC_SERVER_TOKEN)", l)
+	if token == "" {
+		if !l.Loopback() {
+			return fmt.Errorf("listen %s: a listener beyond loopback needs --token (or FABRIC_SERVER_TOKEN)", l)
+		}
+		return nil
+	}
+	if err := CheckToken(token); err != nil {
+		return fmt.Errorf("listen %s: %w", l, err)
 	}
 	return nil
 }

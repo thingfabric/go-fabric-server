@@ -82,6 +82,23 @@ func TestCheckToken(t *testing.T) {
 	if err := protocol.CheckToken("0123456789abcdef"); err != nil {
 		t.Fatalf("16 bytes: %v", err)
 	}
+	// The one rule at the one place: CheckListen applies it to a token on
+	// every listener (the red TestP2X1TokenAsGiven: " ", "\t", "x" on every
+	// interface).
+	for _, addr := range []string{"0.0.0.0:5580", "127.0.0.1:5580", "unix:/run/x.sock"} {
+		l, err := protocol.ParseListen(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tok := range []string{" ", "\t", "x"} {
+			if protocol.CheckListen(l, tok) == nil {
+				t.Errorf("CheckListen %s with the token %q passes", addr, tok)
+			}
+		}
+		if err := protocol.CheckListen(l, "0123456789abcdef"); err != nil {
+			t.Errorf("CheckListen %s with a 16-byte token: %v", addr, err)
+		}
+	}
 }
 
 // shortSock is a socket path short enough for sun_path.

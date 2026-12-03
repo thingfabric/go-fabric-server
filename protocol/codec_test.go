@@ -119,7 +119,7 @@ func TestListenAndToken(t *testing.T) {
 		if err := protocol.CheckListen(l, ""); (err == nil) != c.loopback {
 			t.Fatalf("%q without a token: %v", c.in, err)
 		}
-		if err := protocol.CheckListen(l, "t"); err != nil {
+		if err := protocol.CheckListen(l, "token-of-the-test"); err != nil {
 			t.Fatalf("%q with a token: %v", c.in, err)
 		}
 	}
