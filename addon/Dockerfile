@@ -17,7 +17,9 @@
 ARG BUILD_FROM=ghcr.io/home-assistant/amd64-base:latest@sha256:d4d8bc2b0b4b6158a2c8c863f2a4d20e84d98f829724bf34c3b165f8e3cee33f
 
 # ---------- Stage 1: build the Go binary ----------
-FROM golang:1.27.4-alpine AS builder
+# Pinned by tag and digest (read on 2026-12-03); Dependabot's docker entry
+# moves it.
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -36,10 +38,25 @@ RUN go build -trimpath \
 # ---------- Stage 2: Home Assistant add-on runtime ----------
 FROM ${BUILD_FROM}
 COPY --from=builder /out/fabric-server /usr/bin/fabric-server
+# The licence texts the binary redistributes (THIRD-PARTY-NOTICES.md).
+COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/doc/fabric-server/
+COPY licenses /usr/share/doc/fabric-server/licenses
 COPY script/run.sh /run.sh
 RUN chmod +x /run.sh
+# The stop (SR-P3-cfg-40, decision 39). The base's s6-overlay /init is
+# PID 1 and run.sh, which exec's the daemon, its CMD (config.yaml
+# `init: false`). S6_CMD_RECEIVE_SIGNALS=1 hands the TERM of `docker stop`
+# to the CMD at once, so the daemon's own budgets (5 s per API half, then
+# 30 s for the teardown) govern, and the container's shutdown follows its
+# exit; without it the CMD got TERM only at the end of s6's shutdown and
+# KILL 3 s later (S6_KILL_GRACETIME's default). 45 s is that KILL's
+# backstop, under the manifest's timeout: 60, which bounds Docker's wait.
+ENV S6_CMD_RECEIVE_SIGNALS=1 \
+    S6_KILL_GRACETIME=45000
 ARG BUILD_ARCH=amd64
-ARG BUILD_VERSION=0.3.0
+# io.hass.version: the image workflow and `make addon-image` pass the
+# version; a bare local build is labelled dev.
+ARG BUILD_VERSION=dev
 LABEL \
   io.hass.version="${BUILD_VERSION}" \
   io.hass.type="addon" \

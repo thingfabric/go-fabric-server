@@ -11,7 +11,7 @@ wire-compatible with the API Home Assistant's Matter integration speaks (the
 python-matter-server / matterjs-server contract, schema 14), and a
 **bridge door** (`/bridge`) for hosts that are not written in Go.
 
-> **Status: v0.10.0 (go-fabric v0.26.0, go-fabric-ui v0.14.1).** The controller half (`/ws`) answers every
+> **Status: v0.10.0 is the latest release; main builds on go-fabric v0.32.0 and go-fabric-ui v0.17.0 and carries the unreleased changes of [`changelog.md`](changelog.md).** The controller half (`/ws`) answers every
 > command of matterjs-server's dispatch Home Assistant's Matter integration
 > uses, the ICD commands, the network topology (with Thread border routers),
 > test nodes and the camera
@@ -45,9 +45,12 @@ python-matter-server / matterjs-server contract, schema 14), and a
 ## Quickstart
 
 ```sh
-go install thingfabric.dev/go-fabric-server/cmd/fabric-server@latest
+go install thingfabric.dev/go-fabric-server/cmd/fabric-server@main
 fabric-server --listen 127.0.0.1:5580 --storage-path ./data --token-file ./data-token
 ```
+
+`@main` until 0.11.0 is released: v0.10.0 (`@latest`) predates the token
+flags and stops at `--token-file`.
 
 Point Home Assistant's Matter integration at
 `ws://localhost:5580/ws?token=<the token in ./data-token>`

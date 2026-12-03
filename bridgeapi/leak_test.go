@@ -19,15 +19,16 @@ import (
 // TestNoGoroutineLeakPerClient (a standing guard of the phase-2 review):
 // 30 rounds of a client that comes and goes, a second client refused
 // beside it and a client that drops its socket mid-request leave the
-// half's goroutine count where it was.
+// half's goroutine count where it was. It counts this repository's
+// goroutines only (SR-P3-test-09), as controllerapi's sibling does.
 func TestNoGoroutineLeakPerClient(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	if _, err := e.host.Declare(e.ctx, doc(declaration)); err != nil {
 		t.Fatal(err)
 	}
 	_ = e.host.Close()
-	time.Sleep(300 * time.Millisecond)
-	base := runtime.NumGoroutine()
+	waitUntil(t, 5*time.Second, func() bool { return !e.br.HasClient() }, "the closed host dropped")
+	base := serverGoroutines()
 	for i := range 30 {
 		ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 		// The half lets the previous round's client go asynchronously.
@@ -91,13 +92,38 @@ func TestNoGoroutineLeakPerClient(t *testing.T) {
 		cancel()
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	got := runtime.NumGoroutine()
+	got := serverGoroutines()
 	for got > base+5 && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
-		got = runtime.NumGoroutine()
+		got = serverGoroutines()
 	}
 	if got > base+5 {
-		buf := make([]byte, 1<<20)
-		t.Fatalf("goroutines %d before, %d after:\n%s", base, got, buf[:runtime.Stack(buf, true)])
+		t.Fatalf("goroutines %d before, %d after:\n%s", base, got, goroutineDump())
 	}
+}
+
+// serverGoroutines counts the goroutines running this repository's code
+// (the bridge half, the protocol connection, the client package), not
+// go-fabric's — the node's and the controller's are their life cycle, and
+// ending during the rounds they would hide a small leak of the half — nor
+// the test's own frames or the tests parked in t.Parallel. It is the
+// counter of controllerapi's TestNoGoroutineLeakPerClient (98cd3f7,
+// a519418), copied: the two are separate test packages.
+func serverGoroutines() int {
+	n := 0
+	for _, g := range strings.Split(goroutineDump(), "\n\n") {
+		if !strings.Contains(g, "thingfabric.dev/go-fabric-server/") || strings.Contains(g, "testing.(*T).Parallel(") {
+			continue
+		}
+		if strings.Contains(g, "go-fabric-server/bridgeapi_test.") && !strings.Contains(g, "go-fabric-server/client.") {
+			continue // the test goroutine itself
+		}
+		n++
+	}
+	return n
+}
+
+func goroutineDump() string {
+	buf := make([]byte, 4<<20)
+	return string(buf[:runtime.Stack(buf, true)])
 }

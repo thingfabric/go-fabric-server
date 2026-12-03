@@ -47,7 +47,7 @@ snapshot, and one name per member is what a client matches.
 
 **B6 — `write_attribute` waits for the device's report.** The node data
 changes with the device's next report, not when the write is answered
-(clone `docs/websockets_api.md:604-606`): the device decides what it
+(clone `docs/websockets_api.md:606-608`): the device decides what it
 stored, and the report is its word.
 
 **B7 — retired in S3.** `get_all_credentials`' Thread entries carry
@@ -69,7 +69,8 @@ matterjs-server merges its static table under the DCL's.
 **B14 — `enable_auto_subscription` persists.** The choice is kept in the
 node's settings across a restart (go-fabric `controller/client/node.go`,
 `SetAutoSubscribe`); matterjs-server keeps it in memory only (clone
-`ControllerCommandHandler.ts:2494-2568`, "not kept across a restart"): the
+`ControllerCommandHandler.ts:2488`, "not kept across a restart", the
+docblock of `:2494-2568`): the
 facade has one switch, and a server that forgets what a client switched
 off would resubscribe a node the client chose to read itself.
 

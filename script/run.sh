@@ -1,11 +1,22 @@
 #!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2026 SukramJ.
 #
 # Home Assistant add-on entrypoint for go-fabric-server: maps the add-on
 # options (/data/options.json, read with bashio) onto the daemon's
-# environment (FABRIC_SERVER_<FLAG>) and exec's the daemon, which becomes
-# PID 1 and receives the signals.
+# environment (FABRIC_SERVER_<FLAG>) and exec's the daemon in this process.
+#
+# The daemon is not PID 1: the base image's s6-overlay /init is, and this
+# script is its CMD (config.yaml `init: false`). addon/Dockerfile sets
+# S6_CMD_RECEIVE_SIGNALS=1, so the TERM of a `docker stop` reaches the
+# daemon at once and the container ends when it exits; without it the CMD
+# got TERM only at the end of s6's shutdown and KILL 3 s later, which cut
+# the teardown (SR-P3-cfg-40, decision 39). S6_KILL_GRACETIME=45000 is the
+# backstop under the manifest's timeout: 60.
+#
+# tests: test/addon/run_test.sh runs this script with a stub bashio
+# (`make test-addon`, part of `make ci`).
 set -e
 
 bashio::log.info "Starting go-fabric-server add-on..."
@@ -16,7 +27,8 @@ bashio::log.info "Starting go-fabric-server add-on..."
 # under /data on the first start (mode 0600) and reads it from there, so it
 # is on neither the command line nor in the environment. Home Assistant's
 # integration connects to ws://localhost:<port>/ws?token=<token>.
-export FABRIC_SERVER_LISTEN="127.0.0.1:$(bashio::config 'port')"
+FABRIC_SERVER_LISTEN="127.0.0.1:$(bashio::config 'port')"
+export FABRIC_SERVER_LISTEN
 export FABRIC_SERVER_TOKEN_FILE="/data/api_token"
 
 # The user reads the token in the add-on's public config folder
@@ -44,13 +56,18 @@ if [ -d /config ] && ! cmp -s "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token; t
     bashio::log.info "Copied the API token to the add-on config folder (app_configs/<slug>/api_token)."
 fi
 export FABRIC_SERVER_STORAGE_PATH="/data"
-export FABRIC_SERVER_LOG_LEVEL="$(bashio::config 'log_level')"
-export FABRIC_SERVER_ENABLE_TEST_NET_DCL="$(bashio::config 'enable_test_net_dcl')"
-export FABRIC_SERVER_CONTROLLER_KEEP_ONBOARDING_CODES="$(bashio::config 'keep_onboarding_codes')"
+FABRIC_SERVER_LOG_LEVEL="$(bashio::config 'log_level')"
+export FABRIC_SERVER_LOG_LEVEL
+FABRIC_SERVER_ENABLE_TEST_NET_DCL="$(bashio::config 'enable_test_net_dcl')"
+export FABRIC_SERVER_ENABLE_TEST_NET_DCL
+FABRIC_SERVER_CONTROLLER_KEEP_ONBOARDING_CODES="$(bashio::config 'keep_onboarding_codes')"
+export FABRIC_SERVER_CONTROLLER_KEEP_ONBOARDING_CODES
 
 # --- The bridge half (/bridge) and its node ---
-export FABRIC_SERVER_BRIDGE="$(bashio::config 'bridge')"
-export FABRIC_SERVER_BRIDGE_LISTEN=":$(bashio::config 'bridge_port')"
+FABRIC_SERVER_BRIDGE="$(bashio::config 'bridge')"
+export FABRIC_SERVER_BRIDGE
+FABRIC_SERVER_BRIDGE_LISTEN=":$(bashio::config 'bridge_port')"
+export FABRIC_SERVER_BRIDGE_LISTEN
 
 # The bridge node's surface policies: the lists joined by commas into
 # --bridge-extensions and --bridge-profile, the level into
@@ -70,14 +87,17 @@ join_list() {
     printf '%s' "${out}"
 }
 if bashio::config.has_value 'surface_extensions'; then
-    export FABRIC_SERVER_BRIDGE_EXTENSIONS="$(join_list 'surface_extensions')"
+    FABRIC_SERVER_BRIDGE_EXTENSIONS="$(join_list 'surface_extensions')"
+    export FABRIC_SERVER_BRIDGE_EXTENSIONS
     bashio::log.info "Bridge node extensions: ${FABRIC_SERVER_BRIDGE_EXTENSIONS}"
 fi
 if bashio::config.has_value 'surface_level'; then
-    export FABRIC_SERVER_BRIDGE_SPEC_LEVEL="$(bashio::config 'surface_level')"
+    FABRIC_SERVER_BRIDGE_SPEC_LEVEL="$(bashio::config 'surface_level')"
+    export FABRIC_SERVER_BRIDGE_SPEC_LEVEL
 fi
 if bashio::config.has_value 'surface_profiles'; then
-    export FABRIC_SERVER_BRIDGE_PROFILE="$(join_list 'surface_profiles')"
+    FABRIC_SERVER_BRIDGE_PROFILE="$(join_list 'surface_profiles')"
+    export FABRIC_SERVER_BRIDGE_PROFILE
 fi
 
 # --- The node pages through Ingress ---

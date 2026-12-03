@@ -101,8 +101,6 @@ func init() {
 // planned names why a command of matterjs-server's dispatch is not
 // answered (concept v8 C.2): the work it waits for, in go-fabric or here.
 var planned = map[string]string{
-	"check_node_update":         otaRoute,
-	"update_node":               otaRoute,
 	"initiate_ota_upload":       otaRoute,
 	"get_thread_border_routers": borderRouterRoute,
 	"get_thread_diagnostics":    threadRoute,
@@ -122,6 +120,21 @@ const (
 	threadRoute       = "needs a Thread border router route in go-fabric (milestone 6, ADR 0027: the OTBR client and ThreadNetworkDiagnostics)"
 	borderRouterRoute = "needs go-fabric's border-router registry carrying the whole entry (milestone 6, ADR 0027: addresses, sources, the meshcop and TREL ports, the TXT tv, sv, rv, dd/ai, sb, at, pt and dn)"
 )
+
+// otaRefused are the OTA commands answered as matterjs-server answers
+// them with OTA disabled: check_node_update with UpdateCheckError
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2710-2711
+// at 0bd06f22) and update_node with UpdateError (:2762-2763), not
+// InvalidCommand — Home Assistant's update entity catches the update
+// errors only (SR-P3-api-143). They are not in capabilities: no update is
+// offered.
+var otaRefused = map[string]protocol.ErrorCode{
+	"check_node_update": protocol.UpdateCheckError,
+	"update_node":       protocol.UpdateError,
+}
+
+// otaUnavailable is the refusal's message.
+const otaUnavailable = "OTA is not available in this server"
 
 // gap is the answer of a command whose route the backend does not offer:
 // InvalidCommand naming what is missing. Such a command is not in
@@ -205,6 +218,9 @@ func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protoc
 	}()
 	h, ok := handlers[c.req.Command]
 	if !ok {
+		if code, ok := otaRefused[c.req.Command]; ok {
+			return nil, protocol.Errorf(code, otaUnavailable)
+		}
 		if why, ok := planned[c.req.Command]; ok {
 			return nil, protocol.Errorf(protocol.InvalidCommand, "not implemented in go-fabric-server %s; %s", s.opts.Version, why)
 		}

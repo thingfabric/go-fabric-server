@@ -15,7 +15,7 @@ import (
 
 // cameraError maps an error of the camera service onto matterjs-server's
 // codes (brief S8 §4): the typed errors 102 to 106 with their details a
-// JSON string in matterjs-server's key order (types.ts:266-341;
+// JSON string in matterjs-server's key order (packages/ws-controller/src/types/WebSocketMessageTypes.ts:266-341;
 // packages/ws-controller/test/CameraErrorsTest.ts:156), a StackError 7, an invalid argument 8 with
 // go-fabric's message, a service closed by the server's stop
 // (camera.ErrClosed, go-fabric v0.25.0 controller/camera/service.go:35-36)
@@ -54,7 +54,7 @@ func cameraError(command string, err error) *protocol.Error {
 	return nodeError(command, err)
 }
 
-// The messages of 104 and 106, matterjs-server's (types.ts:317-333):
+// The messages of 104 and 106, matterjs-server's (packages/ws-controller/src/types/WebSocketMessageTypes.ts:317-333):
 // go-fabric's own texts prefix the package and list the modes.
 const (
 	streamInUseMessage = "Stream is in use and cannot be released"
@@ -94,7 +94,7 @@ func orderedJSON(pairs ...kv) string {
 // incompatibleDetails is error 102's details: {message, reason, track?,
 // feature?, device, requested, bound?, device_status?} — feature only for
 // "feature", bound only for "bounds", no track for "no_media"
-// (types.ts:274-301).
+// (packages/ws-controller/src/types/WebSocketMessageTypes.ts:274-301).
 func incompatibleDetails(e *camera.IncompatibleError) string {
 	pairs := []kv{{"message", e.Error()}, {"reason", string(e.Reason)}}
 	if e.Track != "" && e.Reason != camera.ReasonNoMedia {
@@ -116,7 +116,7 @@ func incompatibleDetails(e *camera.IncompatibleError) string {
 
 // exhaustedDetails is error 103's details: {message, allocated[{kind,
 // stream_id, reference_count}], max_concurrent_encoders?,
-// max_encoded_pixel_rate?} (types.ts:303-315).
+// max_encoded_pixel_rate?} (packages/ws-controller/src/types/WebSocketMessageTypes.ts:303-315).
 func exhaustedDetails(e *camera.ExhaustedError) string {
 	allocated := make([]json.RawMessage, 0, len(e.Allocated))
 	for _, a := range e.Allocated {
@@ -133,7 +133,7 @@ func exhaustedDetails(e *camera.ExhaustedError) string {
 }
 
 // inUseDetails is error 104's details: {message, stream_id,
-// reference_count?}, the count only when above zero (types.ts:317-324).
+// reference_count?}, the count only when above zero (packages/ws-controller/src/types/WebSocketMessageTypes.ts:317-324).
 func inUseDetails(e *camera.InUseError) string {
 	pairs := []kv{{"message", streamInUseMessage}, {"stream_id", e.StreamID}}
 	if e.ReferenceCount > 0 {
@@ -143,7 +143,7 @@ func inUseDetails(e *camera.InUseError) string {
 }
 
 // privacyDetails is error 106's details: {message, modes, device_status}
-// (types.ts:326-333).
+// (packages/ws-controller/src/types/WebSocketMessageTypes.ts:326-333).
 func privacyDetails(e *camera.PrivacyError) string {
 	modes := make([]string, 0, len(e.Modes))
 	for _, m := range e.Modes {

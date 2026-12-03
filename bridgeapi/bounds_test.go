@@ -143,17 +143,24 @@ func TestRefusedRequestLogBounded(t *testing.T) {
 // sends requests and reads none of the answers is closed once more reply
 // bytes are in flight than the reply ceiling (1 MiB here, so the test is
 // quick; protocol's tests cover the default), and the half holds no more
-// than about that. Before the ceiling the answers bypassed every cap
+// than about that: the bytes the half has handed to the client's socket
+// and not yet written (protocol.MetricQueuedBytes) never pass twice the
+// ceiling, and fall to none once the client is closed. The bound is the
+// half's own count, not the process heap, which earlier tests' cleanups
+// move (SR-P3-test-07: TestBridgeWrites before it failed a HeapInuse
+// bound 3 runs in 12 at GOMAXPROCS=1). Before the ceiling the answers bypassed every cap
 // until the 5-minute watchdog: 91 MiB held after 10 s for 100 devices'
 // start_listening dumps of about 17 KiB.
 func TestStalledClientClosed(t *testing.T) {
 	var closedOverflow atomic.Int64
+	queued := &gaugeSink{counterSink: counterSink{protocol.MetricClosedOverflow: &closedOverflow}, name: protocol.MetricQueuedBytes}
+	const ceiling = 1 << 20
 	e := newEnv(t, bridgeapi.Options{
-		Metrics: counterSink{protocol.MetricClosedOverflow: &closedOverflow},
-		Conn:    protocol.ConnOptions{ReplyCeiling: 1 << 20},
+		Metrics: queued,
+		Conn:    protocol.ConnOptions{ReplyCeiling: ceiling},
 	})
 	_ = e.host.Close()
-	time.Sleep(200 * time.Millisecond)
+	waitUntil(t, 5*time.Second, func() bool { return !e.br.HasClient() }, "the closed host dropped")
 	ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
 	defer cancel()
 	ws, resp, err := websocket.Dial(ctx, e.base+"/bridge", nil)
@@ -178,9 +185,6 @@ func TestStalledClientClosed(t *testing.T) {
 	if _, b, err := ws.Read(ctx); err != nil || !strings.Contains(string(b), `"added"`) {
 		t.Fatalf("declare: %.200s %v", b, err)
 	}
-	runtime.GC()
-	var before runtime.MemStats
-	runtime.ReadMemStats(&before)
 	deadline := time.Now().Add(20 * time.Second)
 	for i := 0; closedOverflow.Load() == 0 && time.Now().Before(deadline); i++ {
 		wctx, wcancel := context.WithTimeout(ctx, 5*time.Second)
@@ -191,11 +195,26 @@ func TestStalledClientClosed(t *testing.T) {
 		}
 	}
 	waitUntil(t, 5*time.Second, func() bool { return closedOverflow.Load() > 0 }, "a client that reads no answer closed by the send path")
-	runtime.GC()
-	var after runtime.MemStats
-	runtime.ReadMemStats(&after)
-	if grown := int64(after.HeapInuse) - int64(before.HeapInuse); grown > 16<<20 {
-		t.Errorf("the half holds %d MiB more for one client that reads nothing", grown>>20)
+	if peak := queued.peak.Load(); peak > 2*ceiling {
+		t.Errorf("the half held %d KiB for one client that reads nothing, past twice the ceiling", peak>>10)
+	}
+	waitUntil(t, 5*time.Second, func() bool { return queued.last.Load() == 0 }, "the closed client's bytes released")
+}
+
+// gaugeSink is a counterSink that also keeps the last and the largest
+// value of the gauge name.
+type gaugeSink struct {
+	counterSink
+	name       string
+	last, peak atomic.Int64
+}
+
+func (s *gaugeSink) Gauge(name string, v int64) {
+	if name != s.name {
+		return
+	}
+	s.last.Store(v)
+	for p := s.peak.Load(); v > p && !s.peak.CompareAndSwap(p, v); p = s.peak.Load() {
 	}
 }
 

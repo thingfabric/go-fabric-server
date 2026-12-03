@@ -56,8 +56,9 @@ var (
 )
 
 // topologyNode is NetworkTopologyNode (python client models.py:318-347;
-// ws-client model.ts:273-315 at 0bd06f2, the border router's host_name,
-// vendor_name, model_name and last_seen in epoch ms), with our
+// matterjs-server packages/ws-client/src/models/model.ts:273-315 at
+// 0bd06f2, the border router's host_name, vendor_name, model_name and
+// last_seen in epoch ms), with our
 // ip_addresses extension (the node's known addresses, brief S3 §3; an old
 // client ignores the key).
 type topologyNode struct {

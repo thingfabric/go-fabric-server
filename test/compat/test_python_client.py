@@ -12,17 +12,24 @@ FABRIC_SERVER_URL names the server, with the add-on's ?token= query
 upgrade); FABRIC_SERVER_URL_NO_TOKEN the same without it, which the server
 refuses. With FABRIC_SERVER_BRIDGE_DISCRIMINATOR
 and FABRIC_SERVER_BRIDGE_PASSCODE a commissionable device with a simulated
-camera is on the network and is commissioned first.
+camera is on the network and is commissioned first; COMPAT_APP_PIPE is its
+test-control pipe (a button press, a bridged light added and removed).
+
+Home Assistant core 2026.11.0's whole path through the client is in
+ha-commands.txt; conftest.py records what the tests exercise and, with
+COMPAT_REQUIRE_HA_PATH=1, fails the run when an entry was not (decision 40).
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 
 import aiohttp
 import pytest
 import pytest_asyncio
+from chip.clusters import Objects as Clusters
 from matter_server.client import MatterClient
 from matter_server.client.exceptions import CannotConnect
 from matter_server.common.errors import (
@@ -30,6 +37,8 @@ from matter_server.common.errors import (
     InvalidCommand,
     MatterError,
     NodeNotExists,
+    UpdateCheckError,
+    UpdateError,
 )
 from matter_server.common.models import EventType
 
@@ -37,6 +46,60 @@ URL = os.environ.get("FABRIC_SERVER_URL", "ws://127.0.0.1:5580/ws")
 URL_NO_TOKEN = os.environ.get("FABRIC_SERVER_URL_NO_TOKEN")
 BRIDGE_DISCRIMINATOR = os.environ.get("FABRIC_SERVER_BRIDGE_DISCRIMINATOR")
 BRIDGE_PASSCODE = os.environ.get("FABRIC_SERVER_BRIDGE_PASSCODE")
+APP_PIPE = os.environ.get("COMPAT_APP_PIPE")
+
+# A Thread operational dataset (connectedhomeip's OpenThreadDemo default),
+# hex as Home Assistant sends it.
+THREAD_DATASET = (
+    "0e080000000000010000000300000f35060004001fffe0020811111111222222220708fdabcdef0000000005"
+    "1000112233445566778899aabbccddeeff030e4f70656e54687265616444656d6f010212340410445f2b5ca6"
+    "f2a93a55ce570a70efeecb0c0402a0f7f8"
+)
+
+
+@pytest_asyncio.fixture
+async def session():
+    """An aiohttp session for a second client in the same test."""
+    async with aiohttp.ClientSession() as s:
+        yield s
+
+
+async def listening(session) -> MatterClient:
+    """A second connected, listening client, as another integration instance."""
+    c = MatterClient(URL, session)
+    await c.connect()
+    ready = asyncio.Event()
+    c.listen_task = asyncio.create_task(c.start_listening(ready))
+    await asyncio.wait_for(ready.wait(), 30)
+    return c
+
+
+class Waiter:
+    """The first event a subscription matches, as a future: subscribed
+    before the call that causes it, as Home Assistant subscribes."""
+
+    def __init__(self, client, event, node_id=None, attr_path=None, match=None):
+        self.future = asyncio.get_running_loop().create_future()
+        self.match = match
+
+        def on_event(ev, data):
+            if not self.future.done() and (self.match is None or self.match(data)):
+                self.future.set_result(data)
+
+        self.unsubscribe = client.subscribe_events(on_event, event, node_id, attr_path)
+
+    async def wait(self, timeout=30):
+        try:
+            return await asyncio.wait_for(self.future, timeout)
+        finally:
+            self.unsubscribe()
+
+
+def app_pipe(name, **fields):
+    """One command on the reference bridge's test-control pipe."""
+    assert APP_PIPE, "COMPAT_APP_PIPE not set"
+    with open(APP_PIPE, "w", encoding="utf-8") as pipe:
+        pipe.write(json.dumps({"Name": name, **fields}) + "\n")
 
 
 @pytest_asyncio.fixture
@@ -99,13 +162,17 @@ async def test_fabric_label(client):
 
 @pytest.mark.asyncio
 async def test_discover(client):
-    """discover answers a list (empty without a commissionable device)."""
+    """discover answers a list; with a commissionable device on the
+    network, the list holds it."""
     found = await client.discover_commissionable_nodes()
     assert isinstance(found, list)
     if BRIDGE_DISCRIMINATOR is None:
         return
-    for node in found:
-        assert node.long_discriminator is not None
+    for _ in range(3):
+        if any(n.long_discriminator == int(BRIDGE_DISCRIMINATOR) for n in found):
+            break
+        found = await client.discover_commissionable_nodes()
+    assert any(n.long_discriminator == int(BRIDGE_DISCRIMINATOR) for n in found), found
 
 
 @pytest.mark.asyncio
@@ -141,9 +208,10 @@ async def test_open_commissioning_window_on_a_missing_node(client):
 
 @pytest.mark.asyncio
 async def test_not_implemented(client):
-    """A command the server does not answer is InvalidCommand (9)."""
+    """A command the server does not answer is InvalidCommand (9): the
+    Thread diagnostics wait for go-fabric's route."""
     with pytest.raises(InvalidCommand):
-        await client.send_command("update_node", node_id=1, software_version=2)
+        await client.send_command("get_thread_diagnostics", node_id=1)
 
 
 @pytest.mark.asyncio
@@ -164,9 +232,12 @@ CAMERA_OFFER = (
 AVSM_CLUSTER = 0x0551
 
 
-async def camera_leg(client, node_id, attributes):
+async def camera_leg(client, other, node_id, attributes):
     """The camera platform's calls on the simulated camera: capabilities, a
-    JPEG snapshot, a live view with an offer and a key, a stop by the key."""
+    JPEG snapshot, a live view with an offer and a key, its answer as
+    webrtc_callback, ICE candidates by the key, a stop by the key; then a
+    second live view that another connection stops, which its owner learns
+    as camera_session_ended (homeassistant/components/matter/camera.py:98, :105)."""
     endpoints = sorted({int(path.split("/")[0]) for path in attributes if int(path.split("/")[1]) == AVSM_CLUSTER})
     assert endpoints, "the reference bridge serves no camera"
     endpoint = endpoints[0]
@@ -176,76 +247,208 @@ async def camera_leg(client, node_id, attributes):
     snap = await client.camera_snapshot(node_id, endpoint, codec="JPEG")
     assert snap.codec == "JPEG"
     assert snap.data
+    answer = Waiter(client, EventType.WEBRTC_CALLBACK, node_id, match=lambda d: d["event_type"] == "answer")
     started = await client.camera_start_stream(
         node_id, endpoint, "LiveView", sdp=CAMERA_OFFER, client_session_key="compat-live"
     )
     assert started.mode == "provide_offer"
     assert started.video is not None
+    got = await answer.wait()
+    assert got["webrtc_session_id"] == started.webrtc_session_id
+    assert got["data"]["sdp"]
+    await client.camera_provide_ice_candidates(
+        node_id,
+        endpoint,
+        None,
+        [{"candidate": "candidate:1 1 UDP 2122252543 192.0.2.1 50000 typ host", "sdpMid": "0", "sdpMLineIndex": 0}],
+        client_session_key="compat-live",
+    )
     stopped = await client.camera_stop_stream(node_id, endpoint, client_session_key="compat-live")
     assert stopped.ended is True
+
+    second = await client.camera_start_stream(
+        node_id, endpoint, "LiveView", sdp=CAMERA_OFFER, client_session_key="compat-other"
+    )
+    ended = Waiter(client, EventType.CAMERA_SESSION_ENDED, node_id)
+    await other.camera_get_capabilities(node_id, endpoint)  # opts the other connection in
+    by_other = await other.camera_stop_stream(node_id, endpoint, second.webrtc_session_id)
+    assert by_other.ended is True
+    data = await ended.wait()
+    assert data.webrtc_session_id == second.webrtc_session_id
+    assert data.cause == "other_connection"
+    assert data.client_session_key == "compat-other"
 
 
 @pytest.mark.asyncio
 async def test_event_subscription(client):
-    """subscribe_events: a server_info_updated reaches the callback."""
-    got = asyncio.get_running_loop().create_future()
-
-    def on_event(event, data):
-        if event == EventType.SERVER_INFO_UPDATED and not got.done():
-            got.set_result(data)
-
-    unsubscribe = client.subscribe_events(on_event)
+    """subscribe_events: set_wifi_credentials as the integration's API
+    sends it, and the server_info_updated that states it."""
+    got = Waiter(client, EventType.SERVER_INFO_UPDATED, match=lambda d: d["wifi_credentials_set"])
     try:
         await client.set_wifi_credentials("compat-ssid", "compat-pass")
-        data = await asyncio.wait_for(got, 10)
-        assert data is not None
+        data = await got.wait(10)
+        assert data["wifi_credentials_set"] is True
     finally:
-        unsubscribe()
         await client.remove_wifi_credentials()
 
 
 @pytest.mark.asyncio
-async def test_commission_a_device(client):
-    """commission_on_network as the integration calls it, then the node."""
+async def test_thread_dataset(client):
+    """set_thread_operational_dataset as the integration's API sends it."""
+    got = Waiter(client, EventType.SERVER_INFO_UPDATED, match=lambda d: d["thread_credentials_set"])
+    try:
+        await client.set_thread_operational_dataset(THREAD_DATASET)
+        data = await got.wait(10)
+        assert data["thread_credentials_set"] is True
+    finally:
+        await client.remove_thread_dataset()
+
+
+@pytest.mark.asyncio
+async def test_server_diagnostics(client):
+    """get_diagnostics, as the integration's diagnostics download: the
+    client parses ServerDiagnostics whole."""
+    diag = await client.get_diagnostics()
+    assert diag.info.schema_version == 14
+    assert isinstance(diag.nodes, list)
+    assert isinstance(diag.events, list)
+
+
+@pytest.mark.asyncio
+async def test_commission_a_device(client, session):
+    """Home Assistant's path on a commissioned device: commission_on_network,
+    the node's data, device control and its attribute_updated, a write, a
+    button's node_event, a bridged endpoint added and removed, the
+    diagnostics, the update check, the camera, the commissioning window, a
+    removal, and the same device commissioned again by its code."""
     if BRIDGE_DISCRIMINATOR is None or BRIDGE_PASSCODE is None:
         pytest.skip("no commissionable device in this run")
-    added = asyncio.get_running_loop().create_future()
-
-    def on_added(event, data):
-        if not added.done():
-            added.set_result(data)
-
-    unsubscribe = client.subscribe_events(on_added, EventType.NODE_ADDED)
-    try:
-        # Sent generically for the raw node data the camera leg reads; the
-        # filter by long discriminator keeps the job to its own device.
-        data = await client.send_command(
-            "commission_on_network",
-            setup_pin_code=int(BRIDGE_PASSCODE),
-            filter_type=2,
-            filter=int(BRIDGE_DISCRIMINATOR),
-        )
-        await asyncio.wait_for(added, 30)
-    finally:
-        unsubscribe()
-    node_id = data["node_id"]
+    added = Waiter(client, EventType.NODE_ADDED)
+    # The filter by long discriminator keeps the job to its own device; the
+    # raw node data the camera leg reads comes from get_node.
+    commissioned = await client.commission_on_network(
+        int(BRIDGE_PASSCODE), filter_type=2, filter=int(BRIDGE_DISCRIMINATOR)
+    )
+    await added.wait()
+    node_id = commissioned.node_id
     assert node_id > 0
+    data = await client.send_command("get_node", node_id=node_id)
     assert data["attributes"]
     node = client.get_node(node_id)
     assert node.node_id == node_id
     assert await client.get_node_ip_addresses(node_id)
     assert await client.ping_node(node_id)
-    await client.interview_node(node_id)
-    fabrics = await client.get_matter_fabrics(node_id)
-    assert len(fabrics) >= 1
+
+    # The topology as the integration's panel subscribes to it (homeassistant/components/matter/api.py:444):
+    # subscribed before the fetch, which opts this connection in.
     topology = await client.get_network_topology()
     assert any(n.node_id == node_id for n in topology.nodes)
+
+    updated = Waiter(client, EventType.NODE_UPDATED, node_id)
+    await client.interview_node(node_id)
+    assert (await updated.wait()).node_id == node_id
+
+    fabrics = await client.get_matter_fabrics(node_id)
+    assert len(fabrics) >= 1
     icd = await client.get_icd_state(node_id)
     assert icd.supported is False
-    await camera_leg(client, node_id, data["attributes"])
+
+    # Device control as an entity sends it (homeassistant/components/matter/entity.py:451), and the
+    # attribute_updated an entity listens for on its path (homeassistant/components/matter/entity.py:279).
+    light = min(int(p.split("/")[0]) for p in data["attributes"] if p.split("/")[1:] == ["6", "0"])
+    path = f"{light}/6/0"
+    was = node.get_attribute_value(light, None, Clusters.OnOff.Attributes.OnOff)
+    toggled = Waiter(client, EventType.ATTRIBUTE_UPDATED, node_id, path)
+    await client.send_device_command(node_id, light, Clusters.OnOff.Commands.Toggle())
+    assert await toggled.wait() is (not was)
+
+    # A write as an entity sends it (homeassistant/components/matter/entity.py:470): the node's label.
+    label = Waiter(client, EventType.ATTRIBUTE_UPDATED, node_id, "0/40/5")
+    result = await client.write_attribute(node_id, "0/40/5", "compat")
+    assert result[0]["Status"] == 0
+    assert await label.wait() == "compat"
+
+    # A button press as the event platform hears it (homeassistant/components/matter/event.py:103).
+    if APP_PIPE:
+        pressed = Waiter(client, EventType.NODE_EVENT, node_id)
+        app_pipe("SimulateMultiPress", ButtonId=1, MultiPressNumPresses=1,
+                 MultiPressPressedTimeMillis=100, MultiPressReleasedTimeMillis=100)
+        event = await pressed.wait()
+        assert event.cluster_id == Clusters.Switch.id
+
+        # A bridged light added and removed, as the adapter follows the
+        # node's endpoints (homeassistant/components/matter/adapter.py:130, :136; it subscribes to
+        # endpoint_added without a node filter, and the client signals that
+        # event without a node id).
+        ep_added = Waiter(client, EventType.ENDPOINT_ADDED, match=lambda d: d["node_id"] == node_id)
+        app_pipe("addBridgedLight")
+        new_ep = (await ep_added.wait())["endpoint_id"]
+        assert new_ep in client.get_node(node_id).endpoints
+        ep_removed = Waiter(client, EventType.ENDPOINT_REMOVED, node_id)
+        app_pipe("removeBridgedLight")
+        assert (await ep_removed.wait())["node_id"] == node_id
+
+    diag = await client.node_diagnostics(node_id)
+    assert diag.node_id == node_id
+    assert diag.ip_adresses
+
+    # OTA is not wired in this server (decision 28): the update entity's
+    # check (homeassistant/components/matter/update.py:148) and install
+    # (homeassistant/components/matter/update.py:269) are answered as
+    # matterjs-server answers with OTA disabled, UpdateCheckError (10) and
+    # UpdateError (11), the classes the entity handles (SR-P3-api-143).
+    with pytest.raises(UpdateCheckError):
+        await client.check_node_update(node_id)
+    with pytest.raises(UpdateError):
+        await client.update_node(node_id, 2)
+
+    other = await listening(session)
+    try:
+        await camera_leg(client, other, node_id, data["attributes"])
+    finally:
+        await other.disconnect()
+        other.listen_task.cancel()
+
+    # Removing another fabric, as the integration's API does (homeassistant/components/matter/api.py:319):
+    # an index the device does not hold, so this fabric stays.
+    await client.remove_matter_fabric(node_id, 254)
+
     window = await client.open_commissioning_window(node_id)
     assert window.setup_pin_code > 0
     assert window.setup_qr_code.startswith("MT:")
+    removed = Waiter(client, EventType.NODE_REMOVED, match=lambda d: d == node_id)
     await client.remove_node(node_id)
+    await removed.wait()
     with pytest.raises(MatterError):
         await client.send_command("get_node", node_id=node_id)
+
+    # The topology update the panel follows
+    # (homeassistant/components/matter/api.py:446), moved by a test node
+    # joining (import_test_node), which the topology counts as a member.
+    # Not by the removal above: after a real node's removal the update did
+    # not arrive within 30 s in 2 of 5 local runs (round-2 report), so the
+    # removal cannot gate this job until that is settled.
+    test_node = {
+        "data": {
+            "node": {
+                "node_id": 1,
+                "date_commissioned": "2026-12-03T00:00:00.000000",
+                "last_interview": "2026-12-03T00:00:00.000000",
+                "interview_version": 6,
+                "available": False,
+                "is_bridge": False,
+                "attributes": {"0/40/5": "compat"},
+                "attribute_subscriptions": [],
+            }
+        }
+    }
+    topology_moved = Waiter(client, EventType.NETWORK_TOPOLOGY_UPDATED, match=lambda t: len(t.nodes) > 0)
+    await client.send_command("import_test_node", dump=json.dumps(test_node))
+    await topology_moved.wait()
+
+    # The device, its window still open, commissioned again by the window's
+    # manual code, as the integration's commission command sends it
+    # (homeassistant/components/matter/api.py:155).
+    again = await client.commission_with_code(window.setup_manual_code, network_only=True)
+    assert again.node_id not in (0, node_id)
+    await client.remove_node(again.node_id)

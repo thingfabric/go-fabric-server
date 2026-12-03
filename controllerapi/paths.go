@@ -28,7 +28,7 @@ const (
 // parsePath parses an attribute or event path. Lenient is read_attribute's
 // rule (Converters.ts:675-725): a part that is not a decimal number reads
 // as a wildcard. Strict is the rule of read, subscribe and write_attribute
-// (docs/websockets_api.md:2932-2951): exactly segments parts, each a
+// (docs/websockets_api.md:636-655): exactly segments parts, each a
 // decimal number or "*". A number outside the id range is an error either
 // way.
 func parsePath(path string, segments int, strict bool) (wirePath, error) {

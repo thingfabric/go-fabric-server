@@ -159,7 +159,7 @@ func goFabricVersion() string {
 }
 
 // camelize is matter.js's camelize (packages/general/src/util/identifier-case.ts:21-101
-// at the matter.js checkout of go-fabric's pin) for the property name of
+// at db91886c, the matter.js checkout of go-fabric v0.32.0's pin) for the property name of
 // an element: pieces split at a lower-to-upper change and before the last
 // capital of an acronym, a pluralised acronym kept whole, digits pieces of
 // their own, the first piece lower-cased, every other capitalised, and

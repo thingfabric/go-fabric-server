@@ -355,10 +355,16 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 
 // decodeResponse decodes a host's command response into the command's
 // response type: members by field name without regard to case, an
-// unknown member refused.
+// unknown member refused. A response is untrusted /bridge input like a
+// declaration or a patch, read by the same rules first (uniqueKeys): a
+// member given twice and a document nested deeper than MaxNesting are
+// refused (SR-P3-brdg-05).
 func decodeResponse(raw json.RawMessage, dst any) error {
 	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
 		return nil
+	}
+	if err := uniqueKeys(raw, "response"); err != nil {
+		return err
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()

@@ -271,4 +271,12 @@ func TestWholeDaemonStalledPeers(t *testing.T) {
 	if d := time.Since(begin); d > 15*time.Second {
 		t.Errorf("the stop took %v with two stalled peers, beyond the halves' and the HTTP server's 5 s each", d)
 	}
+	// The teardown's end line is the daemon's last, after
+	// fabricserver.stopped and every deferred stop (the add-on's CI stop
+	// step greps it).
+	lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
+	stopped := strings.Index(logged.String(), "fabricserver.stopped")
+	if last := lines[len(lines)-1]; !strings.Contains(last, "fabricserver.teardown.done") || stopped < 0 || stopped > strings.LastIndex(logged.String(), "fabricserver.teardown.done") {
+		t.Errorf("the last log line is %.300q, want fabricserver.teardown.done after fabricserver.stopped", last)
+	}
 }

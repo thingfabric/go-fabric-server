@@ -16,7 +16,7 @@ HA base image + bashio + the static binary).
    add-on if it runs (both use port 5580), start this one.
 3. Read the add-on's API URL with its token on the add-on's web UI (the
    status page; also in `app_configs/<slug>/api_token`, `addon_configs/`
-   before Supervisor 2026.07, File editor or Samba; `DOCS.md`, *The API
+   before Supervisor 2026.06, File editor or Samba; `DOCS.md`, *The API
    token*) and add the Matter integration with **No** to the official
    add-on and the URL `ws://localhost:5580/ws?token=<token>`
    ([home-assistant.md](home-assistant.md)).
@@ -28,6 +28,7 @@ HA base image + bashio + the static binary).
 | `port` | `5580` | the API port on loopback (`ws://localhost:<port>/ws?token=<token>`); 5580 is the official add-on's, so only one of the two runs |
 | `log_level` | `info` | `critical`, `error`, `warning`, `notice`, `info`, `debug` |
 | `enable_test_net_dcl` | `false` | trust the CSA test roots (devices with test certificates) |
+| `keep_onboarding_codes` | `false` | keep the pairing code of each device paired in the add-on's own commissioning mode and show it in the pages' onboarding inventory, `--controller-keep-onboarding-codes`; the database then holds one setup code per device (`DOCS.md`) |
 | `bridge` | `false` | also run the bridge half (`/bridge`) and its bridge node |
 | `bridge_port` | `5540` | the bridge node's Matter port |
 | `bluetooth_proxies` | `[]` | ESPHome Bluetooth proxies to commission BLE devices through, each `host[:port][,key]` (the base64 API encryption key); passed as the list `FABRIC_SERVER_BLUETOOTH_PROXY`, off the command line ([operations.md](operations.md#bluetooth-through-esphome-proxies)). The add-on has no `host_dbus` and no `--bluetooth-adapter` |
@@ -56,8 +57,12 @@ networking, a host service — reaches loopback, and none of them is trusted
 with the controller. `run.sh` copies it to the add-on's config folder
 (`map: app_config`, `/config/api_token`, 0600, written only when missing
 or different, never logged), where an admin reads it with the File editor
-or Samba (decision 22); the pages will show it once go-fabric-ui can
-(thingfabric/go-fabric-ui#100). The pages
+or Samba (decision 22). The pages' status page shows the API URL with the
+token and the token itself to the pages' administrator, the Ingress proxy
+(`--web-admin-source`), each hidden until revealed (go-fabric-ui
+`Options.HostSecrets`, since go-fabric-ui v0.17.0); the config-folder
+copy stays. The map type `app_config` needs Supervisor 2026.06.0 or later
+(the folder was `addon_configs` before it). The pages
 (go-fabric-ui: the controller's, and the bridge node's with **bridge** on)
 are on the Ingress port 8099, bound to the hassio gateway `172.30.32.1`
 (the address the Supervisor's proxy dials) when the host has it, else on
@@ -67,7 +72,7 @@ listener is on the LAN too, so the daemon answers only the Ingress proxy
 the pages' administrator. The proxy forwards the browser's `Host` and
 `Origin` unchanged and authenticates the user, so the add-on also names it
 `--web-proxy-source`: its requests pass go-fabric-ui's host check under
-the name the browser uses (`Options.AllowHost`, `fabricui/options.go:320-329`)
+the name the browser uses (`Options.AllowHost`, `fabricui/options.go:333-343` at v0.17.0)
 and no host list is configured. A reverse proxy in front of Home
 Assistant must forward `Host` unchanged: one that rewrites it makes the
 `Origin` differ, and admin writes answer 403 `origin_not_allowed`.
@@ -105,8 +110,8 @@ saved back (go-fabric v0.26.0, #587).
 ## No discovery
 
 The manifest has no `discovery` key: Home Assistant's Matter config flow
-acts on the official add-on's slug only (`config_flow.py:259-260` at
-`2026.10.3`), so a discovery message of this add-on would be aborted.
+acts on the official add-on's slug only (`config_flow.py:272-273` at
+`2026.11.0`), so a discovery message of this add-on would be aborted.
 
 ## Versions
 

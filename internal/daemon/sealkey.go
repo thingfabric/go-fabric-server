@@ -95,7 +95,8 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 }
 
 // readSealKey reads a key file: 64 hex digits, surrounding white space
-// ignored (the reference's format, cli/sealkey.go:54-66), owner-only.
+// ignored (the reference's format, go-fabric v0.32.0
+// examples/reference-controller/cli/sealkey.go:54-66), owner-only.
 func readSealKey(path string) ([]byte, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -144,7 +145,7 @@ func (s *sealing) sealer() node.Sealer {
 // resealController moves the controller's database from the previous key
 // to the current one before controller.New opens it; existed is whether
 // the file was there before controller.OpenDB (Reseal needs the schemas a
-// New applied, controller/reseal.go:35-38).
+// New applied, go-fabric controller/reseal.go:35-38 at v0.32.0).
 func (s *sealing) resealController(ctx context.Context, db *sql.DB, name string, existed bool) error {
 	if s == nil || s.previous == nil || !existed {
 		return nil

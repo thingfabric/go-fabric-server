@@ -20,7 +20,7 @@ import (
 )
 
 // readBatch is matterjs-server's batch of read_attribute paths per Read
-// (ControllerCommandHandler.ts:1283).
+// (ControllerCommandHandler.ts:1285).
 const readBatch = 9
 
 func attributePath(p wirePath) client.AttributePath {
@@ -114,7 +114,7 @@ func cmdReadAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.E
 }
 
 // readArgs are the arguments read and subscribe share (InteractionReadArgs,
-// model.ts:411-423).
+// packages/ws-client/src/models/model.ts:411-423).
 type readArgs struct {
 	nodeArg
 	AttributePaths []string `json:"attribute_paths"`
@@ -131,7 +131,7 @@ type readArgs struct {
 }
 
 // paths checks and converts the read arguments
-// (docs/websockets_api.md:2932-2951): strict paths, at least one path,
+// (docs/websockets_api.md:636-655): strict paths, at least one path,
 // event_min only with event paths, version filters only with attribute
 // paths.
 func (a *readArgs) request(command string) (client.ReadPaths, *protocol.Error) {
@@ -176,7 +176,8 @@ func (a *readArgs) request(command string) (client.ReadPaths, *protocol.Error) {
 	return r, nil
 }
 
-// reportData is InteractionReportData (model.ts:435-444).
+// reportData is InteractionReportData
+// (packages/ws-client/src/models/model.ts:435-444).
 type reportData struct {
 	Attributes      map[string]json.RawMessage `json:"attributes"`
 	Events          []nodeEventData            `json:"events"`
@@ -233,7 +234,7 @@ func statusEntry(status int, cluster *uint8) pathStatus {
 }
 
 // cmdRead is one Read request as given: no data version filters of the
-// server's own (docs/websockets_api.md:2972-3024).
+// server's own (docs/websockets_api.md:676-728).
 func cmdRead(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a readArgs
 	if err := c.args(&a); err != nil {
@@ -257,9 +258,9 @@ func cmdRead(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 }
 
 // writeResult is one entry of the write_attribute result, in the casing
-// docs/websockets_api.md:612 documents (PascalCase; the AttributeWriteResult
-// type of model.ts:1498 is snake_case — read map 1498, report S1
-// Decisions D4).
+// docs/websockets_api.md:611 documents (PascalCase; the AttributeWriteResult
+// type of packages/ws-client/src/models/model.ts:1498 is snake_case — read
+// map 1498, report S1 Decisions D4).
 type writeResult struct {
 	Path struct {
 		EndpointID  uint16 `json:"EndpointId"`
@@ -271,7 +272,7 @@ type writeResult struct {
 }
 
 // timedTimeout reads timed_request_timeout_ms: an integer from 0 to
-// 65535, 0 and null as not given (docs/websockets_api.md:2183-2186).
+// 65535, 0 and null as not given (docs/websockets_api.md:592-594).
 func timedTimeout(command string, raw *json.Number) (time.Duration, *protocol.Error) {
 	if raw == nil {
 		return 0, nil

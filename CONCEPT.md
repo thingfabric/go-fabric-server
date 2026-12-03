@@ -46,7 +46,8 @@ deploy/             Dockerfile (distroless, non-root), systemd unit, release mat
 
 A process runs one role, the other, or both (`--controller`, `--bridge`);
 the two are separate composition roots in go-fabric (`controller.New`,
-`node.New`) and share only the store file and the logger.
+`node.New`) and share only the storage directory and the logger (the
+controller's `fabric-server.db`, the bridge node's `bridge.db`).
 
 ## C — The protocol
 

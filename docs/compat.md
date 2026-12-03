@@ -14,30 +14,99 @@ platform) — against the built daemon:
    `COMPAT_BRIDGE=1` builds go-fabric's `examples/reference-bridge` at the
    go-fabric version of `go.mod` from the module cache and starts it as a
    commissionable device with its simulated camera (`--camera-sim
-   --camera-test-videosrc`) on TCP (`--tcp true`);
+   --camera-test-videosrc`) on TCP (`--tcp true`), its bridge simulation
+   (`--bridge-sim`, a bridged light to add and remove) and its
+   test-control pipe (`--app-pipe`, a button press);
 3. `test/compat/test_python_client.py` connects as the integration's
-   adapter does and checks `server_info` (schema 14, minimum 11),
-   `start_listening`, `get_nodes`, `get_vendor_names`,
-   `set_default_fabric_label`, `discover`, `parse_onboarding_payload` (the
-   documented examples), `open_commissioning_window` on a missing node (the
-   error class), `camera_get_capabilities` on a missing node, an
-   unimplemented command, the event subscription (`server_info_updated`),
-   and — with the bridge — `commission_on_network`, `get_node`,
-   `get_node_ip_addresses`, `ping_node`, `interview_node`,
-   `get_matter_fabrics`, `get_network_topology`, `get_icd_state`, the
-   camera's `camera_get_capabilities`, `camera_snapshot` (JPEG),
-   `camera_start_stream` (an offer and a `client_session_key`) and
-   `camera_stop_stream` by the key, `open_commissioning_window` and
-   `remove_node`.
+   adapter does and runs Home Assistant's path through the client (below)
+   plus `get_vendor_names`, `parse_onboarding_payload` (the documented
+   examples), `get_fabric_label`, the error classes on a missing node and
+   of an unimplemented command, and the refusal of a URL without the
+   token.
 
-The test calls the camera commands through the 1.5.5 client's own methods;
-`parse_onboarding_payload` and `commission_on_network` (whose raw node data
-the camera leg reads) go through its generic `send_command`.
+## Home Assistant's path
 
-Locally (Python 3.12 or later, a virtual environment outside the
-repository):
+`test/compat/ha-commands.txt` lists every client call Home Assistant core
+`2026.11.0`'s Matter integration makes that reaches `/ws`, and every event
+it subscribes to, each with its call sites (decision 40). With the bridge
+the job runs all of them and fails when one was not exercised:
+`test/compat/conftest.py` records a call when it returned or the server
+answered it with an error, and an event when the client parsed and
+signalled it.
+
+- **Commands:** `connect` and `start_listening`,
+  `set_default_fabric_label`, `commission_on_network`,
+  `commission_with_code` (the device again, by its window's manual code),
+  `set_wifi_credentials`, `set_thread_operational_dataset`,
+  `node_diagnostics`, `ping_node`, `open_commissioning_window`,
+  `remove_matter_fabric`, `interview_node`, `get_network_topology`,
+  `remove_node`, `send_device_command` (OnOff `Toggle`),
+  `write_attribute` (the node label), `get_diagnostics`,
+  `check_node_update` and `update_node` (answered with `UpdateCheckError`
+  and `UpdateError`, as matterjs-server with OTA disabled: OTA is not
+  wired yet, decision 28), and the camera's `camera_snapshot`,
+  `camera_start_stream`, `camera_provide_ice_candidates` and
+  `camera_stop_stream`.
+- **Events:** `attribute_updated` (after the toggle and the write),
+  `node_added`, `node_updated` (after the interview), `node_removed`,
+  `endpoint_added` and `endpoint_removed` (the bridged light),
+  `node_event` (the button), `network_topology_updated`, `webrtc_callback`
+  (the camera's answer) and `camera_session_ended` (a session another
+  connection stopped).
+
+Not on the path: the client's local accessors (`get_node`, `get_nodes`,
+`server_info`, `subscribe_events`), and the `/ble` endpoint the
+integration opens only when `server_info.ble_proxy_enabled` is true, which
+this server never states.
+
+## The other `/ws` commands
+
+Home Assistant does not send these; the pinned client still parses some of
+them in the job (marked "job"). Each one's shape is held by Go tests:
+`TestCompatFixtures` (`controllerapi/compat_internal_test.go`) decodes
+matterjs-server's documented example of the command
+(`protocol/testdata/compat/<command>.request.json`, where the document has
+one) and round-trips the documented results and events through the
+server's types, and the behaviour test named
+here runs the command against a fixture controller.
+
+| Command | Fixture | Behaviour test |
+| --- | --- | --- |
+| `batched_device_commands` | yes | `TestNodeCommands` (`controllerapi/commands_test.go`) |
+| `camera_get_capabilities` (job) | yes | `TestCameraCommands` (`controllerapi/camera_test.go`) |
+| `camera_provide_answer` | yes | `TestCameraRawRoute` (`controllerapi/camera_session_test.go`) |
+| `camera_release_stream` | yes | `TestCameraCommands` |
+| `disable_auto_subscription` | — | `TestNodeCommands` |
+| `discover`, `discover_commissionable_nodes` (job) | yes | `TestServerCommands` (`controllerapi/commands_test.go`) |
+| `enable_auto_subscription` | yes | `TestNodeCommands` |
+| `get_all_credentials` | yes | `TestServerCommands` |
+| `get_fabric_label` (job) | yes | `TestControllerCommands` (`client/client_test.go`) |
+| `get_icd_state` (job) | yes | `TestICDCommands` (`controllerapi/s3_test.go`) |
+| `get_loglevel`, `set_loglevel` | yes | `TestOperationPages` (`internal/daemon/operation_test.go`) |
+| `get_matter_fabrics` (job) | yes | `TestNodeCommands` |
+| `get_node`, `get_nodes` (job) | yes | `TestNodeCommands`, `TestErrors` (`controllerapi/commands_test.go`) |
+| `get_thread_border_routers`, `get_thread_diagnostics` | yes | `TestErrors` (InvalidCommand until go-fabric's route) |
+| `get_vendor_names` (job) | yes | `TestGetVendorNames` (`controllerapi/acl_test.go`) |
+| `import_test_node` (job) | yes | `TestImportTestNode` (`controllerapi/s3_test.go`) |
+| `initiate_ota_upload` | yes | `TestErrors` (InvalidCommand, decision 28) |
+| `parse_onboarding_payload` (job) | yes | `TestNodeCommands` |
+| `read`, `read_attribute` | yes | `TestNodeCommands`, `TestImportTestNode` |
+| `register_icd`, `unregister_icd`, `resync_icd` | yes | `TestICDCommands` |
+| `remove_thread_dataset`, `remove_wifi_credentials` (job) | `remove_wifi_credentials` | `TestServerCommands` |
+| `send_webrtc_provider_command` | yes | `TestCameraRawRoute` |
+| `server_info` | yes | `TestServerInfoShape` (`controllerapi/inprocess_test.go`) |
+| `set_acl_entry`, `set_node_binding` | yes | `TestSetACLEntryAndBinding` (`controllerapi/acl_test.go`) |
+| `subscribe`, `unsubscribe` | yes | `TestNodeCommands`, `TestOperationsAdapter` (`internal/daemon/operation_test.go`) |
+
+## Locally
+
+Python 3.12 or later, a virtual environment outside the repository:
 
 ```sh
 python3 -m venv /tmp/compat && /tmp/compat/bin/pip install --require-hashes -r test/compat/requirements.txt
 COMPAT_BRIDGE=1 PYTHON=/tmp/compat/bin/python make compat-python
 ```
+
+The bridge needs mDNS on the host's network (the commissioning finds it by
+its long discriminator). Without `COMPAT_BRIDGE=1` the device half is
+skipped and the path is not checked.

@@ -80,7 +80,8 @@ func (s *Server) nodeEvent(local string, endpoint uint16, cluster, event uint32,
 	s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, true) })
 }
 
-// serverInfoData is ServerInfoMessage (model.ts:1527-1544) with our
+// serverInfoData is ServerInfoMessage
+// (packages/ws-client/src/models/model.ts:1527-1544) with our
 // capabilities extension.
 type serverInfoData struct {
 	FabricID                  uint64   `json:"fabric_id"`
