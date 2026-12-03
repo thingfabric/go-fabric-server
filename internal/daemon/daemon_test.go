@@ -55,13 +55,6 @@ func TestParseFlagsAndEnvironment(t *testing.T) {
 			t.Fatalf("%q: %v", args, err)
 		}
 	}
-	// --web-admin-beyond-loopback became --web-admin-unauthenticated
-	// (decision 26), a bool flag as before.
-	for _, args := range [][]string{{"--web-admin-beyond-loopback"}, {"--web-admin-beyond-loopback=true"}} {
-		if _, err := ParseFlags(args, io.Discard); err == nil || !strings.Contains(err.Error(), "--web-admin-unauthenticated") {
-			t.Fatalf("%q: %v", args, err)
-		}
-	}
 	if c, err := ParseFlags([]string{"--web-admin", "--web-admin-unauthenticated"}, io.Discard); err != nil || !c.WebAdminUnauthenticated {
 		t.Fatalf("--web-admin-unauthenticated: %+v %v", c.WebAdminUnauthenticated, err)
 	}

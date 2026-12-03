@@ -15,9 +15,11 @@ python-matter-server that Home Assistant's Matter integration speaks:
 - `server_info` reports `schema_version` 14 and `min_supported_schema_version` 11;
 - every command of matterjs-server's dispatch is answered: the implemented
   ones as matterjs-server answers them, the rest with `InvalidCommand` (9)
-  and a `details` that names the go-fabric route it waits for (`needs the
-  OTA provider on go-fabric's controller (milestone 5 phase 25 …)`, `needs
-  a Thread border router route in go-fabric (milestone 6, ADR 0027 …)`).
+  and a `details` that says why: the OTA commands are not implemented in
+  this server yet (go-fabric's controller has the OTA push; wiring it here
+  is a bundle of its own), the Thread commands name the go-fabric route
+  they wait for (`needs a Thread border router route in go-fabric
+  (milestone 6, ADR 0027 …)`).
 
 The test `controllerapi/compat_internal_test.go` holds the server's types
 against matterjs-server's documented examples
@@ -96,7 +98,7 @@ The camera citations on this page are matterjs-server at `0bd06f2`:
 | `start_listening` | implemented | the dump (test nodes after the real ones), then events |
 | `get_nodes`, `get_node` | implemented | |
 | `commission_with_code` | implemented | QR or manual code decoded by `controller.ParsePairingCode` (an undecodable code: 8, reason `invalid-payload`); over BLE with `--bluetooth-adapter` or `--bluetooth-proxy` and a stored Wi-Fi or Thread credential (go-fabric's BlueZ or ESPHome central, see operations; the log says whether BLE was used, `fabricserver.commission.ble`, or why not, `fabricserver.commission.ble_skipped`); an attestation the policy rejects: 1, reason `attestation-rejected` |
-| `commission_on_network` | implemented | `Controller.Discover` in 2-second rounds until the device of the filter (and `ip_addr`) answers, then the registry's commissioning |
+| `commission_on_network` | implemented | `Controller.Discover` in 2-second rounds until the device of the filter (and `ip_addr`) answers, then the registry's commissioning; `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1430-1434` at `0bd06f22`) |
 | `parse_onboarding_payload` | implemented | `{type: "qr", payloads: […]}` or `{type: "manual", …}`; `vendor_id`/`product_id` left out where the code says 0 |
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
@@ -123,7 +125,7 @@ The camera citations on this page are matterjs-server at `0bd06f2`:
 | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd` | implemented | go-fabric's ICD client; `IcdStateData` with every key; a multi-admin refusal is `IcdMultiAdmin` (100) with matterjs-server's JSON details |
 | `get_network_topology` | implemented | go-fabric's `controller/topology` graph with the test nodes as a source: Thread links from the neighbor tables, Wi-Fi access points, our `ip_addresses`; opts the connection in to `network_topology_updated` |
 | `import_test_node` | implemented | a diagnostics dump's nodes as test nodes (ids from `0xFFFFFFFE00000000`), in memory, answered as matterjs-server's TestNodeCommandHandler answers |
-| `check_node_update`, `update_node`, `initiate_ota_upload` | waits for go-fabric | the OTA provider on the controller (milestone 5 phase 25) |
+| `check_node_update`, `update_node`, `initiate_ota_upload` | not implemented here | go-fabric's controller has the OTA push (`controller.Config.OTA`, the update manager's `QueryUpdates` and `ForceUpdate`, the image store); wiring it in this server — the three commands, an upload endpoint, the consent and image storage policy — is its own bundle after the review (decision 28) |
 | `get_thread_border_routers` | waits for go-fabric | the border-router registry carrying matter.js's whole `BorderRouterEntry` (`BorderRouterEntry.ts:15-54` at db021da0): go-fabric's `thread/brdiscovery.Entry` (v0.19.1) has the extended address and PAN id, the network, vendor, model and host names and `LastSeen`, not the required `addresses` and `sources`, the meshcop and TREL ports or the TXT `tv`, `sv`, `rv`, `dd`/`ai`, `sb`, `at`, `pt`, `dn` |
 | `get_thread_diagnostics` | waits for go-fabric | a Thread border router route (milestone 6, ADR 0027) |
 | `camera_get_capabilities`, `camera_snapshot`, `camera_release_stream` | implemented | go-fabric `controller/camera`'s `Capabilities`, `Snapshot`, `ReleaseStream`; the codecs in matterjs-server's SDP spellings (`H264`, `H265`, `H266`, `AV1`, `OPUS`, `AAC`, `JPEG`, `HEIC`, wireNames.ts:16-31), the usages and talkback modes the enum's member names; strict arguments: an unknown key is 8 naming it and the accepted keys (docs:1835-1841) |
@@ -235,6 +237,19 @@ until its subscription is up). A node that was Connected and drops to
 Reconnecting stays available and raises no event
 (`ControllerCommandHandler.ts:1039-1058`).
 
+An event's `timestamp` and `timestamp_type` (in `node_event`, in `read`
+and `subscribe` results and in `subscription_report`) follow
+matterjs-server's `convertEventToWebSocket` (`Converters.ts:769-779` at
+`0bd06f22`): the epoch timestamp as type 1, else the system timestamp as
+type 0, else the reception time in POSIX milliseconds as type 2. An event
+that carried a delta goes out resolved when go-fabric resolved it
+(`EventData.ResolvedTimestamp`: the absolute time of the event before it
+in the same ReportData message plus the delta, on the same clock) — type 1
+for a delta epoch, type 0 for a delta system timestamp —, else at its
+reception time as type 2. A raw delta never goes out as a POSIX time. Where
+this differs from matterjs-server's resolver, see the deliberate
+differences.
+
 The camera's events (schema 14) are not tied to `start_listening`; a
 connection opts in by the commands it issues, before they run:
 
@@ -315,6 +330,36 @@ payload decoder in `packages/ws-controller/src` and
 `Options.Admin` (501 in token mode).
 
 ## Deliberate differences from matterjs-server
+
+- Event timestamps given as deltas are resolved per ReportData message,
+  as go-fabric mirrors matter.js's `ReadResult.EventValue.resolvedTimestamp`
+  (go-fabric `client/interaction/report.go:49-57`): a delta resolves
+  against the event directly before it in the message when that one has an
+  absolute time on the same clock. matterjs-server resolves per peer and
+  across messages, and only when the event number is the base's plus one
+  (`EventTimestampResolver.ts:41-49`, `PeerChangeBus.ts:259-266`; the file
+  calls itself a workaround until matter.js reports resolved timestamps).
+  Whenever both resolve the value is the same. They differ in two cases:
+  a message whose events are not consecutive in number (another priority
+  interleaved, events filtered on the device) is resolved here and timed
+  at reception there; a delta as the first event of a message (not what a
+  CHIP SDK device sends) may be resolved there across messages and is timed
+  at reception here.
+- `discovery_timeout_s` (and, without it, the 5-minute pairing timeout)
+  bounds the whole commissioning — the search, PASE, attestation, network
+  provisioning and CASE —, not the search alone, as matterjs-server passes
+  it as the commissioning's `discoveryTimeout` only
+  (`WebSocketControllerHandler.ts:1313`, `:1351`, `:1404` at `0bd06f22`). A
+  device found late in a short timeout can run out of time while it is
+  commissioned. go-fabric's `Pair` takes no search-only bound
+  (`PairOptions` has `CommissionTimeout` for the steps after the search),
+  so this waits for a go-fabric facade (`PairOptions.SearchTimeout`, the
+  issue of SR-P1-wire-01); Home Assistant's integration sends no
+  `discovery_timeout_s`.
+- `commission_on_network` refuses a `filter` beyond its field (a 4-bit
+  short or 12-bit long discriminator, a 16-bit vendor id, a 32-bit device
+  type) with `InvalidArguments`; matterjs-server passes the number on
+  (`WebSocketControllerHandler.ts:1410-1428`).
 
 - `camera_provide_ice_candidates` by key while the start runs: the queued
   candidates go to the camera in one go-fabric `Session.ProvideICECandidates`
@@ -626,6 +671,14 @@ attribute to null (the Patch's `Null` list); an attribute or struct member
 the cluster does not have is refused with its path. `set` applies a patch
 through the typed server's `Set`: every value is checked, and all of them
 are stored or none; the controllers' subscriptions report the change.
+
+**Nullable values are not yet in this form** beyond a patch's top-level
+attributes: go-fabric's `spec.Nullable` has no JSON form, so a nullable
+command field or struct member goes out as `{"Null": …, "Value": …}`, a
+`null` the host sends in a command's `response` reads as a value, not as
+null, and an optional nullable field cannot tell absent from null. The fix is go-fabric's — a JSON codec of generated values
+driven by the snapshot's nullable and optional flags — and lands here with
+the lift that carries it (decision 27, SR-P1-brdg-81).
 
 ### `surface`
 

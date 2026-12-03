@@ -98,14 +98,6 @@ type removedFlag string
 func (removedFlag) String() string     { return "" }
 func (f removedFlag) Set(string) error { return fmt.Errorf("removed: %s", string(f)) }
 
-// removedBoolFlag is a removed bool flag: given without a value, it still
-// stops the start with its migration.
-type removedBoolFlag string
-
-func (removedBoolFlag) String() string     { return "" }
-func (removedBoolFlag) IsBoolFlag() bool   { return true }
-func (f removedBoolFlag) Set(string) error { return fmt.Errorf("removed: %s", string(f)) }
-
 // liveNode is one run of a device node: the node and the bridge half
 // bound to it. Both are single-use — a stopped node.Node does not start
 // again (go-fabric node/factory_reset.go:30-33 at v0.18.0), nor does a

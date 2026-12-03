@@ -176,9 +176,6 @@ type Config struct {
 const (
 	removedBridgeNode  = "--bridge-node: create further device nodes in the pages (--web with --web-admin or --web-admin-source, the node selector's \"Create node…\"); each keeps its own port, discriminator, passcode and store"
 	removedNodeDefault = "--node-default: the default node is the --bridge-* one; create further device nodes in the pages (--web, the node selector's \"Create node…\")"
-	// removedWebAdminBeyondLoopback is decision 26's rename: the override
-	// covers a loopback --web as well.
-	removedWebAdminBeyondLoopback = "--web-admin-beyond-loopback: renamed --web-admin-unauthenticated, which --web-admin now needs on every --web, loopback included (every local process is the pages' admin there); or use --web-admin-source behind an authenticating proxy"
 )
 
 // env returns the environment variable name of a flag.
@@ -224,7 +221,6 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.IntVar(&c.MaxConnections, "max-connections", 0, "the /ws clients served at once; one more is answered 503 before the upgrade; 0 is "+strconv.Itoa(controllerapi.DefaultMaxConnections))
 	fs.Var(removedFlag(removedBridgeNode), "bridge-node", "removed: "+removedBridgeNode)
 	fs.Var(removedFlag(removedNodeDefault), "node-default", "removed: "+removedNodeDefault)
-	fs.Var(removedBoolFlag(removedWebAdminBeyondLoopback), "web-admin-beyond-loopback", "removed: "+removedWebAdminBeyondLoopback)
 	fs.StringVar(&c.SealKeyFile, "seal-key-file", "", "seal the secrets of the controller's database and of every device node's store at rest under the key in this file (64 hex digits; created with a new random key when missing; readable by its owner only); one-way: a sealed store does not open without the key — keep it outside the storage directory's backup")
 	fs.StringVar(&c.SealKeyPreviousFile, "seal-key-previous-file", "", "rotate: reseal every store from the key in this file to --seal-key-file's at start; a store already under the new key is left as it is")
 	fs.BoolVar(&c.ShowVersion, "version", false, "print the version and exit")
