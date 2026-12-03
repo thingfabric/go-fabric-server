@@ -104,6 +104,16 @@ func cmdSetLogLevel(_ context.Context, s *Server, c *call) (any, *protocol.Error
 
 // --- credentials ---
 
+// settingError is a store mutation's failure on the wire: a value the
+// store refuses is InvalidArguments, anything else — a failed save of
+// server.json, after which nothing changed — UnknownError.
+func settingError(command string, err error) *protocol.Error {
+	if isInvalidSetting(err) {
+		return invalidArgs(command, "%v", err)
+	}
+	return protocol.Errorf(protocol.UnknownError, "%s: %v", command, err)
+}
+
 func cmdSetWifiCredentials(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		SSID        *string `json:"ssid"`
@@ -121,7 +131,7 @@ func cmdSetWifiCredentials(_ context.Context, s *Server, c *call) (any, *protoco
 		creds = *a.Credentials
 	}
 	if err := s.cfg.setWifi(credentialID(a.ID), *a.SSID, creds); err != nil {
-		return nil, invalidArgs(c.req.Command, "%v", err)
+		return nil, settingError(c.req.Command, err)
 	}
 	s.broadcastServerInfo()
 	return struct{}{}, nil
@@ -149,7 +159,7 @@ func cmdSetThreadDataset(_ context.Context, s *Server, c *call) (any, *protocol.
 		return nil, invalidArgs(c.req.Command, "Invalid Thread operational dataset: %v", err)
 	}
 	if err := s.cfg.setThread(credentialID(a.ID), *a.Dataset); err != nil {
-		return nil, protocol.Errorf(protocol.UnknownError, "%s: %v", c.req.Command, err)
+		return nil, settingError(c.req.Command, err)
 	}
 	s.broadcastServerInfo()
 	return struct{}{}, nil

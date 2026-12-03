@@ -78,10 +78,20 @@ func (s *Server) SetWiFiCredential(id, ssid, passphrase string) error {
 		return fmt.Errorf("%w: ssid is required", ErrInvalidCredential)
 	}
 	if err := s.cfg.setWifi(credentialID(&id), ssid, passphrase); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidCredential, err)
+		return credentialError(err)
 	}
 	s.broadcastServerInfo()
 	return nil
+}
+
+// credentialError is a store mutation's failure on the host surface: a
+// value the store refuses wraps [ErrInvalidCredential] (the pages answer
+// 400), a failed save is returned as it is (500).
+func credentialError(err error) error {
+	if isInvalidSetting(err) {
+		return fmt.Errorf("%w: %w", ErrInvalidCredential, err)
+	}
+	return err
 }
 
 // SetThreadDataset is set_thread_dataset with the dataset's bytes: it must
@@ -95,7 +105,7 @@ func (s *Server) SetThreadDataset(id string, dataset []byte) error {
 		return fmt.Errorf("%w: %w", ErrInvalidCredential, err)
 	}
 	if err := s.cfg.setThread(credentialID(&id), hex.EncodeToString(dataset)); err != nil {
-		return err
+		return credentialError(err)
 	}
 	s.broadcastServerInfo()
 	return nil
