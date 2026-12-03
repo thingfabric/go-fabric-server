@@ -369,7 +369,7 @@ removing its file, and the next start is uncommissioned (go-fabric
 with `--seal-key-previous-file <old>` and `--seal-key-file <new>` (a
 missing new file is created). Before each store opens, it is resealed from
 the old key to the new one: `fabric-server.db` in one transaction over
-both of its stores (`controller.Reseal`, `controller/reseal.go:16-39`),
+both of its stores (`controller.Reseal`, `controller/reseal.go:16-39` at go-fabric v0.32.0),
 each device node's file on its own (`node.Reseal`, `node/facade.go:132-153` at go-fabric v0.32.0).
 Each store logs `fabricserver.seal.rotated`, or
 `fabricserver.seal.not_rotated` when Reseal refuses it — a store already
