@@ -20,6 +20,8 @@ func FuzzDecodeDeclaration(f *testing.F) {
 		`{"devices":[{"key":"a","type":"Nope"}]}`,
 		`{"devices":{}}`,
 		`[]`,
+		`{"devices":[],"x":` + string(nested(MaxNesting, 1)) + `}`,
+		`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"initial":{"onOff":true,"onOff":false}}}}]}`,
 	} {
 		f.Add([]byte(seed))
 	}
@@ -28,6 +30,9 @@ func FuzzDecodeDeclaration(f *testing.F) {
 		devs, err := s.decodeDeclaration(context.Background(), json.RawMessage(data))
 		if err != nil {
 			return
+		}
+		if d := depth(data); d > MaxNesting {
+			t.Fatalf("accepted a declaration nested %d levels deep", d)
 		}
 		seen := map[string]bool{}
 		for _, b := range devs {
@@ -53,7 +58,33 @@ func FuzzDecodePatch(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	f.Fuzz(func(_ *testing.T, data []byte) {
-		_, _ = k.decodePatch(json.RawMessage(data), "patch")
+	f.Add([]byte(nested(MaxNesting, 1)))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if _, err := k.decodePatch(json.RawMessage(data), "patch"); err == nil && depth(data) > MaxNesting {
+			t.Fatalf("accepted a patch nested %d levels deep", depth(data))
+		}
 	})
+}
+
+// depth is how deep the JSON document data nests, by its brackets outside
+// strings; the outer value is level 1.
+func depth(data []byte) int {
+	d, deepest, inString, escaped := 0, 0, false, false
+	for _, c := range data {
+		switch {
+		case escaped:
+			escaped = false
+		case inString && c == '\\':
+			escaped = true
+		case c == '"':
+			inString = !inString
+		case inString:
+		case c == '{' || c == '[':
+			d++
+			deepest = max(deepest, d)
+		case c == '}' || c == ']':
+			d--
+		}
+	}
+	return deepest
 }

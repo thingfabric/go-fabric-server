@@ -73,3 +73,55 @@ func TestPairingCodesFollowTheOpenWindow(t *testing.T) {
 		t.Fatalf("after the fresh window: %+v", again)
 	}
 }
+
+// TestWindowCodesAcrossReconnectAndRestart (decision 30, a standing
+// guard of the phase-2 review): a client that connects while a fresh
+// window runs gets that window and no codes; after a restart the fresh
+// window is gone and pairing_codes gives the configured codes. The
+// generation counts within one run of the node and starts again after a
+// restart (SR-P2-doc-141), so it is not compared across the restart.
+func TestWindowCodesAcrossReconnectAndRestart(t *testing.T) {
+	e := newEnv(t, bridgeapi.Options{})
+	n := e.dev.Node()
+	sp, err := n.SetupPayload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.host.Pairing(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	creds, err := node.NewWindowCredentials(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := n.OpenBasicWindow(e.ctx, creds); err != nil {
+		t.Fatal(err)
+	}
+	ev := event(t, e.host.Client, "commissioning_window", func(raw json.RawMessage) bool {
+		var w windowAnswer
+		return json.Unmarshal(raw, &w) == nil && w.Window == "basic"
+	})
+	var w windowAnswer
+	decode(t, ev, &w)
+	// Reconnect: a new client while the fresh window runs.
+	_ = e.host.Close()
+	b2 := e.redialBridge(fsclient.Options{})
+	got, err := b2.Pairing(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Window != "basic" || got.QR != nil || got.Manual != nil || got.Generation != w.Generation {
+		t.Errorf("after a reconnect during the fresh window: %+v (event generation %d)", got, w.Generation)
+	}
+	_ = b2.Close()
+	// Restart: the fresh window does not survive; the node's own window
+	// on the configured codes.
+	b3 := e.restartHalf(t)
+	after, err := b3.Pairing(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.QR == nil || *after.QR != sp.QR || after.Window == "basic" {
+		t.Errorf("after a restart: %+v (configured %s)", after, sp.QR)
+	}
+}

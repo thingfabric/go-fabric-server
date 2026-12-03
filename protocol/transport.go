@@ -47,11 +47,17 @@ type Listen struct {
 // DefaultListen is the listener when --listen is not given: the Unix
 // socket fabric-server.sock in $XDG_RUNTIME_DIR. Without that directory
 // there is no default: a shared directory such as /tmp lets another
-// local user bind the path first, so the operator names the socket.
+// local user bind the path first, so the operator names the socket. The
+// variable is checked as well (SR-P2-auth-04): a directory that is not
+// the daemon user's own, or that group or others may write (an inherited
+// or misset variable), is refused for the same reason.
 func DefaultListen() (Listen, error) {
 	dir := os.Getenv("XDG_RUNTIME_DIR")
 	if dir == "" {
 		return Listen{}, errors.New("listen: no --listen and no $XDG_RUNTIME_DIR for the default socket: name a socket in a directory of the daemon's own (unix:/path) or a TCP address")
+	}
+	if err := privateDir(dir); err != nil {
+		return Listen{}, fmt.Errorf("listen: no --listen, and $XDG_RUNTIME_DIR %s is no place for the default socket: %w; name a socket in a directory of the daemon's own (unix:/path) or a TCP address", dir, err)
 	}
 	return Listen{Network: "unix", Address: filepath.Join(dir, "fabric-server.sock")}, nil
 }
@@ -239,12 +245,38 @@ func validHostName(n string) bool {
 	return true
 }
 
+// MinTokenLength is the shortest token the server accepts, in bytes
+// (SR-P2-auth-03): 16 characters of even a hex alphabet are 64 bits, out
+// of reach of an online guess against the constant-time compare of
+// [RequireToken]; the token --token-file creates is 64 hex digits.
+const MinTokenLength = 16
+
+// CheckToken is the rule of a given token, from --token as from
+// --token-file: no leading or trailing white space (the daemon trims
+// both sources first) and at least [MinTokenLength] bytes.
+func CheckToken(token string) error {
+	if strings.TrimSpace(token) != token {
+		return errors.New("the token has leading or trailing white space")
+	}
+	if len(token) < MinTokenLength {
+		return fmt.Errorf("the token has %d bytes, fewer than %d", len(token), MinTokenLength)
+	}
+	return nil
+}
+
 // CheckListen enforces the authentication rule of the server: a TCP
-// listener that is not loopback needs a token. It returns the error the
-// daemon refuses to start with.
+// listener that is not loopback needs a token, and a token given follows
+// [CheckToken] on every listener (SR-P2-auth-03). It returns the error
+// the daemon refuses to start with.
 func CheckListen(l Listen, token string) error {
-	if token == "" && !l.Loopback() {
-		return fmt.Errorf("listen %s: a listener beyond loopback needs --token (or FABRIC_SERVER_TOKEN)", l)
+	if token == "" {
+		if !l.Loopback() {
+			return fmt.Errorf("listen %s: a listener beyond loopback needs --token (or FABRIC_SERVER_TOKEN)", l)
+		}
+		return nil
+	}
+	if err := CheckToken(token); err != nil {
+		return fmt.Errorf("listen %s: %w", l, err)
 	}
 	return nil
 }

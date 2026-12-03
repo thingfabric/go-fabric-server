@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
+package bridgeapi_test
+
+import (
+	"context"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"thingfabric.dev/go-fabric-server/bridgeapi"
+	fsclient "thingfabric.dev/go-fabric-server/client"
+)
+
+// TestNoGoroutineLeakPerClient (a standing guard of the phase-2 review):
+// 30 rounds of a client that comes and goes, a second client refused
+// beside it and a client that drops its socket mid-request leave the
+// half's goroutine count where it was.
+func TestNoGoroutineLeakPerClient(t *testing.T) {
+	e := newEnv(t, bridgeapi.Options{})
+	if _, err := e.host.Declare(e.ctx, doc(declaration)); err != nil {
+		t.Fatal(err)
+	}
+	_ = e.host.Close()
+	time.Sleep(300 * time.Millisecond)
+	base := runtime.NumGoroutine()
+	for i := range 30 {
+		ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+		// The half lets the previous round's client go asynchronously.
+		var b *fsclient.Bridge
+		for j := 0; ; j++ {
+			var err error
+			if b, err = fsclient.DialBridge(ctx, e.base+"/bridge", fsclient.Options{}); err == nil {
+				break
+			}
+			if j > 250 {
+				cancel()
+				t.Fatalf("round %d: %v", i, err)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		// The earlier rounds' refusals end with a closing handshake of up
+		// to about 10 s; beyond MaxRefusing of them the half answers 503
+		// before the upgrade (SR-P2-bound-140), so wait for a free slot.
+		for k := 0; ; k++ {
+			_, err := fsclient.DialBridge(ctx, e.base+"/bridge", fsclient.Options{})
+			if err != nil && strings.Contains(err.Error(), "one bridge client") {
+				break
+			}
+			if err == nil || !strings.Contains(err.Error(), "503") || k > 400 {
+				t.Fatalf("second client: %v", err)
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		if _, err := b.NodeInfo(ctx); err != nil {
+			t.Fatal(err)
+		}
+		_ = b.Close()
+		// The next one drops its socket right after a request.
+		var ws *websocket.Conn
+		for j := 0; ; j++ {
+			c, resp, err := websocket.Dial(ctx, e.base+"/bridge", nil)
+			if resp != nil && resp.Body != nil {
+				_ = resp.Body.Close()
+			}
+			if err != nil {
+				if strings.Contains(err.Error(), "503") && j <= 400 {
+					time.Sleep(25 * time.Millisecond)
+					continue
+				}
+				t.Fatal(err)
+			}
+			_, first, _ := c.Read(ctx)
+			if !strings.Contains(string(first), "error_code") {
+				ws = c
+				break
+			}
+			_ = c.CloseNow()
+			if j > 50 {
+				t.Fatal("the half still holds the previous client")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		_ = ws.Write(ctx, websocket.MessageText, []byte(`{"message_id":"1","command":"start_listening"}`))
+		_ = ws.Write(ctx, websocket.MessageText, []byte(`{"message_id":"2","command":"node_info"}`))
+		_ = ws.CloseNow()
+		cancel()
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	got := runtime.NumGoroutine()
+	for got > base+5 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		got = runtime.NumGoroutine()
+	}
+	if got > base+5 {
+		buf := make([]byte, 1<<20)
+		t.Fatalf("goroutines %d before, %d after:\n%s", base, got, buf[:runtime.Stack(buf, true)])
+	}
+}

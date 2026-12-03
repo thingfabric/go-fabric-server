@@ -16,9 +16,9 @@ Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--listen` | `unix:$XDG_RUNTIME_DIR/fabric-server.sock` | the API listener: `host:port` or `unix:/path`; without `--listen` and without `$XDG_RUNTIME_DIR` the start stops (no default in a shared directory such as `/tmp`). A socket already at the path is dialled first: a live one (another instance) stops the start, a stale one is replaced |
-| `--token` | — | the bearer token every HTTP request must carry; required on a TCP listener beyond loopback, and with `--bridge` on any TCP listener. Prefer `--token-file` or `FABRIC_SERVER_TOKEN`: a flag is on the command line every local user can read |
-| `--token-file` | — | read the token from this file instead (white space trimmed); created with a new random token (64 hex digits, mode 0600) when missing, refused when group or others may read it or when empty; not with `--token` |
+| `--listen` | `unix:$XDG_RUNTIME_DIR/fabric-server.sock` | the API listener: `host:port` or `unix:/path`; without `--listen` and without `$XDG_RUNTIME_DIR` the start stops (no default in a shared directory such as `/tmp`), and so it does when `$XDG_RUNTIME_DIR` is not a directory of the daemon's user (a symlink is not followed) or others, or a group other than the daemon user's, may write it. A runtime directory the daemon user's own group may write is accepted: that group may connect to the socket (mode 0660) anyway, and it can also remove and replace the socket, so a local client then talks to whatever a member bound there; keep it 0700 (a login session's is). A socket already at the path is dialled first: a live one (another instance) stops the start, a stale one is replaced |
+| `--token` | — | the bearer token every HTTP request must carry, white space trimmed, at least 16 bytes (white space only, or a shorter token, stops the start); required on a TCP listener beyond loopback, and with `--bridge` on any TCP listener. Prefer `--token-file` or `FABRIC_SERVER_TOKEN`: a flag is on the command line every local user can read |
+| `--token-file` | — | read the token from this file instead (white space trimmed); created with a new random token (64 hex digits, mode 0600) when missing, refused when group or others may read it, when empty or when shorter than 16 bytes; not with `--token` |
 | `--max-connections` | `0` (32) | the `/ws` clients served at once (`controllerapi.Options.MaxConnections`); one more is answered 503 before the upgrade; negative stops the start |
 | `--listen-allowed-hosts` | — | the DNS names a TCP `--listen` without a token answers under, `name[,name…]` (host names only); loopback IP literals, `localhost` and names under `.localhost` always pass, any other `Host` is 403 on every route ([Authentication](#authentication)) |
 | `--storage-path` | `$STATE_DIRECTORY`, else `$XDG_STATE_HOME/fabric-server`, else `./data` | the controller's database and the server's settings |
@@ -53,9 +53,9 @@ Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
 | `--bluetooth-proxy` | — | an ESPHome Bluetooth proxy `commission_with_code` may commission through, `host[:port][,key]` (port 6053; `key` the base64 API encryption key, none for a plaintext API); repeatable; the environment variable gives a list, one entry per line (an entry keeps its spaces), which keeps the keys off the command line; not with `--bluetooth-adapter`. go-fabric's `ble/esphome` central, pure Go, no adapter or D-Bus; the start fails when a proxy refuses (wrong or missing key, no active connections) or none answers ([Bluetooth through ESPHome proxies](#bluetooth-through-esphome-proxies)) |
 | `--web` | — | serve go-fabric-ui's pages on this address: the device nodes' with `--bridge`, the controller's with `--controller`, the Operation page always; without `--web-admin` or `--web-admin-source` the status only ([The pages](#the-pages)) |
 | `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode, no credential); the start stops unless `--web-admin-unauthenticated` accepts it; not with `--web-admin-source` |
-| `--web-admin-unauthenticated` | `false` | accept `--web-admin`: every client that reaches the pages, over plain HTTP, is their admin — every local process on a loopback `--web`, every network client beyond it |
-| `--web-admin-source` | — | answer only requests from this IP address, as an admin (an Ingress proxy: `172.30.32.2` in a Home Assistant add-on); not with `--web-admin` |
-| `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:320-329`). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights |
+| `--web-admin-unauthenticated` | `false` | accept an admin without a credential: `--web-admin`, where every client that reaches the pages, over plain HTTP, is their admin — every local process on a loopback `--web`, every network client beyond it —, or a `--web-admin-source` every local process shares (loopback, unspecified, an address of this host at start) |
+| `--web-admin-source` | — | answer only requests from this IP address, as an admin (an Ingress proxy: `172.30.32.2` in a Home Assistant add-on); a loopback, unspecified or host address stops the start unless `--web-admin-unauthenticated` accepts it; not with `--web-admin` |
+| `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:320-329`). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights; a loopback, unspecified or host address stops the start, with no override |
 | `--web-allowed-hosts` | — | the DNS names the pages answer under, `name[,name…]`, host names only (no scheme, port, path or wildcard; go-fabric-ui refuses one and the start stops naming the flag). Loopback names and IP addresses always pass; any other `Host` is 403 `host_not_allowed` |
 | `--health-check URL` | — | probe a `/health` URL and exit 0 when healthy, instead of running |
 | `--version` | — | print the version and exit |
@@ -616,7 +616,18 @@ controller and log streams) follows the rule a node page's write follows:
   (`fabricserver.web.admin_unauthenticated`);
 - `--web-admin-source IP` — only requests from that address are answered,
   each as an admin: the Ingress proxy of a Home Assistant add-on
-  authenticates the user ([addon.md](addon.md)).
+  authenticates the user ([addon.md](addon.md)). A source address is a
+  credential only where the proxy alone can produce it: a loopback,
+  unspecified or host address (one of the host's own interfaces, as read at
+  start) is the
+  source of every local process too, which would be the pages' admin and
+  read the API token from the status page. The start stops on such an
+  address unless `--web-admin-unauthenticated` accepts it, with the same
+  start warning; with a source only another host or container connects
+  from, the flag has no effect and the start says so
+  (`fabricserver.web.admin_unauthenticated_unused`, info). An authenticating proxy on the same host reaches the
+  pages from another address (a container's, as the add-on's Ingress) or
+  needs a credential of the pages' own (go-fabric-ui #102).
 
 `--web-admin` and `--web-admin-source` together stop the start: one admin
 mode. The pages are plain HTTP and not behind `--token`; beyond the host,
@@ -631,7 +642,10 @@ and `Origin` arrive unchanged and the peer is the proxy, `172.30.32.2`:
 with `--web-proxy-source` a request from that address passes the check
 under any name (go-fabric-ui `Options.AllowHost`, `fabricui/options.go:320-329`:
 the host check is then the proxy's — its authentication of the user and
-its server names). `--web-admin-source` alone keeps the check. A proxy in
+its server names). `--web-admin-source` alone keeps the check. A
+loopback, unspecified or host `--web-proxy-source` stops the start, with no
+override: a browser on the host connects from it, so a page of any site
+whose name is rebound to the host would pass the check. A proxy in
 front of Home Assistant that rewrites `Host` makes the browser's `Origin`
 differ from it, and go-fabric-ui refuses an admin write with 403
 `origin_not_allowed`: such a proxy must forward `Host` unchanged.
@@ -650,6 +664,13 @@ page's window runs, `/bridge`'s `pairing_codes` names that window
 the page's (go-fabric gives them to no other surface yet,
 thingfabric/go-fabric#665) — and the
 configured codes again once the own window is back.
+A controller that saw the node's commissionable record before the page
+opened its window may not find the node under the fresh window's code: the
+node keeps its instance name and changes only the discriminator, and
+go-fabric's discovery does not renew a cached instance's record
+(thingfabric/go-fabric#669). Until a go-fabric release fixes it, run a
+`discover` (`/ws`) after the page opened the window and before pairing on
+its code, or close the page's window and pair on the configured codes.
 The device nodes state the Aggregator as their device type
 (`ProductDescription.DeviceType`), so the commissionable record names it
 before a device is declared, and keep go-fabric's `LocationCapability`

@@ -212,6 +212,70 @@ func TestConnClosesOnPinnedOverflow(t *testing.T) {
 	})
 }
 
+// TestConnClosesOnReplyOverflow (SR-P2-bound-83, decision 33): replies
+// bypass the outbox, so a peer that sends requests and reads no answer
+// grew them without a bound until the watchdog. More reply bytes in
+// flight than the ceiling close the connection with a logged reason; the
+// first reply always goes, however large; events in flight do not count.
+func TestConnClosesOnReplyOverflow(t *testing.T) {
+	sock := newSlowSocket()
+	m := newCountMetrics()
+	c := protocol.NewConn(sock, protocol.ConnOptions{ReplyCeiling: 10, Meter: protocol.NewMeter(m)})
+	c.SendOrdered([]byte(strings.Repeat("e", 100)), false) // an event: not a reply
+	for range 5 {
+		c.SendReliable([]byte("rr")) // 10 bytes: at the ceiling
+	}
+	select {
+	case <-sock.aborted:
+		t.Fatal("replies up to the ceiling close the connection")
+	case <-time.After(50 * time.Millisecond):
+	}
+	c.SendReliable([]byte("rr"))
+	select {
+	case r := <-sock.aborted:
+		if !strings.Contains(r, "bytes of replies") {
+			t.Fatalf("reason %q", r)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("more reply bytes in flight than the ceiling close the connection")
+	}
+	<-c.Done()
+	if m.counter(protocol.MetricClosedOverflow) != 1 {
+		t.Fatalf("closed_overflow %d", m.counter(protocol.MetricClosedOverflow))
+	}
+}
+
+// TestConnReplyCeilingRatchets: one reply larger than the ceiling goes,
+// and the ceiling follows twice the largest reply, so a large dump and the
+// answers behind it fit; replies that are written free their bytes.
+func TestConnReplyCeilingRatchets(t *testing.T) {
+	sock := newSlowSocket()
+	c := protocol.NewConn(sock, protocol.ConnOptions{ReplyCeiling: 4})
+	defer c.Close()
+	c.SendReliable([]byte(strings.Repeat("d", 20))) // a dump: the bound is 40 now
+	c.SendReliable([]byte(strings.Repeat("a", 19)))
+	select {
+	case <-sock.aborted:
+		t.Fatal("a reply within twice the largest closes the connection")
+	case <-time.After(50 * time.Millisecond):
+	}
+	sock.release()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for range 100 {
+		if err := c.Flush(ctx); err != nil {
+			t.Fatal(err)
+		}
+		c.SendReliable([]byte(strings.Repeat("x", 30)))
+	}
+	waitFor(t, "every reply written", func() bool { return len(sock.frames()) == 102 })
+	select {
+	case r := <-sock.aborted:
+		t.Fatalf("a peer that reads its replies is closed: %s", r)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
 func TestConnWatchdog(t *testing.T) {
 	sock := newSlowSocket()
 	c := protocol.NewConn(sock, protocol.ConnOptions{Watchdog: 30 * time.Millisecond})

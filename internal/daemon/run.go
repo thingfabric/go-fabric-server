@@ -153,10 +153,12 @@ type Config struct {
 	// browser's Host unchanged and authenticates the user
 	// (--web-proxy-source; go-fabric-ui Options.AllowHost): its requests
 	// pass the host check under any name.
-	// WebAdminUnauthenticated accepts --web-admin, which has no
-	// credential of its own (--web-admin-unauthenticated, decision 26):
-	// every client reaching the pages is then their admin — every local
-	// process on a loopback --web, every network client beyond it.
+	// WebAdminUnauthenticated accepts an admin without a credential
+	// (--web-admin-unauthenticated, decisions 26 and 31): --web-admin,
+	// where every client reaching the pages is their admin — every local
+	// process on a loopback --web, every network client beyond it — or a
+	// --web-admin-source every local process shares (loopback,
+	// unspecified, an address of this host).
 	Web                     string
 	WebAdmin                bool
 	WebAdminUnauthenticated bool
@@ -190,7 +192,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs := flag.NewFlagSet("fabric-server", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&c.Listen, "listen", "", "the API listener: host:port, or unix:/path (default unix:$XDG_RUNTIME_DIR/fabric-server.sock)")
-	fs.StringVar(&c.Token, "token", "", "the bearer token every request must carry (required on a TCP listener beyond loopback, and with --bridge on any TCP listener); prefer --token-file or FABRIC_SERVER_TOKEN, as the command line is readable by every local user")
+	fs.StringVar(&c.Token, "token", "", "the bearer token every request must carry, at least 16 bytes, white space trimmed (required on a TCP listener beyond loopback, and with --bridge on any TCP listener); prefer --token-file or FABRIC_SERVER_TOKEN, as the command line is readable by every local user")
 	fs.StringVar(&c.TokenFile, "token-file", "", "read the token from this file instead of --token (created with a new random token, mode 0600, when missing; readable by its owner only)")
 	fs.StringVar(&c.ListenAllowedHosts, "listen-allowed-hosts", "", "the DNS names a TCP --listen without a token answers under, name[,name...] (host names only, no port); loopback names and IP literals always pass, every other Host is answered 403")
 	fs.StringVar(&c.StoragePath, "storage-path", defaultStorage(), "the directory of the controller's database and the server's settings")
@@ -230,10 +232,10 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.Var((*proxyList)(&c.BluetoothProxies), "bluetooth-proxy", "an ESPHome Bluetooth proxy commission_with_code may commission through: host[:port][,key] (port 6053, key the base64 API encryption key); repeatable; not with --bluetooth-adapter")
 	fs.StringVar(&c.Web, "web", "", "serve the pages (go-fabric-ui) on this address — the bridge node's with --bridge, the controller's with --controller; the status only unless --web-admin or --web-admin-source; a DNS name in the Host only with --web-allowed-hosts")
 	fs.BoolVar(&c.WebAdmin, "web-admin", false, "let the pages write, show the pairing code and use the controller's admin routes (the page's token mode, no credential); only with --web-admin-unauthenticated; not with --web-admin-source")
-	fs.BoolVar(&c.WebAdminUnauthenticated, "web-admin-unauthenticated", false, "accept --web-admin: every client that reaches the pages, over plain HTTP, is their admin — every local process on a loopback --web, every network client beyond it")
+	fs.BoolVar(&c.WebAdminUnauthenticated, "web-admin-unauthenticated", false, "accept an admin without a credential: --web-admin (every client that reaches the pages, over plain HTTP — every local process on a loopback --web, every network client beyond it), or a --web-admin-source that is loopback or this host's (every local process)")
 	fs.StringVar(&c.WebAllowedHosts, "web-allowed-hosts", "", "the DNS names the pages answer under, name[,name...] (host names only, no port); loopback names and IP addresses always pass")
-	fs.StringVar(&c.WebProxySource, "web-proxy-source", "", "the IP address of a proxy that forwards the browser's Host unchanged and authenticates the user (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on): its requests pass the pages' host check under any name; never an address a browser connects from")
-	fs.StringVar(&c.WebAdminSource, "web-admin-source", "", "admit page requests from this IP address only, as an admin (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on)")
+	fs.StringVar(&c.WebProxySource, "web-proxy-source", "", "the IP address of a proxy that forwards the browser's Host unchanged and authenticates the user (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on): its requests pass the pages' host check under any name; never an address a browser connects from (a loopback, unspecified or host address is refused)")
+	fs.StringVar(&c.WebAdminSource, "web-admin-source", "", "admit page requests from this IP address only, as an admin (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on); a loopback, unspecified or host address only with --web-admin-unauthenticated, as every local process shares it")
 	set := map[string]bool{}
 	if err := fs.Parse(args); err != nil {
 		return c, err
@@ -612,11 +614,25 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 
 // warnWebAdmin logs the accepted unauthenticated admin of the pages:
 // with --web, where checkWebAdmin made --web-admin-unauthenticated a
-// condition of --web-admin; without --web no page is served.
+// condition of --web-admin and of a --web-admin-source every local
+// process shares (decision 31); without --web no page is served.
 func warnWebAdmin(c Config, log *slog.Logger) {
-	if c.Web != "" && c.WebAdmin {
+	switch {
+	case c.Web == "":
+	case c.WebAdmin:
 		log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web),
-			slog.String("reason", "--web-admin-unauthenticated: every client that reaches the pages is their admin (pairing codes, erase, the controller's admin routes); --web-admin-source behind an authenticating proxy needs no such acceptance"))
+			slog.String("reason", "--web-admin-unauthenticated: every client that reaches the pages is their admin (pairing codes, erase, the controller's admin routes); --web-admin-source with an authenticating proxy on another address needs no such acceptance"))
+	case c.WebAdminSource != "" && c.WebAdminUnauthenticated:
+		// Only a shared source needs the acceptance (decision 31); for a
+		// source only a proxy produces the flag does nothing
+		// (SR-P2-auth-197).
+		if shared, err := sharedSource("--web-admin-source", c.WebAdminSource); err == nil && shared != "" {
+			log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web), slog.String("source", c.WebAdminSource),
+				slog.String("reason", "--web-admin-unauthenticated: --web-admin-source is "+shared+", so every local process is the pages' admin (pairing codes, erase, the API token)"))
+			return
+		}
+		log.Info("fabricserver.web.admin_unauthenticated_unused", slog.String("source", c.WebAdminSource),
+			slog.String("reason", "--web-admin-unauthenticated has no effect: --web-admin-source is an address only another host or container connects from"))
 	}
 }
 

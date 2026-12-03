@@ -113,7 +113,7 @@ The camera citations on this page are matterjs-server at `0bd06f2`:
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused for a node with the server's own subscription on |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling ends the node's `subscribe` subscriptions |
-| `remove_node` | implemented | `client.Registry.Decommission` |
+| `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load `client.Registry.Forget` (see the differences) |
 | `interview_node` | implemented | a full read without version filters |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
 | `get_node_ip_addresses` | implemented | from the node's record |
@@ -206,7 +206,8 @@ its `LoadError`, not commissioned) is not a node on `/ws`: not in
 `get_nodes`, `start_listening` or the node count, and every command
 answers `NodeNotExists` for it — as matterjs-server, which registers only
 matter.js's `peers.commissioned` at start (`ControllerCommandHandler.ts:1115-1132`
-at `0bd06f22`). The controller pages show it with its load error.
+at `0bd06f22`) — except `remove_node`, which forgets it (see the
+deliberate differences). The controller pages show it with its load error.
 
 Values follow matterjs-server's conversion:
 
@@ -296,7 +297,10 @@ per node, per path); past the cap (1000, or 20 per node) the oldest
 `node_removed`, `endpoint_added`, `endpoint_removed` and
 `subscription_ended` are never dropped, and more of them than the cap close
 the connection, as does a write without progress for 5 minutes. Responses
-are never queued. The server pings every connection every 30 seconds, so
+are never queued, but they are bounded: a client that leaves more than 16
+MiB of responses unread (twice its largest response, when that is
+larger) is disconnected (`ws.closed_overflow`); one response always goes.
+The server pings every connection every 30 seconds, so
 proxies and remote access relays do not close an idle one; a client that
 answers neither a ping nor sends a message for three pings in a row is
 disconnected (a ping sent while the connection queues does not count).
@@ -398,6 +402,17 @@ payload decoder in `packages/ws-controller/src` and
   `DataModelRevision`, up to `attempts` times, and its outcome answers
   every address (with `details`, the read's round trip, or its error). A
   closed or uncommissioned node keeps its errors.
+- `remove_node` of a node that failed to load forgets it locally (go-fabric
+  `client.Registry.Forget`: its rows and its peer go, no fabric operation
+  reaches it) and answers success, without `node_removed` (no `node_added`
+  announced it); matterjs-server answers `NodeNotExists`
+  (`ControllerCommandHandler.ts:2308-2311` at `0bd06f22`: such a node never
+  enters its `#nodes`), so its record stays for good there (#75).
+- A connection that leaves more than 16 MiB of responses unread (twice its
+  largest response when that is larger) is closed; matterjs-server sends
+  responses without a bound until its 5-minute watchdog
+  (`WebSocketConnection.ts:155-158` `sendReliable` → `#directSend`,
+  watchdog `:68`, at `0bd06f22`).
 - A missing or non-numeric `node_id` is `InvalidArguments` for every command
   (matterjs-server answers `UnknownError` for some), as python-matter-server
   does. A `node_id` of a class that can never name a node is
@@ -538,7 +553,10 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   bridge half has a client; one bridge client at a time"}`, and the close
   status 4409; the holder's connection id, address and connect time are
   logged server side only (`fabricserver.bridge.refused`). The next client is served once the holder is gone.
-  Clients of different nodes do not exclude each other.
+  Clients of different nodes do not exclude each other. At most four such
+  refusals run at once; a further second client gets HTTP 503 before the
+  upgrade (`fabricserver.bridge.refused`, logged at most once per 10
+  seconds with the count not logged).
 - Events reach the client after its `start_listening` was answered;
   `server_shutdown` reaches it either way.
 
@@ -554,7 +572,7 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 | `remove` | `{device}` | `{}` |
 | `forget` | `{device}` | `{device}` |
 | `result` | `{correlation, ok? \| error: {status?, cluster_status?}, response?}` | `{}`; `status` and `cluster_status` are 0–255, another value is refused and the event stays pending |
-| `pairing_codes` | — | `{qr_code, manual_code, window, generation}`: the codes that pair now — those of the open window (`window`: go-fabric's `WindowKind`, `none`, `own`, `basic`, `enhanced` or `administrator-basic`; `generation`: go-fabric's `WindowSnapshot.Generation`, the last window's while none is open), the configured ones while none is open and for a window opened on them (the node's own; an administrator's basic window under the configured discriminator); `null` codes while a window opened with other credentials runs: the pages' fresh window, whose codes go-fabric's node does not give yet (decision 30; thingfabric/go-fabric#665), and an administrator's enhanced window, whose codes it never has (the passcode is the administrator's; the node holds only its verifier) |
+| `pairing_codes` | — | `{qr_code, manual_code, window, generation}`: the codes that pair now — those of the open window (`window`: go-fabric's `WindowKind`, `none`, `own`, `basic`, `enhanced` or `administrator-basic`; `generation`: go-fabric's `WindowSnapshot.Generation`, the last window's while none is open; it counts within one run of the node and starts again after a daemon restart, so a client compares it only within one run), the configured ones while none is open and for a window opened on them (the node's own; an administrator's basic window under the configured discriminator); `null` codes while a window opened with other credentials runs: the pages' fresh window, whose codes go-fabric's node does not give yet (decision 30; thingfabric/go-fabric#665), and an administrator's enhanced window, whose codes it never has (the passcode is the administrator's; the node holds only its verifier) |
 | `node_info` | — | `{aggregator_endpoint, devices: [{key, endpoint, device_type, name, reachable}], fabrics: [...], commissioning_window: {open, own}, subscriptions}` |
 | `surface` | — | the node's surface report, go-fabric's `surface.Report` (below) |
 
@@ -591,7 +609,7 @@ object is refused:
   `Aggregator.Batch`: a new key is added, a changed device replaced, an
   unchanged one (the same declaration) left as it is, a key the document no
   longer names removed (`{"devices": []}` removes every device) and its
-  endpoint number forgotten (`Batch.Forget`).
+  endpoint number forgotten (`Batch.Forget`) — within one run, see below.
 - The endpoint number's lifetime: `declare` assigns a key its number and
   keeps it across restarts; `remove` drops the device and keeps the number
   stored under the key, so a later `declare` of the key gets it back;
@@ -602,12 +620,21 @@ object is refused:
   dropped before a restart, or one already forgotten): it frees whatever is
   stored under the key and answers the same whether a number was stored or
   not; only an empty `device` is `InvalidArguments`.
+- After a daemon restart the half knows no earlier declaration: the first
+  `declare` of a run does not forget a key of the last run it leaves out,
+  and the numbers `remove` kept stay stored; only `forget` by key frees
+  them. A listing of the node's stored reservations, so the first
+  declaration forgets them, waits for a go-fabric facade
+  (thingfabric/go-fabric#668).
 - Validation at the door: a malformed document is `InvalidArguments` naming
   the path (`devices[0].clusters.OnOff.initial.nope: the OnOff cluster has no
   attribute "nope"`); nothing is applied. The kit's own refusal of a device
   (a cluster the type does not allow, a missing mandatory server, a feature
   selection it refuses) is the error too, with the kit's message
   (`devices[1] (light-1): device: configuration refused: …`).
+- A declaration or a patch nested deeper than 32 levels (the outer object
+  is level 1) is refused with `InvalidArguments` naming the cap
+  (`declare.x.…: nested deeper than 32 levels`), before any other check.
 - A refusal by the node's surface policies is `InvalidArguments` as well,
   with how the operator lifts it: a feature go-fabric implements ahead of
   matter.js whose register row the node does not enable
@@ -729,7 +756,7 @@ go-fabric to 32 UTF-8 bytes on a rune boundary
 | `command` | `{correlation, device, cluster, command, fields, deadline, timeout_ms}` — only for a command named in `handle_commands` |
 | `result_timeout` | `{correlation, device, cluster, attribute \| command}`: the deadline passed without a result |
 | `fabric_added`, `fabric_removed` | `{fabric_index, fabric_id, node_id, vendor_id, label, compressed_fabric_id}` |
-| `commissioning_window` | `{open, own, commissioning_mode, discriminator, window_status, qr_code, manual_code, window, generation}`, the last four as `pairing_codes` answers them for this window |
+| `commissioning_window` | `{open, own, commissioning_mode, discriminator, window_status, qr_code, manual_code, window, generation}`, the last four as `pairing_codes` answers them for this window (the generation per run, as there) |
 | `subscriptions` | `{count}` when the node's subscription count moved (read every 5 s) |
 | `server_shutdown` | `{}` |
 

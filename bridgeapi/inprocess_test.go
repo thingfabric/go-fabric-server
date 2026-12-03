@@ -227,8 +227,7 @@ func TestBridgeEvents(t *testing.T) {
 	event(t, e.host.Client, "subscriptions", func(raw json.RawMessage) bool { return !strings.Contains(string(raw), `"count":0`) })
 	// The dump of a second listening start.
 	e.host.Close()
-	time.Sleep(50 * time.Millisecond)
-	b := e.dialBridge(fsclient.Options{})
+	b := e.redialBridge(fsclient.Options{})
 	if devs := b.Devices(); len(devs) != 1 || devs[0].Key != "l" || devs[0].Clusters["OnOff"] == nil {
 		t.Fatalf("dump %+v", devs)
 	}
@@ -454,5 +453,40 @@ func TestForgetAndRemove(t *testing.T) {
 	third := declare()
 	if third["b"] == first["b"] || third["a"] != second["a"] {
 		t.Fatalf("after remove and forget %v, before %v", third, second)
+	}
+}
+
+// TestSetRightAfterCommissioning (SR-P2-test-81): a host set right after
+// the harness's commissioning reaches the listening controller client as
+// attribute_updated. The controller half sends changes that way only
+// once its entry of the node is primed, and the harness returned before
+// it was (6 of 10 runs lost the set; TestBridgeEndToEnd's flake on the
+// 386 runner); it waits for that now (env.waitPrimed).
+func TestSetRightAfterCommissioning(t *testing.T) {
+	e := newEnv(t, bridgeapi.Options{})
+	res, err := e.host.Declare(e.ctx, doc(declaration))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zen := endpoints(t, res)["zendure-1"]
+	e.controller()
+	if err := e.host.Set(e.ctx, "zendure-1", "ElectricalPowerMeasurement", map[string]any{"activePower": -600000}); err != nil {
+		t.Fatal(err)
+	}
+	ap := path(t, zen, "ElectricalPowerMeasurement", "activePower")
+	timeout := time.After(5 * time.Second)
+	for {
+		select {
+		case ev := <-e.ctl.Events():
+			if ev.Event != "attribute_updated" {
+				continue
+			}
+			var u []any
+			if json.Unmarshal(ev.Data, &u) == nil && len(u) == 3 && u[1] == ap && fmt.Sprint(u[2]) == "-600000" {
+				return
+			}
+		case <-timeout:
+			t.Fatalf("no attribute_updated for %s within 5 s of the host's set (the harness did not wait for the primed entry)", ap)
+		}
 	}
 }

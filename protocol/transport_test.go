@@ -33,6 +33,74 @@ func TestDefaultListenNeedsRuntimeDir(t *testing.T) {
 	}
 }
 
+// TestDefaultListenRefusesSharedRuntimeDir (SR-P2-auth-04): the default
+// socket goes into $XDG_RUNTIME_DIR only when that directory is the
+// daemon user's own: one every local user may write (an inherited or
+// misset variable, /tmp) is refused as auth-33 refused /tmp, and so is a
+// symlink to a directory.
+func TestDefaultListenRefusesSharedRuntimeDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no modes")
+	}
+	base := t.TempDir()
+	shared := filepath.Join(base, "shared")
+	if err := os.Mkdir(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(shared, 0o1777); err != nil { //nolint:gosec // the shared directory under test
+		t.Fatal(err)
+	}
+	private := filepath.Join(base, "private")
+	if err := os.Mkdir(private, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(private, link); err != nil {
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]string{shared: "every local user may write it", link: "not a directory", filepath.Join(base, "missing"): "no such file"} {
+		t.Setenv("XDG_RUNTIME_DIR", dir)
+		if l, err := protocol.DefaultListen(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("$XDG_RUNTIME_DIR %s: %v %v, want %q", dir, l, err, want)
+		}
+	}
+	t.Setenv("XDG_RUNTIME_DIR", private)
+	if l, err := protocol.DefaultListen(); err != nil || l.Address != filepath.Join(private, "fabric-server.sock") {
+		t.Fatalf("the daemon user's own directory: %v %v", l, err)
+	}
+}
+
+// TestCheckToken (SR-P2-auth-03): a token has no surrounding white space
+// and at least MinTokenLength bytes; the daemon trims --token and
+// --token-file before the rule (internal/daemon TestTokenRules).
+func TestCheckToken(t *testing.T) {
+	for _, tok := range []string{"", " ", "\t", "x", "0123456789abcde", " 0123456789abcdef", "0123456789abcdef\n"} {
+		if protocol.CheckToken(tok) == nil {
+			t.Errorf("token %q passes", tok)
+		}
+	}
+	if err := protocol.CheckToken("0123456789abcdef"); err != nil {
+		t.Fatalf("16 bytes: %v", err)
+	}
+	// The one rule at the one place: CheckListen applies it to a token on
+	// every listener (the red TestP2X1TokenAsGiven: " ", "\t", "x" on every
+	// interface).
+	for _, addr := range []string{"0.0.0.0:5580", "127.0.0.1:5580", "unix:/run/x.sock"} {
+		l, err := protocol.ParseListen(addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tok := range []string{" ", "\t", "x"} {
+			if protocol.CheckListen(l, tok) == nil {
+				t.Errorf("CheckListen %s with the token %q passes", addr, tok)
+			}
+		}
+		if err := protocol.CheckListen(l, "0123456789abcdef"); err != nil {
+			t.Errorf("CheckListen %s with a 16-byte token: %v", addr, err)
+		}
+	}
+}
+
 // shortSock is a socket path short enough for sun_path.
 func shortSock(t *testing.T) string {
 	t.Helper()

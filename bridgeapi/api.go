@@ -91,9 +91,16 @@ type Server struct {
 
 	seq     atomic.Uint64
 	connSeq atomic.Uint64
-	started atomic.Bool
-	stop    chan struct{}
-	done    chan struct{}
+	// refusing counts the second clients being refused (refuse); one
+	// beyond MaxRefusing is answered 503 before the upgrade.
+	refusing atomic.Int64
+	// refusedLogged is when the last 503 refusal was logged (Unix
+	// nanoseconds), refusedQuiet the ones not logged since.
+	refusedLogged atomic.Int64
+	refusedQuiet  atomic.Int64
+	started       atomic.Bool
+	stop          chan struct{}
+	done          chan struct{}
 }
 
 // New returns a server.
@@ -217,17 +224,54 @@ func (s *Server) Shutdown(ctx context.Context) {
 	}
 }
 
+// MaxRefusing bounds the second clients being refused at once: each
+// costs a WebSocket, an error frame and a closing handshake of up to
+// about 10 s. Beyond it a second client is answered 503 before the
+// upgrade, as /ws answers one beyond its connection cap (SR-P2-bound-140).
+const MaxRefusing = 4
+
+// beforeAdmit runs between the upgrade and admit; a variable so a test
+// can free the half in that window.
+var beforeAdmit = func() {}
+
+// refusedLogEvery is how often a 503 refusal of a second client is
+// logged at most; the ones in between are counted into the next line.
+const refusedLogEvery = 10 * time.Second
+
 // ServeHTTP serves the bridge client's WebSocket. A second client while
 // one is connected receives an error frame naming the holder and the
-// close status [StatusBusy].
+// close status [StatusBusy]; beyond MaxRefusing such refusals in
+// progress, a 503 before the upgrade.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	closing := s.closing
+	closing, held := s.closing, s.conn != nil
 	s.mu.Unlock()
 	if closing || !s.started.Load() {
 		http.Error(w, "the bridge half is not running", http.StatusServiceUnavailable)
 		return
 	}
+	// A refusal slot is taken before the upgrade while a client holds the
+	// half; a client that takes the half between this check and admit is
+	// refused without one. The slot is held until the refusal ends, or
+	// given back at once when the holder left before admit and this
+	// client is admitted (SR-P2-bound-190).
+	slot := false
+	if held {
+		if s.refusing.Add(1) > MaxRefusing {
+			s.refusing.Add(-1)
+			s.logRefusedBusy(r.RemoteAddr)
+			http.Error(w, "the bridge half has a client; one bridge client at a time", http.StatusServiceUnavailable)
+			return
+		}
+		slot = true
+	}
+	release := func() {
+		if slot {
+			slot = false
+			s.refusing.Add(-1)
+		}
+	}
+	defer release()
 	ws, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -238,6 +282,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	opts.ID, opts.Meter, opts.Logger = id, s.meter, s.log
 	opts.Nodes = &s.count
 	c := &bconn{s: s, id: id, remote: r.RemoteAddr, since: time.Now(), ws: ws, sem: make(chan struct{}, s.opts.MaxInFlight), done: make(chan struct{})}
+	beforeAdmit()
 	holder, ok := s.admit(c, opts)
 	if !ok {
 		// Shutdown began after the check above: no client is admitted
@@ -249,6 +294,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.refuse(r.Context(), c, holder)
 		return
 	}
+	release()
 	s.log.Info("fabricserver.bridge.connected", slog.String("conn", id), slog.String("remote", r.RemoteAddr))
 	defer c.close(websocket.StatusNormalClosure, "")
 	c.run(r.Context())
@@ -271,6 +317,19 @@ func (s *Server) admit(c *bconn, opts protocol.ConnOptions) (holder *bconn, ok b
 		return s.conn, true
 	}
 	return nil, true
+}
+
+// logRefusedBusy logs a 503 refusal of a second client at most once per
+// refusedLogEvery, with the count of those not logged since.
+func (s *Server) logRefusedBusy(remote string) {
+	now := time.Now().UnixNano()
+	last := s.refusedLogged.Load()
+	if now-last < int64(refusedLogEvery) || !s.refusedLogged.CompareAndSwap(last, now) {
+		s.refusedQuiet.Add(1)
+		return
+	}
+	s.log.Warn("fabricserver.bridge.refused", slog.String("remote", remote), slog.Int("max_refusing", MaxRefusing),
+		slog.Int64("not_logged", s.refusedQuiet.Swap(0)))
 }
 
 // refuse answers a second client: one error frame stating the fact, then

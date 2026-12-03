@@ -16,6 +16,7 @@ import (
 	"thingfabric.dev/go-fabric/clock"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/attestation"
+	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/topology"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
@@ -43,6 +44,7 @@ type env struct {
 	dev  *fabrictest.Device
 	br   *bridgeapi.Server
 	api  *controllerapi.Server
+	ctrl *controller.Controller
 	base string
 	host *fsclient.Bridge
 	ctl  *fsclient.Client
@@ -118,7 +120,7 @@ func newEnvWith(t *testing.T, opts bridgeapi.Options, configure func(*node.Confi
 		api.Shutdown(sctx)
 		srv.Close()
 	})
-	e := &env{t: t, ctx: ctx, site: site, dev: dev, br: br, api: api, base: "ws" + strings.TrimPrefix(srv.URL, "http")}
+	e := &env{t: t, ctx: ctx, site: site, dev: dev, br: br, api: api, ctrl: ctrl, base: "ws" + strings.TrimPrefix(srv.URL, "http")}
 	e.host = e.dialBridge(fsclient.Options{})
 	return e
 }
@@ -133,8 +135,30 @@ func (e *env) dialBridge(o fsclient.Options) *fsclient.Bridge {
 	return b
 }
 
+// redialBridge connects a new bridge client after the previous one
+// closed. The half drops the old client when its read loop ends, which
+// runs after the client's Close returns, so a dial right after it may
+// still be refused with "one bridge client at a time"; the dial is
+// retried for that refusal only, until a deadline.
+func (e *env) redialBridge(o fsclient.Options) *fsclient.Bridge {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		b, err := fsclient.DialBridge(e.ctx, e.base+"/bridge", o)
+		if err == nil {
+			e.t.Cleanup(func() { _ = b.Close() })
+			return b
+		}
+		if !strings.Contains(err.Error(), "one bridge client at a time") || time.Now().After(deadline) {
+			e.t.Fatal(err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // controller connects the controller half and commissions the bridge
-// node through it; it returns the node id.
+// node through it, then waits until the half's entry of the node is
+// primed; it returns the node id.
 func (e *env) controller() uint64 {
 	e.t.Helper()
 	c, err := fsclient.Dial(e.ctx, e.base+"/ws", fsclient.Options{})
@@ -151,7 +175,43 @@ func (e *env) controller() uint64 {
 	if err != nil {
 		e.t.Fatalf("commission_with_code: %v", err)
 	}
+	e.waitPrimed(n.NodeID)
 	return n.NodeID
+}
+
+// waitPrimed waits until the controller half's entry of the node is
+// primed: a change reported before it is folded into node_updated, never
+// sent as attribute_updated (controllerapi cache.go nodeState.primed), so
+// a host set right after the commissioning was lost and
+// TestBridgeEndToEnd timed out (SR-P2-test-81). The entry primes on a
+// refresh that sees the node Connected, and get_node refreshes it: the
+// wait polls get_node while go-fabric reports every node Connected, as
+// controllerapi's harness waits (#78) through a test seam this package
+// does not reach.
+func (e *env) waitPrimed(nodeID uint64) {
+	e.t.Helper()
+	connected := func() bool {
+		nodes := e.ctrl.Nodes()
+		for _, n := range nodes {
+			if n.ConnectionState() != client.Connected {
+				return false
+			}
+		}
+		return len(nodes) > 0
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if connected() {
+			got, err := e.ctl.GetNode(e.ctx, nodeID)
+			if err == nil && got.Available && connected() {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("node %d not primed within 30 s", nodeID)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // event waits for an event of name that match accepts, on c's events.

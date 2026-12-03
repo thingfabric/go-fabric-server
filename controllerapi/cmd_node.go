@@ -81,13 +81,28 @@ func cmdGetNode(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 
 // cmdRemoveNode decommissions the node (client.Registry.Decommission: the
 // node removes our fabric, and the registry deletes the node); node_removed
-// follows from the registry's change.
+// follows from the registry's change. A node whose stored record failed to
+// load (client.ErrLoadFailed, hidden on /ws) is forgotten locally instead
+// (client.Registry.Forget: no fabric operation reaches it), without a
+// node_removed, as no node_added announced it (decision 34, #75): a
+// deliberate difference from matterjs-server, which answers NodeNotExists
+// (ControllerCommandHandler.ts:2308-2311 at 0bd06f22; docs/protocol.md).
 func cmdRemoveNode(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a nodeArg
 	if err := c.args(&a); err != nil {
 		return nil, err
 	}
 	n, _, perr := s.node(c.req.Command, a.NodeID)
+	if perr != nil && a.NodeID != nil {
+		b := s.b()
+		if f := b.Registry().GetByAddress(b.Fabric().AddressOf(uint64(*a.NodeID))); f != nil && errors.Is(f.LoadError(), client.ErrLoadFailed) {
+			if err := b.Registry().Forget(ctx, f); err != nil {
+				return nil, nodeError(c.req.Command, err)
+			}
+			s.refresh(f.ID())
+			return nil, nil
+		}
+	}
 	if perr != nil {
 		return nil, perr
 	}
