@@ -70,3 +70,18 @@ owner took every recommendation.
 | 28 | OTA (SR-P1-adpt-110) | **Its own bundle after the review** (consent and image storage design; go-fabric's facade is complete); the fix wave corrects only the stale refusal text and `docs/protocol.md:17-20` |
 | 29 | Scope of the phase-1 fix wave | **Every confirmed row with a fix**, lows and notes included (as decision 20); facade gaps (SR-P1-wire-01 search-only limit, SR-P1-adpt-115 development trust store) become go-fabric issues |
 | 30 | `/bridge` `pairing_codes` while a window the pages opened runs (lift question, #91) | **The open window's codes**: `pairing_codes` and the `commissioning_window` event report the codes of the window that is open (with its generation), the configured ones when none is; one truth on every surface |
+
+## 2026-12-03, the phase-2 wizards
+
+Put after the phase-2 verifier, the recommendation first; the owner took
+every recommendation.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 31 | A loopback admin or proxy source (SR-P2-auth-01, -auth-02) | **Refused at start**: a loopback, unspecified or host-local `--web-admin-source` unless `--web-admin-unauthenticated` (widened to this mode) accepts it; such a `--web-proxy-source` with no override; the refusal text of `guard.go` corrected. One rule with decisions 16, 18 and 26; the pages' own admin credential stays go-fabric-ui #102 |
+| 32 | Quadratic memory in the `/bridge` duplicate-key check (SR-P2-bound-43) | **A linear key check** (the path built only on a duplicate) **and a nesting cap** of about 32 levels on declarations and patches |
+| 33 | Replies that bypass the outbox cap (SR-P2-bound-83, medium on `/bridge`) | **A cap on replies in flight in the shared `protocol.Conn`** for both halves (overflow closes the connection); a `docs/protocol.md` difference line for `/ws` (matterjs-server sends without one) |
+| 34 | #75's rest (SR-P2-err-80) | **Folded into the phase-2 fix wave** (reopens decision 11 for this row): `remove_node` forgets a node that failed to load (`Registry.Forget`), a deliberate difference from matterjs-server (`ControllerCommandHandler.ts:2308-2311`) in `docs/protocol.md`; #75 closed by the pull request |
+| 35 | Declarations forget nothing after a restart; reservations persist (SR-P2-brdg-40, -bound-41) | **A go-fabric issue** for listing and forgetting a node's stored endpoint reservations (facade gap); a `docs/protocol.md` line meanwhile; no second key list here (the node's store is the one truth) |
+| 36 | A fresh window keeps the stale discriminator in discovery (SR-P2-adpt-82, the lift's Q1) | **A go-fabric issue** (renew a cached device on a changed discriminator or TXT record), a server follow-up issue, a workaround line in `docs/operations.md`; no workaround in code (boundary rule) |
+| 37 | Scope of the phase-2 fix wave | **Every confirmed row with a fix**, lows and notes included (as decisions 20 and 29); upstream rows become issues |
