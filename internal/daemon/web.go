@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +66,7 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 	if life != nil {
 		o.Warnings = life.warnings
 	}
+	o.HostSecrets = apiSecrets(c.Token, c.apiAddr)
 	admin, err := webAdmin(c)
 	if err != nil {
 		return nil, err
@@ -97,6 +100,47 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 		}
 		h.ServeHTTP(w, r)
 	}), nil
+}
+
+// apiSecrets is Options.HostSecrets (go-fabric-ui 0.17.0, issue 100;
+// decisions 16 and 22): the API's integration URL with its token and the
+// token itself, which go-fabric-ui hands to an admin's request in host
+// mode only (--web-admin-source) and never logs. Nil — no host_secrets —
+// without a token: nothing on the API is then a secret. On a Unix socket
+// the URL is the socket's path, the token beside it.
+func apiSecrets(token string, api net.Addr) func(context.Context) []fabricui.HostSecret {
+	if token == "" || api == nil {
+		return nil
+	}
+	tok := fabricui.HostSecret{
+		Label: "API token", Value: token,
+		Hint: "Clients send it as Authorization: Bearer <token> or ?token=<token>.",
+	}
+	var where fabricui.HostSecret
+	switch a := api.(type) {
+	case *net.TCPAddr:
+		where = fabricui.HostSecret{
+			Label: "API URL", Value: "ws://" + net.JoinHostPort(urlHost(a.IP), strconv.Itoa(a.Port)) + "/ws?token=" + url.QueryEscape(token),
+			Hint: "Paste it into Home Assistant's Matter integration as the server URL.",
+		}
+	default:
+		where = fabricui.HostSecret{
+			Label: "API socket", Value: api.String(),
+			Hint: "Clients on this host connect to this socket with the API token.",
+		}
+	}
+	return func(context.Context) []fabricui.HostSecret { return []fabricui.HostSecret{where, tok} }
+}
+
+// urlHost is the host part of the integration URL for a listener bound
+// to ip: localhost for a loopback or unspecified address (the add-on's
+// 127.0.0.1, a stand-alone ":5580"; the client on this host reaches it
+// there), else the address itself.
+func urlHost(ip net.IP) string {
+	if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
+		return "localhost"
+	}
+	return ip.String()
 }
 
 // hostList is --web-allowed-hosts as a list, each entry trimmed; nil for

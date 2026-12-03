@@ -429,6 +429,14 @@ never sealed (`store/seal.go:122-126`, `:137-138`).
   its own admin modes ([The pages](#the-pages)).
 - Home Assistant's Matter integration takes the token in the URL:
   `ws://localhost:5580/ws?token=<token>` (the add-on's form, [addon.md](addon.md)).
+- The pages' admin in `--web-admin-source` mode reads the API URL with
+  the token and the token itself on the status page (go-fabric-ui
+  `Options.HostSecrets`, 0.17.0): the URL's host is `localhost` for a
+  loopback or unspecified listener address, else that address, and its
+  port the bound one; on a Unix socket the socket's path replaces the
+  URL. Without a token there is nothing to show; in `--web-admin` (token
+  mode) go-fabric-ui never shows them, as that mode's token is in an open
+  answer ([The pages](#the-pages)). The token is in no log line.
 
 ## HTTP routes
 

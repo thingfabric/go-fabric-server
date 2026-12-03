@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -161,6 +162,11 @@ type Config struct {
 	WebAdminSource         string
 	WebAllowedHosts        string
 	WebProxySource         string
+
+	// apiAddr is the API listener's bound address, set by Run once it is
+	// open: the pages' admin reads the integration URL from it
+	// (apiSecrets). Not a flag.
+	apiAddr net.Addr
 }
 
 // The migrations of the flags the node registry replaced (go-fabric-ui
@@ -374,6 +380,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err := protocol.CheckBound(ln.Addr(), c.Token); err != nil {
 		return err
 	}
+	c.apiAddr = ln.Addr()
 	seal, err := openSealing(c, log)
 	if err != nil {
 		return err

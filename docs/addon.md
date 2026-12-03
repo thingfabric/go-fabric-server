@@ -14,8 +14,10 @@ HA base image + bashio + the static binary).
    `https://github.com/thingfabric/go-fabric-server`.
 2. Install **go-fabric-server**, stop the official **Matter Server**
    add-on if it runs (both use port 5580), start this one.
-3. Read the add-on's API token in `app_configs/<slug>/api_token`
-   (`addon_configs/` before Supervisor 2026.07; File editor or Samba; `DOCS.md`, *The API token*) and add the Matter integration with **No** to the official
+3. Read the add-on's API URL with its token on the add-on's web UI (the
+   status page; also in `app_configs/<slug>/api_token`, `addon_configs/`
+   before Supervisor 2026.07, File editor or Samba; `DOCS.md`, *The API
+   token*) and add the Matter integration with **No** to the official
    add-on and the URL `ws://localhost:5580/ws?token=<token>`
    ([home-assistant.md](home-assistant.md)).
 
