@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -58,6 +59,10 @@ type settingsData struct {
 	Wifi        []wifiCredential   `json:"wifi"`
 	Thread      []threadCredential `json:"thread"`
 }
+
+// errInvalidSetting marks a value the store refuses, as against a failed
+// save of server.json.
+var errInvalidSetting = errors.New("invalid setting")
 
 type settingsStore struct {
 	path string
@@ -114,10 +119,15 @@ func openSettings(dir string, log *slog.Logger) (*settingsStore, error) {
 // saveLocked writes server.json atomically, readable by the owner only:
 // it holds the Wi-Fi passwords and Thread datasets.
 func (s *settingsStore) saveLocked() error {
+	return s.save(&s.data)
+}
+
+// save writes d as server.json (no file for a store without a path).
+func (s *settingsStore) save(d *settingsData) error {
 	if s.path == "" {
 		return nil
 	}
-	b, err := json.MarshalIndent(s.data, "", "  ")
+	b, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -212,10 +222,31 @@ func cutLabel(label string) string {
 }
 
 func (s *settingsStore) setLabel(label string) error {
+	return s.update(func(d *settingsData) error {
+		d.FabricLabel = normalizeLabel(label)
+		return nil
+	})
+}
+
+// update applies change to a copy of the settings, saves the copy and only
+// then makes it the store's: a refused value or a failed save leaves the
+// memory as server.json holds it (SR-P1-err-06).
+func (s *settingsStore) update(change func(d *settingsData) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.data.FabricLabel = normalizeLabel(label)
-	return s.saveLocked()
+	d := settingsData{
+		FabricLabel: s.data.FabricLabel,
+		Wifi:        slices.Clone(s.data.Wifi),
+		Thread:      slices.Clone(s.data.Thread),
+	}
+	if err := change(&d); err != nil {
+		return err
+	}
+	if err := s.save(&d); err != nil {
+		return err
+	}
+	s.data = d
+	return nil
 }
 
 // defaults are the default entries, nil when unset.
@@ -280,66 +311,54 @@ func (s *settingsStore) credentials(wifiID, threadID *string) (w *wifiCredential
 }
 
 func (s *settingsStore) setWifi(id, ssid, credentials string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := range s.data.Wifi {
-		if e := &s.data.Wifi[i]; e.ID == id {
-			if credentials == "" {
-				if e.SSID != ssid || e.Credentials == "" {
-					return errors.New("a blank password is accepted only for the unchanged SSID of a stored entry")
+	return s.update(func(d *settingsData) error {
+		for i := range d.Wifi {
+			if e := &d.Wifi[i]; e.ID == id {
+				if credentials == "" {
+					if e.SSID != ssid || e.Credentials == "" {
+						return fmt.Errorf("%w: a blank password is accepted only for the unchanged SSID of a stored entry", errInvalidSetting)
+					}
+					credentials = e.Credentials
 				}
-				credentials = e.Credentials
+				e.SSID, e.Credentials = ssid, credentials
+				return nil
 			}
-			e.SSID, e.Credentials = ssid, credentials
-			return s.saveLocked()
 		}
-	}
-	if credentials == "" {
-		return errors.New("credentials must not be empty for a new entry")
-	}
-	s.data.Wifi = append(s.data.Wifi, wifiCredential{ID: id, SSID: ssid, Credentials: credentials})
-	return s.saveLocked()
+		if credentials == "" {
+			return fmt.Errorf("%w: credentials must not be empty for a new entry", errInvalidSetting)
+		}
+		d.Wifi = append(d.Wifi, wifiCredential{ID: id, SSID: ssid, Credentials: credentials})
+		return nil
+	})
 }
 
 func (s *settingsStore) setThread(id, dataset string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := range s.data.Thread {
-		if s.data.Thread[i].ID == id {
-			s.data.Thread[i].Dataset = dataset
-			return s.saveLocked()
+	return s.update(func(d *settingsData) error {
+		for i := range d.Thread {
+			if d.Thread[i].ID == id {
+				d.Thread[i].Dataset = dataset
+				return nil
+			}
 		}
-	}
-	s.data.Thread = append(s.data.Thread, threadCredential{ID: id, Dataset: dataset})
-	return s.saveLocked()
+		d.Thread = append(d.Thread, threadCredential{ID: id, Dataset: dataset})
+		return nil
+	})
 }
 
 // removeWifi removes a named entry; the default entry is cleared, not
 // removed.
 func (s *settingsStore) removeWifi(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := s.data.Wifi[:0]
-	for _, e := range s.data.Wifi {
-		if e.ID != id {
-			out = append(out, e)
-		}
-	}
-	s.data.Wifi = out
-	return s.saveLocked()
+	return s.update(func(d *settingsData) error {
+		d.Wifi = slices.DeleteFunc(d.Wifi, func(e wifiCredential) bool { return e.ID == id })
+		return nil
+	})
 }
 
 func (s *settingsStore) removeThread(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := s.data.Thread[:0]
-	for _, e := range s.data.Thread {
-		if e.ID != id {
-			out = append(out, e)
-		}
-	}
-	s.data.Thread = out
-	return s.saveLocked()
+	return s.update(func(d *settingsData) error {
+		d.Thread = slices.DeleteFunc(d.Thread, func(e threadCredential) bool { return e.ID == id })
+		return nil
+	})
 }
 
 // summaries are get_all_credentials' lists, the default entry always

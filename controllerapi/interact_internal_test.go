@@ -38,3 +38,18 @@ func TestInteractionTimeoutBound(t *testing.T) {
 		}
 	}
 }
+
+// TestTimedTimeoutBound pins timed_request_timeout_ms to its 16-bit range
+// (SR-P1-test-48).
+func TestTimedTimeoutBound(t *testing.T) {
+	for v, want := range map[string]time.Duration{"0": 0, "65535": 65535 * time.Millisecond} {
+		if d, perr := timedTimeout("write_attribute", (*json.Number)(&v)); perr != nil || d != want {
+			t.Errorf("%s: %v %v, want %v", v, d, perr, want)
+		}
+	}
+	for _, v := range []string{"65536", "-1", "1e3", "9007199254740991"} {
+		if _, perr := timedTimeout("write_attribute", (*json.Number)(&v)); perr == nil {
+			t.Errorf("%s accepted", v)
+		}
+	}
+}

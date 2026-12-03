@@ -5,10 +5,12 @@ package controllerapi
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,5 +98,56 @@ func TestSettingsSaveAtomic(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, "server.json.tmp-*")); len(left) != 0 {
 		t.Fatalf("temporary files left: %v", left)
+	}
+}
+
+// TestSettingsUnchangedOnFailedSave pins the settings store's memory to
+// what server.json holds (SR-P1-err-06): a change whose save fails leaves
+// every entry and the label as they were, and the error is the save's,
+// not a refusal of the value (errInvalidSetting).
+func TestSettingsUnchangedOnFailedSave(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory the test cannot write")
+	}
+	dir := t.TempDir()
+	cfg, err := openSettings(dir, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.setWifi("w", "ssid", "pass"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.setThread("t", validDataset); err != nil {
+		t.Fatal(err)
+	}
+	before := cfg.data
+	before.Wifi = append([]wifiCredential(nil), cfg.data.Wifi...)
+	before.Thread = append([]threadCredential(nil), cfg.data.Thread...)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	for name, change := range map[string]func() error{
+		"setLabel":      func() error { return cfg.setLabel("NewLabel") },
+		"setWifi new":   func() error { return cfg.setWifi("x", "ssid", "secret-pass") },
+		"setWifi same":  func() error { return cfg.setWifi("w", "other", "other-pass") },
+		"setThread":     func() error { return cfg.setThread("t", "0e08") },
+		"setThread new": func() error { return cfg.setThread("u", validDataset) },
+		"removeWifi":    func() error { return cfg.removeWifi("w") },
+		"removeThread":  func() error { return cfg.removeThread("t") },
+	} {
+		err := change()
+		if err == nil {
+			t.Fatalf("%s: the save into a read-only directory succeeded", name)
+		}
+		if errors.Is(err, errInvalidSetting) {
+			t.Errorf("%s: a save error reads as a refused value: %v", name, err)
+		}
+		if cfg.data.FabricLabel != before.FabricLabel || !slices.Equal(cfg.data.Wifi, before.Wifi) || !slices.Equal(cfg.data.Thread, before.Thread) {
+			t.Fatalf("%s: memory changed by a failed save: %+v, want %+v", name, cfg.data, before)
+		}
+	}
+	if err := cfg.setWifi("n", "ssid", ""); !errors.Is(err, errInvalidSetting) {
+		t.Errorf("a blank password for a new entry: %v, want errInvalidSetting", err)
 	}
 }

@@ -4,10 +4,13 @@
 package controllerapi
 
 import (
+	"encoding/json"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
+	"thingfabric.dev/go-fabric/client/discovery"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/commissioner"
 )
@@ -116,4 +119,60 @@ func attrMap(attrs []slog.Attr) map[string]string {
 		m[a.Key] = a.Value.String()
 	}
 	return m
+}
+
+// TestDiscoveryTimeoutBound pins discovery_timeout_s against the
+// time.Duration conversion (SR-P1-data-02): a value beyond 48 hours is
+// refused before it is converted, never wrapped into a negative duration
+// that falls back to the default.
+func TestDiscoveryTimeoutBound(t *testing.T) {
+	for _, v := range []string{"1e10", "9.3e9", "1e300", "172800.000001", "0", "-1", `"5"`} {
+		if d, perr := discoveryTimeout("commission_with_code", json.RawMessage(v)); perr == nil {
+			t.Errorf("%s accepted as %v", v, d)
+		} else if !strings.Contains(perr.Details, "above 0 and at most 172800, got") {
+			t.Errorf("%s: %q, want matterjs-server's text", v, perr.Details)
+		}
+	}
+	for v, want := range map[string]time.Duration{"172800": 48 * time.Hour, "0.5": 500 * time.Millisecond, "null": 0} {
+		if d, perr := discoveryTimeout("commission_with_code", json.RawMessage(v)); perr != nil || d != want {
+			t.Errorf("%s: %v %v, want %v", v, d, perr, want)
+		}
+	}
+}
+
+// TestCommissionFilter pins commission_on_network's filter (SR-P1-wire-04,
+// SR-P1-data-05): a filter_type outside 1 to 4 commissions without a
+// filter, as matterjs-server (WebSocketControllerHandler.ts:1430-1434); a
+// filter beyond its field's width is refused, not truncated.
+func TestCommissionFilter(t *testing.T) {
+	i := func(v int) *int { return &v }
+	u := func(v uint64) *uint64 { return &v }
+	for _, ft := range []*int{nil, i(0), i(5), i(-1)} {
+		id, perr := commissionFilter("commission_on_network", ft, nil)
+		if perr != nil || id != discovery.AnyCommissionable() {
+			t.Errorf("filter_type %v: %v %v, want any commissionable", ft, id, perr)
+		}
+	}
+	if id, perr := commissionFilter("commission_on_network", i(1), u(5)); perr != nil || id != discovery.ByShortDiscriminator(5) {
+		t.Errorf("short 5: %v %v", id, perr)
+	}
+	for _, c := range []struct {
+		ft     int
+		filter uint64
+	}{{1, 16}, {1, 261}, {2, 4096}, {3, 0x10000}, {4, 0x1_0000_0000}} {
+		if id, perr := commissionFilter("commission_on_network", i(c.ft), u(c.filter)); perr == nil {
+			t.Errorf("filter_type %d filter %d accepted as %v", c.ft, c.filter, id)
+		}
+	}
+	for _, c := range []struct {
+		ft     int
+		filter uint64
+	}{{1, 15}, {2, 4095}, {3, 0xFFFF}, {4, 0xFFFF_FFFF}} {
+		if _, perr := commissionFilter("commission_on_network", i(c.ft), u(c.filter)); perr != nil {
+			t.Errorf("filter_type %d filter %d: %v", c.ft, c.filter, perr)
+		}
+	}
+	if _, perr := commissionFilter("commission_on_network", i(2), nil); perr == nil {
+		t.Error("filter_type 2 without a filter accepted")
+	}
 }
