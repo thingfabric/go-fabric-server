@@ -354,17 +354,6 @@ payload decoder in `packages/ws-controller/src` and
   at reception there; a delta as the first event of a message (not what a
   CHIP SDK device sends) may be resolved there across messages and is timed
   at reception here.
-- `discovery_timeout_s` (and, without it, the 5-minute pairing timeout)
-  bounds the whole commissioning — the search, PASE, attestation, network
-  provisioning and CASE —, not the search alone, as matterjs-server passes
-  it as the commissioning's `discoveryTimeout` only
-  (`WebSocketControllerHandler.ts:1313`, `:1351`, `:1404` at `0bd06f22`). A
-  device found late in a short timeout can run out of time while it is
-  commissioned. go-fabric's `Pair` takes no search-only bound
-  (`PairOptions` has `CommissionTimeout` for the steps after the search),
-  so this waits for a go-fabric facade (`PairOptions.SearchTimeout`,
-  thingfabric/go-fabric#666); Home Assistant's integration sends no
-  `discovery_timeout_s`.
 - `commission_on_network` refuses a `filter` beyond its field (a 4-bit
   short or 12-bit long discriminator, a 16-bit vendor id, a 32-bit device
   type) with `InvalidArguments`; matterjs-server passes the number on
@@ -572,7 +561,7 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 | `remove` | `{device}` | `{}` |
 | `forget` | `{device}` | `{device}` |
 | `result` | `{correlation, ok? \| error: {status?, cluster_status?}, response?}` | `{}`; `status` and `cluster_status` are 0–255, another value is refused and the event stays pending |
-| `pairing_codes` | — | `{qr_code, manual_code, window, generation}`: the codes that pair now — those of the open window (`window`: go-fabric's `WindowKind`, `none`, `own`, `basic`, `enhanced` or `administrator-basic`; `generation`: go-fabric's `WindowSnapshot.Generation`, the last window's while none is open; it counts within one run of the node and starts again after a daemon restart, so a client compares it only within one run), the configured ones while none is open and for a window opened on them (the node's own; an administrator's basic window under the configured discriminator); `null` codes while a window opened with other credentials runs: the pages' fresh window, whose codes go-fabric's node does not give yet (decision 30; thingfabric/go-fabric#665), and an administrator's enhanced window, whose codes it never has (the passcode is the administrator's; the node holds only its verifier) |
+| `pairing_codes` | — | `{qr_code, manual_code, window, generation}`: the codes that pair now — those of the open window (`window`: go-fabric's `WindowKind`, `none`, `own`, `basic`, `enhanced` or `administrator-basic`; `generation`: go-fabric's `WindowSnapshot.Generation`, the last window's while none is open; it counts within one run of the node and starts again after a daemon restart, so a client compares it only within one run), the configured ones while none is open; while one is, the codes go-fabric's node gives for it (`node.Node.WindowCodes`, go-fabric v0.33.0, thingfabric/go-fabric#665): the configured ones for the node's own window and an administrator's basic window, the fresh window's own for a window the pages opened with other credentials (decision 30); `null` codes for an administrator's enhanced window, whose codes the node never has (the passcode is the administrator's; the node holds only its verifier) |
 | `node_info` | — | `{aggregator_endpoint, devices: [{key, endpoint, device_type, name, reachable}], fabrics: [...], commissioning_window: {open, own}, subscriptions}` |
 | `surface` | — | the node's surface report, go-fabric's `surface.Report` (below) |
 
@@ -609,7 +598,8 @@ object is refused:
   `Aggregator.Batch`: a new key is added, a changed device replaced, an
   unchanged one (the same declaration) left as it is, a key the document no
   longer names removed (`{"devices": []}` removes every device) and its
-  endpoint number forgotten (`Batch.Forget`) — within one run, see below.
+  endpoint number forgotten (`Batch.Forget`), across restarts too, see
+  below.
 - The endpoint number's lifetime: `declare` assigns a key its number and
   keeps it across restarts; `remove` drops the device and keeps the number
   stored under the key, so a later `declare` of the key gets it back;
@@ -620,12 +610,17 @@ object is refused:
   dropped before a restart, or one already forgotten): it frees whatever is
   stored under the key and answers the same whether a number was stored or
   not; only an empty `device` is `InvalidArguments`.
-- After a daemon restart the half knows no earlier declaration: the first
-  `declare` of a run does not forget a key of the last run it leaves out,
-  and the numbers `remove` kept stay stored; only `forget` by key frees
-  them. A listing of the node's stored reservations, so the first
-  declaration forgets them, waits for a go-fabric facade
-  (thingfabric/go-fabric#668).
+- After a daemon restart the half knows no earlier declaration, so the
+  first `declare` of a run whose batch commits whole, after applying the
+  document, forgets every key the node still holds a stored endpoint number
+  for that the document does not name (`Aggregator.Retained`, go-fabric
+  v0.33.0, thingfabric/go-fabric#668): a key of the last run it leaves out
+  and a number `remove` kept. Those keys are listed in `removed`; a listing
+  or a Forget that fails answers `UnknownError`, and the next `declare`
+  tries again. Within a
+  run, a number `remove` kept stays stored until a `forget` of its key, a
+  `declare` that names it (it gets it back) or the first `declare` of the
+  next run.
 - Validation at the door: a malformed document is `InvalidArguments` naming
   the path (`devices[0].clusters.OnOff.initial.nope: the OnOff cluster has no
   attribute "nope"`); nothing is applied. The kit's own refusal of a device
@@ -699,21 +694,23 @@ object is refused:
 ### Patches
 
 A patch is an object of attributes by property name (`activePower`) —
-decoded into the cluster's generated `<cluster>def.Patch`, so the kit's
-types decide: integers by width, enums and bitmaps as numbers, bytes
-base64, structs by member name, lists as arrays. `null` sets a nullable
-attribute to null (the Patch's `Null` list); an attribute or struct member
-the cluster does not have is refused with its path. `set` applies a patch
-through the typed server's `Set`: every value is checked, and all of them
-are stored or none; the controllers' subscriptions report the change.
+decoded into the cluster's generated `<cluster>def.Patch` through
+go-fabric's codec of generated values (`cluster/spec/specjson`, since
+go-fabric v0.33.0), so the definition's fields decide: integers by width,
+enums and bitmaps as numbers, bytes base64, structs by camelCase member
+name (the model name is taken too, without regard to case), lists as
+arrays. `null` sets a nullable attribute to null (the Patch's `Null`
+list) and is a nullable struct member's null; an attribute or struct
+member the cluster does not have is refused with its path. `set` applies a
+patch through the typed server's `Set`: every value is checked, and all of
+them are stored or none; the controllers' subscriptions report the change.
 
-**Nullable values are not yet in this form** beyond a patch's top-level
-attributes: go-fabric's `spec.Nullable` has no JSON form, so a nullable
-command field or struct member goes out as `{"Null": …, "Value": …}`, a
-`null` the host sends in a command's `response` reads as a value, not as
-null, and an optional nullable field cannot tell absent from null. The fix is go-fabric's — a JSON codec of generated values
-driven by the snapshot's nullable and optional flags — and lands here with
-the lift that carries it (decision 27; thingfabric/go-fabric#664).
+The same codec writes what goes to the host — a `changed` event's and
+`dump`'s `state`, a `write` event's `value`, a `command` event's `fields` —
+and reads a command's `response`: a nullable value that is null is `null`
+(never `{"Null": …, "Value": …}`), an optional member that is absent is
+left out, and in a `response` a member left out stays absent while `null`
+is null (decision 27; thingfabric/go-fabric#664).
 
 ### `surface`
 

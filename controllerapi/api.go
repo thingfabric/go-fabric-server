@@ -31,6 +31,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/attestation"
 	"thingfabric.dev/go-fabric/controller/ble"
 	"thingfabric.dev/go-fabric/controller/camera"
@@ -57,7 +58,11 @@ type Options struct {
 	// DefaultFabricLabel pins the fabric label; set_default_fabric_label
 	// then succeeds without effect (--default-fabric-label).
 	DefaultFabricLabel string
-	// PairTimeout bounds a commissioning; 0 is 5 minutes.
+	// PairTimeout bounds a commissioning's search for the device when the
+	// request names no discovery_timeout_s; 0 is
+	// controller.DefaultPairTimeout, three minutes, matter.js's discovery
+	// default. It does not bound the commissioning of a device that was
+	// found (go-fabric#666).
 	PairTimeout time.Duration
 	// Logger receives the server's logs; nil discards them.
 	Logger *slog.Logger
@@ -193,7 +198,7 @@ const DefaultMaxConnections = 32
 // New returns a server; it loads the settings under opts.StoragePath.
 func New(opts Options) (*Server, error) {
 	if opts.PairTimeout <= 0 {
-		opts.PairTimeout = 5 * time.Minute
+		opts.PairTimeout = controller.DefaultPairTimeout
 	}
 	if opts.MaxInFlight <= 0 {
 		opts.MaxInFlight = 64
@@ -442,12 +447,6 @@ func (s *Server) newConn(ws *websocket.Conn) *wsConn {
 	}
 	s.conns[c] = struct{}{}
 	return c
-}
-
-// detached is a context for work that outlives the call's connection: it
-// keeps ctx's values, ends after timeout, and ends when Shutdown begins.
-func (s *Server) detached(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	return detachedFrom(ctx, s.life, timeout)
 }
 
 // detachedFrom is ctx's values on a context that ends after timeout or

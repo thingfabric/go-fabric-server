@@ -29,7 +29,6 @@ import (
 	"thingfabric.dev/go-fabric/controller/ble"
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/commissioner"
-	"thingfabric.dev/go-fabric/controller/dcl/snapshot"
 	"thingfabric.dev/go-fabric/controller/topology"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/diag"
@@ -917,29 +916,27 @@ func trustMode(c Config) (attestation.TrustMode, error) {
 	return mode, nil
 }
 
-// embeddedSnapshot is snapshot.Embedded; a variable so a test can stand in
-// a snapshot that does not load.
-var embeddedSnapshot = snapshot.Embedded
+// buildTrust is controller.Trust; a variable so a test can stand in a
+// snapshot that does not load.
+var buildTrust = controller.Trust
 
-// trustStore is the attestation roots of --trust and --enable-test-net-dcl:
-// production is controller.ProductionTrust (Q10 closed in v0.12.1),
-// development adds the CSA test roots to the embedded DCL snapshot.
+// trustStore is the attestation roots of --trust and --enable-test-net-dcl
+// through go-fabric's one-call trust store (controller.Trust, go-fabric
+// v0.33.0, thingfabric/go-fabric#667): production the embedded DCL
+// snapshot, development the snapshot and the CSA test PAAs. A snapshot
+// entry that does not load refuses the start in both modes
+// (SR-P1-adpt-115): the partial store controller.Trust returns beside the
+// error is not a trust anchor set.
 func trustStore(c Config) (attestation.PAAStore, error) {
 	mode, err := trustMode(c)
 	if err != nil {
 		return nil, err
 	}
-	if mode == attestation.Production {
-		return controller.ProductionTrust()
+	store, err := buildTrust(mode)
+	if err != nil {
+		return nil, fmt.Errorf("the trust store: %w", err)
 	}
-	// A snapshot entry that does not load refuses the start, as
-	// controller.ProductionTrust refuses it (SR-P1-adpt-115): the partial
-	// store beside the error is not a trust anchor set.
-	snap, err := embeddedSnapshot()
-	if err != nil || snap == nil {
-		return nil, fmt.Errorf("the embedded DCL snapshot: %w", err)
-	}
-	return attestation.Trust(mode, snap, nil), nil
+	return store, nil
 }
 
 // newCentral opens a BlueZ central; a variable so a test can stand in

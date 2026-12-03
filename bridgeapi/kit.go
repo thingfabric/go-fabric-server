@@ -15,8 +15,11 @@ import (
 	"strings"
 	"unicode"
 
+	"thingfabric.dev/go-fabric/cluster/spec"
+	"thingfabric.dev/go-fabric/cluster/spec/specjson"
 	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/device"
+	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
@@ -69,6 +72,7 @@ type typedServer[P, S any] interface {
 // Initial, Features, OnWrite and Handle<Command> fields.
 type kit[P, S any, D device.Declaration, T typedServer[P, S]] struct {
 	cl   *schema.Cluster
+	def  *spec.Cluster // go-fabric's generated definition, the codec's fields
 	wrap func(contract.ClusterServer) T
 	bad  error
 
@@ -92,6 +96,10 @@ func newKit[P, S any, D device.Declaration, T typedServer[P, S]](name string, wr
 	k.cl = schema.ClusterByName(name)
 	if k.cl == nil {
 		k.bad = fmt.Errorf("cluster %s is not in the snapshot", name)
+		return k
+	}
+	if k.def = spec.Lookup(k.cl.ID); k.def == nil {
+		k.bad = fmt.Errorf("cluster %s has no registered definition", name)
 		return k
 	}
 	k.bad = k.read()
@@ -241,12 +249,12 @@ func (k *kit[P, S, D, T]) decodePatch(raw json.RawMessage, path string) (any, er
 			continue
 		}
 		f := pv.Field(k.patchField[id])
-		ptr := reflect.New(f.Type().Elem())
-		dec := json.NewDecoder(bytes.NewReader(val))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(ptr.Interface()); err != nil {
-			return nil, fmt.Errorf("%s: %s", at, decodeError(err))
+		v, err := k.decodeAttribute(id, val, f.Type().Elem())
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", at, err)
 		}
+		ptr := reflect.New(f.Type().Elem())
+		ptr.Elem().Set(v)
 		f.Set(ptr)
 	}
 	if len(nulls) > 0 {
@@ -254,6 +262,40 @@ func (k *kit[P, S, D, T]) decodePatch(raw json.RawMessage, path string) (any, er
 		pv.Field(k.nullField).Set(reflect.ValueOf(nulls))
 	}
 	return p, nil
+}
+
+// decodeAttribute decodes one attribute's JSON value, not null, into t,
+// the Patch field's element type, through go-fabric's codec
+// (cluster/spec/specjson, go-fabric#664): the definition's field decides
+// names, nullable and optional members, and a member the model does not
+// name is refused.
+func (k *kit[P, S, D, T]) decodeAttribute(id uint32, val []byte, t reflect.Type) (reflect.Value, error) {
+	a := k.def.Attribute(id)
+	if a == nil {
+		return reflect.Value{}, fmt.Errorf("the attribute 0x%04X has no definition", id)
+	}
+	n, err := specjson.UnmarshalNode(spec.AttributeField(a), val)
+	if err != nil {
+		return reflect.Value{}, errors.New(codecError(err))
+	}
+	v, err := spec.DecodeAttribute(k.def, id, n)
+	if err != nil {
+		return reflect.Value{}, errors.New(codecError(err))
+	}
+	out, ok := spec.Convert(v, t)
+	if !ok {
+		return reflect.Value{}, fmt.Errorf("%s is not a valid %s", val, kindName(t))
+	}
+	return out, nil
+}
+
+// codecError words a codec failure without its package prefixes.
+func codecError(err error) string {
+	msg := err.Error()
+	for _, p := range []string{"specjson: value does not fit its field\n", "specjson: ", "spec: ", "json: "} {
+		msg = strings.TrimPrefix(msg, p)
+	}
+	return msg
 }
 
 // decodeError words a decoding failure without encoding/json's "json:"
@@ -330,16 +372,16 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 		}
 		ft := dv.Field(idx).Type()
 		respType := ft.Out(0)
-		fields := k.cl.Command(cmd).Fields
+		reqField, respField := k.commandFields(cmd)
 		fn := reflect.MakeFunc(ft, func(args []reflect.Value) []reflect.Value {
 			ctx, _ := args[0].Interface().(context.Context)
 			resp := reflect.New(respType)
-			wf, err := wireFields(fields, args[1].Interface())
+			wf, err := wireFields(reqField, args[1].Interface())
 			if err != nil {
 				h.s.encodeFailed(h.device, h.cluster, err)
 			}
 			err = h.command(ctx, cmd, wf, func(raw json.RawMessage) error {
-				return decodeResponse(raw, resp.Interface())
+				return decodeResponse(respField, raw, resp.Interface())
 			})
 			out := []reflect.Value{resp.Elem(), reflect.Zero(reflect.TypeFor[error]())}
 			if err != nil {
@@ -353,11 +395,37 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 	return d, nil
 }
 
-// decodeResponse decodes a host's command response into the command's
-// response type: members by field name without regard to case, an
-// unknown member refused.
-func decodeResponse(raw json.RawMessage, dst any) error {
+// commandFields are the codec's fields of request cmd's payload and of
+// its response's; the response's is nil for a command answered with a
+// status only.
+func (k *kit[P, S, D, T]) commandFields(cmd uint32) (req, resp *spec.Field) {
+	c := k.def.Command(cmd, spec.Request)
+	if c == nil {
+		return nil, nil
+	}
+	req = spec.CommandField(c)
+	for i := range k.def.Commands {
+		if r := &k.def.Commands[i]; r.Direction == spec.Response && r.Name == c.Response {
+			resp = spec.CommandField(r)
+		}
+	}
+	return req, resp
+}
+
+// decodeResponse decodes a host's command response into dst, the
+// command's response type, through go-fabric's codec (specjson, the
+// response command's field f): members by camelCase or model name without
+// regard to case, null a nullable member's null, an unknown member
+// refused. A command answered with a status only (f nil, dst a
+// *struct{}) takes an empty object.
+func decodeResponse(f *spec.Field, raw json.RawMessage, dst any) error {
 	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
+		return nil
+	}
+	if d, ok := dst.(specjson.Decodable); ok && f != nil {
+		if err := specjson.Unmarshal(f, raw, d); err != nil {
+			return fmt.Errorf("response: %s", codecError(err))
+		}
 		return nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -416,93 +484,59 @@ func (k *kit[P, S, D, T]) wireState(st S, only map[uint32]bool) (map[string]any,
 }
 
 // attributeValue is one attribute of a State in wire form; nil and an
-// error naming the attribute when it does not encode.
+// error naming the attribute when it does not encode. The value goes
+// through the Patch's AttributeValues and spec.Stored into the stored
+// form the node serves, and node.AttributeValue.JSON renders it by the attribute's
+// definition — the form of go-fabric's codec (specjson): a nullable null
+// null, an absent optional member left out.
 func (k *kit[P, S, D, T]) attributeValue(st S, id uint32) (any, error) {
+	type valuer interface{ AttributeValues() map[uint32]any }
 	idx, ok := k.stateField[id]
 	if !ok {
 		return nil, nil
 	}
-	v := reflect.ValueOf(st).Field(idx).Interface()
-	a := k.cl.Attribute(id)
-	if a == nil {
-		return toWire(schema.Type{}, v)
+	sv := reflect.ValueOf(st).Field(idx)
+	var p P
+	pf := reflect.ValueOf(&p).Elem().Field(k.patchField[id])
+	if sv.Type() == pf.Type() {
+		pf.Set(sv)
+	} else {
+		ptr := reflect.New(sv.Type())
+		ptr.Elem().Set(sv)
+		pf.Set(ptr)
 	}
-	out, err := toWire(a.Type, v)
+	vals, _ := any(p).(valuer)
+	v := vals.AttributeValues()[id]
+	if a := k.def.Attribute(id); a != nil && v != nil {
+		v = spec.Stored(a.Type, v)
+	}
+	raw, err := node.AttributeValue{Cluster: k.cl.ID, Attribute: id, Value: v}.JSON()
+	if err == nil && !json.Valid(raw) {
+		err = errors.New("not valid JSON")
+	}
 	if err != nil {
-		return nil, fmt.Errorf("attribute %s: %w", a.Property, err)
+		name := fmt.Sprintf("0x%04X", id)
+		if a := k.cl.Attribute(id); a != nil {
+			name = a.Property
+		}
+		return nil, fmt.Errorf("attribute %s: %w", name, err)
 	}
-	return out, nil
+	return raw, nil
 }
 
-// wireFields is a command request in wire form: its fields by property
+// wireFields is a command request in wire form, through go-fabric's
+// codec (specjson) with the command's field f: its fields by property
 // name; nil and an error when it does not encode.
-func wireFields(fields []schema.Field, req any) (any, error) {
-	out, err := toWire(schema.Type{Meta: schema.MetaStruct, Struct: &schema.Struct{Fields: fields}}, req)
+func wireFields(f *spec.Field, req any) (any, error) {
+	e, ok := req.(spec.Encodable)
+	if !ok {
+		return nil, fmt.Errorf("command fields: a %T is not a generated payload", req)
+	}
+	raw, err := specjson.Marshal(f, e)
 	if err != nil {
-		return nil, fmt.Errorf("command fields: %w", err)
+		return nil, fmt.Errorf("command fields: %s", codecError(err))
 	}
-	return out, nil
-}
-
-// toWire is a Go value of a typed package in the protocol's JSON form:
-// encoding/json's (numbers, base64 bytes, null for a nil pointer), with
-// struct members renamed from their Go name to the snapshot's property
-// name. A value encoding/json cannot write (a NaN or infinite float) is
-// nil and an error: the wire carries null, as JSON.stringify writes a
-// NaN, and the caller logs why.
-func toWire(t schema.Type, v any) (any, error) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.UseNumber()
-	var out any
-	if err := dec.Decode(&out); err != nil {
-		return nil, err
-	}
-	return rename(t, out), nil
-}
-
-func rename(t schema.Type, v any) any {
-	switch t.Meta {
-	case schema.MetaStruct:
-		m, ok := v.(map[string]any)
-		if !ok || t.Struct == nil {
-			return v
-		}
-		out := make(map[string]any, len(m))
-		for key, val := range m {
-			f := memberOf(t.Struct, key)
-			if f == nil {
-				out[key] = val
-				continue
-			}
-			out[f.Property] = rename(f.Type, val)
-		}
-		return out
-	case schema.MetaList:
-		arr, ok := v.([]any)
-		if !ok || t.Entry == nil {
-			return v
-		}
-		for i := range arr {
-			arr[i] = rename(*t.Entry, arr[i])
-		}
-		return arr
-	default:
-		return v
-	}
-}
-
-func memberOf(s *schema.Struct, key string) *schema.Field {
-	for i := range s.Fields {
-		f := &s.Fields[i]
-		if strings.EqualFold(key, identifier(f.Name)) || strings.EqualFold(key, f.Property) {
-			return f
-		}
-	}
-	return nil
+	return raw, nil
 }
 
 // kitByName is the kit of a cluster name, without regard to case.

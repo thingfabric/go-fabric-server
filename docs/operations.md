@@ -660,17 +660,11 @@ before. The page's "open window" replaces that own window in place
 for as long as the node had no fabric); a window the page opened that
 still runs, and another administrator's window, are still 409. While the
 page's window runs, `/bridge`'s `pairing_codes` names that window
-(`basic`, its generation) with `null` codes — the page's fresh codes are
-the page's (go-fabric gives them to no other surface yet,
-thingfabric/go-fabric#665) — and the
-configured codes again once the own window is back.
-A controller that saw the node's commissionable record before the page
-opened its window may not find the node under the fresh window's code: the
-node keeps its instance name and changes only the discriminator, and
-go-fabric's discovery does not renew a cached instance's record
-(thingfabric/go-fabric#669). Until a go-fabric release fixes it, run a
-`discover` (`/ws`) after the page opened the window and before pairing on
-its code, or close the page's window and pair on the configured codes.
+(`basic`, its generation) with the page's fresh codes (go-fabric's
+`node.Node.WindowCodes`, since go-fabric v0.33.0,
+thingfabric/go-fabric#665), and the configured codes again once the own
+window is back; an administrator's enhanced window has `null` codes (the
+node holds only its verifier).
 The device nodes state the Aggregator as their device type
 (`ProductDescription.DeviceType`), so the commissionable record names it
 before a device is declared, and keep go-fabric's `LocationCapability`

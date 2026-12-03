@@ -44,13 +44,10 @@ func (e *env) restartHalf(t *testing.T) *fsclient.Bridge {
 // says the document is the whole topology and a key it no longer names is
 // removed and its endpoint number forgotten. After a restart the half
 // knows no device (s.devices is empty), so the first declaration that
-// leaves a key out forgets nothing: the key keeps its number, and its
-// reservation stays in the node's store for good — no later declaration
-// names it as "old" either. The fix needs a listing of the node's stored
-// reservations from go-fabric (decision 35); skipped until the lift that
-// carries it.
+// leaves a key out found nothing to forget there. The first declaration
+// of a run forgets the keys the node retains that the document does not
+// name (node.Aggregator.Retained, go-fabric#668, decision 35, #100).
 func TestDeclareForgetsAcrossRestart(t *testing.T) {
-	t.Skip("waits for go-fabric: list and forget a node's stored endpoint reservations (thingfabric/go-fabric#668)")
 	e := newEnv(t, bridgeapi.Options{})
 	const ab = `{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`
 	res, err := e.host.Declare(e.ctx, doc(ab))
@@ -77,13 +74,12 @@ func TestDeclareForgetsAcrossRestart(t *testing.T) {
 
 // TestRemoveCyclesHoldNumbers (SR-P2-bound-41): a client that cycles
 // fresh keys through declare and remove leaves one stored reservation per
-// key; nothing lists them, no declaration forgets them (they are not
-// declared), and they survive a restart. The endpoint numbers march on
-// and the node's store grows with every cycle (SR-P0-bound-67's
-// persistence, which its caps per declaration did not cover). Skipped
-// with TestDeclareForgetsAcrossRestart, for the same go-fabric issue.
+// key, and they survive a restart; the first declaration of the next
+// run forgets every one the document does not name (#100), so a removed
+// key re-declared then gets a fresh number. Within one run the
+// reservations still accumulate until that run ends (the cap on keys
+// held by remove, SR-P2-bound-41, is open).
 func TestRemoveCyclesHoldNumbers(t *testing.T) {
-	t.Skip("waits for go-fabric: list and forget a node's stored endpoint reservations (thingfabric/go-fabric#668)")
 	e := newEnv(t, bridgeapi.Options{})
 	const cycles = 200
 	var firstEP uint16

@@ -54,16 +54,21 @@ func parseCode(code string) (controller.PairingCode, *protocol.Error) {
 	return pc, nil
 }
 
-// commissionContext bounds a commissioning: it outlives the connection that
-// asked for it (a half-done commissioning would leave the device with a
-// fail-safe armed), ends after timeout, and ends when Shutdown begins —
-// given up as a caller's cancellation, for which go-fabric expires the
-// device's fail-safe (at most 2 s) so the device rolls back.
-func (s *Server) commissionContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
-	if timeout <= 0 {
-		timeout = s.opts.PairTimeout
-	}
-	return s.detached(ctx, timeout)
+// commissionContext is a commissioning's context: it outlives the
+// connection that asked for it (a half-done commissioning would leave the
+// device with a fail-safe armed) and ends when Shutdown begins — given up
+// as a caller's cancellation, for which go-fabric expires the device's
+// fail-safe (at most 2 s) so the device rolls back. It has no deadline:
+// discovery_timeout_s bounds the search only ([Server.searchTimeout]), as
+// matterjs-server passes it as the commissioning's discoveryTimeout
+// (WebSocketControllerHandler.ts:1313, :1351, :1404 at 0bd06f22), and the
+// commissioning of a device that was found keeps go-fabric's own budgets
+// and the fail-safe, as matter.js's commissionNode sets no overall
+// deadline (controller.PairOptions.CommissionTimeout, go-fabric#666).
+func (s *Server) commissionContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	dctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(s.life, cancel)
+	return dctx, func() { stop(); cancel() }
 }
 
 // pairOptions are the pairing options of the server's mode: with
@@ -148,7 +153,8 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 	case s.opts.BLE != nil:
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble_skipped", bleSkipped(reason)...)
 	}
-	pctx, cancel := s.commissionContext(ctx, timeout)
+	opts.SearchTimeout = s.searchTimeout(timeout)
+	pctx, cancel := s.commissionContext(ctx)
 	defer cancel()
 	n, err := s.b().Pair(pctx, *a.Code, opts)
 	if err != nil {
@@ -201,9 +207,9 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	if perr != nil {
 		return nil, perr
 	}
-	pctx, cancel := s.commissionContext(ctx, timeout)
+	pctx, cancel := s.commissionContext(ctx)
 	defer cancel()
-	found, err := s.discoverUntil(pctx, id, want, s.discoverWindow(timeout))
+	found, err := s.discoverUntil(pctx, id, want, s.searchTimeout(timeout))
 	if err != nil {
 		return nil, commissionError(err)
 	}
@@ -278,14 +284,18 @@ func announces(d *client.Device, ip netip.Addr) bool {
 	return false
 }
 
-// discoverWindow is how long a discovery listens: the caller's
-// discovery_timeout_s, else 3 minutes for a commissioning — matter.js's
-// default search (docs/websockets_api.md:1584).
-func (s *Server) discoverWindow(timeout time.Duration) time.Duration {
+// searchTimeout bounds a commissioning's search for the device: the
+// caller's discovery_timeout_s, else Options.PairTimeout — three minutes
+// unless the daemon sets another, matter.js's default search
+// (docs/websockets_api.md:1584; controller.DefaultPairTimeout). It is
+// controller.PairOptions.SearchTimeout for commission_with_code and the
+// window of commission_on_network's discovery; neither bounds the
+// commissioning of the device found (go-fabric#666).
+func (s *Server) searchTimeout(timeout time.Duration) time.Duration {
 	if timeout > 0 {
 		return timeout
 	}
-	return 3 * time.Minute
+	return s.opts.PairTimeout
 }
 
 // capabilityBLE is the BLE bit of a QR payload's discovery capabilities

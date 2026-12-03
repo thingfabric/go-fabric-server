@@ -18,9 +18,10 @@ type windowAnswer = fsclient.PairingWindow
 // TestPairingCodesFollowTheOpenWindow: pairing_codes and the
 // commissioning_window event name the window that is open, by kind and
 // generation, with codes that pair with it — the configured ones for the
-// node's own window, none for a window opened with other credentials
-// (another surface's fresh window, an administrator's), whose codes the
-// node does not give (decision 30).
+// node's own window, the fresh window's own for a window another surface
+// opened with other credentials (node.Node.WindowCodes, go-fabric#665,
+// #94); an administrator's enhanced window stays without codes, the node
+// holding only its verifier (decision 30).
 func TestPairingCodesFollowTheOpenWindow(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	n := e.dev.Node()
@@ -44,6 +45,10 @@ func TestPairingCodesFollowTheOpenWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	freshQR, freshManual, err := n.PairingCodesFor(creds)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := n.OpenBasicWindow(e.ctx, creds); err != nil {
 		t.Fatal(err)
 	}
@@ -53,11 +58,12 @@ func TestPairingCodesFollowTheOpenWindow(t *testing.T) {
 	})
 	var w windowAnswer
 	decode(t, ev, &w)
-	if w.QR != nil || w.Manual != nil || w.Generation <= own.Generation {
+	if w.QR == nil || *w.QR != freshQR || w.Manual == nil || *w.Manual != freshManual || w.Generation <= own.Generation {
 		t.Fatalf("the event of a fresh window: %s", ev)
 	}
 	basic := codes()
-	if basic.QR != nil || basic.Manual != nil || basic.Window != "basic" || basic.Generation != w.Generation {
+	if basic.QR == nil || *basic.QR != freshQR || basic.Manual == nil || *basic.Manual != freshManual ||
+		*basic.QR == sp.QR || basic.Window != "basic" || basic.Generation != w.Generation {
 		t.Fatalf("pairing_codes during a fresh window: %+v", basic)
 	}
 	if err := n.CloseWindow(e.ctx); err != nil {
@@ -76,7 +82,7 @@ func TestPairingCodesFollowTheOpenWindow(t *testing.T) {
 
 // TestWindowCodesAcrossReconnectAndRestart (decision 30, a standing
 // guard of the phase-2 review): a client that connects while a fresh
-// window runs gets that window and no codes; after a restart the fresh
+// window runs gets that window and its codes (#94); after a restart the fresh
 // window is gone and pairing_codes gives the configured codes. The
 // generation counts within one run of the node and starts again after a
 // restart (SR-P2-doc-141), so it is not compared across the restart.
@@ -91,6 +97,10 @@ func TestWindowCodesAcrossReconnectAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	creds, err := node.NewWindowCredentials(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	freshQR, _, err := n.PairingCodesFor(creds)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +120,7 @@ func TestWindowCodesAcrossReconnectAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Window != "basic" || got.QR != nil || got.Manual != nil || got.Generation != w.Generation {
+	if got.Window != "basic" || got.QR == nil || *got.QR != freshQR || got.Manual == nil || got.Generation != w.Generation {
 		t.Errorf("after a reconnect during the fresh window: %+v (event generation %d)", got, w.Generation)
 	}
 	_ = b2.Close()
