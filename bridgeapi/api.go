@@ -133,10 +133,12 @@ func (s *Server) Start(_ context.Context, n *node.Node) error {
 	if n == nil || n.Aggregator() == nil {
 		return errors.New("bridgeapi: Start needs a node with an Aggregator")
 	}
-	if !s.started.CompareAndSwap(false, true) {
+	// The node before the flag: ServeHTTP admits a client on started,
+	// and its commands use the node.
+	if !s.node.CompareAndSwap(nil, n) {
 		return errors.New("bridgeapi: already started")
 	}
-	s.node.Store(n)
+	s.started.Store(true)
 	go s.poll()
 	return nil
 }

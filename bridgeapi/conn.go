@@ -138,6 +138,12 @@ func init() {
 	}
 }
 
+// nodeCommands are the commands that act on the node itself; dispatch
+// answers them NodeNotReady while the half is bound to none.
+var nodeCommands = map[string]bool{
+	"declare": true, "remove": true, "forget": true, "pairing_codes": true, "node_info": true, "surface": true,
+}
+
 // Capabilities are the commands of the bridge half, sorted.
 func Capabilities() []string {
 	out := make([]string, 0, 1+len(handlers))
@@ -180,6 +186,9 @@ func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protoc
 	h, ok := handlers[c.req.Command]
 	if !ok {
 		return nil, protocol.Errorf(protocol.InvalidCommand, "Unknown command: %s", c.req.Command)
+	}
+	if nodeCommands[c.req.Command] && s.node.Load() == nil {
+		return nil, protocol.Errorf(protocol.NodeNotReady, "%s: the bridge half is bound to no node yet", c.req.Command)
 	}
 	return h(ctx, s, c)
 }
