@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -422,8 +423,19 @@ func TestErrors(t *testing.T) {
 	ctx := e.ctx
 	wantCode(t, e.client.Call(ctx, "no_such_command", nil, nil), protocol.InvalidCommand, "Unknown command: no_such_command")
 	// OTA waits for this server's wiring, not for go-fabric, whose
-	// controller has the OTA push (decision 28, SR-P1-adpt-110).
-	for _, cmd := range []string{"check_node_update", "update_node", "initiate_ota_upload"} {
+	// controller has the OTA push (decision 28, SR-P1-adpt-110). Meanwhile
+	// check_node_update and update_node answer as matterjs-server with OTA
+	// disabled (UpdateCheckError, UpdateError; SR-P3-api-143), with or
+	// without arguments.
+	for cmd, code := range map[string]protocol.ErrorCode{"check_node_update": protocol.UpdateCheckError, "update_node": protocol.UpdateError} {
+		for _, args := range []any{nil, map[string]any{"node_id": 1, "software_version": 2}} {
+			wantCode(t, e.client.Call(ctx, cmd, args, nil), code, "OTA is not available in this server")
+		}
+		if slices.Contains(e.client.ServerInfo().Capabilities, cmd) {
+			t.Errorf("%s is in capabilities", cmd)
+		}
+	}
+	for _, cmd := range []string{"initiate_ota_upload"} {
 		pe := wantCode(t, e.client.Call(ctx, cmd, nil, nil), protocol.InvalidCommand, "OTA updates are not wired in this server yet")
 		if strings.Contains(pe.Details, "milestone") || strings.Contains(pe.Details, "go-fabric's controller") {
 			t.Fatalf("%s: a stale go-fabric route in %q", cmd, pe.Details)
