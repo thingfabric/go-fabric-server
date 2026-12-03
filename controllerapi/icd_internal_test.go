@@ -35,7 +35,7 @@ func (f *fakeAutoSubscriber) SetAutoSubscribe(ctx context.Context, on bool) erro
 // subscription on, so it is never persisted off.
 func TestResubscribeRestores(t *testing.T) {
 	f := &fakeAutoSubscriber{on: true, failOff: true}
-	if err := resubscribe(context.Background(), f); err == nil {
+	if err := resubscribe(context.Background(), context.Background(), f); err == nil {
 		t.Fatal("the failed switch-off is not reported")
 	}
 	if !f.on {
@@ -44,14 +44,14 @@ func TestResubscribeRestores(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	f = &fakeAutoSubscriber{on: true}
-	if err := resubscribe(ctx, f); err == nil {
+	if err := resubscribe(ctx, context.Background(), f); err == nil {
 		t.Fatal("the cancelled context is not reported")
 	}
 	if !f.on {
 		t.Fatalf("auto-subscribe left off after the context ended (calls %v)", f.calls)
 	}
 	f = &fakeAutoSubscriber{on: true}
-	if err := resubscribe(context.Background(), f); err != nil || !f.on || len(f.calls) != 2 {
+	if err := resubscribe(context.Background(), context.Background(), f); err != nil || !f.on || len(f.calls) != 2 {
 		t.Fatalf("plain resync: %v on=%v calls %v", err, f.on, f.calls)
 	}
 }

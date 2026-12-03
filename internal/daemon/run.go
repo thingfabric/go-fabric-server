@@ -594,18 +594,54 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			return err
 		}
 	}
-	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
-	if api != nil {
-		api.Shutdown(shutdown)
-	}
+	var halves []shutdowner
 	for _, h := range routes.all() {
-		h.Server.Shutdown(shutdown)
+		halves = append(halves, h.Server)
 	}
+	var whole shutdowner
+	if api != nil {
+		whole = api
+	}
+	shutdownHalves(ctx, whole, halves)
+	// The halves closed their clients: what the HTTP server still holds
+	// is a request in flight (a page's), bounded alike.
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), halfShutdownBudget)
+	defer cancel()
 	_ = srv.Shutdown(shutdown)
 	afterAPIShutdown()
 	log.Info("fabricserver.stopped")
 	return nil
+}
+
+// shutdowner is a half of the API: Shutdown sends server_shutdown and
+// closes its clients within ctx.
+type shutdowner interface{ Shutdown(ctx context.Context) }
+
+// halfShutdownBudget bounds one half's shutdown: server_shutdown
+// written, the clients closed, the calls in flight ended (the controller
+// half cancels the work its calls detached, so this is the bound of a
+// stalled client, not of a commissioning).
+const halfShutdownBudget = 5 * time.Second
+
+// shutdownHalves shuts the controller half api (nil: none) and the bridge
+// halves down at once, each within its own halfShutdownBudget: a half
+// that uses all of its time leaves the others theirs, and the teardown
+// (teardownBudget) starts at most halfShutdownBudget after the signal —
+// well within a supervisor's 10 s default stop timeout, though the
+// teardown needs more (docs/operations.md, Stopping).
+func shutdownHalves(ctx context.Context, api shutdowner, halves []shutdowner) {
+	var wg sync.WaitGroup
+	for _, h := range append([]shutdowner{api}, halves...) {
+		if h == nil {
+			continue
+		}
+		wg.Go(func() {
+			shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), halfShutdownBudget)
+			defer cancel()
+			h.Shutdown(shutdown)
+		})
+	}
+	wg.Wait()
 }
 
 // afterAPIShutdown runs once the API's server is shut down; a variable so a

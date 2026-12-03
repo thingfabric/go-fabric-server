@@ -213,6 +213,16 @@ All notable changes to this project are documented here. The format follows
   before it returns, a subscription a call opened meanwhile is closed, and
   a fabric label change after it (the pages) is refused instead of
   panicking on the closing controller.
+  A commissioning in progress is given up when the shutdown begins (go-fabric
+  expires the device's fail-safe, so the device rolls back and can be
+  commissioned again; one past CommissioningComplete finishes), as is
+  `resync_icd`'s restore (the choice stays stored). Every API half shuts
+  down at once within 5 s of its own, so `/bridge` clients still get
+  `server_shutdown` and the teardown starts at most 5 s after the signal.
+- The add-on sets the Supervisor's stop timeout to 60 s (`timeout: 60`; its
+  default 10 s killed the daemon during the teardown), the systemd unit
+  `TimeoutStopSec=60`; a container needs `--stop-timeout 60`
+  (`docs/operations.md`, Stopping).
 - `/ws`: `interview_node` on an imported test node no longer races
   `get_node`, `get_nodes` and `diagnostics`.
 - `/ws`, `/bridge`: a response that does not encode is answered with an

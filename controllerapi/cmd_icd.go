@@ -201,7 +201,7 @@ func cmdResyncICD(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 	if !n.AutoSubscribe() {
 		return nil, nil
 	}
-	if err := resubscribe(ctx, n); err != nil {
+	if err := resubscribe(ctx, s.life, n); err != nil {
 		var off resubscribeOffError
 		if errors.As(err, &off) {
 			return nil, nodeError(c.req.Command, off.err)
@@ -233,10 +233,11 @@ const restoreBudget = 30 * time.Second
 // the peer sleeps, or the client's context ends — would leave the node
 // persisted off, with no way back from the client in the default mode; the
 // choice is restored to on beyond the request's context before the error is
-// answered.
-func resubscribe(ctx context.Context, n autoSubscriber) error {
+// answered. The restore also ends when the server's life does (Shutdown):
+// the choice is persisted before its sync, so the node stays on.
+func resubscribe(ctx, life context.Context, n autoSubscriber) error {
 	if err := n.SetAutoSubscribe(ctx, false); err != nil {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreBudget)
+		rctx, cancel := detachedFrom(ctx, life, restoreBudget)
 		defer cancel()
 		_ = n.SetAutoSubscribe(rctx, true) // persisted before its sync; the switch-off's error is the answer
 		return resubscribeOffError{err}

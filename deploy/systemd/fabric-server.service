@@ -16,6 +16,9 @@ After=network-online.target
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/fabric-server
+# The API shutdown (5 s) and the teardown budget (30 s) fit in it
+# (docs/operations.md, Stopping).
+TimeoutStopSec=60
 # Home Assistant's Matter integration connects to ws://localhost:5580/ws
 # (with a token it adds ?token=<token>; a loopback listener without a token
 # admits every local user, and --bridge on TCP needs one). The token file

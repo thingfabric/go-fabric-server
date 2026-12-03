@@ -147,6 +147,11 @@ type Server struct {
 	labelPushes atomic.Int64
 	// bg are the background pushes Shutdown waits for.
 	bg sync.WaitGroup
+	// life ends when Shutdown begins: work a call detaches from its
+	// connection (a commissioning, resync_icd's restore) ends with it, so
+	// the barrier's wait for the calls in flight is short (detached).
+	life      context.Context
+	endOfLife context.CancelFunc
 
 	// camConns are the connections opted in for the camera's events, by
 	// id (camera_events.go); camMu guards them, never under mu.
@@ -214,7 +219,9 @@ func New(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	life, endOfLife := context.WithCancel(context.Background())
 	return &Server{
+		life: life, endOfLife: endOfLife,
 		opts: opts, log: log, meter: protocol.NewMeter(opts.Metrics), cfg: cfg,
 		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{},
 		dirty: map[string]bool{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}),
@@ -330,7 +337,13 @@ func (s *Server) Health() (healthy bool, nodes int) {
 // It is a barrier: no connection is registered after it began, the calls
 // in flight have ended when it returns (within ctx), and a label change
 // after it is refused with [ErrServerClosed], so no push starts on a
-// closing controller.
+// closing controller. Work a call detached from its connection — a
+// commissioning, resync_icd's restore — is cancelled first, so the wait
+// for the calls is short. A commissioning cut off here is given up as a
+// caller's cancellation (go-fabric PairOptions.CommissionTimeout's doc):
+// go-fabric expires the device's fail-safe, waiting at most 2 s, so the
+// device rolls back and can be commissioned again; one past
+// CommissioningComplete finishes.
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
 	if s.closing {
@@ -338,6 +351,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 		return
 	}
 	s.closing = true
+	s.endOfLife()
 	stops := s.topoStop
 	s.topoStop = nil
 	frame := protocol.MustEncode(protocol.Event{Event: "server_shutdown", Data: struct{}{}})
@@ -428,6 +442,20 @@ func (s *Server) newConn(ws *websocket.Conn) *wsConn {
 	}
 	s.conns[c] = struct{}{}
 	return c
+}
+
+// detached is a context for work that outlives the call's connection: it
+// keeps ctx's values, ends after timeout, and ends when Shutdown begins.
+func (s *Server) detached(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return detachedFrom(ctx, s.life, timeout)
+}
+
+// detachedFrom is ctx's values on a context that ends after timeout or
+// with life.
+func detachedFrom(ctx, life context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	stop := context.AfterFunc(life, cancel)
+	return dctx, func() { stop(); cancel() }
 }
 
 func (s *Server) vendors(ctx context.Context) (map[uint16]string, error) { return s.opts.Vendors(ctx) }

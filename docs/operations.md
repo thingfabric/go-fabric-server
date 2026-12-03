@@ -475,6 +475,35 @@ the health check reads it too). Without a
 token every process on the host's network reaches the controller. Architectures: linux/amd64,
 linux/arm64, linux/arm/v7.
 
+### Stopping
+
+On SIGTERM or SIGINT the daemon shuts the API down — every half at once,
+each within 5 s: `server_shutdown` to its clients, the clients closed, the
+calls in flight ended — and then stops the camera service, the controller
+and the device nodes within one 30 s budget (a stop that outlasts it is
+logged as `fabricserver.teardown.budget_exceeded`, and the daemon exits
+without waiting for it); a second signal ends the process at once. A stop
+therefore needs up to about 40 s. Docker's default stop timeout is 10 s,
+after which it kills the process in the middle of the teardown; give the
+container more:
+
+```sh
+docker run -d --name fabric-server --network host --stop-timeout 60 \
+  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.10.0
+docker stop -t 60 fabric-server   # for a container started without it
+```
+
+Compose: `stop_grace_period: 60s`. The add-on sets `timeout: 60` for the
+Supervisor (its default is 10 s), and the systemd unit `TimeoutStopSec=60`.
+
+A commissioning in progress when the daemon stops is given up as a
+caller's cancellation: go-fabric expires the device's fail-safe (it waits
+at most 2 s for that), so the device rolls back to where it was before
+and can be commissioned again; one that already sent
+CommissioningComplete finishes. `resync_icd`'s restore of the server's
+subscription is cut off too; the choice was stored before, so the node
+keeps its subscription after the restart.
+
 ## systemd
 
 `deploy/systemd/fabric-server.service` runs the binary from
@@ -486,7 +515,8 @@ A token file belongs in the state directory,
 `ProtectSystem=strict` the daemon can create a file nowhere else, and a file
 root puts elsewhere is not readable by the dynamic user (and refused when
 group or others may read it). The first start creates it with a random
-token; root reads it there for the integration URL.
+token; root reads it there for the integration URL. The unit gives a stop
+`TimeoutStopSec=60` (Stopping, above).
 
 ## Logs
 

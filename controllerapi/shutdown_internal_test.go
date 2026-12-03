@@ -178,3 +178,46 @@ func TestShutdownRefusesALateRegistration(t *testing.T) {
 		t.Fatal("a connection was registered after Shutdown")
 	}
 }
+
+// TestShutdownEndsDetachedWork: work a call detaches from its connection
+// (a commissioning, resync_icd's restore) ends when Shutdown begins, so
+// the barrier's wait for the call is short by construction and does not
+// use up the daemon's shutdown time (SR-P1-conc-190).
+func TestShutdownEndsDetachedWork(t *testing.T) {
+	site := newShutdownSite(t)
+	handlers["test_detached"] = func(ctx context.Context, s *Server, _ *call) (any, *protocol.Error) {
+		pctx, cancel := s.commissionContext(ctx, 5*time.Minute)
+		defer cancel()
+		close(site.entered)
+		<-pctx.Done()
+		site.done.Store(true)
+		return nil, nil
+	}
+	t.Cleanup(func() { delete(handlers, "test_detached") })
+	ws, resp, err := websocket.Dial(t.Context(), site.url, nil)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ws.CloseNow() })
+	go func() {
+		for {
+			if _, _, err := ws.Read(t.Context()); err != nil {
+				return
+			}
+		}
+	}()
+	if err := ws.Write(t.Context(), websocket.MessageText, []byte(`{"message_id":"d","command":"test_detached"}`)); err != nil {
+		t.Fatal(err)
+	}
+	<-site.entered
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	start := time.Now()
+	site.s.Shutdown(ctx)
+	if took := time.Since(start); took > 3*time.Second || !site.done.Load() {
+		t.Fatalf("Shutdown took %s, detached work ended: %v", took, site.done.Load())
+	}
+}

@@ -56,12 +56,14 @@ func parseCode(code string) (controller.PairingCode, *protocol.Error) {
 
 // commissionContext bounds a commissioning: it outlives the connection that
 // asked for it (a half-done commissioning would leave the device with a
-// fail-safe armed) and ends after timeout.
+// fail-safe armed), ends after timeout, and ends when Shutdown begins —
+// given up as a caller's cancellation, for which go-fabric expires the
+// device's fail-safe (at most 2 s) so the device rolls back.
 func (s *Server) commissionContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	if timeout <= 0 {
 		timeout = s.opts.PairTimeout
 	}
-	return context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	return s.detached(ctx, timeout)
 }
 
 // pairOptions are the pairing options of the server's mode: with
