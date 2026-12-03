@@ -117,7 +117,7 @@ func TestTwoNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(muxRoutes(api, routes, "", "test"))
-	pagesH, err := webHandler(Config{WebAdmin: true}, life, def, reg, nil, fabricui.NewEvents(), nil, log, nil)
+	pagesH, err := webHandler(Config{WebAdmin: true}, life, def, reg, nil, nil, log, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

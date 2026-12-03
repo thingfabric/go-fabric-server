@@ -153,15 +153,16 @@ type Config struct {
 	// browser's Host unchanged and authenticates the user
 	// (--web-proxy-source; go-fabric-ui Options.AllowHost): its requests
 	// pass the host check under any name.
-	// WebAdminBeyondLoopback accepts --web-admin on a --web beyond
-	// loopback (--web-admin-beyond-loopback): every client reaching the
-	// pages is then their admin, over plain HTTP.
-	Web                    string
-	WebAdmin               bool
-	WebAdminBeyondLoopback bool
-	WebAdminSource         string
-	WebAllowedHosts        string
-	WebProxySource         string
+	// WebAdminUnauthenticated accepts --web-admin, which has no
+	// credential of its own (--web-admin-unauthenticated, decision 26):
+	// every client reaching the pages is then their admin — every local
+	// process on a loopback --web, every network client beyond it.
+	Web                     string
+	WebAdmin                bool
+	WebAdminUnauthenticated bool
+	WebAdminSource          string
+	WebAllowedHosts         string
+	WebProxySource          string
 
 	// apiAddr is the API listener's bound address, set by Run once it is
 	// open: the pages' admin reads the integration URL from it
@@ -175,6 +176,9 @@ type Config struct {
 const (
 	removedBridgeNode  = "--bridge-node: create further device nodes in the pages (--web with --web-admin or --web-admin-source, the node selector's \"Create node…\"); each keeps its own port, discriminator, passcode and store"
 	removedNodeDefault = "--node-default: the default node is the --bridge-* one; create further device nodes in the pages (--web, the node selector's \"Create node…\")"
+	// removedWebAdminBeyondLoopback is decision 26's rename: the override
+	// covers a loopback --web as well.
+	removedWebAdminBeyondLoopback = "--web-admin-beyond-loopback: renamed --web-admin-unauthenticated, which --web-admin now needs on every --web, loopback included (every local process is the pages' admin there); or use --web-admin-source behind an authenticating proxy"
 )
 
 // env returns the environment variable name of a flag.
@@ -220,6 +224,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.IntVar(&c.MaxConnections, "max-connections", 0, "the /ws clients served at once; one more is answered 503 before the upgrade; 0 is "+strconv.Itoa(controllerapi.DefaultMaxConnections))
 	fs.Var(removedFlag(removedBridgeNode), "bridge-node", "removed: "+removedBridgeNode)
 	fs.Var(removedFlag(removedNodeDefault), "node-default", "removed: "+removedNodeDefault)
+	fs.Var(removedBoolFlag(removedWebAdminBeyondLoopback), "web-admin-beyond-loopback", "removed: "+removedWebAdminBeyondLoopback)
 	fs.StringVar(&c.SealKeyFile, "seal-key-file", "", "seal the secrets of the controller's database and of every device node's store at rest under the key in this file (64 hex digits; created with a new random key when missing; readable by its owner only); one-way: a sealed store does not open without the key — keep it outside the storage directory's backup")
 	fs.StringVar(&c.SealKeyPreviousFile, "seal-key-previous-file", "", "rotate: reseal every store from the key in this file to --seal-key-file's at start; a store already under the new key is left as it is")
 	fs.BoolVar(&c.ShowVersion, "version", false, "print the version and exit")
@@ -228,8 +233,8 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.BluetoothAdapter, "bluetooth-adapter", "", "the BLE adapter commission_with_code may commission over: an HCI id (0 for hci0) or an adapter name (hci1); empty is no BLE (Linux, BlueZ)")
 	fs.Var((*proxyList)(&c.BluetoothProxies), "bluetooth-proxy", "an ESPHome Bluetooth proxy commission_with_code may commission through: host[:port][,key] (port 6053, key the base64 API encryption key); repeatable; not with --bluetooth-adapter")
 	fs.StringVar(&c.Web, "web", "", "serve the pages (go-fabric-ui) on this address — the bridge node's with --bridge, the controller's with --controller; the status only unless --web-admin or --web-admin-source; a DNS name in the Host only with --web-allowed-hosts")
-	fs.BoolVar(&c.WebAdmin, "web-admin", false, "let the pages write, show the pairing code and use the controller's admin routes (the page's token mode); only on a loopback --web unless --web-admin-beyond-loopback; not with --web-admin-source")
-	fs.BoolVar(&c.WebAdminBeyondLoopback, "web-admin-beyond-loopback", false, "accept --web-admin on a --web beyond loopback: every client that reaches the pages, over plain HTTP, is their admin")
+	fs.BoolVar(&c.WebAdmin, "web-admin", false, "let the pages write, show the pairing code and use the controller's admin routes (the page's token mode, no credential); only with --web-admin-unauthenticated; not with --web-admin-source")
+	fs.BoolVar(&c.WebAdminUnauthenticated, "web-admin-unauthenticated", false, "accept --web-admin: every client that reaches the pages, over plain HTTP, is their admin — every local process on a loopback --web, every network client beyond it")
 	fs.StringVar(&c.WebAllowedHosts, "web-allowed-hosts", "", "the DNS names the pages answer under, name[,name...] (host names only, no port); loopback names and IP addresses always pass")
 	fs.StringVar(&c.WebProxySource, "web-proxy-source", "", "the IP address of a proxy that forwards the browser's Host unchanged and authenticates the user (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on): its requests pass the pages' host check under any name; never an address a browser connects from")
 	fs.StringVar(&c.WebAdminSource, "web-admin-source", "", "admit page requests from this IP address only, as an admin (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on)")
@@ -365,11 +370,32 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err := checkFabricLabel(c); err != nil {
 		return err
 	}
+	if c.Controller || c.Trust != "" {
+		if _, err := trustMode(c); err != nil {
+			return err
+		}
+	}
+	// The device nodes' configuration and the registry's nodes.json are
+	// checked here, before the listener, the controller's database or a
+	// node's store opens (SR-P1-cfg-114).
+	var reg *nodeRegistry
+	if c.Bridge {
+		if err := checkBridgeConfig(c, log); err != nil {
+			return err
+		}
+		if reg, err = openRegistry(registryOptions{dir: c.StoragePath, limit: c.NodeLimit, primary: primaryNode(c)}); err != nil {
+			return err
+		}
+	}
 	log.Info("fabricserver.start", slog.String("version", version.Version), slog.String("go_fabric", version.GoFabric()), slog.String("listen", listen.String()))
 	if tokenCreated {
 		log.Info("fabricserver.token.created", slog.String("file", c.TokenFile), slog.String("reason", "a new API token: clients send it as Authorization: Bearer <token> or ?token=<token>"))
 	}
 	warnTrust(c, log)
+	if c.WebAdmin {
+		log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web),
+			slog.String("reason", "--web-admin-unauthenticated: every client that reaches the pages is their admin (pairing codes, erase, the controller's admin routes); --web-admin-source behind an authenticating proxy needs no such acceptance"))
+	}
 	// The API listener first, before the stores open and the controller
 	// or a node starts: a second instance on a live socket, or a tokenless
 	// listener bound beyond loopback, refuses before it touches
@@ -527,13 +553,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	// each stop stops the half's current node, the one an erase brought
 	// back if any.
 	var def *bridgeHalf
-	var reg *nodeRegistry
 	var life *nodeLifecycle
 	routes := newBridgeRoutes()
 	if c.Bridge {
-		if c.NodeLimit < 0 {
-			return fmt.Errorf("--node-limit %d is negative", c.NodeLimit)
-		}
 		spec := primaryNode(c)
 		// The first node's radio and Wi-Fi, opened before it is built and
 		// closed after its last run stopped (deferred before def.stop, so
@@ -549,16 +571,12 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			return err
 		}
 		defer func() { def.stop(td.context(), log) }() //nolint:contextcheck // the teardown outlives ctx
-		reg, err = openRegistry(registryOptions{dir: c.StoragePath, limit: c.NodeLimit, primary: spec, life: life})
-		if err != nil {
-			return err
-		}
+		reg.nodeLifecycle = life
 		reg.startAll()
 		defer func() { reg.stopAll(td.context()) }() //nolint:contextcheck // the teardown outlives ctx
 	}
-	ev := fabricui.NewEvents()
 	if c.Web != "" {
-		stop, err := serveWeb(ctx, c, life, def, reg, ctrlPages, ev, ops, log)
+		stop, err := serveWeb(ctx, c, life, def, reg, ctrlPages, ops, log)
 		if err != nil {
 			return err
 		}
@@ -589,12 +607,17 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		h.Server.Shutdown(shutdown)
 	}
 	_ = srv.Shutdown(shutdown)
-	if listen.Network == "unix" {
-		_ = os.Remove(listen.Address)
-	}
+	afterAPIShutdown()
 	log.Info("fabricserver.stopped")
 	return nil
 }
+
+// afterAPIShutdown runs once the API's server is shut down; a variable so a
+// test can bind the next instance's socket there. Nothing removes a Unix
+// socket's path after it: the listener's close unlinked its own file, and
+// the path may already hold the next instance's live socket
+// (SR-P1-conc-09).
+var afterAPIShutdown = func() {}
 
 // bridgeSalt is the PBKDF salt of the bridge node's passcode verifier, a
 // constant of the daemon as of any host (go-fabric's
@@ -806,23 +829,59 @@ func probe(ctx context.Context, url, token string) error {
 	return nil
 }
 
+// checkBridgeConfig is the start check of the default node's configuration
+// (the --bridge-* flags): --node-limit, the field widths, the surface
+// policies and go-fabric's node.Config.Validate, so a typo refuses the
+// start before anything opens (SR-P1-cfg-114). The radio is the node's own
+// start's to open (checkNodeRadio checks its flags).
+func checkBridgeConfig(c Config, log *slog.Logger) error {
+	if c.NodeLimit < 0 {
+		return fmt.Errorf("--node-limit %d is negative", c.NodeLimit)
+	}
+	cfg, err := bridgeConfig(c, primaryNode(c), nil, nil, log)
+	if err != nil {
+		return err
+	}
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("%s: %w", nodeName(fabricui.DefaultNodeKey), err)
+	}
+	return nil
+}
+
+// trustMode is --trust, checked whether or not --controller is given
+// (SR-P1-cfg-14): production or development; --enable-test-net-dcl makes
+// a valid --trust development.
+func trustMode(c Config) (attestation.TrustMode, error) {
+	mode, err := attestation.ParseTrustMode(c.Trust)
+	if err != nil || mode == attestation.None {
+		return mode, fmt.Errorf("--trust %q, want production or development", c.Trust)
+	}
+	if c.EnableTestNetDCL {
+		mode = attestation.Development
+	}
+	return mode, nil
+}
+
+// embeddedSnapshot is snapshot.Embedded; a variable so a test can stand in
+// a snapshot that does not load.
+var embeddedSnapshot = snapshot.Embedded
+
 // trustStore is the attestation roots of --trust and --enable-test-net-dcl:
 // production is controller.ProductionTrust (Q10 closed in v0.12.1),
 // development adds the CSA test roots to the embedded DCL snapshot.
 func trustStore(c Config) (attestation.PAAStore, error) {
-	trust := c.Trust
-	if c.EnableTestNetDCL {
-		trust = "development"
-	}
-	mode, err := attestation.ParseTrustMode(trust)
-	if err != nil || mode == attestation.None {
-		return nil, fmt.Errorf("--trust %q, want production or development", c.Trust)
+	mode, err := trustMode(c)
+	if err != nil {
+		return nil, err
 	}
 	if mode == attestation.Production {
 		return controller.ProductionTrust()
 	}
-	snap, err := snapshot.Embedded()
-	if snap == nil {
+	// A snapshot entry that does not load refuses the start, as
+	// controller.ProductionTrust refuses it (SR-P1-adpt-115): the partial
+	// store beside the error is not a trust anchor set.
+	snap, err := embeddedSnapshot()
+	if err != nil || snap == nil {
 		return nil, fmt.Errorf("the embedded DCL snapshot: %w", err)
 	}
 	return attestation.Trust(mode, snap, nil), nil

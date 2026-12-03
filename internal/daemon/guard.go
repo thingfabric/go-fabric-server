@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -126,38 +125,28 @@ func checkBridgeListen(c Config, l protocol.Listen) error {
 	return nil
 }
 
-// checkWebAdmin is the pages' admin rule (decisions 18, 20): one admin
-// mode, not both; the token mode (--web-admin) only on a loopback --web,
-// unless --web-admin-beyond-loopback accepts that every client reaching
-// the pages over plain HTTP is their admin.
+// checkWebAdmin is the pages' admin rule (decisions 18, 20, 26): one admin
+// mode, not both; the token mode (--web-admin) has no credential of its
+// own — its token is in the pages' open answer — so it needs
+// --web-admin-unauthenticated on every --web: on loopback every local
+// process (untrusted, decision 8) would be the pages' admin, beyond it
+// every network client. The same rule as --bridge on a tokenless TCP
+// listener (decision 16): the pages hand out the same pairing codes.
 func checkWebAdmin(c Config) error {
 	if c.WebAdmin && c.WebAdminSource != "" {
 		return errors.New("--web-admin and --web-admin-source: one admin mode, not both (the token mode, or the admitted proxy)")
 	}
-	if c.WebAdminBeyondLoopback && !c.WebAdmin {
-		return errors.New("--web-admin-beyond-loopback needs --web-admin")
+	if c.WebAdminUnauthenticated && !c.WebAdmin {
+		return errors.New("--web-admin-unauthenticated needs --web-admin")
 	}
-	if c.Web == "" || !c.WebAdmin || c.WebAdminBeyondLoopback {
+	if c.Web == "" || !c.WebAdmin || c.WebAdminUnauthenticated {
 		return nil
 	}
-	if !(protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
-		return fmt.Errorf("--web-admin on --web %s, which is not loopback: every client that reaches the pages (plain HTTP) would be their admin; bind --web to loopback, use --web-admin-source behind an authenticating proxy, or accept it with --web-admin-beyond-loopback", c.Web)
+	who := "every client that reaches the pages (plain HTTP)"
+	if (protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
+		who = "every local process"
 	}
-	return nil
-}
-
-// checkWebBound is checkWebAdmin on the pages' bound address: the token
-// mode without --web-admin-beyond-loopback must be bound to a loopback
-// IP, also when --web named "localhost" and the resolver maps it
-// elsewhere.
-func checkWebBound(c Config, addr net.Addr) error {
-	if !c.WebAdmin || c.WebAdminBeyondLoopback {
-		return nil
-	}
-	if err := protocol.CheckBound(addr, ""); err != nil {
-		return fmt.Errorf("--web-admin on --web %s: bound to %s, which is not loopback; bind --web to a loopback IP or accept it with --web-admin-beyond-loopback", c.Web, addr)
-	}
-	return nil
+	return fmt.Errorf("--web-admin on --web %s without a credential: %s would be their admin (pairing codes, erase, the controller's admin routes); use --web-admin-source behind an authenticating proxy, or accept it with --web-admin-unauthenticated", c.Web, who)
 }
 
 // apiHandler is the API listener's handler: the routes behind the token
@@ -390,8 +379,8 @@ func warnTrust(c Config, log *slog.Logger) {
 	reason := "--trust development: the CSA test roots are trusted, whose keys are public; attestation then admits devices with test certificates and no longer tells a counterfeit apart"
 	if c.EnableTestNetDCL {
 		reason = "--enable-test-net-dcl: the CSA test roots are trusted, whose keys are public; attestation then admits devices with test certificates and no longer tells a counterfeit apart"
-		if c.Trust == "production" {
-			reason += " (--enable-test-net-dcl wins over --trust production)"
+		if c.Trust != "development" {
+			reason += " (--enable-test-net-dcl wins over --trust " + c.Trust + ")"
 		}
 	}
 	log.Warn("fabricserver.trust.development", slog.String("reason", reason))

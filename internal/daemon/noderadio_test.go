@@ -124,7 +124,10 @@ func TestRunRefusesNodeRadio(t *testing.T) {
 	central := stubCentral(t, &fakeCentral{}, nil)
 	adapters, ifaces := stubNodeRadio(t, newTestRadio(), nil, &testWiFi{wifiDriver: &wifiDriver{}}, nil)
 	base := func() Config {
-		return Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", StoragePath: t.TempDir()}
+		return Config{
+			Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", StoragePath: t.TempDir(),
+			BridgeDiscriminator: 3840, BridgeVendorID: 0xFFF1, BridgeProductID: 0x8001,
+		}
 	}
 	for _, tc := range []struct {
 		edit func(*Config)

@@ -42,8 +42,11 @@ var facade = map[string]bool{
 	"controller/client":       true,
 	"controller/commissioner": true,
 	"controller/attestation":  true,
-	// The trust anchors of a production attestation store: the facade has
-	// no one-call production store (report S1, Questions Q10).
+	// The embedded DCL snapshot under the development trust store
+	// (--trust development, --enable-test-net-dcl): production is
+	// controller.ProductionTrust since go-fabric v0.12.1 (report S1, Q10
+	// closed), development has no one-call store yet (the go-fabric issue
+	// of SR-P1-adpt-115).
 	"controller/dcl/snapshot": true,
 	// The DCL client of get_vendor_names (brief S2 §2): the ledger's
 	// vendor records, as matterjs-server's vendor info service reads them

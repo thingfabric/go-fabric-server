@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/controller/dcl/snapshot"
 	expvarmetrics "thingfabric.dev/go-fabric/node/metrics/expvar"
 
 	fsclient "thingfabric.dev/go-fabric-server/client"
@@ -54,6 +55,16 @@ func TestParseFlagsAndEnvironment(t *testing.T) {
 			t.Fatalf("%q: %v", args, err)
 		}
 	}
+	// --web-admin-beyond-loopback became --web-admin-unauthenticated
+	// (decision 26), a bool flag as before.
+	for _, args := range [][]string{{"--web-admin-beyond-loopback"}, {"--web-admin-beyond-loopback=true"}} {
+		if _, err := ParseFlags(args, io.Discard); err == nil || !strings.Contains(err.Error(), "--web-admin-unauthenticated") {
+			t.Fatalf("%q: %v", args, err)
+		}
+	}
+	if c, err := ParseFlags([]string{"--web-admin", "--web-admin-unauthenticated"}, io.Discard); err != nil || !c.WebAdminUnauthenticated {
+		t.Fatalf("--web-admin-unauthenticated: %+v %v", c.WebAdminUnauthenticated, err)
+	}
 	t.Setenv("FABRIC_SERVER_BRIDGE_NODE", "second,listen=:5541")
 	if _, err := ParseFlags(nil, io.Discard); err == nil || !strings.Contains(err.Error(), "FABRIC_SERVER_BRIDGE_NODE: removed: --bridge-node") {
 		t.Fatalf("environment: %v", err)
@@ -85,10 +96,14 @@ func TestRunRefuses(t *testing.T) {
 		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeMDNSInterfaces: "eth0,eth0", StoragePath: t.TempDir()}, `Network.MDNS.Interfaces names "eth0" twice`},
 		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeProfile: "nope", StoragePath: t.TempDir()}, "--bridge-profile: "},
 		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, ControllerDiagnosticsCapacity: -1, StoragePath: t.TempDir()}, "--controller-diagnostics-capacity -1 is negative"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", ControllerDiagnosticsCapacity: -1, StoragePath: t.TempDir()}, "--controller-diagnostics-capacity -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "none", StoragePath: t.TempDir()}, "--trust"},
+		// --trust is checked with the test DCL and without --controller
+		// (SR-P1-cfg-14).
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "bogus", EnableTestNetDCL: true, StoragePath: t.TempDir()}, `--trust "bogus"`},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Trust: "bogus", StoragePath: t.TempDir()}, `--trust "bogus"`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", VendorID: 70000, StoragePath: t.TempDir()}, "--vendor-id"},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, MaxConnections: -1, StoragePath: t.TempDir()}, "--max-connections -1 is negative"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", MaxConnections: -1, StoragePath: t.TempDir()}, "--max-connections -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", BluetoothAdapter: "0", StoragePath: t.TempDir()}, "--bluetooth-adapter 0: bluez: no such adapter"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdminSource: "nope", StoragePath: t.TempDir()}, "--web-admin-source"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", SealKeyPreviousFile: "old.key", StoragePath: t.TempDir()}, "--seal-key-previous-file needs --seal-key-file"},
@@ -327,6 +342,57 @@ func freeTCP(t *testing.T) string {
 	return addr
 }
 
+// TestRunChecksBeforeTheController pins the order of the start checks
+// (SR-P1-cfg-114): a device node's configuration, --node-limit and a
+// malformed nodes.json refuse the start before the controller's database
+// is created.
+func TestRunChecksBeforeTheController(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	badRegistry := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badRegistry, registryFile), []byte(`[]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		cfg  Config
+		want string
+	}{
+		{Config{BridgeExtensions: "NOPE-typo", StoragePath: t.TempDir()}, "--bridge-extensions"},
+		{Config{BridgeProfile: "nope", StoragePath: t.TempDir()}, "--bridge-profile"},
+		{Config{BridgeSpecLevel: "1.5", StoragePath: t.TempDir()}, "--bridge-spec-level"},
+		{Config{NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
+		{Config{BridgeMDNSInterfaces: "eth0,", StoragePath: t.TempDir()}, "Network.MDNS.Interfaces[1] is empty"},
+		{Config{StoragePath: badRegistry}, registryFile},
+	} {
+		cfg := c.cfg
+		cfg.Listen, cfg.Token, cfg.LogLevel, cfg.Trust = "127.0.0.1:0", "t", "info", "production"
+		cfg.Controller, cfg.Bridge = true, true
+		cfg.BridgePasscode, cfg.BridgeDiscriminator, cfg.BridgeVendorID, cfg.BridgeProductID = 20202021, 3840, 0xFFF1, 0x8001
+		err := Run(ctx, cfg, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%+v: %v, want %q", c.cfg, err, c.want)
+		}
+		if _, err := os.Stat(filepath.Join(cfg.StoragePath, "fabric-server.db")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%+v: the controller's database was created before the refusal: %v", c.cfg, err)
+		}
+	}
+}
+
+// TestTrustStoreMalformedSnapshot pins development trust on a snapshot
+// that does not load (SR-P1-adpt-115): refused, as production refuses it,
+// not a partial store.
+func TestTrustStoreMalformedSnapshot(t *testing.T) {
+	saved := embeddedSnapshot
+	t.Cleanup(func() { embeddedSnapshot = saved })
+	embeddedSnapshot = func() (*snapshot.Snapshot, error) {
+		s, _ := saved()
+		return s, snapshot.ErrMalformed
+	}
+	if store, err := trustStore(Config{Trust: "development"}); err == nil || !errors.Is(err, snapshot.ErrMalformed) {
+		t.Fatalf("a malformed snapshot: %v %v", store, err)
+	}
+}
+
 func TestTrustStore(t *testing.T) {
 	for _, c := range []Config{{Trust: "production"}, {Trust: "development"}, {Trust: "production", EnableTestNetDCL: true}} {
 		store, err := trustStore(c)
@@ -360,7 +426,7 @@ func TestWebAdmin(t *testing.T) {
 		t.Fatalf("source check: %v", err)
 	}
 	// The pages answer without a node: the family disabled.
-	h, err := webHandler(Config{}, nil, nil, nil, nil, nil, nil, nil, nil)
+	h, err := webHandler(Config{}, nil, nil, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +441,7 @@ func TestWebAdmin(t *testing.T) {
 		t.Fatalf("shell %d", rec.Code)
 	}
 	// Behind the Ingress only the proxy is answered.
-	ing, err := webHandler(Config{WebAdminSource: "172.30.32.2"}, nil, nil, nil, nil, nil, nil, nil, nil)
+	ing, err := webHandler(Config{WebAdminSource: "172.30.32.2"}, nil, nil, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,5 +453,56 @@ func TestWebAdmin(t *testing.T) {
 		if rec.Code != want {
 			t.Fatalf("%s: %d, want %d", addr, rec.Code, want)
 		}
+	}
+}
+
+// TestRunLeavesTheNextSocket pins the end of a run on a Unix socket
+// (SR-P1-conc-09): the listener's close unlinks its own socket file, and
+// nothing removes the path after it, so the socket of an instance that
+// bound the path in between survives.
+func TestRunLeavesTheNextSocket(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "s.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	var next net.Listener
+	saved := afterAPIShutdown
+	t.Cleanup(func() {
+		afterAPIShutdown = saved
+		if next != nil {
+			_ = next.Close()
+		}
+	})
+	afterAPIShutdown = func() {
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Errorf("the next instance's bind: %v", err)
+			return
+		}
+		next = ln
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Config{Listen: "unix:" + sock, LogLevel: "info", StoragePath: filepath.Join(dir, "store")}, io.Discard)
+	}()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		if c, err := net.Dial("unix", sock); err == nil {
+			_ = c.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the daemon did not listen")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if next == nil {
+		t.Fatal("no next instance bound")
+	}
+	if _, err := os.Lstat(sock); err != nil {
+		t.Fatalf("the next instance's socket was removed: %v", err)
 	}
 }

@@ -47,9 +47,9 @@ import (
 // authenticating proxy that forwards the browser's Host, never an address
 // a browser connects from itself; --web-admin-source alone keeps the
 // check. done ends the event streams (Options.Done); nil never does.
-func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistry, ctrl fabricui.ControllerSource, ev *fabricui.Events, ops fabricui.Operations, log *slog.Logger, done <-chan struct{}) (http.Handler, error) {
+func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistry, ctrl fabricui.ControllerSource, ops fabricui.Operations, log *slog.Logger, done <-chan struct{}) (http.Handler, error) {
 	o := fabricui.Options{
-		Events: ev, Logger: log, Controller: ctrl, Operations: ops,
+		Logger: log, Controller: ctrl, Operations: ops,
 		ExposureReason: exposureReason, Done: done,
 		AllowedHosts: hostList(c.WebAllowedHosts),
 		// A device node without a fabric opens its own window at start
@@ -209,21 +209,17 @@ func fromAddr(r *http.Request, src netip.Addr) bool {
 // serveWeb serves the pages on --web until the returned stop, which ends
 // the event streams first (Options.Done), so the server's shutdown does
 // not wait for them.
-func serveWeb(ctx context.Context, c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistry, ctrl fabricui.ControllerSource, ev *fabricui.Events, ops fabricui.Operations, log *slog.Logger) (func(), error) {
+func serveWeb(ctx context.Context, c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistry, ctrl fabricui.ControllerSource, ops fabricui.Operations, log *slog.Logger) (func(), error) {
 	done := make(chan struct{})
 	var once sync.Once
 	end := func() { once.Do(func() { close(done) }) }
-	h, err := webHandler(c, life, def, reg, ctrl, ev, ops, log, done)
+	h, err := webHandler(c, life, def, reg, ctrl, ops, log, done)
 	if err != nil {
 		return nil, err
 	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", c.Web)
 	if err != nil {
 		return nil, fmt.Errorf("--web: %w", err)
-	}
-	if err := checkWebBound(c, ln.Addr()); err != nil {
-		_ = ln.Close()
-		return nil, err
 	}
 	srv := newHTTPServer(h)
 	go func() {
