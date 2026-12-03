@@ -325,6 +325,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 			old[b.key].release()
 		}
 		s.devices[b.key] = b
+		s.recountLocked()
 		order = append(order, b.key)
 		if ep, ok := b.dev.EndpointNumber(); ok {
 			r.Endpoint = &ep
@@ -343,6 +344,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		prev := old[key]
 		prev.release()
 		delete(s.devices, key)
+		s.recountLocked()
 		gone = append(gone, key)
 	}
 	removed = gone
@@ -562,6 +564,7 @@ func cmdForget(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 // held.
 func (s *Server) drop(key string) {
 	delete(s.devices, key)
+	s.recountLocked()
 	for i, k := range s.order {
 		if k == key {
 			s.order = append(s.order[:i:i], s.order[i+1:]...)

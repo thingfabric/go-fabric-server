@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -108,8 +109,13 @@ type ConnOptions struct {
 	// CapBase and CapPerNode bound the outbox: max(CapBase, nodes ×
 	// CapPerNode) entries.
 	CapBase, CapPerNode int
-	// Nodes returns the current node count for the cap.
-	Nodes func() int
+	// Nodes is the node count the cap scales with, a counter the half
+	// keeps current; nil counts none. It is a counter, not a callback: the
+	// cap reads it under the connection's lock while the sender may hold
+	// its own locks around the send, and a callback that took one of them
+	// (both halves' did, their server lock) deadlocked the half on the
+	// first queued send.
+	Nodes *atomic.Int64
 	// Watchdog closes the connection when an in-flight write makes no
 	// progress for this long.
 	Watchdog time.Duration
@@ -384,7 +390,7 @@ func (c *Conn) enforceCapLocked() {
 	}
 	nodes := 0
 	if c.opts.Nodes != nil {
-		nodes = c.opts.Nodes()
+		nodes = int(c.opts.Nodes.Load())
 	}
 	limit := max(c.opts.CapBase, nodes*c.opts.CapPerNode)
 	if len(c.outbox) <= limit {

@@ -79,6 +79,10 @@ type Server struct {
 	order   []string // the device keys in declaration order
 	conn    *bconn
 	pending map[uint64]*pending
+	// count is len(devices), kept by recountLocked: the connection's cap
+	// reads it under its own lock, which a sender takes while it holds mu
+	// (protocol.ConnOptions.Nodes).
+	count   atomic.Int64
 	closing bool
 	subs    int
 
@@ -164,6 +168,10 @@ func (s *Server) poll() {
 	}
 }
 
+// recountLocked updates count after devices changed; the caller holds
+// s.mu.
+func (s *Server) recountLocked() { s.count.Store(int64(len(s.devices))) }
+
 // Health is the bridge half's state for GET /health: healthy once
 // started and until shut down; devices is the declared device count.
 func (s *Server) Health() (healthy bool, devices int) {
@@ -217,7 +225,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := "bridge" + strconv.FormatUint(s.connSeq.Add(1), 10)
 	opts := s.opts.Conn
 	opts.ID, opts.Meter, opts.Logger = id, s.meter, s.log
-	opts.Nodes = func() int { _, n := s.Health(); return n }
+	opts.Nodes = &s.count
 	c := &bconn{s: s, id: id, remote: r.RemoteAddr, since: time.Now(), ws: ws, sem: make(chan struct{}, s.opts.MaxInFlight)}
 	c.send = protocol.NewConn(protocol.WebSocket(ws), opts)
 	s.mu.Lock()

@@ -112,7 +112,11 @@ type Server struct {
 	left    map[string]bool
 	conns   map[*wsConn]struct{}
 	history []any // the last node events, for diagnostics
-	closing bool
+	// nodeCount is len(nodes)+len(testNodes), kept by recountLocked: the
+	// connections' cap reads it under their own lock, which a sender
+	// takes while it holds mu (protocol.ConnOptions.Nodes).
+	nodeCount atomic.Int64
+	closing   bool
 
 	dirtyMu  sync.Mutex
 	dirty    map[string]bool
@@ -269,6 +273,7 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 			s.nodes[n.ID()] = st
 		}
 	}
+	s.recountLocked()
 	s.topoStop = []func(){topo.OnChanged(s.topologyChanged), topo.AddSource(testNodeSource{s})}
 	s.mu.Unlock()
 	go s.loop()
@@ -302,12 +307,13 @@ func (s *Server) cameraService() *camera.Service {
 	return nil
 }
 
-// NodeCount is the number of commissioned nodes the server knows.
-func (s *Server) NodeCount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.nodes) + len(s.testNodes)
-}
+// NodeCount is the number of commissioned nodes the server knows, the
+// imported test nodes included. It takes no lock.
+func (s *Server) NodeCount() int { return int(s.nodeCount.Load()) }
+
+// recountLocked updates nodeCount after nodes or testNodes changed; the
+// caller holds s.mu.
+func (s *Server) recountLocked() { s.nodeCount.Store(int64(len(s.nodes) + len(s.testNodes))) }
 
 // Health is the controller half's state for GET /health: healthy once
 // started and until shut down.
@@ -396,7 +402,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) newConn(ws *websocket.Conn) *wsConn {
 	id := "ws" + strconv.FormatUint(s.connSeq.Add(1), 10)
 	opts := s.opts.Conn
-	opts.ID, opts.Meter, opts.Logger, opts.Nodes = id, s.meter, s.log, s.NodeCount
+	opts.ID, opts.Meter, opts.Logger, opts.Nodes = id, s.meter, s.log, &s.nodeCount
 	c := &wsConn{
 		s: s, id: id, ws: ws, send: protocol.NewConn(protocol.WebSocket(ws), opts),
 		subs: map[subKey]*ownedSub{}, sem: make(chan struct{}, s.opts.MaxInFlight),

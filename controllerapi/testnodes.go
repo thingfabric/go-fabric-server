@@ -120,6 +120,7 @@ func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Er
 		n.NodeID = next
 		next++
 		s.testNodes[n.NodeID] = n
+		s.recountLocked()
 		frame := protocol.MustEncode(protocol.Event{Event: "node_added", Data: n})
 		s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, false) })
 		s.log.Info("fabricserver.test_node.imported", "node_id", n.NodeID, "attributes", len(n.Attributes))
@@ -292,6 +293,7 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		defer s.topologyNodesChanged() // after the unlock below
 		defer s.mu.Unlock()
 		delete(s.testNodes, n.NodeID)
+		s.recountLocked()
 		frame := protocol.MustEncode(protocol.Event{Event: "node_removed", Data: n.NodeID})
 		s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, false) })
 		return nil, nil

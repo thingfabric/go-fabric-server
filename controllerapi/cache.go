@@ -412,6 +412,7 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 		return
 	case st == nil:
 		delete(s.nodes, id)
+		s.recountLocked()
 		s.emitLocked(func(c *wsConn) {
 			c.send.SendOrdered(protocol.MustEncode(protocol.Event{Event: "node_removed", Data: old.nodeID}), false)
 		})
@@ -419,6 +420,7 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 		return
 	case old == nil:
 		s.nodes[id] = st
+		s.recountLocked()
 		data := st.data()
 		s.emitLocked(func(c *wsConn) {
 			c.send.SendOrdered(protocol.MustEncode(protocol.Event{Event: "node_added", Data: data}), false)
