@@ -118,7 +118,8 @@ func clusterName(path string) (string, error) {
 // maxDeclaredDevices and maxKeyBytes are bridgeapi.MaxDeclaredDevices and
 // MaxKeyBytes, the declaration decoder's caps, stated in the schema
 // (SR-P1-gen-116); kept here so the generator does not build the package it
-// writes clusters_gen.go into, and held equal by TestDeclarationSchemaCaps.
+// writes clusters_gen.go into; internal/daemon's TestDeclarationSchemaCaps
+// holds the served schema to bridgeapi's values.
 // JSON Schema's maxLength counts characters, so the key's byte bound is in
 // its description.
 const (

@@ -5,6 +5,7 @@ package schema_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"testing"
 
 	"thingfabric.dev/go-fabric-server/protocol/schema"
@@ -42,5 +43,84 @@ func TestGlobalAttributeIDFoldsCase(t *testing.T) {
 		if id, ok := schema.GlobalAttributeID(name); !ok || id != want {
 			t.Errorf("%s: %d %v, want %d", name, id, ok, want)
 		}
+	}
+}
+
+// TestBitmapBitsMatchTables pins schema.json's bitmap members to the
+// tables (SR-P1-gen-111): every member's x-bitmap-bits is its first bit
+// and its x-bitmap-widths its width, as BitmapMember gives them — a member
+// given by a range of bits no longer shows its field index.
+func TestBitmapBitsMatchTables(t *testing.T) {
+	bitmaps := map[string][]*schema.Bitmap{}
+	var walk func(ty *schema.Type)
+	walk = func(ty *schema.Type) {
+		switch {
+		case ty == nil:
+		case ty.Bitmap != nil:
+			bitmaps[ty.Bitmap.Name] = append(bitmaps[ty.Bitmap.Name], ty.Bitmap)
+		case ty.Struct != nil:
+			for i := range ty.Struct.Fields {
+				walk(&ty.Struct.Fields[i].Type)
+			}
+		case ty.Entry != nil:
+			walk(ty.Entry)
+		}
+	}
+	for _, c := range schema.Clusters() {
+		for i := range c.Attributes {
+			walk(&c.Attributes[i].Type)
+		}
+		for i := range c.Commands {
+			for j := range c.Commands[i].Fields {
+				walk(&c.Commands[i].Fields[j].Type)
+			}
+		}
+		for i := range c.Events {
+			for j := range c.Events[i].Fields {
+				walk(&c.Events[i].Fields[j].Type)
+			}
+		}
+	}
+	var doc struct {
+		Defs map[string]struct {
+			Title  string         `json:"title"`
+			Bits   map[string]int `json:"x-bitmap-bits"`
+			Widths map[string]int `json:"x-bitmap-widths"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(schema.JSONSchema(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	checked, multi := 0, 0
+	for key, d := range doc.Defs {
+		if d.Bits == nil {
+			continue
+		}
+		cands := bitmaps[d.Title]
+		if len(cands) == 0 {
+			t.Errorf("%s: no bitmap %q in the tables", key, d.Title)
+			continue
+		}
+		match := false
+		for _, bm := range cands {
+			ok := len(bm.Members) == len(d.Bits)
+			for _, m := range bm.Members {
+				bit, has := d.Bits[m.Name]
+				ok = ok && has && bit == m.Bit && d.Widths[m.Name] == m.Width
+			}
+			match = match || ok
+		}
+		if !match {
+			t.Errorf("%s: bits %v widths %v, want one of the tables' %q", key, d.Bits, d.Widths, d.Title)
+		}
+		checked++
+		for _, w := range d.Widths {
+			if w > 1 {
+				multi++
+			}
+		}
+	}
+	if checked == 0 || multi == 0 {
+		t.Fatalf("%d bitmaps, %d multi-bit members checked: the walk found nothing to hold", checked, multi)
 	}
 }
