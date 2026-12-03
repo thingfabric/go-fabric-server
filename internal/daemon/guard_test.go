@@ -51,7 +51,7 @@ func TestTokenFile(t *testing.T) {
 	if _, _, err := apiToken(Config{TokenFile: filepath.Join(dir, "missing")}, false); err == nil {
 		t.Fatal("a probe created a token file")
 	}
-	if _, _, err := apiToken(Config{Token: "t", TokenFile: path}, true); err == nil || !strings.Contains(err.Error(), "--token and --token-file") {
+	if _, _, err := apiToken(Config{Token: "token-of-the-test", TokenFile: path}, true); err == nil || !strings.Contains(err.Error(), "--token and --token-file") {
 		t.Fatalf("both: %v", err)
 	}
 	empty := filepath.Join(dir, "empty")
@@ -70,7 +70,7 @@ func TestTokenFile(t *testing.T) {
 			t.Fatalf("mode 0644: %v", err)
 		}
 	}
-	if tok, _, err := apiToken(Config{Token: "flag"}, true); err != nil || tok != "flag" {
+	if tok, _, err := apiToken(Config{Token: " token-of-the-flag\n"}, true); err != nil || tok != "token-of-the-flag" {
 		t.Fatalf("--token: %q %v", tok, err)
 	}
 }
@@ -175,7 +175,7 @@ func TestAPIHostCheck(t *testing.T) {
 		listen string
 		want   int
 	}{
-		{Config{Token: "t"}, "0.0.0.0:5580", http.StatusUnauthorized},
+		{Config{Token: "token-of-the-test"}, "0.0.0.0:5580", http.StatusUnauthorized},
 		{Config{}, "unix:/run/x.sock", http.StatusOK},
 	} {
 		h, err := apiHandler(c.cfg, mustListen(t, c.listen), nil, newBridgeRoutes())
@@ -455,13 +455,13 @@ func TestTokenFileRace(t *testing.T) {
 	saved := createSecret
 	t.Cleanup(func() { createSecret = saved })
 	createSecret = func(p string, b []byte) error {
-		if err := saved(p, []byte("other\n")); err != nil {
+		if err := saved(p, []byte("token-of-the-other-start\n")); err != nil {
 			return err
 		}
 		return saved(p, b)
 	}
 	tok, created, err := apiToken(Config{TokenFile: path}, true)
-	if err != nil || created || tok != "other" {
+	if err != nil || created || tok != "token-of-the-other-start" {
 		t.Fatalf("%q %v %v", tok, created, err)
 	}
 }
@@ -552,7 +552,7 @@ func TestRunRefusesStartFiles(t *testing.T) {
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", StoragePath: filepath.Join(file, "sub")}, "--storage-path"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", StoragePath: t.TempDir(), TokenFile: filepath.Join(file, "t")}, "--token-file"},
 		{Config{HealthCheck: "http://127.0.0.1:1/health", TokenFile: filepath.Join(t.TempDir(), "missing")}, "--token-file"},
-		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, StoragePath: badStore}, bridgeCredentialsFile},
+		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, StoragePath: badStore}, bridgeCredentialsFile},
 	} {
 		if err := Run(ctx, c.cfg, io.Discard); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%+v: %v, want %q", c.cfg, err, c.want)

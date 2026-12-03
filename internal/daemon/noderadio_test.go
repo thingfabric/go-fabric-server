@@ -125,7 +125,7 @@ func TestRunRefusesNodeRadio(t *testing.T) {
 	adapters, ifaces := stubNodeRadio(t, newTestRadio(), nil, &testWiFi{wifiDriver: &wifiDriver{}}, nil)
 	base := func() Config {
 		return Config{
-			Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", StoragePath: t.TempDir(),
+			Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", StoragePath: t.TempDir(),
 			BridgeDiscriminator: 3840, BridgeVendorID: 0xFFF1, BridgeProductID: 0x8001,
 		}
 	}
@@ -372,7 +372,7 @@ func TestRunNodeRadio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.Listen, c.Token, c.StoragePath, c.Controller, c.Bridge = "127.0.0.1:0", "t", t.TempDir(), false, true
+	c.Listen, c.Token, c.StoragePath, c.Controller, c.Bridge = "127.0.0.1:0", "token-of-the-test", t.TempDir(), false, true
 	c.BridgeListen, c.BridgeResultTimeout = "[::1]:0", time.Second
 	c.BridgeBluetoothAdapter, c.BridgeWiFiInterface = "0", "wlan0"
 	c.BridgePasscode = 20202022 // the public test passcode is refused with the radio

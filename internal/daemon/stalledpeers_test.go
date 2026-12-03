@@ -1,6 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
 package daemon
 
-// Unit X3 of the phase-2 review, carried item (d): SR-P1-conc-80's fix on
+// SR-P1-conc-80's fix on
 // a whole daemon (Run: its listener, both halves, its teardown) with two
 // stalled peers — a /ws client (Home Assistant) and a /bridge client
 // (go-ha2fabric) that stop reading. The unit tests of conc-80
@@ -26,7 +29,7 @@ import (
 // floodRequests is how many requests the stalled /bridge client sends.
 const floodRequests = 20000
 
-func p2x3Within(t *testing.T, name string, d time.Duration, f func() error) {
+func answersWithin(t *testing.T, name string, d time.Duration, f func() error) {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- f() }()
@@ -40,9 +43,9 @@ func p2x3Within(t *testing.T, name string, d time.Duration, f func() error) {
 	}
 }
 
-// p2x3Stalled dials path with the token, reads the server_info, sends
+// dialStalled dials path with the token, reads the server_info, sends
 // start_listening and reads its answer; from then on it reads nothing.
-func p2x3Stalled(ctx context.Context, t *testing.T, url, token string) *websocket.Conn {
+func dialStalled(ctx context.Context, t *testing.T, url, token string) *websocket.Conn {
 	t.Helper()
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+token)
@@ -66,16 +69,19 @@ func p2x3Stalled(ctx context.Context, t *testing.T, url, token string) *websocke
 	return ws
 }
 
-// TestP2X3WholeDaemonStalledPeers: Run with both halves on a TCP listener
+// TestWholeDaemonStalledPeers: Run with both halves on a TCP listener
 // with a token; a /ws client and a /bridge client stop reading while the
 // /ws one is flooded with node_added (imported test nodes) and the /bridge
 // one floods requests it never reads the answers of. A new /ws client, a
 // /bridge refusal, GET /health and the daemon's stop stay bounded.
-func TestP2X3WholeDaemonStalledPeers(t *testing.T) {
+func TestWholeDaemonStalledPeers(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the daemon's bridge node on the host network: linux only")
 	}
-	const token = "p2-x3-stall-token"
+	if testing.Short() {
+		t.Skip("about 12 s: a whole daemon, a flood and a stop with stalled peers")
+	}
+	const token = "stalled-peers-token"
 	listen := freeTCP(t)
 	base := "ws://" + listen
 	cfg := Config{
@@ -108,16 +114,16 @@ func TestP2X3WholeDaemonStalledPeers(t *testing.T) {
 	rctx, rcancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer rcancel()
 
-	stalledWS := p2x3Stalled(rctx, t, base+"/ws", token)
+	stalledWS := dialStalled(rctx, t, base+"/ws", token)
 	defer stalledWS.CloseNow()
-	stalledBridge := p2x3Stalled(rctx, t, base+"/bridge", token)
+	stalledBridge := dialStalled(rctx, t, base+"/bridge", token)
 	defer stalledBridge.CloseNow()
 
 	// The /bridge client declares 100 lights, then floods start_listening
 	// (each answer the dump of every device) and reads none of the
 	// answers.
-	var devs []string
-	for i := 0; i < 100; i++ {
+	devs := make([]string, 0, 100)
+	for i := range 100 {
 		devs = append(devs, fmt.Sprintf(`{"key":"l%d","type":"OnOffLight","name":%q}`, i, strings.Repeat("n", 32)))
 	}
 	if err := stalledBridge.Write(rctx, websocket.MessageText, []byte(`{"message_id":"decl","command":"declare","args":{"devices":[`+strings.Join(devs, ",")+`]}}`)); err != nil {
@@ -146,7 +152,7 @@ func TestP2X3WholeDaemonStalledPeers(t *testing.T) {
 	go func() {
 		n := 0
 		defer func() { flooded <- n }()
-		for i := 0; i < floodRequests; i++ {
+		for i := range floodRequests {
 			msg := fmt.Sprintf(`{"message_id":"b%d","command":"start_listening"}`, i)
 			wctx, wcancel := context.WithTimeout(rctx, 5*time.Second)
 			err := stalledBridge.Write(wctx, websocket.MessageText, []byte(msg))
@@ -160,8 +166,8 @@ func TestP2X3WholeDaemonStalledPeers(t *testing.T) {
 	// The /ws listener is flooded with node_added of 256 KiB test nodes
 	// until its connection queues, then five more.
 	dump := fmt.Sprintf(`{"data":{"node":{"node_id":1,"attributes":{"0/40/5":%q}}}}`, strings.Repeat("x", 256<<10))
-	for i := 0; i < 120; i++ {
-		p2x3Within(t, fmt.Sprintf("import %d", i), 10*time.Second, func() error {
+	for i := range 120 {
+		answersWithin(t, fmt.Sprintf("import %d", i), 10*time.Second, func() error {
 			ictx, icancel := context.WithTimeout(rctx, 8*time.Second)
 			defer icancel()
 			return importer.Call(ictx, "import_test_node", map[string]any{"dump": dump}, nil)
@@ -174,7 +180,7 @@ func TestP2X3WholeDaemonStalledPeers(t *testing.T) {
 		t.Logf("no backpressure line in the log; the /ws socket buffers took the flood")
 	}
 
-	p2x3Within(t, "a new /ws client's get_nodes", 10*time.Second, func() error {
+	answersWithin(t, "a new /ws client's get_nodes", 10*time.Second, func() error {
 		cctx, ccancel := context.WithTimeout(rctx, 8*time.Second)
 		defer ccancel()
 		c, err := fsclient.Dial(cctx, base+"/ws", fsclient.Options{Token: token, NoListen: true})
@@ -185,17 +191,23 @@ func TestP2X3WholeDaemonStalledPeers(t *testing.T) {
 		var raw json.RawMessage
 		return c.Call(cctx, "get_nodes", nil, &raw)
 	})
-	p2x3Within(t, "a second /bridge client's refusal", 10*time.Second, func() error {
+	answersWithin(t, "a second /bridge client's refusal", 10*time.Second, func() error {
 		cctx, ccancel := context.WithTimeout(rctx, 8*time.Second)
 		defer ccancel()
-		_, err := fsclient.DialBridge(cctx, base+"/bridge", fsclient.Options{Token: token})
-		if err == nil || !strings.Contains(err.Error(), "one bridge client at a time") {
-			return fmt.Errorf("a second /bridge client beside the stalled one: %v", err)
+		b, err := fsclient.DialBridge(cctx, base+"/bridge", fsclient.Options{Token: token})
+		if err == nil {
+			// The half dropped the stalled client (its cap on answers in
+			// flight, SR-P2-bound-83): the slot is free again.
+			t.Log("a second /bridge client was admitted: the stalled one was dropped")
+			return b.Close()
+		}
+		if !strings.Contains(err.Error(), "one bridge client at a time") {
+			return fmt.Errorf("a second /bridge client beside the stalled one: %w", err)
 		}
 		return nil
 	})
 	var metrics string
-	p2x3Within(t, "GET /health and /metrics", 10*time.Second, func() error {
+	answersWithin(t, "GET /health and /metrics", 10*time.Second, func() error {
 		hc := &http.Client{Timeout: 8 * time.Second}
 		for _, p := range []string{"/health", "/metrics"} {
 			req, _ := http.NewRequestWithContext(rctx, http.MethodGet, "http://"+listen+p, http.NoBody)
@@ -220,20 +232,6 @@ func TestP2X3WholeDaemonStalledPeers(t *testing.T) {
 	case sent = <-flooded:
 	case <-time.After(60 * time.Second):
 		t.Log("the /bridge flood still runs after 60 s")
-	}
-	// How the stalled /bridge client's in-flight answers grow.
-	for i := 0; i < 8; i++ {
-		time.Sleep(time.Second)
-		req, _ := http.NewRequestWithContext(rctx, http.MethodGet, "http://"+listen+"/metrics", http.NoBody)
-		req.Header.Set("Authorization", "Bearer "+token)
-		if r, err := http.DefaultClient.Do(req); err == nil {
-			var mm map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&mm)
-			_ = r.Body.Close()
-			var ms runtime.MemStats
-			runtime.ReadMemStats(&ms)
-			t.Logf("t+%ds bridge in flight %v bytes, heap in use %d MiB", i+1, mm["fabricserver.bridge.ws.queued_bytes"], ms.HeapInuse>>20)
-		}
 	}
 	runtime.GC()
 	var after runtime.MemStats

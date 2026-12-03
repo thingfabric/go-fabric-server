@@ -37,7 +37,7 @@ func TestBridgeLabelBound(t *testing.T) {
 			t.Errorf("%v lacks %q", err, want)
 		}
 	}
-	if err := Run(context.Background(), Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", StoragePath: t.TempDir(), Bridge: true, BridgeLabel: long}, io.Discard); err == nil || !strings.Contains(err.Error(), "--bridge-label") {
+	if err := Run(context.Background(), Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", StoragePath: t.TempDir(), Bridge: true, BridgeLabel: long}, io.Discard); err == nil || !strings.Contains(err.Error(), "--bridge-label") {
 		t.Fatalf("Run with a 34-byte --bridge-label: %v", err)
 	}
 	for _, c := range []Config{

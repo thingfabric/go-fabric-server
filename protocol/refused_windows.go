@@ -19,3 +19,8 @@ const wsaeconnrefused = syscall.Errno(10061)
 func connRefused(err error) bool {
 	return errors.Is(err, wsaeconnrefused) || errors.Is(err, syscall.ECONNREFUSED)
 }
+
+// privateDir is the check of the default socket's directory: Windows has
+// no mode bits to read (see the daemon's readSealKey); $XDG_RUNTIME_DIR
+// is the operator's there.
+func privateDir(string) error { return nil }

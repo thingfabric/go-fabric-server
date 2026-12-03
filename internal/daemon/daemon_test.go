@@ -81,14 +81,14 @@ func TestRunRefuses(t *testing.T) {
 	}{
 		{Config{Listen: "0.0.0.0:5580", LogLevel: "info", StoragePath: t.TempDir()}, "needs --token"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "loud", StoragePath: t.TempDir()}, "--log-level"},
-		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, StoragePath: t.TempDir()}, "bridge node: "},
-		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeVendorID: 70000, StoragePath: t.TempDir()}, "wider than its field"},
-		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeExtensions: "BD-nope", StoragePath: t.TempDir()}, `--bridge-extensions: "BD-nope" is no extension go-fabric declares; known: `},
-		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeSpecLevel: "1.5", StoragePath: t.TempDir()}, "--bridge-spec-level: "},
-		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeMDNSInterfaces: "eth0,", StoragePath: t.TempDir()}, "Network.MDNS.Interfaces[1] is empty"},
-		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeMDNSInterfaces: "eth0,eth0", StoragePath: t.TempDir()}, `Network.MDNS.Interfaces names "eth0" twice`},
-		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, BridgeProfile: "nope", StoragePath: t.TempDir()}, "--bridge-profile: "},
-		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
+		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, StoragePath: t.TempDir()}, "bridge node: "},
+		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, BridgeVendorID: 70000, StoragePath: t.TempDir()}, "wider than its field"},
+		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, BridgeExtensions: "BD-nope", StoragePath: t.TempDir()}, `--bridge-extensions: "BD-nope" is no extension go-fabric declares; known: `},
+		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, BridgeSpecLevel: "1.5", StoragePath: t.TempDir()}, "--bridge-spec-level: "},
+		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, BridgeMDNSInterfaces: "eth0,", StoragePath: t.TempDir()}, "Network.MDNS.Interfaces[1] is empty"},
+		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, BridgeMDNSInterfaces: "eth0,eth0", StoragePath: t.TempDir()}, `Network.MDNS.Interfaces names "eth0" twice`},
+		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, BridgeProfile: "nope", StoragePath: t.TempDir()}, "--bridge-profile: "},
+		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", ControllerDiagnosticsCapacity: -1, StoragePath: t.TempDir()}, "--controller-diagnostics-capacity -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "none", StoragePath: t.TempDir()}, "--trust"},
 		// --trust is checked with the test DCL and without --controller
@@ -202,7 +202,7 @@ func TestRunRegistry(t *testing.T) {
 		Listen: "unix:" + sock, LogLevel: "info", StoragePath: dir, Bridge: true,
 		BridgeListen: "[::1]:0", BridgePasscode: 20202021, BridgeDiscriminator: 3840,
 		BridgeVendorID: 0xFFF1, BridgeProductID: 0x8001, BridgeLabel: "test", BridgeResultTimeout: time.Second,
-		NodeLimit: defaultNodeLimit, Web: web, WebAdminSource: "127.0.0.1",
+		NodeLimit: defaultNodeLimit, Web: web, WebAdminSource: "127.0.0.1", WebAdminUnauthenticated: true,
 	}
 	run := func() (*fsclient.Bridge, func()) {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -358,7 +358,7 @@ func TestRunChecksBeforeTheController(t *testing.T) {
 		{Config{StoragePath: badRegistry}, registryFile},
 	} {
 		cfg := c.cfg
-		cfg.Listen, cfg.Token, cfg.LogLevel, cfg.Trust = "127.0.0.1:0", "t", "info", "production"
+		cfg.Listen, cfg.Token, cfg.LogLevel, cfg.Trust = "127.0.0.1:0", "token-of-the-test", "info", "production"
 		cfg.Controller, cfg.Bridge = true, true
 		cfg.BridgePasscode, cfg.BridgeDiscriminator, cfg.BridgeVendorID, cfg.BridgeProductID = 20202021, 3840, 0xFFF1, 0x8001
 		err := Run(ctx, cfg, io.Discard)

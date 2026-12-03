@@ -6,10 +6,14 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,8 +21,9 @@ import (
 	"thingfabric.dev/go-fabric-ui/fabricui"
 )
 
-// Phase 2, unit X1 (the network): red tests and guards of the API
-// listener's and the pages' gates. Copy into the fix wave as they are.
+// The API listener's and the pages' gates (review phase 2): the rule of a
+// shared source address (decision 31), the token's rule, and the guards
+// that held.
 
 // secretsFrom is GET /api/v1/node/status's host_secrets as seen by a
 // request built from the arguments: nil when the answer is not 200 or
@@ -35,23 +40,39 @@ func secretsFrom(h http.Handler, url, peer string, hdr map[string]string) (int, 
 	return rec.Code, body.HostSecrets
 }
 
-// TestP2X1AdminSourceLoopback (SR-P2-auth-01, red): --web-admin-source
-// with a loopback address makes every local process the pages' admin —
-// what decision 26 refuses for --web-admin on a loopback --web — and the
-// admin in host mode reads the API token (Options.HostSecrets), so every
-// local process gets /ws and /bridge past decision 16's token. The
-// stand-alone set-up the refusal of checkWebAdmin recommends ("use
-// --web-admin-source behind an authenticating proxy") puts the proxy on
-// the host, whose requests come from 127.0.0.1. Expected: refused at
-// start without an explicit override, as --web-admin is.
-func TestP2X1AdminSourceLoopback(t *testing.T) {
+// stubHostAddrs makes 192.0.2.7 this host's only interface address for
+// the test.
+func stubHostAddrs(t *testing.T) {
+	t.Helper()
+	was := hostAddrs
+	hostAddrs = func() ([]netip.Addr, error) { return []netip.Addr{netip.MustParseAddr("192.0.2.7")}, nil }
+	t.Cleanup(func() { hostAddrs = was })
+}
+
+// TestAdminSourceShared (SR-P2-auth-01, decision 31): a --web-admin-source
+// every local process shares — loopback, unspecified, an address of this
+// host — would make every local process the pages' admin, and the admin
+// in host mode reads the API token (Options.HostSecrets), past decision
+// 16. It is refused at start unless --web-admin-unauthenticated accepts
+// it; the add-on's Ingress proxy (172.30.32.2) stays valid. Where a
+// start would get through, the pages must not hand a local process the
+// token.
+func TestAdminSourceShared(t *testing.T) {
+	stubHostAddrs(t)
 	const token = "api-token-of-the-listener"
 	api := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 5580}
-	for _, src := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1"} {
+	for _, src := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1", "127.0.0.2", "0.0.0.0", "::", "192.0.2.7", "::ffff:192.0.2.7"} {
 		c := Config{Token: token, apiAddr: api, Web: "127.0.0.1:8099", WebAdminSource: src}
-		if err := checkWebAdmin(c); err != nil {
+		accepted := c
+		accepted.WebAdminUnauthenticated = true
+		if err := checkWebAdmin(accepted); err != nil {
+			t.Errorf("--web-admin-source %s with --web-admin-unauthenticated: %v", src, err)
+		}
+		err := checkWebAdmin(c)
+		if err != nil && strings.Contains(err.Error(), "--web-admin-unauthenticated") {
 			continue // refused: the rule holds for this address
 		}
+		t.Errorf("--web-admin-source %s: %v, want a refusal naming the override", src, err)
 		ops, log := testOps()
 		h, err := webHandler(c, nil, nil, nil, nil, ops, log, nil)
 		if err != nil {
@@ -70,18 +91,41 @@ func TestP2X1AdminSourceLoopback(t *testing.T) {
 			}
 		}
 	}
+	for _, src := range []string{"172.30.32.2", "192.0.2.8", "fe80::2"} {
+		if err := checkWebAdmin(Config{Web: "0.0.0.0:8099", WebAdminSource: src, WebProxySource: src}); err != nil {
+			t.Errorf("a proxy on another address, %s: %v", src, err)
+		}
+	}
+	if err := checkWebAdmin(Config{Web: "0.0.0.0:8099", WebAdminSource: "nope"}); err == nil || !strings.Contains(err.Error(), "--web-admin-source") {
+		t.Errorf("an unparsable source: %v", err)
+	}
+	hostAddrs = func() ([]netip.Addr, error) { return nil, errors.New("no interfaces") }
+	if err := checkWebAdmin(Config{Web: "0.0.0.0:8099", WebAdminSource: "172.30.32.2"}); err == nil || !strings.Contains(err.Error(), "this host's addresses") {
+		t.Errorf("a host whose addresses cannot be listed: %v", err)
+	}
 }
 
-// TestP2X1ProxySourceLoopbackRebinding (SR-P2-auth-02, red):
-// --web-proxy-source with a loopback address hands go-fabric-ui's host
+// TestProxySourceSharedRebinding (SR-P2-auth-02, decision 31): a
+// --web-proxy-source every local process shares hands go-fabric-ui's host
 // check to "the proxy", but every browser on the host connects from that
-// address too. A page of another site whose name is rebound to
-// 127.0.0.1 then passes the host check under its own name, its Origin
-// equals its Host (admitted for a byPredicate request), and with the
-// matching --web-admin-source it is the pages' admin: it reads the API
-// token and writes. docs/operations.md warns ("never an address a browser
-// connects from"); nothing refuses it.
-func TestP2X1ProxySourceLoopbackRebinding(t *testing.T) {
+// address too: a page of another site whose name is rebound to 127.0.0.1
+// would pass the host check under its own name, its Origin equal to its
+// Host, and with the matching --web-admin-source read the API token and
+// write. It is refused at start, with no override.
+func TestProxySourceSharedRebinding(t *testing.T) {
+	stubHostAddrs(t)
+	for _, proxy := range []string{"127.0.0.1", "::1", "0.0.0.0", "192.0.2.7"} {
+		for _, c := range []Config{
+			{Web: "127.0.0.1:8099", WebProxySource: proxy},
+			{Web: "127.0.0.1:8099", WebProxySource: proxy, WebAdminSource: proxy, WebAdminUnauthenticated: true},
+			{Web: "127.0.0.1:8099", WebProxySource: proxy, WebAdmin: true, WebAdminUnauthenticated: true},
+		} {
+			if err := checkWebAdmin(c); err == nil || !strings.Contains(err.Error(), "--web-proxy-source") {
+				t.Errorf("%+v: %v, want the proxy source refused", c, err)
+			}
+		}
+	}
+	// What the refusal prevents: the handler alone admits the rebound page.
 	const token = "api-token-of-the-listener"
 	api := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 5580}
 	c := Config{Token: token, apiAddr: api, Web: "127.0.0.1:8099", WebAdminSource: "127.0.0.1", WebProxySource: "127.0.0.1"}
@@ -107,12 +151,38 @@ func TestP2X1ProxySourceLoopbackRebinding(t *testing.T) {
 	}
 }
 
-// TestP2X1IngressSpoofedHeaders (held): behind the add-on's gate
+// TestTokenRules (SR-P2-auth-03): --token and FABRIC_SERVER_TOKEN are
+// trimmed as --token-file is; white space only, or fewer than
+// protocol.MinTokenLength bytes, stops the start before a listener opens
+// on every interface.
+func TestTokenRules(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for tok, want := range map[string]string{" ": "white space only", "\t\n": "white space only", "x": "fewer than 16", " 0123456789abcde ": "fewer than 16"} {
+		err := Run(ctx, Config{Listen: "0.0.0.0:0", Token: tok, LogLevel: "info", StoragePath: t.TempDir()}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "--token") || !strings.Contains(err.Error(), want) {
+			t.Errorf("--token %q on every interface: %v, want %q", tok, err, want)
+		}
+	}
+	if got, _, err := apiToken(Config{Token: "\t0123456789abcdef \n"}, false); err != nil || got != "0123456789abcdef" {
+		t.Fatalf("a 16-byte token in white space: %q %v", got, err)
+	}
+	dir := t.TempDir()
+	short := filepath.Join(dir, "short")
+	if err := os.WriteFile(short, []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := apiToken(Config{TokenFile: short}, false); err == nil || !strings.Contains(err.Error(), "fewer than 16") {
+		t.Fatalf("a one-byte token file: %v", err)
+	}
+}
+
+// TestIngressSpoofedHeaders (held): behind the add-on's gate
 // (--web-admin-source and --web-proxy-source 172.30.32.2) a LAN peer is
 // refused on every route whatever it claims in X-Forwarded-For,
 // X-Real-IP, Forwarded or X-Ingress-Path; only the peer address counts,
 // also in its IPv4-mapped form.
-func TestP2X1IngressSpoofedHeaders(t *testing.T) {
+func TestIngressSpoofedHeaders(t *testing.T) {
 	ops, log := testOps()
 	h, err := webHandler(Config{WebAdminSource: "172.30.32.2", WebProxySource: "172.30.32.2"}, nil, nil, nil, nil, ops, log, nil)
 	if err != nil {
@@ -142,10 +212,10 @@ func TestP2X1IngressSpoofedHeaders(t *testing.T) {
 	}
 }
 
-// TestP2X1APIHostRules (held): a tokenless TCP listener's Host check
+// TestAPIHostRules (held): a tokenless TCP listener's Host check
 // against rebinding forms — case, trailing dots, ports, IPv6 literals,
 // look-alike names, an empty Host — on /ws, /bridge and /health.
-func TestP2X1APIHostRules(t *testing.T) {
+func TestAPIHostRules(t *testing.T) {
 	h, err := apiHandler(Config{}, mustListen(t, "127.0.0.1:5580"), nil, newBridgeRoutes())
 	if err != nil {
 		t.Fatal(err)
@@ -178,11 +248,11 @@ func TestP2X1APIHostRules(t *testing.T) {
 	}
 }
 
-// TestP2X1TokenForms (held): the token's forms on a token listener —
+// TestTokenForms (held): the token's forms on a token listener —
 // the header wins over the query, a wrong header with the right query is
 // 401, a scheme other than Bearer falls back to the query, a second
 // ?token= is not read, and every route (the status route too) needs it.
-func TestP2X1TokenForms(t *testing.T) {
+func TestTokenForms(t *testing.T) {
 	const tok = "right"
 	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), nil, newBridgeRoutes())
 	if err != nil {
@@ -222,10 +292,10 @@ func TestP2X1TokenForms(t *testing.T) {
 	}
 }
 
-// TestP2X1StartRefusalsFromEnvironment (held): decisions 16, 23 and 26
+// TestStartRefusalsFromEnvironment (held): decisions 16, 23 and 26
 // hold when the flags arrive through FABRIC_SERVER_* only, and a token
 // read from FABRIC_SERVER_TOKEN_FILE satisfies decision 16.
-func TestP2X1StartRefusalsFromEnvironment(t *testing.T) {
+func TestStartRefusalsFromEnvironment(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	for _, c := range []struct {

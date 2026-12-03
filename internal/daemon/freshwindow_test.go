@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
 package daemon
 
-// Unit X3 of the phase-2 review, carried item (b): the lift's question 1
-// (#91, docs/reports/lift-0.32.0.md "Questions" 1) — commissioning with
+// SR-P2-adpt-82, the lift's question 1 (#91,
+// docs/reports/lift-0.32.0.md "Questions" 1) — commissioning with
 // the code of the pages' fresh window, opened over a node's own window
 // (go-fabric-ui Options.ReplaceOwnWindow), on the default node and on a
 // registry node. TestTwoNodes closes the fresh window and pairs on the
@@ -30,31 +33,37 @@ import (
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
 
-func p2x3Logger() *slog.Logger {
+func freshWindowLogger() *slog.Logger {
 	if os.Getenv("FABRIC_SERVER_TEST_LOG") != "" {
 		return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}
 	return slog.New(slog.DiscardHandler)
 }
 
-// TestP2X3FreshWindowOnEachNode: the pages open a fresh window over each
+// TestFreshWindowCodeOnEachNode: the pages open a fresh window over each
 // node's own and the controller half pairs with that window's QR code.
 // order is the order the nodes are paired in.
-func TestP2X3FreshWindowOnEachNode(t *testing.T) {
-	t.Skip("SR-P2-adpt-82: waits on go-fabric (a cached commissionable instance keeps its old discriminator); decision 36")
+func TestFreshWindowCodeOnEachNode(t *testing.T) {
+	// Red until go-fabric renews a cached commissionable instance whose
+	// discriminator changed (decision 36): the discover-first case times
+	// out. Run it with FABRIC_SERVER_TEST_FRESH_WINDOW=1.
+	if os.Getenv("FABRIC_SERVER_TEST_FRESH_WINDOW") == "" {
+		t.Skip("SR-P2-adpt-82 waits on the go-fabric issue \"discovery: a cached commissionable instance keeps its old discriminator after the node opens a new window\" (decision 36); FABRIC_SERVER_TEST_FRESH_WINDOW=1 runs it")
+	}
 	for _, order := range [][]string{{"default", "second"}, {"second", "default"}} {
-		t.Run(strings.Join(order, "-"), func(t *testing.T) { p2x3FreshWindow(t, order, false) })
+		t.Run(strings.Join(order, "-"), func(t *testing.T) { freshWindow(t, order, false) })
 	}
 	// One node, after a discover that saw its own window's record: the
 	// controller has met the instance under the configured
 	// discriminator before the page replaced the window.
-	t.Run("discover-first", func(t *testing.T) { p2x3FreshWindow(t, []string{"default"}, true) })
+	t.Run("discover-first", func(t *testing.T) { freshWindow(t, []string{"default"}, true) })
 }
 
-func p2x3FreshWindow(t *testing.T, order []string, discoverFirst bool) {
+func freshWindow(t *testing.T, order []string, discoverFirst bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	log := p2x3Logger()
+	log := freshWindowLogger()
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: log})
 	start := func(ctx context.Context, s nodeSpec) (liveNode, error) {
 		br := bridgeapi.New(bridgeapi.Options{Version: "test", GoFabricVersion: "v-test", Logger: log, SubscriptionPoll: 50 * time.Millisecond, Node: s.Key})
@@ -155,7 +164,7 @@ func p2x3FreshWindow(t *testing.T, order []string, discoverFirst bool) {
 		if code := pageWrite(t, http.MethodPost, window, token, `{"duration_seconds":300}`, &fresh); code != http.StatusOK || !strings.HasPrefix(fresh.QRCode, "MT:") {
 			t.Fatalf("%s: a window over the node's own: %d %+v", key, code, fresh)
 		}
-		if discoverFirst && os.Getenv("P2X3_SECOND_DISCOVER") != "" {
+		if discoverFirst && os.Getenv("FABRIC_SERVER_TEST_SECOND_DISCOVER") != "" {
 			found, err := ws.Discover(ctx)
 			for _, f := range found {
 				t.Logf("discover after the window: %v %v", f["instance_name"], f["long_discriminator"])

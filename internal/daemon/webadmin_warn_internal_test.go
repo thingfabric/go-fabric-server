@@ -22,6 +22,9 @@ func TestWarnWebAdmin(t *testing.T) {
 		{Config{WebAdmin: true}, false},
 		{Config{Web: "127.0.0.1:8080", WebAdmin: true, WebAdminUnauthenticated: true}, true},
 		{Config{Web: "127.0.0.1:8080"}, false},
+		// A shared --web-admin-source the override accepted (decision 31).
+		{Config{Web: "127.0.0.1:8080", WebAdminSource: "127.0.0.1", WebAdminUnauthenticated: true}, true},
+		{Config{Web: "127.0.0.1:8080", WebAdminSource: "172.30.32.2"}, false},
 	} {
 		var b bytes.Buffer
 		warnWebAdmin(c.cfg, slog.New(slog.NewTextHandler(&b, nil)))

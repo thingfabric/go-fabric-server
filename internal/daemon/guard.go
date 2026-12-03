@@ -12,10 +12,13 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,14 +37,25 @@ import (
 // so it travels unescaped in a ?token= query.
 const tokenSize = 32
 
-// apiToken is the API listener's token: --token, or the content of
-// --token-file (white space trimmed). With create, a missing token file is
-// created with a new random token, mode 0600 (created reports it); a
-// probe (--health-check) only reads. A token file readable by group or
-// others, an empty one, or both flags are refused.
+// apiToken is the API listener's token: --token or the content of
+// --token-file, white space trimmed from either (SR-P2-auth-03). With
+// create, a missing token file is created with a new random token, mode
+// 0600 (created reports it); a probe (--health-check) only reads. A token
+// file readable by group or others, an empty token, one shorter than
+// protocol.MinTokenLength, or both flags are refused.
 func apiToken(c Config, create bool) (token string, created bool, err error) {
 	if c.TokenFile == "" {
-		return c.Token, false, nil
+		if c.Token == "" {
+			return "", false, nil
+		}
+		token = strings.TrimSpace(c.Token)
+		if token == "" {
+			return "", false, errors.New("--token is white space only")
+		}
+		if err := protocol.CheckToken(token); err != nil {
+			return "", false, fmt.Errorf("--token: %w", err)
+		}
+		return token, false, nil
 	}
 	if c.Token != "" {
 		return "", false, errors.New("--token and --token-file: one credential, not both")
@@ -69,6 +83,9 @@ func apiToken(c Config, create bool) (token string, created bool, err error) {
 	token = string(bytes.TrimSpace(b))
 	if token == "" {
 		return "", false, fmt.Errorf("--token-file: %s is empty", c.TokenFile)
+	}
+	if err := protocol.CheckToken(token); err != nil {
+		return "", false, fmt.Errorf("--token-file %s: %w", c.TokenFile, err)
 	}
 	return token, false, nil
 }
@@ -125,19 +142,44 @@ func checkBridgeListen(c Config, l protocol.Listen) error {
 	return nil
 }
 
-// checkWebAdmin is the pages' admin rule (decisions 18, 20, 26): one admin
-// mode, not both; the token mode (--web-admin) has no credential of its
-// own — its token is in the pages' open answer — so it needs
+// checkWebAdmin is the pages' admin rule (decisions 18, 20, 26, 31): one
+// admin mode, not both; the token mode (--web-admin) has no credential of
+// its own — its token is in the pages' open answer — so it needs
 // --web-admin-unauthenticated on every --web: on loopback every local
 // process (untrusted, decision 8) would be the pages' admin, beyond it
 // every network client. The same rule as --bridge on a tokenless TCP
 // listener (decision 16): the pages hand out the same pairing codes.
+//
+// A source address is a credential only where the proxy alone produces
+// it (decision 31): a --web-admin-source that every local process shares
+// (loopback, unspecified, an address of this host) needs the same
+// acceptance; a --web-proxy-source of that kind is refused outright, as a
+// browser on the host connects from it under any name a rebinding gives.
 func checkWebAdmin(c Config) error {
 	if c.WebAdmin && c.WebAdminSource != "" {
 		return errors.New("--web-admin and --web-admin-source: one admin mode, not both (the token mode, or the admitted proxy)")
 	}
-	if c.WebAdminUnauthenticated && !c.WebAdmin {
-		return errors.New("--web-admin-unauthenticated needs --web-admin")
+	if c.WebAdminUnauthenticated && !c.WebAdmin && c.WebAdminSource == "" {
+		return errors.New("--web-admin-unauthenticated needs --web-admin or --web-admin-source")
+	}
+	if c.WebProxySource != "" {
+		shared, err := sharedSource("--web-proxy-source", c.WebProxySource)
+		if err != nil {
+			return err
+		}
+		if shared != "" {
+			return fmt.Errorf("--web-proxy-source %s is %s: every browser on this host connects from it, so a page of any site whose name is rebound to this host would pass the pages' host check; name a proxy on another address (an Ingress proxy's own, 172.30.32.2 in a Home Assistant add-on)", c.WebProxySource, shared)
+		}
+	}
+	if c.WebAdminSource != "" {
+		shared, err := sharedSource("--web-admin-source", c.WebAdminSource)
+		if err != nil {
+			return err
+		}
+		if shared != "" && !c.WebAdminUnauthenticated {
+			return fmt.Errorf("--web-admin-source %s is %s: every local process connects from it and would be the pages' admin (pairing codes, erase, the API token); put the authenticating proxy on another address (another host or a container), or accept it with --web-admin-unauthenticated", c.WebAdminSource, shared)
+		}
+		return nil
 	}
 	if c.Web == "" || !c.WebAdmin || c.WebAdminUnauthenticated {
 		return nil
@@ -146,7 +188,56 @@ func checkWebAdmin(c Config) error {
 	if (protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
 		who = "every local process"
 	}
-	return fmt.Errorf("--web-admin on --web %s without a credential: %s would be their admin (pairing codes, erase, the controller's admin routes); use --web-admin-source behind an authenticating proxy, or accept it with --web-admin-unauthenticated", c.Web, who)
+	return fmt.Errorf("--web-admin on --web %s without a credential: %s would be their admin (pairing codes, erase, the controller's admin routes); use --web-admin-source with an authenticating proxy on another address (not loopback, not this host's), or accept it with --web-admin-unauthenticated", c.Web, who)
+}
+
+// sharedSource parses the source address of flag and says why every
+// local process shares it — "a loopback address", "the unspecified
+// address", "an address of this host" — or "" when only another host or
+// container can connect from it.
+func sharedSource(flag, value string) (string, error) {
+	a, err := netip.ParseAddr(value)
+	if err != nil {
+		return "", fmt.Errorf("%s %q: %w", flag, value, err)
+	}
+	a = a.Unmap().WithZone("")
+	switch {
+	case a.IsLoopback():
+		return "a loopback address", nil
+	case a.IsUnspecified():
+		return "the unspecified address", nil
+	}
+	own, err := hostAddrs()
+	if err != nil {
+		return "", fmt.Errorf("%s: listing this host's addresses: %w", flag, err)
+	}
+	if slices.Contains(own, a) {
+		return "an address of this host", nil
+	}
+	return "", nil
+}
+
+// hostAddrs is the addresses of this host's interfaces, unmapped and
+// without zones; a variable so a test can name them.
+var hostAddrs = func() ([]netip.Addr, error) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]netip.Addr, 0, len(addrs))
+	for _, a := range addrs {
+		var ip net.IP
+		switch v := a.(type) {
+		case *net.IPNet:
+			ip = v.IP
+		case *net.IPAddr:
+			ip = v.IP
+		}
+		if x, ok := netip.AddrFromSlice(ip); ok {
+			out = append(out, x.Unmap().WithZone(""))
+		}
+	}
+	return out, nil
 }
 
 // apiHandler is the API listener's handler: the routes behind the token

@@ -154,7 +154,7 @@ func TestRunHostSecrets(t *testing.T) {
 	var logged lockedBuffer
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(ctx, Config{Listen: "127.0.0.1:0", Token: token, LogLevel: "debug", StoragePath: t.TempDir(), Web: web, WebAdminSource: "127.0.0.1"}, &logged)
+		done <- Run(ctx, Config{Listen: "127.0.0.1:0", Token: token, LogLevel: "debug", StoragePath: t.TempDir(), Web: web, WebAdminSource: "127.0.0.1", WebAdminUnauthenticated: true}, &logged)
 	}()
 	var body struct {
 		HostSecrets []fabricui.HostSecret `json:"host_secrets"`
