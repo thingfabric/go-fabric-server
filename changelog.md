@@ -72,8 +72,10 @@ All notable changes to this project are documented here. The format follows
 - The add-on needs Supervisor 2026.06.0 or later (its `app_config` folder
   map); before 2026.06 that folder is named `addon_configs`, not before
   2026.07 as the docs said.
-- `--bridge-extensions`' help lists the IDs go-fabric serves, without the
-  retired one; `docs/operations.md` lists the same six.
+- `--bridge-extensions`' help lists go-fabric's register IDs from go-fabric
+  itself: the six that select a feature as known, the retired
+  `BD-chip-Thermostat-Schedules` apart as accepted and selecting nothing;
+  `docs/operations.md` names the same IDs.
 - `/bridge` `declare` refuses more than 8192 devices per declaration and a
   device key longer than 256 bytes (`InvalidArguments` naming the cap).
 - The add-on image's Home Assistant base images are pinned by digest

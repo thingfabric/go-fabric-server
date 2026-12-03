@@ -214,7 +214,7 @@ jobs:
           docker logs addon >"$RUNNER_TEMP/addon.log" 2>&1
           tail -n 40 "$RUNNER_TEMP/addon.log"
           echo "docker stop took ${took}s"
-          grep -q 'fabricserver.stopped' "$RUNNER_TEMP/addon.log" || { echo "no fabricserver.stopped: the daemon did not finish its shutdown"; exit 1; }
+          grep -q 'fabricserver.teardown.done' "$RUNNER_TEMP/addon.log" || { echo "no fabricserver.teardown.done: the daemon did not finish its shutdown"; exit 1; }
           if grep -q 'fabricserver.teardown.budget_exceeded' "$RUNNER_TEMP/addon.log"; then echo "the teardown budget ran out"; exit 1; fi
           [ "$took" -lt 55 ] || { echo "the stop took ${took}s: Docker's kill was near"; exit 1; }
           docker rm addon >/dev/null
