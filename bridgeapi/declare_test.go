@@ -50,7 +50,7 @@ func (e *env) restartHalf(t *testing.T) *fsclient.Bridge {
 // reservations from go-fabric (decision 35); skipped until the lift that
 // carries it.
 func TestDeclareForgetsAcrossRestart(t *testing.T) {
-	t.Skip("waits for go-fabric: list and forget a node's stored endpoint reservations (decision 35; the issue drafted in the phase-2 fix wave)")
+	t.Skip("waits for go-fabric: list and forget a node's stored endpoint reservations (thingfabric/go-fabric#668)")
 	e := newEnv(t, bridgeapi.Options{})
 	const ab = `{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`
 	res, err := e.host.Declare(e.ctx, doc(ab))
@@ -83,7 +83,7 @@ func TestDeclareForgetsAcrossRestart(t *testing.T) {
 // persistence, which its caps per declaration did not cover). Skipped
 // with TestDeclareForgetsAcrossRestart, for the same go-fabric issue.
 func TestRemoveCyclesHoldNumbers(t *testing.T) {
-	t.Skip("waits for go-fabric: list and forget a node's stored endpoint reservations (decision 35; the issue drafted in the phase-2 fix wave)")
+	t.Skip("waits for go-fabric: list and forget a node's stored endpoint reservations (thingfabric/go-fabric#668)")
 	e := newEnv(t, bridgeapi.Options{})
 	const cycles = 200
 	var firstEP uint16
