@@ -415,8 +415,13 @@ func TestErrors(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	ctx := e.ctx
 	wantCode(t, e.client.Call(ctx, "no_such_command", nil, nil), protocol.InvalidCommand, "Unknown command: no_such_command")
+	// OTA waits for this server's wiring, not for go-fabric, whose
+	// controller has the OTA push (decision 28, SR-P1-adpt-110).
 	for _, cmd := range []string{"check_node_update", "update_node", "initiate_ota_upload"} {
-		wantCode(t, e.client.Call(ctx, cmd, nil, nil), protocol.InvalidCommand, "milestone 5 phase 25")
+		pe := wantCode(t, e.client.Call(ctx, cmd, nil, nil), protocol.InvalidCommand, "OTA updates are not wired in this server yet")
+		if strings.Contains(pe.Details, "milestone") || strings.Contains(pe.Details, "go-fabric's controller") {
+			t.Fatalf("%s: a stale go-fabric route in %q", cmd, pe.Details)
+		}
 	}
 	for _, cmd := range []string{"get_thread_border_routers", "get_thread_diagnostics"} {
 		wantCode(t, e.client.Call(ctx, cmd, nil, nil), protocol.InvalidCommand, "milestone 6, ADR 0027")
