@@ -728,10 +728,10 @@ func (s *Server) dumpLocked() []map[string]any {
 	return out
 }
 
-// encodeFailed logs a value of device's cluster that the wire carries as
-// null because it does not encode (toWire).
-func (s *Server) encodeFailed(device, cluster string, err error) {
-	s.log.Warn("fabricserver.bridge.encode", slog.String("device", device), slog.String("cluster", cluster), slog.Any("err", err))
+// encodeFailed logs a value of the device key's cluster that the wire
+// carries as null because it does not encode (toWire).
+func (s *Server) encodeFailed(key, cluster string, err error) {
+	s.log.Warn("fabricserver.bridge.encode", slog.String("device", key), slog.String("cluster", cluster), slog.Any("err", err))
 }
 
 func fabricData(f node.FabricInfo) map[string]any {
