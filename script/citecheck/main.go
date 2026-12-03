@@ -39,7 +39,8 @@
 // comment line that is "//" alone, ends it).
 //
 // Not read: notes/, docs/reports/, the released sections of changelog.md
-// (historical records), held/, generated files, test data.
+// (historical records), held/, licenses/ (upstream texts as they are),
+// generated files, test data, and this tool (its tests' examples).
 package main
 
 import (
@@ -186,7 +187,7 @@ var (
 func skipped(name string) bool {
 	switch {
 	case strings.HasPrefix(name, "notes/"), strings.HasPrefix(name, "docs/reports/"), strings.HasPrefix(name, "held/"),
-		name == table, strings.HasSuffix(name, "_gen.go"), strings.HasSuffix(name, "schema.json"),
+		strings.HasPrefix(name, "script/citecheck/"), strings.HasSuffix(name, "_gen.go"), strings.HasSuffix(name, "schema.json"),
 		strings.HasSuffix(name, ".sum"), strings.HasPrefix(name, "licenses/"):
 		return true
 	case strings.Contains(name, "/testdata/"):

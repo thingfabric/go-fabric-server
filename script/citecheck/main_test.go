@@ -139,7 +139,7 @@ var s = "not.go:12" // the trailing comment cites x.ts:5
 	if cs := scanText("changelog.md", string(unreleased([]byte(log)))); len(cs) != 1 || cs[0].token != "foo.ts" {
 		t.Errorf("changelog: %+v", cs)
 	}
-	for _, name := range []string{"notes/x.md", "docs/reports/S1.md", "a/b_gen.go", "x/testdata/f.json", "licenses/x.txt", table, "logo.png"} {
+	for _, name := range []string{"notes/x.md", "docs/reports/S1.md", "a/b_gen.go", "x/testdata/f.json", "licenses/x.txt", table, "script/citecheck/main_test.go", "logo.png"} {
 		if !skipped(name) {
 			t.Errorf("%s is read", name)
 		}
