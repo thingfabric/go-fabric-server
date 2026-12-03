@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -521,7 +522,9 @@ func batchRequests(command string, raw []json.RawMessage) (reqs []client.Command
 }
 
 // interactionTimeout reads interaction_timeout_ms: an integer from 0 to
-// 2^53-1.
+// 2^53-1, the JSON bound matterjs-server accepts. A value beyond what a
+// time.Duration holds (about 292 years) is the longest one, never a
+// wrapped product (SR-P1-bound-43).
 func interactionTimeout(command string, raw *json.Number) (time.Duration, *protocol.Error) {
 	if raw == nil {
 		return 0, nil
@@ -530,7 +533,10 @@ func interactionTimeout(command string, raw *json.Number) (time.Duration, *proto
 	if err != nil {
 		return 0, invalidArgs(command, "interaction_timeout_ms must be an integer from 0 to 2^53-1")
 	}
-	return time.Duration(v) * time.Millisecond, nil //nolint:gosec // bounded above
+	if v > math.MaxInt64/uint64(time.Millisecond) {
+		return time.Duration(math.MaxInt64), nil
+	}
+	return time.Duration(v) * time.Millisecond, nil //nolint:gosec // bounded just above
 }
 
 // cmdSetAutoSubscription switches the server's own subscription to one
