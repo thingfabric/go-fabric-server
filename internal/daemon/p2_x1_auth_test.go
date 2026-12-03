@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"thingfabric.dev/go-fabric-ui/fabricui"
+)
+
+// Phase 2, unit X1 (the network): red tests and guards of the API
+// listener's and the pages' gates. Copy into the fix wave as they are.
+
+// secretsFrom is GET /api/v1/node/status's host_secrets as seen by a
+// request built from the arguments: nil when the answer is not 200 or
+// carries none.
+func secretsFrom(h http.Handler, url, peer string, hdr map[string]string) (int, []fabricui.HostSecret) {
+	rec := serve(h, http.MethodGet, url, peer, "", hdr)
+	if rec.Code != http.StatusOK {
+		return rec.Code, nil
+	}
+	var body struct {
+		HostSecrets []fabricui.HostSecret `json:"host_secrets"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	return rec.Code, body.HostSecrets
+}
+
+// TestP2X1AdminSourceLoopback (SR-P2-auth-01, red): --web-admin-source
+// with a loopback address makes every local process the pages' admin —
+// what decision 26 refuses for --web-admin on a loopback --web — and the
+// admin in host mode reads the API token (Options.HostSecrets), so every
+// local process gets /ws and /bridge past decision 16's token. The
+// stand-alone set-up the refusal of checkWebAdmin recommends ("use
+// --web-admin-source behind an authenticating proxy") puts the proxy on
+// the host, whose requests come from 127.0.0.1. Expected: refused at
+// start without an explicit override, as --web-admin is.
+func TestP2X1AdminSourceLoopback(t *testing.T) {
+	const token = "api-token-of-the-listener"
+	api := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 5580}
+	for _, src := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1"} {
+		c := Config{Token: token, apiAddr: api, Web: "127.0.0.1:8099", WebAdminSource: src}
+		if err := checkWebAdmin(c); err != nil {
+			continue // refused: the rule holds for this address
+		}
+		ops, log := testOps()
+		h, err := webHandler(c, nil, nil, nil, nil, ops, log, nil)
+		if err != nil {
+			continue
+		}
+		// Any local process: no proxy, no credential, its own peer
+		// address on loopback.
+		peer := "127.0.0.1:43210"
+		if strings.Contains(src, "::1") && !strings.Contains(src, "ffff") {
+			peer = "[::1]:43210"
+		}
+		code, secrets := secretsFrom(h, "http://127.0.0.1:8099/api/v1/node/status", peer, map[string]string{fabricui.RequestHeader: "1"})
+		for _, s := range secrets {
+			if s.Value == token {
+				t.Errorf("--web-admin-source %s starts, and a local process without any credential reads the API token from the pages (status %d, %q)", src, code, s.Label)
+			}
+		}
+	}
+}
+
+// TestP2X1ProxySourceLoopbackRebinding (SR-P2-auth-02, red):
+// --web-proxy-source with a loopback address hands go-fabric-ui's host
+// check to "the proxy", but every browser on the host connects from that
+// address too. A page of another site whose name is rebound to
+// 127.0.0.1 then passes the host check under its own name, its Origin
+// equals its Host (admitted for a byPredicate request), and with the
+// matching --web-admin-source it is the pages' admin: it reads the API
+// token and writes. docs/operations.md warns ("never an address a browser
+// connects from"); nothing refuses it.
+func TestP2X1ProxySourceLoopbackRebinding(t *testing.T) {
+	const token = "api-token-of-the-listener"
+	api := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 5580}
+	c := Config{Token: token, apiAddr: api, Web: "127.0.0.1:8099", WebAdminSource: "127.0.0.1", WebProxySource: "127.0.0.1"}
+	if checkWebAdmin(c) != nil {
+		return
+	}
+	ops, log := testOps()
+	h, err := webHandler(c, nil, nil, nil, nil, ops, log, nil)
+	if err != nil {
+		return // refused: the rule holds
+	}
+	rebound := map[string]string{
+		fabricui.RequestHeader: "1", "Origin": "http://evil.example:8099", "Content-Type": "application/json",
+	}
+	code, secrets := secretsFrom(h, "http://evil.example:8099/api/v1/node/status", "127.0.0.1:50123", rebound)
+	for _, s := range secrets {
+		if s.Value == token {
+			t.Errorf("a rebound page (Host and Origin evil.example:8099, peer 127.0.0.1) reads the API token: %d %q", code, s.Label)
+		}
+	}
+	if rec := serve(h, http.MethodPut, "http://evil.example:8099/api/v1/operation/log/level", "127.0.0.1:50123", `{"level":"debug"}`, rebound); rec.Code == http.StatusOK {
+		t.Errorf("a rebound page writes as the pages' admin: %d", rec.Code)
+	}
+}
+
+// TestP2X1IngressSpoofedHeaders (held): behind the add-on's gate
+// (--web-admin-source and --web-proxy-source 172.30.32.2) a LAN peer is
+// refused on every route whatever it claims in X-Forwarded-For,
+// X-Real-IP, Forwarded or X-Ingress-Path; only the peer address counts,
+// also in its IPv4-mapped form.
+func TestP2X1IngressSpoofedHeaders(t *testing.T) {
+	ops, log := testOps()
+	h, err := webHandler(Config{WebAdminSource: "172.30.32.2", WebProxySource: "172.30.32.2"}, nil, nil, nil, nil, ops, log, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spoof := map[string]string{
+		fabricui.RequestHeader: "1", "Content-Type": "application/json", "Origin": "http://homeassistant.local:8123",
+		"X-Forwarded-For": "172.30.32.2", "X-Real-IP": "172.30.32.2", "Forwarded": "for=172.30.32.2;host=homeassistant.local:8123",
+		"X-Ingress-Path": "/api/hassio_ingress/abc", "X-Forwarded-Host": "homeassistant.local:8123",
+	}
+	for _, peer := range []string{"192.168.1.9:41000", "[::ffff:192.168.1.9]:41000", "172.30.32.1:41000", "127.0.0.1:41000", "[fe80::2%eth0]:41000"} {
+		for _, rt := range []struct{ method, path, body string }{
+			{http.MethodGet, "/", ""},
+			{http.MethodGet, "/api/v1/node/status", ""},
+			{http.MethodGet, "/api/v1/operation/log", ""},
+			{http.MethodGet, "/api/v1/node/stream", ""},
+			{http.MethodPut, "/api/v1/operation/log/level", `{"level":"debug"}`},
+		} {
+			if rec := serve(h, rt.method, "http://homeassistant.local:8123"+rt.path, peer, rt.body, spoof); rec.Code != http.StatusForbidden {
+				t.Errorf("%s %s from %s with forged forwarding headers: %d", rt.method, rt.path, peer, rec.Code)
+			}
+		}
+	}
+	// Control: the proxy itself, also IPv4-mapped, is admitted.
+	if rec := serve(h, http.MethodPut, "http://homeassistant.local:8123/api/v1/operation/log/level", "[::ffff:172.30.32.2]:41000", `{"level":"debug"}`, spoof); rec.Code != http.StatusOK {
+		t.Fatalf("the proxy, IPv4-mapped: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestP2X1APIHostRules (held): a tokenless TCP listener's Host check
+// against rebinding forms — case, trailing dots, ports, IPv6 literals,
+// look-alike names, an empty Host — on /ws, /bridge and /health.
+func TestP2X1APIHostRules(t *testing.T) {
+	h, err := apiHandler(Config{}, mustListen(t, "127.0.0.1:5580"), nil, newBridgeRoutes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := []string{
+		"evil.example", "evil.example.", "EVIL.example:5580", "127.0.0.1.evil.example", "localhost.evil.example",
+		"localhost.evil.example.", "[evil.example]:5580", "[127.0.0.1]:5580", "[localhost]", "0.0.0.0:5580", "[::]:5580",
+		"192.168.1.5:5580", "[fe80::1%25lo]:5580", "", "127.1:5580", "2130706433:5580", "localhost..", "[::1.]",
+	}
+	for _, host := range refused {
+		for _, path := range []string{"/ws", "/bridge", "/health"} {
+			r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:5580"+path, http.NoBody)
+			r.Host = host
+			r.Header.Set("Origin", "http://"+host)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusForbidden {
+				t.Errorf("Host %q on %s: %d, want 403", host, path, w.Code)
+			}
+		}
+	}
+	for _, host := range []string{"LOCALHOST:5580", "localhost.:5580", "a.localhost", "A.LOCALHOST.", "[::1]", "[::ffff:127.0.0.1]:5580", "127.0.0.2:5580"} {
+		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:5580/health", http.NoBody)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code == http.StatusForbidden {
+			t.Errorf("loopback Host %q: 403", host)
+		}
+	}
+}
+
+// TestP2X1TokenForms (held): the token's forms on a token listener —
+// the header wins over the query, a wrong header with the right query is
+// 401, a scheme other than Bearer falls back to the query, a second
+// ?token= is not read, and every route (the status route too) needs it.
+func TestP2X1TokenForms(t *testing.T) {
+	const tok = "right"
+	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), nil, newBridgeRoutes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		query, auth string
+		want        int
+	}{
+		{"", "", http.StatusUnauthorized},
+		{"?token=right", "", http.StatusOK},
+		{"", "Bearer right", http.StatusOK},
+		{"", "bEaReR right", http.StatusOK},
+		{"?token=right", "Bearer wrong", http.StatusUnauthorized},
+		{"?token=right", "Basic cmlnaHQ6", http.StatusOK},
+		{"?token=wrong&token=right", "", http.StatusUnauthorized},
+		{"?token=righ", "", http.StatusUnauthorized},
+		{"?token=right%00", "", http.StatusUnauthorized},
+		{"", "Bearer  right", http.StatusUnauthorized},
+		{"?TOKEN=right", "", http.StatusUnauthorized},
+	} {
+		for _, path := range []string{"/health", "/metrics", "/schema", "/ws"} {
+			r := httptest.NewRequest(http.MethodGet, "http://evil.example"+path+c.query, http.NoBody)
+			if c.auth != "" {
+				r.Header.Set("Authorization", c.auth)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			got := w.Code
+			if c.want == http.StatusOK && got != http.StatusUnauthorized {
+				got = http.StatusOK // past the gate; /ws without a controller is 404
+			}
+			if got != c.want {
+				t.Errorf("%s%s with %q: %d, want %d", path, c.query, c.auth, w.Code, c.want)
+			}
+		}
+	}
+}
+
+// TestP2X1StartRefusalsFromEnvironment (held): decisions 16, 23 and 26
+// hold when the flags arrive through FABRIC_SERVER_* only, and a token
+// read from FABRIC_SERVER_TOKEN_FILE satisfies decision 16.
+func TestP2X1StartRefusalsFromEnvironment(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for _, c := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{"FABRIC_SERVER_LISTEN": "127.0.0.1:0", "FABRIC_SERVER_BRIDGE": "true", "FABRIC_SERVER_TOKEN": ""}, "needs --token"},
+		{map[string]string{"FABRIC_SERVER_LISTEN": "127.0.0.1:0", "FABRIC_SERVER_WEB": "127.0.0.1:0", "FABRIC_SERVER_WEB_ADMIN": "1"}, "without a credential"},
+		{map[string]string{"FABRIC_SERVER_LISTEN": "0.0.0.0:0"}, "needs --token"},
+		{map[string]string{"FABRIC_SERVER_LISTEN": "[::]:0"}, "needs --token"},
+		{map[string]string{"FABRIC_SERVER_LISTEN": "", "XDG_RUNTIME_DIR": ""}, "no $XDG_RUNTIME_DIR"},
+		{map[string]string{"FABRIC_SERVER_LISTEN": "127.0.0.1:0", "FABRIC_SERVER_TOKEN": "a", "FABRIC_SERVER_TOKEN_FILE": "/nonexistent/x"}, "one credential"},
+	} {
+		t.Run(c.want, func(t *testing.T) {
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			t.Setenv("FABRIC_SERVER_STORAGE_PATH", t.TempDir())
+			t.Setenv("FABRIC_SERVER_CONTROLLER", "false")
+			cfg, err := ParseFlags(nil, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = Run(ctx, cfg, io.Discard)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("%v: %v, want %q", c.env, err, c.want)
+			}
+		})
+	}
+}

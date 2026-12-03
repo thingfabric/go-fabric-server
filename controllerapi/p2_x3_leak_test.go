@@ -1,0 +1,86 @@
+package controllerapi_test
+
+// Unit X3 of the phase-2 review: goroutine life cycle of the controller
+// half's connections — clients that connect, listen, subscribe, call and
+// go (cleanly or by dropping the socket) leave no goroutine behind.
+
+import (
+	"context"
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	fsclient "thingfabric.dev/go-fabric-server/client"
+	"thingfabric.dev/go-fabric-server/controllerapi"
+)
+
+func goroutinesSettled(base int, slack int, wait time.Duration) int {
+	deadline := time.Now().Add(wait)
+	n := runtime.NumGoroutine()
+	for n > base+slack && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+		n = runtime.NumGoroutine()
+	}
+	return n
+}
+
+func goroutineDump() string {
+	buf := make([]byte, 1<<20)
+	return string(buf[:runtime.Stack(buf, true)])
+}
+
+// TestP2X3NoGoroutineLeakPerClient: 50 rounds of a client listening,
+// reading a node, subscribing and closing, and of a client dropping its
+// socket right after a subscribe_attribute.
+func TestP2X3NoGoroutineLeakPerClient(t *testing.T) {
+	e := newEnv(t, envOptions{server: controllerapi.Options{DisableAutoSubscription: true}})
+	n := e.commission()
+	time.Sleep(200 * time.Millisecond)
+	base := goroutinesSettled(runtime.NumGoroutine(), 0, 0)
+	for i := 0; i < 50; i++ {
+		ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+		c, err := fsclient.Dial(ctx, e.url, fsclient.Options{})
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		if _, err := c.GetNode(ctx, n.NodeID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Subscribe(ctx, n.NodeID, []string{"*/6/0"}, 0, 5); err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+		_ = c.Close()
+		// A client that drops its socket mid-subscription, without a
+		// close handshake.
+		ws, resp, err := websocket.Dial(ctx, e.url, nil)
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, _ = ws.Read(ctx)
+		_ = ws.Write(ctx, websocket.MessageText, []byte(`{"message_id":"1","command":"start_listening"}`))
+		_, _, _ = ws.Read(ctx)
+		_ = ws.Write(ctx, websocket.MessageText, []byte(fmt.Sprintf(`{"message_id":"2","command":"subscribe","args":{"node_id":%d,"attribute_paths":["*/6/0"],"min_interval":0,"max_interval":5}}`, n.NodeID)))
+		_ = ws.CloseNow()
+		cancel()
+	}
+	got := goroutinesSettled(base, 5, 10*time.Second)
+	if got > base+5 {
+		dump := goroutineDump()
+		var ours []string
+		for _, g := range strings.Split(dump, "\n\n") {
+			if strings.Contains(g, "go-fabric-server") {
+				ours = append(ours, g)
+			}
+		}
+		t.Fatalf("goroutines %d before, %d after 50 clients came and went; the server's:\n%s", base, got, strings.Join(ours, "\n\n"))
+	}
+	t.Logf("goroutines %d before, %d after", base, got)
+}
