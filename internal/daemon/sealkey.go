@@ -118,23 +118,15 @@ func readSealKey(path string) ([]byte, error) {
 }
 
 // createSealKey writes a new random key to path, which must not exist,
-// with mode 0600.
+// with mode 0600, through createSecret: the file and its directory are
+// synced before the controller seals anything with the key, as the token's
+// file (SR-P1-seal-07).
 func createSealKey(path string) ([]byte, error) {
 	key := make([]byte, sealKeySize)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the operator names the key file
-	if err != nil {
-		return nil, err
-	}
-	if _, err := f.WriteString(hex.EncodeToString(key) + "\n"); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-		return nil, err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(path)
+	if err := createSecret(path, []byte(hex.EncodeToString(key)+"\n")); err != nil {
 		return nil, err
 	}
 	return key, nil

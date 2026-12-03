@@ -307,6 +307,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	lvl.Set(l)
 	log, ring := newLogger(stderr, lvl)
+	// Every deferred stop below shares one budget (SR-P1-conc-113).
+	td := newTeardown(ctx, teardownBudget, log)
+	defer td.close()
 	ops := operations{ring: ring, started: time.Now()}
 	listen, err := protocol.ParseListen(c.Listen)
 	if err != nil {
@@ -483,7 +486,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		topo := topology.New(ctrl, topology.Config{Changes: &changes})
 		var cam *camera.Service
-		defer func() {
+		defer func() { //nolint:contextcheck // the teardown outlives ctx
 			// The camera service ends the sessions the closing sockets did
 			// not release (api.Shutdown closes every socket first), then
 			// the graph stops before the pages' hooks and the controller
@@ -492,13 +495,17 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			// node_updated timers and their topology subscription before
 			// the controller goes (gofabric.Hooks.Close).
 			if cam != nil {
-				_ = cam.Close(context.WithoutCancel(ctx))
+				if err := cam.Close(td.context()); err != nil {
+					log.Warn("fabricserver.camera.close_failed", slog.Any("error", err))
+				}
 			}
 			topo.Close()
 			if pageHooks != nil {
 				pageHooks.Close()
 			}
-			_ = ctrl.Close(context.WithoutCancel(ctx))
+			if err := ctrl.Close(td.context()); err != nil {
+				log.Warn("fabricserver.controller.close_failed", slog.Any("error", err))
+			}
 		}()
 		defer closeCentral()
 		cam, err = camera.New(ctx, ctrl, camera.Config{Reports: &reports, Observer: api.CameraObserver(), Logger: log})
@@ -541,13 +548,13 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		defer def.stop(context.WithoutCancel(ctx))
+		defer func() { def.stop(td.context(), log) }() //nolint:contextcheck // the teardown outlives ctx
 		reg, err = openRegistry(registryOptions{dir: c.StoragePath, limit: c.NodeLimit, primary: spec, life: life})
 		if err != nil {
 			return err
 		}
 		reg.startAll()
-		defer reg.stopAll(context.WithoutCancel(ctx))
+		defer func() { reg.stopAll(td.context()) }() //nolint:contextcheck // the teardown outlives ctx
 	}
 	ev := fabricui.NewEvents()
 	if c.Web != "" {

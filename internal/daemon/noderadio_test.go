@@ -305,7 +305,7 @@ func TestEraseKeepsRadio(t *testing.T) {
 	stopped := false
 	defer func() {
 		if !stopped {
-			def.stop(context.WithoutCancel(ctx))
+			def.stop(context.WithoutCancel(ctx), slog.New(slog.DiscardHandler))
 		}
 	}()
 	eventually(t, "the first node on the radio", func() bool { return serving(r.Radio) })
@@ -326,7 +326,7 @@ func TestEraseKeepsRadio(t *testing.T) {
 		t.Fatalf("the erase closed the radio (%d) or the driver (%d)", r.closed.Load(), w.closed.Load())
 	}
 
-	def.stop(context.WithoutCancel(ctx))
+	def.stop(context.WithoutCancel(ctx), slog.New(slog.DiscardHandler))
 	stopped = true
 	if s, _ := r.Serving(); s {
 		t.Fatal("the stopped node still serves on the radio")

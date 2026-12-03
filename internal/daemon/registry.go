@@ -75,6 +75,10 @@ type nodeRegistry struct {
 	mu      sync.Mutex
 	entries []registryEntry
 	running map[string]*bridgeHalf
+	// unreset holds the ended halves whose reset in Delete failed: the
+	// entry stays listed (without a source) and a Delete again resets the
+	// stopped node, which erases its store again (SR-P1-err-112).
+	unreset map[string]*bridgeHalf
 	list    atomic.Pointer[[]fabricui.NodeEntry]
 }
 
@@ -93,7 +97,7 @@ type registryOptions struct {
 func openRegistry(o registryOptions) (*nodeRegistry, error) {
 	r := &nodeRegistry{
 		nodeLifecycle: o.life, dir: o.dir, limit: o.limit, primary: o.primary,
-		probe: udpFree, running: map[string]*bridgeHalf{},
+		probe: udpFree, running: map[string]*bridgeHalf{}, unreset: map[string]*bridgeHalf{},
 	}
 	path := filepath.Join(o.dir, registryFile)
 	b, err := os.ReadFile(path) //nolint:gosec // the operator's --storage-path
@@ -178,7 +182,7 @@ func (r *nodeRegistry) stopAll(ctx context.Context) {
 	defer r.mu.Unlock()
 	for i := len(r.entries) - 1; i >= 0; i-- {
 		if h := r.running[r.entries[i].Key]; h != nil {
-			h.stop(ctx)
+			h.stop(ctx, r.log)
 		}
 	}
 	clear(r.running)
@@ -246,7 +250,12 @@ func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabr
 	}
 	entries := append(slices.Clone(r.entries), e)
 	if err := r.save(entries); err != nil {
-		r.end(context.WithoutCancel(ctx), h, false)
+		if stopErr := r.end(context.WithoutCancel(ctx), h, false); stopErr != nil {
+			// The node did not stop and keeps its store: it is not
+			// removed under it.
+			r.log.Warn("fabricserver.registry.rollback_stop_failed", slog.String("node", e.Key), slog.Any("error", stopErr))
+			return fabricui.NodeEntry{}, err
+		}
 		_ = r.removeStore(e.Key)
 		return fabricui.NodeEntry{}, err
 	}
@@ -307,9 +316,19 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("node registry: no node %q", key)
 	}
 	if h := r.running[key]; h != nil {
-		r.end(ctx, h, true)
+		err := r.end(ctx, h, true)
 		delete(r.running, key)
+		if err != nil {
+			r.unreset[key] = h
+			r.publish()
+			return fmt.Errorf("node registry: %s: reset: %w", key, err)
+		}
+	} else if h := r.unreset[key]; h != nil {
+		if err := resetNode(h.live().node, ctx); err != nil {
+			return fmt.Errorf("node registry: %s: reset: %w", key, err)
+		}
 	}
+	delete(r.unreset, key)
 	entries := slices.Delete(slices.Clone(r.entries), i, i+1)
 	if err := r.save(entries); err != nil {
 		r.publish()

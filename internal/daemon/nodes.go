@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -164,12 +165,23 @@ func (h *bridgeHalf) live() *liveNode { return h.cur.Load() }
 // stop stops the half's current node at the daemon's shutdown — the one
 // an erase brought back, if any. Run shuts the halves' servers down with
 // their routes.
-func (h *bridgeHalf) stop(ctx context.Context) {
+// A stop that fails (its context, the daemon's teardown budget, ended
+// first) is logged: the node may still hold its ports and store.
+func (h *bridgeHalf) stop(ctx context.Context, log *slog.Logger) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.ended = true
-	_ = h.live().node.Stop(ctx)
+	if err := stopNode(h.live().node, ctx); err != nil {
+		log.Warn("fabricserver.node.stop_failed", slog.String("node", h.spec.Key), slog.Any("error", err))
+	}
 }
+
+// resetNode and stopNode are node.FactoryReset and node.Stop; variables
+// so a test can make them fail or hang.
+var (
+	resetNode = (*node.Node).FactoryReset
+	stopNode  = (*node.Node).Stop
+)
 
 // eraseTimeout bounds an erase, as the registry's Delete: a page that goes
 // away does not leave a node half erased.
@@ -220,8 +232,11 @@ func (l *nodeLifecycle) startHalf(s nodeSpec) (*bridgeHalf, error) {
 // end ends h for good: its route is gone, its client receives
 // server_shutdown, and its node stops — with reset, after removing every
 // fabric (node.FactoryReset: each controller's Leave event) and erasing
-// its store.
-func (l *nodeLifecycle) end(ctx context.Context, h *bridgeHalf, reset bool) {
+// its store. The error is the reset's joined with the stop's: a node whose
+// reset failed may still be on a controller's fabric, and a node whose
+// stop failed keeps its store (go-fabric node.Stop), so neither is the
+// caller's to delete (SR-P1-err-112).
+func (l *nodeLifecycle) end(ctx context.Context, h *bridgeHalf, reset bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.ended = true
@@ -231,14 +246,15 @@ func (l *nodeLifecycle) end(ctx context.Context, h *bridgeHalf, reset bool) {
 	l.routes.remove(h.spec.Key)
 	run := h.live()
 	run.srv.Shutdown(ctx)
+	var resetErr error
 	if reset {
-		err := run.node.FactoryReset(ctx)
-		if err == nil {
-			return
+		resetErr = resetNode(run.node, ctx)
+		if resetErr == nil {
+			return nil
 		}
-		l.log.Warn("fabricserver.registry.reset_failed", slog.String("node", h.spec.Key), slog.Any("error", err))
+		l.log.Warn("fabricserver.registry.reset_failed", slog.String("node", h.spec.Key), slog.Any("error", resetErr))
 	}
-	_ = run.node.Stop(ctx)
+	return errors.Join(resetErr, stopNode(run.node, ctx))
 }
 
 // eraser is the pages' Erase of h (fabricui.Options.Erase,
@@ -269,7 +285,7 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 	log := l.log.With(slog.String("node", key))
 	old := h.live()
 	old.srv.Shutdown(ctx)
-	err := old.node.FactoryReset(ctx)
+	err := resetNode(old.node, ctx)
 	if err == nil {
 		// A stop that outlived the erase's budget may still hold the
 		// node's host ports: go-fabric's StopBLE waits only until ctx ends
