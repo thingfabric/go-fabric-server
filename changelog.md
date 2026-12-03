@@ -109,9 +109,11 @@ All notable changes to this project are documented here. The format follows
   and `/bridge` answer only requests carrying it. Home Assistant's Matter
   integration is reconfigured once with
   `ws://localhost:5580/ws?token=<token>`. The add-on maps its config folder
-  (`addon_config`) and copies the token there, so an admin reads it as
-  `addon_configs/<slug>/api_token` in the File editor or Samba; the value
-  is never logged (`addon/DOCS.md`). New flag `--token-file` (not with `--token`; refused
+  (`app_config`) and copies the token there, so an admin reads it as
+  `app_configs/<slug>/api_token` (`addon_configs/` before Supervisor
+  2026.07) in the File editor or Samba; the value is never logged. The
+  integration takes the new URL through **Add integration → Matter → No**,
+  which updates the existing entry (`addon/DOCS.md`). New flag `--token-file` (not with `--token`; refused
   when group or others may read it, or empty); `--health-check` reads it
   too.
 - `--bridge` on a TCP listener without a token stops the start, loopback
@@ -123,7 +125,12 @@ All notable changes to this project are documented here. The format follows
   route, before the WebSocket upgrade. `docs/operations.md` no longer
   claims the WebSocket origin rule alone keeps web pages out.
 - A tokenless listener whose bound address is not loopback (`localhost`
-  resolved elsewhere) stops the start.
+  resolved elsewhere) stops the start, and so does `--web-admin` whose
+  pages' listener is bound beyond loopback. The API listener now opens
+  first: a second instance on a live socket refuses before it opens the
+  controller's database or a node's store.
+- Two starts creating the same missing `--token-file` at once: the second
+  reads the first one's token instead of failing.
 - `--web-admin` on a `--web` beyond loopback stops the start unless the
   new `--web-admin-beyond-loopback` accepts it; `--web-admin` together
   with `--web-admin-source` stops the start. The docs say the pages are
@@ -149,9 +156,9 @@ All notable changes to this project are documented here. The format follows
 - `--trust development` and `--enable-test-net-dcl` log
   `fabricserver.trust.development`, saying `--enable-test-net-dcl` wins
   over `--trust production`.
-- `FABRIC_SERVER_BLUETOOTH_PROXY` takes a list (entries separated by white
-  space); the add-on passes the proxies' keys that way, off the command
-  line.
+- `FABRIC_SERVER_BLUETOOTH_PROXY` takes a list, one entry per line (an
+  entry keeps its spaces, as one `--bluetooth-proxy` argument did); the
+  add-on passes the proxies' keys that way, off the command line.
 - The API and the pages' servers close a keep-alive connection idle for
   120 s and read a request within 30 s (`IdleTimeout`, `ReadTimeout`);
   WebSocket connections are not affected.

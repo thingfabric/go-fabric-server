@@ -310,10 +310,17 @@ func TestSealKeyInsideStorage(t *testing.T) {
 // list, entries separated by white space, so the add-on passes the keys
 // outside the command line.
 func TestBluetoothProxyEnvList(t *testing.T) {
-	t.Setenv("FABRIC_SERVER_BLUETOOTH_PROXY", "proxy-a.local\nproxy-b.local:6054")
+	t.Setenv("FABRIC_SERVER_BLUETOOTH_PROXY", "proxy-a.local\nproxy-b.local:6054\r\n\n")
 	c, err := ParseFlags(nil, io.Discard)
 	if err != nil || len(c.BluetoothProxies) != 2 || c.BluetoothProxies[1].Addr != "proxy-b.local:6054" {
 		t.Fatalf("%+v %v", c.BluetoothProxies, err)
+	}
+	// An entry with a space after the comma is one proxy with its key, as
+	// one argument of --bluetooth-proxy was (esphome.ParseProxy trims).
+	t.Setenv("FABRIC_SERVER_BLUETOOTH_PROXY", "proxy.local, KEY==")
+	c, err = ParseFlags(nil, io.Discard)
+	if err != nil || len(c.BluetoothProxies) != 1 || c.BluetoothProxies[0].Addr != "proxy.local" || c.BluetoothProxies[0].Key != "KEY==" {
+		t.Fatalf("a space in an entry: %+v %v", c.BluetoothProxies, err)
 	}
 }
 
@@ -404,5 +411,189 @@ func TestServerTimeouts(t *testing.T) {
 	}
 	if _, b, err := ws.Read(ctx); err != nil || string(b) != "still" {
 		t.Fatalf("the WebSocket after ReadTimeout: %q %v", b, err)
+	}
+}
+
+// TestRunRefusesLiveSocketFirst: a second instance on a live socket
+// refuses before it opens the controller's database (no
+// fabric-server.db in a fresh storage directory).
+func TestRunRefusesLiveSocketFirst(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix sockets")
+	}
+	dir, err := os.MkdirTemp("", "fsl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "s.sock")
+	live, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
+	store := t.TempDir()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	err = Run(ctx, Config{Listen: "unix:" + sock, LogLevel: "info", Controller: true, Trust: "production", StoragePath: store}, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "in use") {
+		t.Fatalf("a live socket: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(store, "fabric-server.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the database was opened before the refusal: %v", err)
+	}
+}
+
+// TestTokenFileRace: a token file another start created between the
+// read and the exclusive create is read, not an error.
+func TestTokenFileRace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api_token")
+	saved := createSecret
+	t.Cleanup(func() { createSecret = saved })
+	createSecret = func(p string, b []byte) error {
+		if err := saved(p, []byte("other\n")); err != nil {
+			return err
+		}
+		return saved(p, b)
+	}
+	tok, created, err := apiToken(Config{TokenFile: path}, true)
+	if err != nil || created || tok != "other" {
+		t.Fatalf("%q %v %v", tok, created, err)
+	}
+}
+
+// TestWebBoundLoopback: the pages' token mode refuses a listener bound
+// beyond loopback (a localhost the resolver maps elsewhere).
+func TestWebBoundLoopback(t *testing.T) {
+	lan := &net.TCPAddr{IP: net.IPv4(192, 168, 1, 2), Port: 8099}
+	loop := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8099}
+	if err := checkWebBound(Config{WebAdmin: true}, lan); err == nil || !strings.Contains(err.Error(), "--web-admin") {
+		t.Fatalf("bound beyond loopback: %v", err)
+	}
+	for _, c := range []struct {
+		cfg  Config
+		addr net.Addr
+	}{
+		{Config{WebAdmin: true}, loop},
+		{Config{WebAdmin: true, WebAdminBeyondLoopback: true}, lan},
+		{Config{}, lan},
+		{Config{WebAdminSource: "172.30.32.2"}, lan},
+	} {
+		if err := checkWebBound(c.cfg, c.addr); err != nil {
+			t.Fatalf("%+v %v: %v", c.cfg, c.addr, err)
+		}
+	}
+}
+
+// TestGuardErrors: the refusals of the start rules' error paths.
+func TestGuardErrors(t *testing.T) {
+	dir := t.TempDir()
+	// A token file that is a directory cannot be read.
+	if _, _, err := apiToken(Config{TokenFile: dir}, true); err == nil {
+		t.Fatal("a directory as token file")
+	}
+	// A token file in a missing directory cannot be created.
+	if _, _, err := apiToken(Config{TokenFile: filepath.Join(dir, "none", "t")}, true); err == nil || !strings.Contains(err.Error(), "--token-file") {
+		t.Fatalf("missing directory: %v", err)
+	}
+	// A kept passcode file that is not JSON, or readable by others.
+	bad := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bad, bridgeCredentialsFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := bridgePasscode(Config{StoragePath: bad}); err == nil {
+		t.Fatal("malformed kept passcode")
+	}
+	if runtime.GOOS != "windows" {
+		open := t.TempDir()
+		if err := os.WriteFile(filepath.Join(open, bridgeCredentialsFile), []byte(`{"passcode":20202022}`), 0o644); err != nil { //nolint:gosec // the test's point
+			t.Fatal(err)
+		}
+		if _, _, err := bridgePasscode(Config{StoragePath: open}); err == nil || !strings.Contains(err.Error(), "readable by group or others") {
+			t.Fatalf("open kept passcode: %v", err)
+		}
+	}
+	// A storage path in a missing directory that cannot be created, and
+	// an atomic write into a missing directory.
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareStorage(filepath.Join(file, "sub"), discard()); err == nil {
+		t.Fatal("storage under a file")
+	}
+	if err := writeFileAtomic(filepath.Join(dir, "none"), "x", nil); err == nil {
+		t.Fatal("atomic write into a missing directory")
+	}
+	if _, _, err := bridgePasscode(Config{StoragePath: filepath.Join(dir, "none")}); err == nil {
+		t.Fatal("a drawn passcode without its directory")
+	}
+	// A seal key path that cannot be made absolute is not reachable here;
+	// a key beside the store (a sibling directory) passes.
+	if inside, err := within(dir, filepath.Join(dir, "..", filepath.Base(dir)+"x", "k")); err != nil || inside {
+		t.Fatalf("sibling: %v %v", inside, err)
+	}
+	if inside, err := within(dir, dir); err != nil || !inside {
+		t.Fatalf("the directory itself: %v %v", inside, err)
+	}
+	// A bad --listen-allowed-hosts entry through apiHandler.
+	if _, err := apiHandler(Config{ListenAllowedHosts: "a b"}, mustListen(t, "127.0.0.1:1"), nil, newBridgeRoutes()); err == nil {
+		t.Fatal("a bad allowed host")
+	}
+	// The foreign-owner warning is silent for the daemon's own file.
+	var buf bytes.Buffer
+	warnForeignOwner(file, slog.New(slog.NewTextHandler(&buf, nil)))
+	warnForeignOwner(filepath.Join(dir, "missing"), slog.New(slog.NewTextHandler(&buf, nil)))
+	if buf.Len() != 0 {
+		t.Fatalf("own file warned: %s", buf.String())
+	}
+}
+
+// TestRunRefusesStartFiles: the start's file rules reach Run's caller:
+// a storage path under a file, a token file that cannot be created or
+// read, a probe whose token file is missing, a kept passcode that is
+// malformed.
+func TestRunRefusesStartFiles(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badStore := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badStore, bridgeCredentialsFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		cfg  Config
+		want string
+	}{
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", StoragePath: filepath.Join(file, "sub")}, "--storage-path"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", StoragePath: t.TempDir(), TokenFile: filepath.Join(file, "t")}, "--token-file"},
+		{Config{HealthCheck: "http://127.0.0.1:1/health", TokenFile: filepath.Join(t.TempDir(), "missing")}, "--token-file"},
+		{Config{Listen: "127.0.0.1:0", Token: "t", LogLevel: "info", Bridge: true, StoragePath: badStore}, bridgeCredentialsFile},
+	} {
+		if err := Run(ctx, c.cfg, io.Discard); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%+v: %v, want %q", c.cfg, err, c.want)
+		}
+	}
+}
+
+// TestDefaultStorageOrder: $STATE_DIRECTORY (its first entry), then
+// $XDG_STATE_HOME/fabric-server, then ./data.
+func TestDefaultStorageOrder(t *testing.T) {
+	t.Setenv("STATE_DIRECTORY", "/var/lib/a:/var/lib/b")
+	if d := defaultStorage(); d != "/var/lib/a" {
+		t.Fatalf("STATE_DIRECTORY: %q", d)
+	}
+	t.Setenv("STATE_DIRECTORY", "")
+	state := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	if d := defaultStorage(); d != filepath.Join(state, "fabric-server") {
+		t.Fatalf("XDG_STATE_HOME: %q", d)
+	}
+	t.Setenv("XDG_STATE_HOME", "")
+	if d := defaultStorage(); d != "data" {
+		t.Fatalf("fallback: %q", d)
 	}
 }

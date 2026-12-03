@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -53,10 +54,15 @@ func apiToken(c Config, create bool) (token string, created bool, err error) {
 			return "", false, err
 		}
 		token = hex.EncodeToString(raw)
-		if err := createSecretFile(c.TokenFile, []byte(token+"\n")); err != nil {
+		err = createSecret(c.TokenFile, []byte(token+"\n"))
+		if err == nil {
+			return token, true, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
 			return "", false, fmt.Errorf("--token-file: %w", err)
 		}
-		return token, true, nil
+		// Another start created it since the read: use that one.
+		b, err = readSecretFile(c.TokenFile)
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("--token-file: %w", err)
@@ -80,6 +86,10 @@ func readSecretFile(path string) ([]byte, error) {
 	}
 	return os.ReadFile(path) //nolint:gosec // G304: the operator names the file
 }
+
+// createSecret is createSecretFile; a variable so a test can create the
+// file first, as a concurrent start would.
+var createSecret = createSecretFile
 
 // createSecretFile writes b to path, which must not exist, mode 0600,
 // synced.
@@ -132,6 +142,20 @@ func checkWebAdmin(c Config) error {
 	}
 	if !(protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
 		return fmt.Errorf("--web-admin on --web %s, which is not loopback: every client that reaches the pages (plain HTTP) would be their admin; bind --web to loopback, use --web-admin-source behind an authenticating proxy, or accept it with --web-admin-beyond-loopback", c.Web)
+	}
+	return nil
+}
+
+// checkWebBound is checkWebAdmin on the pages' bound address: the token
+// mode without --web-admin-beyond-loopback must be bound to a loopback
+// IP, also when --web named "localhost" and the resolver maps it
+// elsewhere.
+func checkWebBound(c Config, addr net.Addr) error {
+	if !c.WebAdmin || c.WebAdminBeyondLoopback {
+		return nil
+	}
+	if err := protocol.CheckBound(addr, ""); err != nil {
+		return fmt.Errorf("--web-admin on --web %s: bound to %s, which is not loopback; bind --web to a loopback IP or accept it with --web-admin-beyond-loopback", c.Web, addr)
 	}
 	return nil
 }

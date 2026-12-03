@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -139,9 +138,13 @@ func clearStaleSocket(ctx context.Context, path string) error {
 		_ = c.Close()
 		return fmt.Errorf("listen unix:%s: the socket is in use by a running process (another instance?)", path)
 	}
-	if !errors.Is(err, syscall.ECONNREFUSED) {
+	if !connRefused(err) {
 		return fmt.Errorf("listen unix:%s: an existing socket answers neither as live nor as stale: %w", path, err)
 	}
+	// An instance that binds the path between the refused dial and this
+	// removal loses its socket file (SR-P0-PM-08): accepted, the window is
+	// a few system calls wide, and the code before removed every socket
+	// file unconditionally. A lock file beside the socket would close it.
 	return os.Remove(path)
 }
 

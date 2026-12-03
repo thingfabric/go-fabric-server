@@ -243,9 +243,15 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 		}
 		values := []string{v}
 		if f.Name == "bluetooth-proxy" {
-			// The list form: entries separated by white space, so a
-			// host passes the proxies' keys outside the command line.
-			values = strings.Fields(v)
+			// The list form: one entry per line, so a host passes the
+			// proxies' keys outside the command line; an entry keeps its
+			// spaces (esphome.ParseProxy trims around the comma).
+			values = nil
+			for line := range strings.SplitSeq(v, "\n") {
+				if line = strings.TrimSpace(line); line != "" {
+					values = append(values, line)
+				}
+			}
 		}
 		for _, v := range values {
 			if err := fs.Set(f.Name, v); err != nil {
@@ -355,6 +361,19 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		log.Info("fabricserver.token.created", slog.String("file", c.TokenFile), slog.String("reason", "a new API token: clients send it as Authorization: Bearer <token> or ?token=<token>"))
 	}
 	warnTrust(c, log)
+	// The API listener first, before the stores open and the controller
+	// or a node starts: a second instance on a live socket, or a tokenless
+	// listener bound beyond loopback, refuses before it touches
+	// fabric-server.db or a node's store. It accepts no request until
+	// Serve below (the kernel queues the connections).
+	ln, err := listen.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ln.Close() }()
+	if err := protocol.CheckBound(ln.Addr(), c.Token); err != nil {
+		return err
+	}
 	seal, err := openSealing(c, log)
 	if err != nil {
 		return err
@@ -534,14 +553,6 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 
 	handler, err := apiHandler(c, listen, api, routes)
 	if err != nil {
-		return err
-	}
-	ln, err := listen.Open(ctx)
-	if err != nil {
-		return err
-	}
-	if err := protocol.CheckBound(ln.Addr(), c.Token); err != nil {
-		_ = ln.Close()
 		return err
 	}
 	srv := newHTTPServer(handler)

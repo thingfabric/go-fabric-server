@@ -170,6 +170,10 @@ func serveWeb(ctx context.Context, c Config, life *nodeLifecycle, def *bridgeHal
 	if err != nil {
 		return nil, fmt.Errorf("--web: %w", err)
 	}
+	if err := checkWebBound(c, ln.Addr()); err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
 	srv := newHTTPServer(h)
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
