@@ -156,7 +156,7 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, ready c
 	defer release()
 	req, perr := protocol.DecodeRequest(frame)
 	if perr != nil {
-		conn.reply(perr)
+		conn.reply(perr.MessageID, perr)
 		return
 	}
 	if s.log.Enabled(ctx, slog.LevelDebug) {
@@ -181,9 +181,9 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, ready c
 	if err != nil {
 		err.MessageID = req.MessageID
 		s.log.Info("fabricserver.ws.error", slog.String("conn", conn.id), slog.String("command", req.Command), slog.Int("code", int(err.ErrorCode)), slog.String("details", loggedDetails(req.Command, req.Args, err.Details)))
-		conn.reply(err)
+		conn.reply(req.MessageID, err)
 	} else {
-		conn.reply(protocol.Result{MessageID: req.MessageID, Result: result})
+		conn.reply(req.MessageID, protocol.Result{MessageID: req.MessageID, Result: result})
 	}
 	if c.after != nil {
 		c.after()

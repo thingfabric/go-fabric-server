@@ -76,11 +76,16 @@ func (c *bconn) run(ctx context.Context) {
 	c.wg.Wait()
 }
 
-func (c *bconn) reply(v any) {
+// reply sends the response v to the request id; one that does not encode
+// is replaced by an UnknownError under the same id, so the client's call
+// resolves.
+func (c *bconn) reply(id protocol.MessageID, v any) {
 	b, err := protocol.Encode(v)
 	if err != nil {
 		c.s.log.Error("fabricserver.bridge.encode", slog.String("conn", c.id), slog.Any("err", err))
-		b = protocol.MustEncode(protocol.Errorf(protocol.UnknownError, "the response could not be encoded: %v", err))
+		e := protocol.Errorf(protocol.UnknownError, "the response could not be encoded: %v", err)
+		e.MessageID = id
+		b = protocol.MustEncode(e)
 	}
 	c.send.SendReliable(b)
 }
@@ -147,7 +152,7 @@ func Capabilities() []string {
 func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 	req, perr := protocol.DecodeRequest(frame)
 	if perr != nil {
-		conn.reply(perr)
+		conn.reply(perr.MessageID, perr)
 		return
 	}
 	s.log.Debug("fabricserver.bridge.request", slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID.String()))
@@ -159,10 +164,10 @@ func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 	if err != nil {
 		err.MessageID = req.MessageID
 		s.log.Info("fabricserver.bridge.error", slog.String("conn", conn.id), slog.String("command", req.Command), slog.Int("code", int(err.ErrorCode)), slog.String("details", err.Details))
-		conn.reply(err)
+		conn.reply(req.MessageID, err)
 		return
 	}
-	conn.reply(protocol.Result{MessageID: req.MessageID, Result: result})
+	conn.reply(req.MessageID, protocol.Result{MessageID: req.MessageID, Result: result})
 }
 
 func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protocol.Error) {

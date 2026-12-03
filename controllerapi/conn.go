@@ -93,12 +93,16 @@ func (c *wsConn) run(ctx context.Context) {
 	c.wg.Wait()
 }
 
-// reply sends a response.
-func (c *wsConn) reply(v any) {
+// reply sends the response v to the request id; one that does not encode
+// is replaced by an UnknownError under the same id, so the caller's call
+// resolves (WebSocketControllerHandler.ts:1152-1155).
+func (c *wsConn) reply(id protocol.MessageID, v any) {
 	b, err := protocol.Encode(v)
 	if err != nil {
 		c.s.log.Error("fabricserver.ws.encode", slog.String("conn", c.id), slog.Any("err", err))
-		b = protocol.MustEncode(protocol.Errorf(protocol.UnknownError, "the response could not be encoded: %v", err))
+		e := protocol.Errorf(protocol.UnknownError, "the response could not be encoded: %v", err)
+		e.MessageID = id
+		b = protocol.MustEncode(e)
 	}
 	c.send.SendReliable(b)
 }
