@@ -125,7 +125,7 @@ func (s *Server) Observers() node.Observers {
 	return node.Observers{
 		OnFabricAdded:      func(f node.FabricInfo) { s.emit("fabric_added", fabricData(f)) },
 		OnFabricRemoved:    func(f node.FabricInfo) { s.emit("fabric_removed", fabricData(f)) },
-		OnWindowTransition: func(w node.WindowSnapshot) { s.emit("commissioning_window", windowData(w)) },
+		OnWindowTransition: func(w node.WindowSnapshot) { s.emit("commissioning_window", s.windowData(w)) },
 	}
 }
 

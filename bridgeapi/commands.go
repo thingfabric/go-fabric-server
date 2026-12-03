@@ -634,12 +634,39 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	return struct{}{}, nil
 }
 
+// cmdPairingCodes names the codes that pair with the node now (decision
+// 30): those of the open window, by its kind and generation, or the
+// configured ones while none is open.
 func cmdPairingCodes(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {
-	p, err := s.node.Load().SetupPayload()
+	n := s.node.Load()
+	w := n.Window()
+	out, err := windowCodes(n, w)
 	if err != nil {
 		return nil, protocol.Errorf(protocol.UnknownError, "pairing_codes: %v", err)
 	}
-	return map[string]any{"qr_code": p.QR, "manual_code": p.Manual}, nil
+	return out, nil
+}
+
+// windowCodes are the pairing codes of window w of node n, with the
+// window's kind and generation: the configured codes (node.SetupPayload)
+// while no window is open and for a window opened on them — the node's
+// own, an administrator's basic window over the node's passcode — when it
+// is advertised under the configured discriminator; null for a window
+// opened with other credentials (a fresh window another surface opened
+// with node.OpenBasicWindow, an administrator's enhanced window), whose
+// codes go-fabric's node does not give.
+func windowCodes(n *node.Node, w node.WindowSnapshot) (map[string]any, error) {
+	out := map[string]any{"qr_code": nil, "manual_code": nil, "window": w.Kind.String(), "generation": w.Generation}
+	sp, err := n.SetupPayload()
+	if err != nil {
+		return nil, err
+	}
+	configured := !w.Open ||
+		(w.Kind == node.WindowOwn || w.Kind == node.WindowAdministratorBasic) && w.Discriminator == sp.Discriminator
+	if configured {
+		out["qr_code"], out["manual_code"] = sp.QR, sp.Manual
+	}
+	return out, nil
 }
 
 // cmdNodeInfo is the node as the controllers see it: the bridged devices,
@@ -714,9 +741,19 @@ func fabricData(f node.FabricInfo) map[string]any {
 	}
 }
 
-func windowData(w node.WindowSnapshot) map[string]any {
-	return map[string]any{
-		"open": w.Open, "own": w.Own, "commissioning_mode": w.CommissioningMode, "discriminator": w.Discriminator,
-		"window_status": uint8(w.Administrator.Status),
+// windowData is the commissioning_window event: the window's state and,
+// as pairing_codes names them, its codes, kind and generation.
+func (s *Server) windowData(w node.WindowSnapshot) map[string]any {
+	out := map[string]any{"qr_code": nil, "manual_code": nil, "window": w.Kind.String(), "generation": w.Generation}
+	if n := s.node.Load(); n != nil {
+		codes, err := windowCodes(n, w)
+		if err != nil {
+			s.log.Warn("fabricserver.bridge.window_codes", slog.Any("err", err))
+		} else {
+			out = codes
+		}
 	}
+	out["open"], out["own"], out["commissioning_mode"] = w.Open, w.Own, w.CommissioningMode
+	out["discriminator"], out["window_status"] = w.Discriminator, uint8(w.Administrator.Status)
+	return out
 }

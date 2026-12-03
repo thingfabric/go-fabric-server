@@ -182,13 +182,36 @@ func (b *Bridge) Result(ctx context.Context, correlation uint64, response any, e
 	return b.Call(ctx, "result", args, nil)
 }
 
-// PairingCodes are the node's QR payload and manual code.
+// PairingWindow is pairing_codes' answer: the codes that pair with the
+// node now, and the window they belong to.
+type PairingWindow struct {
+	// QR and Manual are the codes; nil while a window opened with other
+	// credentials is open, whose codes the node does not give.
+	QR     *string `json:"qr_code"`
+	Manual *string `json:"manual_code"`
+	// Window is the open window's kind (go-fabric node.WindowKind: none,
+	// own, basic, enhanced, administrator-basic), Generation its
+	// generation (the last window's while none is open).
+	Window     string `json:"window"`
+	Generation uint64 `json:"generation"`
+}
+
+// Pairing is pairing_codes' whole answer.
+func (b *Bridge) Pairing(ctx context.Context) (PairingWindow, error) {
+	return call[PairingWindow](ctx, b.Client, "pairing_codes", nil)
+}
+
+// PairingCodes are the node's QR payload and manual code; both "" while a
+// window opened with other credentials is open ([Bridge.Pairing]).
 func (b *Bridge) PairingCodes(ctx context.Context) (qr, manual string, err error) {
-	r, err := call[struct {
-		QR     string `json:"qr_code"`
-		Manual string `json:"manual_code"`
-	}](ctx, b.Client, "pairing_codes", nil)
-	return r.QR, r.Manual, err
+	r, err := b.Pairing(ctx)
+	if r.QR != nil {
+		qr = *r.QR
+	}
+	if r.Manual != nil {
+		manual = *r.Manual
+	}
+	return qr, manual, err
 }
 
 // NodeInfo is node_info's answer.
