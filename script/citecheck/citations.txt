@@ -40,6 +40,7 @@ file go-fabric@v0.25.0:controller/client/record.go 812
 file go-fabric@v0.25.0:controller/controller.go 1428
 file go-fabric@v0.25.0:device/lifecycle.go 430
 file go-fabric@v0.25.0:node/config.go 1176
+file go-fabric@v0.25.0:node/surface.go 576
 file go-fabric@v0.26.0:CHANGELOG.md 7110
 file go-fabric@v0.26.0:node/aggregator.go 1451
 file go-fabric@v0.28.0:controller/client/fabricops.go 540
@@ -72,7 +73,6 @@ file go-fabric@v0.32.0:examples/reference-controller/cli/sealkey.go 87
 file go-fabric@v0.32.0:node/aggregator.go 1843
 file go-fabric@v0.32.0:node/config.go 1181
 file go-fabric@v0.32.0:node/facade.go 303
-file go-fabric@v0.32.0:node/surface.go 626
 file go-fabric@v0.32.0:store/seal.go 1084
 file matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts 1044
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
@@ -207,6 +207,7 @@ cite go-fabric@v0.25.0:node/config.go:1066-1068 17bb741ebad5ddde
 cite go-fabric@v0.25.0:node/config.go:481-488 73340c7ccbcbff0d
 cite go-fabric@v0.25.0:node/config.go:671-680 fead2874cbf86451
 cite go-fabric@v0.25.0:node/config.go:956-966 525e6ff79c1837b5
+cite go-fabric@v0.25.0:node/surface.go:422-433 5032bbda12bd75e6
 cite go-fabric@v0.26.0:CHANGELOG.md:149-149 f8d1970c6092f746
 cite go-fabric@v0.26.0:CHANGELOG.md:151-151 a36a463059232918
 cite go-fabric@v0.26.0:CHANGELOG.md:171-171 411b7d88a71f75f3
@@ -265,7 +266,6 @@ cite go-fabric@v0.32.0:node/config.go:803-817 a9042aa8086b86a9
 cite go-fabric@v0.32.0:node/config.go:811-813 edc32cbd0e4e6b05
 cite go-fabric@v0.32.0:node/config.go:813-815 9f59d377008aa8b8
 cite go-fabric@v0.32.0:node/facade.go:132-153 921d2536468e3f90
-cite go-fabric@v0.32.0:node/surface.go:422-433 1d9b69cc374b50fd
 cite go-fabric@v0.32.0:store/seal.go:122-126 3fee98f52d8c753e
 cite go-fabric@v0.32.0:store/seal.go:137-138 c4c2963e2b8e7cf5
 cite go-fabric@v0.32.0:store/seal.go:147-148 8f64910b72329f9c
@@ -411,6 +411,8 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2661-2673 514a2b6c046361f5
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2680-2703 5ffa0898b9f53490
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2696-2702 59004141a6f71181
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2710-2711 8f39e3d47dad4bf7
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2762-2763 d5a8eac1c1be5d15
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:305-314 9a3aa6a9efd7f06b
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:305-345 01921a85f8d8b58d
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:306-308 111294965c87b1f6
@@ -544,6 +546,8 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/server/startingSessionS
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/startingSessionSignalling.ts:14-15 173d41ea5b5fd3ea
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/startingSessionSignalling.ts:165-170 edc9baef5fd46e5f
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/startingSessionSignalling.ts:178-227 b420141cfcc4c496
+cite matterjs-server@0bd06f22:packages/ws-controller/src/types/WebSocketMessageTypes.ts:100-100 449f4c2749bcbde8
+cite matterjs-server@0bd06f22:packages/ws-controller/src/types/WebSocketMessageTypes.ts:102-102 e9f55269e41fe92b
 cite matterjs-server@0bd06f22:packages/ws-controller/src/types/WebSocketMessageTypes.ts:266-272 f3b20f06ff278e4d
 cite matterjs-server@0bd06f22:packages/ws-controller/src/types/WebSocketMessageTypes.ts:266-341 f5a4030fa3cdf49a
 cite matterjs-server@0bd06f22:packages/ws-controller/src/types/WebSocketMessageTypes.ts:274-301 5191380f40fef255

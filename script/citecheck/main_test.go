@@ -66,6 +66,15 @@ func TestResolve(t *testing.T) {
 		{"x.go", "// fabricui/options.go:333-343 at go-fabric-ui v0.17.0", "go-fabric-ui@v0.17.0:fabricui/options.go", ""},
 		// The first version after the citation wins over an earlier one.
 		{"x.go", "// go-fabric v0.18.0 removed it; node/surface.go:422-433 at v0.32.0", "go-fabric@v0.32.0:node/surface.go", ""},
+		// A citation that lost its version does not borrow the next
+		// citation's (SR-P3-cite-192), near or far.
+		{"x.go", "// go-fabric's node/surface.go:79, then controller/camera/session.go:22-26 at v0.32.0", "", "without a version"},
+		{"x.go", "// go-fabric's node/surface.go:79 (" + strings.Repeat("x", 200) + ") and controller/camera/session.go:22-26 at v0.32.0", "", "without a version"},
+		// A list shares its version.
+		{"x.go", "// go-fabric's node/surface.go:79-80, :90,\n// controller/camera/session.go:22-26 at v0.32.0", "go-fabric@v0.32.0:node/surface.go", ""},
+		{"d.md", "go-fabric's `node/surface.go:79` and `controller/camera/session.go:22-26` at v0.32.0", "go-fabric@v0.32.0:node/surface.go", ""},
+		// A version before the citation still holds for it.
+		{"x.go", "// go-fabric v0.32.0: node/surface.go:79, controller/camera/session.go:22-26", "go-fabric@v0.32.0:node/surface.go", ""},
 		// Core: the Matter integration's file by its base name, at the
 		// pin by default.
 		{"d.md", "Home Assistant's `config_flow.py:41`", "core@2026.11.0:homeassistant/components/matter/config_flow.py", ""},

@@ -522,17 +522,44 @@ func abs(x int) int {
 	return x
 }
 
+// listSeparator is what may stand between two citations of one list: the
+// rest of the first one's range list, commas, "and", backticks, comment
+// marks and white space.
+var listSeparator = regexp.MustCompile("^(?:[\\s,`/]|and|:\\d+(?:-\\d+)?)*$")
+
 // afterReach is how far after a citation its "at <pin>" is looked for.
 const afterReach = 120
 
 // pinOf is the pin the citation's paragraph states for s: the first
 // version token after the citation within afterReach bytes (the tree's
 // form "file:line at v0.32.0"), else the nearest one before it, else the
-// nearest after; else s's default.
+// nearest after; else s's default. Nothing after the next citation of
+// the paragraph is read: its "at <pin>" is its own, so a citation that
+// lost its version does not borrow the next one's (SR-P3-cite-192) —
+// unless the two are a list ("a.go:1-2, b.go:3 at v0.32.0", only commas,
+// "and", backticks and comment marks between them), whose version is the
+// list's.
 func pinOf(c citation, s *source) string {
+	end := len(c.para)
+	for from := c.pos; ; {
+		m := citeToken.FindStringSubmatchIndex(c.para[from:])
+		if m == nil {
+			break
+		}
+		start := from + m[2] // the next citation's path
+		if from == c.pos {   // the citation itself
+			from += m[1]
+			continue
+		}
+		if !listSeparator.MatchString(c.para[from:start]) {
+			end = start
+			break
+		}
+		from += m[1]
+	}
 	after, before, far := "", "", ""
 	beforeDist, farDist := -1, -1
-	for _, m := range s.version.FindAllStringIndex(c.para, -1) {
+	for _, m := range s.version.FindAllStringIndex(c.para[:end], -1) {
 		v := c.para[m[0]:m[1]]
 		if !strings.HasPrefix(v, "v") && !strings.ContainsAny(v, "abcdef.") {
 			continue // a number, not a commit
