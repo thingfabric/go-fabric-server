@@ -26,6 +26,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path"
@@ -36,8 +37,13 @@ import (
 )
 
 // maxSlack is how far, in points, a package's coverage may lie above its
-// floor before the floor has to be raised.
-const maxSlack = 3
+// floor before the floor has to be raised. A floor is set at the measured
+// coverage minus 2: the 2 points below it are the room for a test that
+// covers less on one run, and the 2 above it (up to 4) the room for a run
+// that covers more — the same code measures a few tenths apart from run
+// to run (bridgeapi 90.8 and 91.1, SR-P3-test-190), which a slack of 3
+// over a floor of measured − 3 did not leave.
+const maxSlack = 4
 
 const module = "thingfabric.dev/go-fabric-server/"
 
@@ -113,7 +119,7 @@ func judge(pct, floor float64) string {
 	case pct+1e-9 < floor:
 		return "below its floor"
 	case pct-floor > maxSlack+1e-9:
-		return fmt.Sprintf("more than %d points above its floor: raise it to at least %.0f", maxSlack, pct-maxSlack)
+		return fmt.Sprintf("more than %d points above its floor: raise it to at least %.0f", maxSlack, math.Ceil(pct-maxSlack))
 	}
 	return ""
 }

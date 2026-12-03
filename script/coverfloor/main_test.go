@@ -10,19 +10,21 @@ import (
 	"testing"
 )
 
-// TestJudge (SR-P3-test-06): the ratchet's rule — below the floor fails,
-// up to maxSlack points above it holds, more fails and names the floor
-// to raise to.
+// TestJudge (SR-P3-test-06, -190): the ratchet's rule — below the floor
+// fails, up to maxSlack (4) points above it holds, more fails and names
+// the floor to raise to, rounded up.
 func TestJudge(t *testing.T) {
 	for _, c := range []struct {
 		pct, floor float64
 		want       string
 	}{
 		{80, 80, ""},
-		{83, 80, ""},
+		{84, 80, ""},
+		{83.1, 80, ""},
 		{79.9, 80, "below its floor"},
-		{83.1, 80, "raise it to at least 80"},
+		{84.1, 80, "raise it to at least 81"},
 		{90.1, 84, "raise it to at least 87"},
+		{91.1, 86.5, "raise it to at least 88"},
 	} {
 		if got := judge(c.pct, c.floor); c.want == "" && got != "" || !strings.Contains(got, c.want) {
 			t.Errorf("judge(%v, %v) = %q, want %q", c.pct, c.floor, got, c.want)
@@ -59,9 +61,9 @@ func TestCheck(t *testing.T) {
 	if failed {
 		t.Fatalf("failed:\n%s", strings.Join(lines, "\n"))
 	}
-	lines, failed = check(pct, floors, map[string]float64{"a": 64})
+	lines, failed = check(pct, floors, map[string]float64{"a": 64.5})
 	if !failed || !strings.Contains(strings.Join(lines, "\n"), "a (own)") {
-		t.Fatalf("an own coverage 4 points above its floor passed:\n%s", strings.Join(lines, "\n"))
+		t.Fatalf("an own coverage 4.5 points above its floor passed:\n%s", strings.Join(lines, "\n"))
 	}
 	floors["gone"] = floor{all: 50}
 	if lines, failed = check(pct, floors, map[string]float64{"a": 60}); !failed || !strings.Contains(strings.Join(lines, "\n"), "gone") {
