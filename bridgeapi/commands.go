@@ -59,7 +59,9 @@ func originName(o contract.Origin) string {
 // follow sends a changed event after every change of one of b's servers
 // the host did not make itself. It follows each server through
 // device.Device.OnChangedAsync: the event is built on the device's own
-// goroutine, after the change, never inside the server's change.
+// goroutine, after the change, never inside the server's change. The
+// OnOff switch of a LevelControl "with On/Off" command is a command's
+// change since go-fabric v0.32.0 (issue 658), so it is followed too.
 func (s *Server) follow(b *bridged) {
 	for _, srv := range b.dev.Servers() {
 		id := srv.MatterClusterID()

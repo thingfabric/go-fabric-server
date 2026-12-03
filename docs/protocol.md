@@ -663,7 +663,7 @@ go-fabric to 32 UTF-8 bytes on a rune boundary
 
 | Event | Data |
 | --- | --- |
-| `changed` | `{device, endpoint, cluster, state, attributes, origin}` after every change the host did not make with `set`: `origin` is `controller_write`, `command` (a command the kit answered from state, and what the kit does after it, such as a transition) or `unknown` |
+| `changed` | `{device, endpoint, cluster, state, attributes, origin}` after every change the host did not make with `set`: `origin` is `controller_write`, `command` (a command the kit answered from state, and what the kit does after it, such as a transition, or the OnOff switch of a LevelControl "with On/Off" command — MoveToLevelWithOnOff, MoveWithOnOff, StepWithOnOff: one `changed` of `OnOff` beside the `LevelControl` ones, from go-fabric v0.32.0 on; before, go-fabric reported that switch as the host's own `set` and the host never saw it) or `unknown` |
 | `write` | `{correlation, device, cluster, attribute, value, deadline, timeout_ms}` — only for a cluster declared with `handle_writes: true` |
 | `command` | `{correlation, device, cluster, command, fields, deadline, timeout_ms}` — only for a command named in `handle_commands` |
 | `result_timeout` | `{correlation, device, cluster, attribute \| command}`: the deadline passed without a result |
