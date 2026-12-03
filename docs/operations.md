@@ -384,7 +384,7 @@ flags. Once every store logged one of the two, drop
 
 Sealing gives confidentiality, not integrity: it does not detect a store
 replaced by an older copy, and deleting its seal mark makes it count as
-never sealed (`store/seal.go:122-126`, `:137-138`).
+never sealed (`store/seal.go:122-126` at v0.32.0, `:137-138` at v0.32.0).
 
 ## Ports and network
 

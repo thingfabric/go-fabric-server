@@ -342,7 +342,7 @@ payload decoder in `packages/ws-controller/src` and
 
 - Event timestamps given as deltas are resolved per ReportData message,
   as go-fabric mirrors matter.js's `ReadResult.EventValue.resolvedTimestamp`
-  (go-fabric `client/interaction/report.go:49-57`): a delta resolves
+  (go-fabric `client/interaction/report.go:49-57` at v0.32.0): a delta resolves
   against the event directly before it in the message when that one has an
   absolute time on the same clock. matterjs-server resolves per peer and
   across messages, and only when the event number is the base's plus one
@@ -457,7 +457,7 @@ payload decoder in `packages/ws-controller/src` and
 - `camera_session_ended` may carry `cause: "signal_overflow"`: go-fabric's
   own end cause (`camera.EndSignalOverflow`, the session ended because its
   signals were not read while the camera kept signalling,
-  `controller/camera/service.go:117-122`, `types.go:233-236` at v0.25.0),
+  `controller/camera/service.go:117-122`, `controller/camera/types.go:233-236` at v0.25.0),
   which matterjs-server does not spell. A camera command after the
   server's camera service closed answers `NodeNotReady`; matterjs-server
   has no command error for a stopping server, it closes the socket 1001
