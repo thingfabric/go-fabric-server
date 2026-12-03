@@ -505,7 +505,12 @@ each within 5 s: `server_shutdown` to its clients, the clients closed, the
 calls in flight ended — and then stops the camera service, the controller
 and the device nodes within one 30 s budget (a stop that outlasts it is
 logged as `fabricserver.teardown.budget_exceeded`, and the daemon exits
-without waiting for it); a second signal ends the process at once. A stop
+without waiting for it); a second signal ends the process at once. A
+clean stop logs `fabricserver.stopped` when the API is down and
+`fabricserver.teardown.done` as the daemon's last line, after the last
+stop of the teardown (an exit on an error logs it too, without
+`fabricserver.stopped`); a supervisor or a test reads the pair as "the
+shutdown finished". A stop
 therefore needs up to about 40 s. Docker's default stop timeout is 10 s,
 after which it kills the process in the middle of the teardown; give the
 container more:

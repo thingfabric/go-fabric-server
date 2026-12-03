@@ -66,7 +66,11 @@ check)
 	want=$(mktemp)
 	trap 'rm -f "$want"' EXIT
 	while IFS=$'\t' read -r path dir; do
-		grep -qF "$path" THIRD-PARTY-NOTICES.md || bad "$path is linked but not named in THIRD-PARTY-NOTICES.md"
+		# The exact module path, in backticks or as a heading's name: a
+		# substring would let thingfabric.dev/go-fabric-ui or a nested
+		# module stand for thingfabric.dev/go-fabric (SR-P3-sup-195).
+		grep -qE "(\`${path//./\\.}\`|^### ${path//./\\.} —)" THIRD-PARTY-NOTICES.md ||
+			bad "$path is linked but not named in THIRD-PARTY-NOTICES.md (\`$path\` or a heading \"### $path —\")"
 		n=0
 		while IFS= read -r f; do
 			n=$((n + 1))

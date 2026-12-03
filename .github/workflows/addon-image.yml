@@ -13,8 +13,9 @@ name: "Add-on: Build and Push"
 # image. Triggered on tag pushes and via workflow_dispatch.
 #
 # A dispatch builds only from a release tag (`Use workflow from` → the tag
-# vX.Y.Z), to rebuild that release's images: from a branch it is refused,
-# so no branch build replaces the <version> or latest image every installed
+# vX.Y.Z), to rebuild that release's images: from a branch the job fails
+# at its first step with that reason (SR-P3-sup-194), so no branch build
+# replaces the <version> or latest image every installed
 # add-on pulls (SR-P3-sup-50). There is no input: the version is the tag's.
 # The tag's commit must be on main, as release.yml requires (decision 42),
 # and each image gets a build provenance attestation.
@@ -37,7 +38,7 @@ env:
 
 jobs:
   build_and_push:
-    if: github.repository_owner == 'thingfabric' && github.ref_type == 'tag'
+    if: github.repository_owner == 'thingfabric'
     name: addon ${{ matrix.arch }} -> ghcr.io
     runs-on: ubuntu-latest
     permissions:
@@ -60,6 +61,12 @@ jobs:
             platform: linux/arm64
             base: ghcr.io/home-assistant/aarch64-base:latest@sha256:c1c5c5d83c7b5e75489c0751da127b07314fcf1984c99e24d0dbbe5f1184b4e5
     steps:
+      - name: A release tag only
+        if: github.ref_type != 'tag'
+        run: |
+          echo "::error::addon-image builds only from a release tag (vX.Y.Z): dispatch it with 'Use workflow from' set to the tag, not to ${GITHUB_REF_NAME}"
+          exit 1
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

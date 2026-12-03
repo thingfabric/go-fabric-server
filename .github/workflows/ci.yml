@@ -214,7 +214,17 @@ jobs:
           docker logs addon >"$RUNNER_TEMP/addon.log" 2>&1
           tail -n 40 "$RUNNER_TEMP/addon.log"
           echo "docker stop took ${took}s"
+          # A clean return logs fabricserver.stopped, then the deferred
+          # teardown ends with fabricserver.teardown.done, which an error
+          # return logs too (SR-P3-cfg-191): both, in that order, and the
+          # CMD's exit code 0, which s6-overlay v3 gives the container.
           grep -q 'fabricserver.teardown.done' "$RUNNER_TEMP/addon.log" || { echo "no fabricserver.teardown.done: the daemon did not finish its shutdown"; exit 1; }
+          stopped=$(grep -n 'fabricserver.stopped' "$RUNNER_TEMP/addon.log" | head -n1 | cut -d: -f1)
+          done_at=$(grep -n 'fabricserver.teardown.done' "$RUNNER_TEMP/addon.log" | tail -n1 | cut -d: -f1)
+          [ -n "$stopped" ] || { echo "no fabricserver.stopped: the daemon did not return cleanly"; exit 1; }
+          [ "$stopped" -lt "$done_at" ] || { echo "fabricserver.stopped is not before fabricserver.teardown.done"; exit 1; }
+          code=$(docker inspect -f '{{.State.ExitCode}}' addon)
+          [ "$code" = 0 ] || { echo "the container exited with $code"; exit 1; }
           if grep -q 'fabricserver.teardown.budget_exceeded' "$RUNNER_TEMP/addon.log"; then echo "the teardown budget ran out"; exit 1; fi
           [ "$took" -lt 55 ] || { echo "the stop took ${took}s: Docker's kill was near"; exit 1; }
           docker rm addon >/dev/null
