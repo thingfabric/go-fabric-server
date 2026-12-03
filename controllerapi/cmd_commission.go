@@ -24,7 +24,7 @@ import (
 const maxDiscoveryTimeout = 48 * time.Hour
 
 // discoveryTimeout reads discovery_timeout_s: above 0, at most 48 hours,
-// null as not given (docs/websockets_api.md:1582-1586), refused with
+// null as not given (docs/websockets_api.md:336-340), refused with
 // matterjs-server's text (discoveryTimeoutOf,
 // WebSocketControllerHandler.ts:257-267). The bound is checked on the
 // number before it becomes a time.Duration, so no value wraps past it
@@ -168,7 +168,7 @@ func (s *Server) commissioned(n *client.Node) (any, *protocol.Error) {
 
 // cmdCommissionOnNetwork finds the device on the network by filter
 // (0 none, 1 short discriminator, 2 long discriminator, 3 vendor id, 4
-// device type; docs/websockets_api.md:1605-1610), and, with ip_addr, the
+// device type; docs/websockets_api.md:359-364), and, with ip_addr, the
 // one announcing that address, then commissions it with setup_pin_code
 // through the registry (client.Registry.ForDevice and Commission).
 func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
@@ -280,7 +280,7 @@ func announces(d *client.Device, ip netip.Addr) bool {
 
 // discoverWindow is how long a discovery listens: the caller's
 // discovery_timeout_s, else 3 minutes for a commissioning — matter.js's
-// default search (docs/websockets_api.md:1584).
+// default search (docs/websockets_api.md:338).
 func (s *Server) discoverWindow(timeout time.Duration) time.Duration {
 	if timeout > 0 {
 		return timeout
@@ -434,7 +434,8 @@ const discoverWindowList = 3 * time.Second
 
 // cmdDiscover lists the commissionable devices that answer within the
 // window (controller.Controller.Discover) — CommissionableNodeData
-// (model.ts:1825-1842), each device once.
+// (packages/ws-client/src/models/model.ts:1825-1842), each
+// device once.
 func cmdDiscover(ctx context.Context, s *Server, _ *call) (any, *protocol.Error) {
 	found, err := s.b().Discover(ctx, discovery.AnyCommissionable(), discoverWindowList)
 	if err != nil {

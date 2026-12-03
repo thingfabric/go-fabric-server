@@ -380,7 +380,8 @@ func (s *Server) refreshAll() {
 // attribute_updated for changed and removed values, node_updated for a
 // change of structure, availability or the set of attributes, then
 // endpoint_added / endpoint_removed (a node_updated carrying an added
-// endpoint goes first, WebSocketControllerHandler.ts:665-673), node_added
+// endpoint goes first, WebSocketControllerHandler.ts:501-509,
+// called at :630), node_added
 // for a node new to the cache and node_removed for one that left it.
 func (s *Server) refresh(id string) {
 	b := s.b()
@@ -486,7 +487,7 @@ func (s *Server) emitLocked(send func(c *wsConn)) {
 }
 
 // attributeUpdatedLocked is attribute_updated, coalesced per node and path
-// under backpressure (WebSocketControllerHandler.ts:705-725).
+// under backpressure (WebSocketControllerHandler.ts:541-569).
 func (s *Server) attributeUpdatedLocked(nodeID uint64, key string, value any) {
 	frame := protocol.MustEncode(protocol.Event{Event: "attribute_updated", Data: []any{nodeID, key, value}})
 	coalesce := "attr:" + strconv.FormatUint(nodeID, 10) + "/" + key
@@ -494,7 +495,7 @@ func (s *Server) attributeUpdatedLocked(nodeID uint64, key string, value any) {
 }
 
 // nodeUpdatedLocked is node_updated, coalesced per node under
-// backpressure (WebSocketControllerHandler.ts:636-645): a later
+// backpressure (WebSocketControllerHandler.ts:472-476): a later
 // node_updated of the node replaces a queued one, so the frame sent holds
 // the state of the latest change.
 func (s *Server) nodeUpdatedLocked(st *nodeState) {

@@ -20,7 +20,7 @@ import (
 )
 
 // listWriteResult is set_acl_entry's and set_node_binding's result entry —
-// the snake_case AttributeWriteResult (ws-client model.ts:1498-1501).
+// the snake_case AttributeWriteResult (packages/ws-client/src/models/model.ts:1498-1501).
 type listWriteResult struct {
 	Path struct {
 		EndpointID  uint16 `json:"endpoint_id"`

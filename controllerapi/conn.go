@@ -110,7 +110,7 @@ func (c *wsConn) reply(id protocol.MessageID, v any) {
 // close ends the connection: the send path stops, the socket closes,
 // the calls in flight end with it (waited for within ctx), and then its
 // subscriptions close without subscription_ended
-// (docs/websockets_api.md:2232) — after the calls, so a subscribe that
+// (docs/websockets_api.md:786-789) — after the calls, so a subscribe that
 // returned meanwhile is closed too.
 func (c *wsConn) close(ctx context.Context, code websocket.StatusCode, reason string) {
 	if !c.closed.CompareAndSwap(false, true) {

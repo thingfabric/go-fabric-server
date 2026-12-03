@@ -498,11 +498,12 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		changes.Install(&cfg)
 		// The controller side of cameras, always on, as matterjs-server
 		// composes its camera controller endpoint unconditionally
-		// (ControllerNode.ts:147, as go-fabric controller/serve.go:55-59
-		// cites it; brief S8 §1, owner 2026-11-08): the controller serves
+		// (ControllerNode.ts:147, as go-fabric controller/serve.go:55-59 at
+		// v0.32.0 cites it; brief S8 §1, owner 2026-11-08): the controller serves
 		// the Camera Controller endpoint with its requestor, and opens
 		// outgoing TCP, which camera.New requires and which falls back to
-		// UDP for a peer without TCP (controller/controller.go:177-181).
+		// UDP for a peer without TCP (go-fabric
+		// controller/controller.go:225-227, :236-240 at v0.32.0).
 		// The cameras' reports wrap the chain composed above, so its hooks
 		// run first.
 		cfg.Camera = &controller.CameraConfig{}

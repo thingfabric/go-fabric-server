@@ -352,7 +352,7 @@ func TestSealedNodeStore(t *testing.T) {
 	}
 	// F9, measured: node.New without a sealer on a commissioned sealed
 	// store. go-fabric's godoc: such a store "reads a sealed secret as
-	// store.ErrNoSealer and writes none" (node/config.go:813-815).
+	// store.ErrNoSealer and writes none" (node/config.go:813-815 at v0.32.0).
 	// Measured: New fails ErrNoSealer, loading the group key sets.
 	if err := opens(nil); !errors.Is(err, node.ErrNoSealer) || !strings.Contains(err.Error(), "set --seal-key-file") {
 		t.Fatalf("node.New without a sealer on a commissioned sealed store: %v, want ErrNoSealer", err)

@@ -25,7 +25,7 @@ import (
 // epoch times the raw TLV value (report S1, D5), and a value the model does
 // not type as decoded from the TLV (a structure keyed by tag number). The
 // server keeps one rule of its own: the FeatureMap of a cluster the
-// snapshot does not know is {} (docs/websockets_api.md:2385-2390 of the
+// snapshot does not know is {} (docs/websockets_api.md:2342-2347 of the
 // clone; go-fabric types FeatureMap globally as a bitmap).
 //
 // The route types only the clusters go-fabric has a generated definition

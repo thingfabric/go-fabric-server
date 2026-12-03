@@ -96,7 +96,8 @@ func extensionList() []string {
 }
 
 // profileList names the selectable controller profiles (surface.Profiles)
-// for the flag's help; reference-bridge/surface.go:76 profileList.
+// for the flag's help; go-fabric examples/reference-bridge/surface.go:76
+// profileList at v0.32.0.
 func profileList() string {
 	names := make([]string, 0, len(surface.Profiles()))
 	for _, p := range surface.Profiles() {
@@ -106,7 +107,8 @@ func profileList() string {
 }
 
 // levelList names the selectable specification levels (schema.Levels)
-// for the flag's help; reference-bridge/surface.go:86 levelList.
+// for the flag's help; go-fabric examples/reference-bridge/surface.go:86
+// levelList at v0.32.0.
 func levelList() string {
 	names := make([]string, 0, len(schema.Levels()))
 	for _, l := range schema.Levels() {
