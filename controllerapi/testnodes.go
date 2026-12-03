@@ -34,7 +34,8 @@ const (
 func isTestNodeID(id uint64) bool { return id >= testNodeStart && id <= testNodeEnd }
 
 // testNode is a stored dump node: MatterNodeData with the dump's values
-// kept as they are.
+// kept as they are. Once stored it is never written — a change stores a
+// copy — so an answer may hold it past the server's lock.
 type testNode struct {
 	NodeID                 uint64                     `json:"node_id"`
 	DateCommissioned       json.RawMessage            `json:"date_commissioned"`
@@ -301,9 +302,19 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 	"interview_node": func(s *Server, _ *call, n *testNode) (any, *protocol.Error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		// A stored test node is never written: answers encode it after
+		// the lock is released (get_node, get_nodes, diagnostics), so the
+		// interview stores a copy in its place. A node removed meanwhile
+		// stays removed.
+		if s.testNodes[n.NodeID] != n {
+			return nil, nil
+		}
+		cp := *n
 		// matterjs-server's form: ISO time, "Z" replaced by "000"
 		// (WebSocketControllerHandler.ts:2093).
-		n.LastInterview, _ = json.Marshal(strings.Replace(time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), "Z", "000", 1))
+		cp.LastInterview, _ = json.Marshal(strings.Replace(time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), "Z", "000", 1))
+		n = &cp
+		s.testNodes[n.NodeID] = n
 		frame := protocol.MustEncode(protocol.Event{Event: "node_updated", Data: n})
 		s.emitLocked(func(c *wsConn) {
 			c.send.SendCoalescable("node:"+strconv.FormatUint(n.NodeID, 10), func() []byte { return frame })
