@@ -359,21 +359,23 @@ All notable changes to this project are documented here. The format follows
   client that sent requests and read no answer held that memory until the
   5-minute watchdog.
 - A `--web-admin-source` that every local process shares — a loopback,
-  unspecified or host address (one of the host's own interfaces) — stops
-  the start unless `--web-admin-unauthenticated` (now also for this mode)
-  accepts it, with the start warning
-  `fabricserver.web.admin_unauthenticated`: every local process would be
-  the pages' admin and read the API token from the status page. Such a
-  `--web-proxy-source` stops the start with no override: a page of any
-  site rebound to the host would pass the pages' host check. Breaking for
-  a stand-alone set-up with its authenticating proxy on the same host
+  unspecified or host address (one of the host's own interfaces, as read
+  at start) — stops the start unless `--web-admin-unauthenticated` (now
+  also for this mode) accepts it, with the start warning
+  `fabricserver.web.admin_unauthenticated` (with a source only a proxy
+  produces the flag has no effect, logged as
+  `fabricserver.web.admin_unauthenticated_unused`): every local process
+  would be the pages' admin and read the API token from the status page.
+  Such a `--web-proxy-source` stops the start with no override: a page of
+  any site rebound to the host would pass the pages' host check. Breaking
+  for a stand-alone set-up with its authenticating proxy on the same host
   (`--web-admin-source 127.0.0.1`): move the proxy to another address (a
   container) or add `--web-admin-unauthenticated`, and drop a loopback
   `--web-proxy-source`. The add-on (`172.30.32.2`) is not affected. The
   refusal of `--web-admin` names a proxy on another address.
 - `--token` and `FABRIC_SERVER_TOKEN` are trimmed as `--token-file` is;
   white space only stops the start, and so does a token, from the flag or
-  the file, shorter than 16 characters (breaking for a shorter stand-alone
+  the file, shorter than 16 bytes (breaking for a shorter stand-alone
   token: use `--token-file`, which creates 64 hex digits). The add-on's
   token is not affected.
 - The default socket's `$XDG_RUNTIME_DIR` must be a directory of the

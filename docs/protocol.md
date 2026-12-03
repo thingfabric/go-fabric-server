@@ -298,7 +298,7 @@ per node, per path); past the cap (1000, or 20 per node) the oldest
 `subscription_ended` are never dropped, and more of them than the cap close
 the connection, as does a write without progress for 5 minutes. Responses
 are never queued, but they are bounded: a client that leaves more than 16
-MiB of responses unwritten (twice its largest response, when that is
+MiB of responses unread (twice its largest response, when that is
 larger) is disconnected (`ws.closed_overflow`); one response always goes.
 The server pings every connection every 30 seconds, so
 proxies and remote access relays do not close an idle one; a client that
@@ -624,7 +624,8 @@ object is refused:
   `declare` of a run does not forget a key of the last run it leaves out,
   and the numbers `remove` kept stay stored; only `forget` by key frees
   them. A listing of the node's stored reservations, so the first
-  declaration forgets them, waits for a go-fabric facade (decision 35).
+  declaration forgets them, waits for a go-fabric facade
+  (thingfabric/go-fabric#668).
 - Validation at the door: a malformed document is `InvalidArguments` naming
   the path (`devices[0].clusters.OnOff.initial.nope: the OnOff cluster has no
   attribute "nope"`); nothing is applied. The kit's own refusal of a device
