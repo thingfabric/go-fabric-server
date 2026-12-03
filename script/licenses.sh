@@ -31,11 +31,13 @@ modules() {
 texts() {
 	(
 		cd "$2"
-		find . -maxdepth 1 -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' \) | sed 's|^\./||'
+		# Texts only: no Go source (go-fabric's license_header_test.go would
+		# become a package of this module under licenses/).
+		find . -maxdepth 1 -type f \( -iname 'LICEN[CS]E*' -o -iname 'COPYING*' -o -iname 'NOTICE*' -o -iname 'PATENTS*' \) ! -name '*.go' | sed 's|^\./||'
 		case "$1" in
 		thingfabric.dev/*)
 			[[ -f THIRD-PARTY-NOTICES.md ]] && echo THIRD-PARTY-NOTICES.md
-			[[ -d licenses ]] && find licenses -type f
+			[[ -d licenses ]] && find licenses -type f ! -name '*.go'
 			;;
 		esac
 	) | LC_ALL=C sort
@@ -80,6 +82,7 @@ check)
 	while IFS= read -r f; do
 		grep -qxF "$f" "$want" || bad "$f belongs to no linked module (make licenses-update)"
 	done < <(find licenses -mindepth 2 -type f | LC_ALL=C sort)
+	if find licenses -name '*.go' | grep -q .; then bad "a Go file under licenses/ (it would be a package of this module)"; fi
 	# The artefacts carry the texts: the release archives' payload and both
 	# images.
 	grep -qE '^RELEASE_PAYLOAD :=.*THIRD-PARTY-NOTICES\.md.*licenses' Makefile ||
