@@ -113,7 +113,7 @@ The camera citations on this page are matterjs-server at `0bd06f2`:
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused for a node with the server's own subscription on |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling ends the node's `subscribe` subscriptions |
-| `remove_node` | implemented | `client.Registry.Decommission` |
+| `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load `client.Registry.Forget` (see the differences) |
 | `interview_node` | implemented | a full read without version filters |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
 | `get_node_ip_addresses` | implemented | from the node's record |
@@ -206,7 +206,8 @@ its `LoadError`, not commissioned) is not a node on `/ws`: not in
 `get_nodes`, `start_listening` or the node count, and every command
 answers `NodeNotExists` for it — as matterjs-server, which registers only
 matter.js's `peers.commissioned` at start (`ControllerCommandHandler.ts:1115-1132`
-at `0bd06f22`). The controller pages show it with its load error.
+at `0bd06f22`) — except `remove_node`, which forgets it (see the
+deliberate differences). The controller pages show it with its load error.
 
 Values follow matterjs-server's conversion:
 
@@ -398,6 +399,12 @@ payload decoder in `packages/ws-controller/src` and
   `DataModelRevision`, up to `attempts` times, and its outcome answers
   every address (with `details`, the read's round trip, or its error). A
   closed or uncommissioned node keeps its errors.
+- `remove_node` of a node that failed to load forgets it locally (go-fabric
+  `client.Registry.Forget`: its rows and its peer go, no fabric operation
+  reaches it) and answers success, without `node_removed` (no `node_added`
+  announced it); matterjs-server answers `NodeNotExists`
+  (`ControllerCommandHandler.ts:2308-2311` at `0bd06f22`: such a node never
+  enters its `#nodes`), so its record stays for good there (#75).
 - A missing or non-numeric `node_id` is `InvalidArguments` for every command
   (matterjs-server answers `UnknownError` for some), as python-matter-server
   does. A `node_id` of a class that can never name a node is
