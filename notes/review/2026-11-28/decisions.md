@@ -48,3 +48,11 @@ owner took every recommendation.
 | 19 | The bridge passcode (SR-P0-cfg-45, -cfg-46; reopens B27 of 2026-11-13) | **A random passcode drawn once** (`node.NewCommissioningCredentials`) and kept beside the store, as registry nodes get; `--bridge-passcode` stays as an override; the admin pages show the codes; the add-on needs no option. An uncommissioned bridge gets new codes once |
 | 20 | Scope of the phase-0 fix wave | **Every low and note** with a fix goes into this wave; #84 and #85 (SR-P0-seal-55, -seal-56) stay rated only (decision 11) |
 | 21 | 32-bit (SR-P0-sup-01) | **A `GOARCH=386` build and test job** in `ci.yml`, made a required check; the coordinator gives the owner the exact `gh api` call for the branch-protection change |
+
+## 2026-12-02/03, during the phase-0 fix wave
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 22 | Where an add-on user reads the token (decision 16) | **A go-fabric-ui issue** for admin-only host secrets on the pages; meanwhile the add-on also writes the token into its `addon_config` folder (`/config/api_token`, seen as `addon_configs/<slug>/api_token` in File editor or Samba), and `DOCS.md` says where. Not in the log |
+| 23 | Stand-alone breaks of the wave | **Kept**: `--bridge` on a tokenless TCP listener is refused (the image's `FABRIC_SERVER_BRIDGE=true` on `127.0.0.1:5580` included), and a start without `--listen` and without `$XDG_RUNTIME_DIR` is refused; both with upgrade notes in the unreleased `0.11.0` |
+| 24 | armv7 (SR-P0-sup-02: no Home Assistant armv7 base after 2025.11.1) | **The add-on drops armv7** (manifest arch list and the add-on image matrix); the `linux/arm/v7` release archives and the container image stay, guarded by the 32-bit job (decision 21) |
