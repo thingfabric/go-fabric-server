@@ -161,7 +161,7 @@ func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 		conn.reply(perr.MessageID, perr)
 		return
 	}
-	s.log.Debug("fabricserver.bridge.request", slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID.String()))
+	s.log.Debug("fabricserver.bridge.request", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.String("message_id", protocol.Clip(req.MessageID.String(), protocol.LoggedInputBytes)))
 	if req.Command == "start_listening" {
 		s.startListening(conn, req)
 		return
@@ -169,7 +169,10 @@ func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 	result, err := s.dispatch(ctx, &call{conn: conn, req: req})
 	if err != nil {
 		err.MessageID = req.MessageID
-		s.log.Info("fabricserver.bridge.error", slog.String("conn", conn.id), slog.String("command", req.Command), slog.Int("code", int(err.ErrorCode)), slog.String("details", err.Details))
+		// The command and the details quote the client's input: cut, so a
+		// refused frame of 16 MiB is not a log line of 128 MiB
+		// (SR-P2-bound-42).
+		s.log.Info("fabricserver.bridge.error", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.Int("code", int(err.ErrorCode)), slog.String("details", protocol.Clip(err.Details, protocol.LoggedInputBytes)))
 		conn.reply(req.MessageID, err)
 		return
 	}

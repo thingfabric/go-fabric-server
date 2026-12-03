@@ -4,12 +4,22 @@
 package bridgeapi_test
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
+	"net/http/httptest"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"thingfabric.dev/go-fabric/clock"
+	"thingfabric.dev/go-fabric/fabrictest"
+	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/bridgeapi"
+	fsclient "thingfabric.dev/go-fabric-server/client"
 )
 
 // TestDeclareDeepDocumentRefused (SR-P2-bound-43, end to end): one
@@ -38,5 +48,66 @@ func TestDeclareDeepDocumentRefused(t *testing.T) {
 	}
 	if alloc > 64*uint64(b.Len()) {
 		t.Fatalf("a declare frame of %d bytes cost %d bytes (%.0fx)", b.Len(), alloc, float64(alloc)/float64(b.Len()))
+	}
+}
+
+// sizeLog records the length of the longest log line and the bytes
+// written at all.
+type sizeLog struct {
+	mu      sync.Mutex
+	longest int
+	total   int
+}
+
+func (l *sizeLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.total += len(p)
+	l.longest = max(l.longest, len(p))
+	return len(p), nil
+}
+
+// TestRefusedRequestLogBounded (SR-P2-bound-42): a refused /bridge
+// request logs fabricserver.bridge.error at Info with its command and
+// details, which quote the client's input ("Unknown command: <command>",
+// "no device type %q"); both are cut (protocol.Clip), so a frame of 1 MiB
+// of control characters is a line of a few KiB. Before, the line held the
+// input whole, escaped: 8 MiB.
+func TestRefusedRequestLogBounded(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: logger()})
+	var sink sizeLog
+	br := bridgeapi.New(bridgeapi.Options{
+		Version: "test", GoFabricVersion: "v-test",
+		Logger: slog.New(slog.NewTextHandler(&sink, &slog.HandlerOptions{Level: slog.LevelInfo})),
+	})
+	dev := site.AddDevice(fabrictest.Topology{Configure: func(cfg *node.Config) { cfg.Observers = br.Observers() }})
+	if err := br.Start(ctx, dev.Node()); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(br)
+	t.Cleanup(func() { br.Shutdown(ctx); srv.Close() })
+	b, err := fsclient.DialBridge(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), fsclient.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+
+	const n = 1 << 20 // 1 MiB of input
+	cmd := strings.Repeat("\x01", n)
+	if err := b.Call(ctx, cmd, nil, nil); err == nil {
+		t.Fatal("an unknown command was answered")
+	}
+	// And through a member of a declaration.
+	if _, err := b.Declare(ctx, map[string]any{"devices": []any{map[string]any{"key": "k", "type": strings.Repeat("\x02", n)}}}); err == nil {
+		t.Fatal("an unknown device type was declared")
+	}
+	sink.mu.Lock()
+	longest, total := sink.longest, sink.total
+	sink.mu.Unlock()
+	t.Logf("input %d bytes per request; longest log line %d bytes, %d bytes logged in all", n, longest, total)
+	if longest > 4096 {
+		t.Fatalf("one refused request of %d bytes logged a line of %d bytes (%.1fx) at Info: the log quotes the client's input without a bound", n, longest, float64(longest)/float64(n))
 	}
 }

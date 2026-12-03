@@ -164,7 +164,7 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, ready c
 		return
 	}
 	if s.log.Enabled(ctx, slog.LevelDebug) {
-		attrs := []slog.Attr{slog.String("conn", conn.id), slog.String("command", req.Command), slog.String("message_id", req.MessageID.String())}
+		attrs := []slog.Attr{slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.String("message_id", protocol.Clip(req.MessageID.String(), protocol.LoggedInputBytes))}
 		if args, ok := loggedArgs(req.Command, req.Args); ok {
 			attrs = append(attrs, slog.Any("args", args))
 		}
@@ -184,7 +184,9 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, ready c
 	result, err := s.dispatch(ctx, c)
 	if err != nil {
 		err.MessageID = req.MessageID
-		s.log.Info("fabricserver.ws.error", slog.String("conn", conn.id), slog.String("command", req.Command), slog.Int("code", int(err.ErrorCode)), slog.String("details", loggedDetails(req.Command, req.Args, err.Details)))
+		// The command and the details quote the client's input: cut, as
+		// on /bridge (SR-P2-bound-42; a note here, the client is trusted).
+		s.log.Info("fabricserver.ws.error", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.Int("code", int(err.ErrorCode)), slog.String("details", protocol.Clip(loggedDetails(req.Command, req.Args, err.Details), protocol.LoggedInputBytes)))
 		conn.reply(req.MessageID, err)
 	} else {
 		conn.reply(req.MessageID, protocol.Result{MessageID: req.MessageID, Result: result})
