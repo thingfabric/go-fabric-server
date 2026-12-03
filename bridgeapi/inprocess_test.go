@@ -280,7 +280,7 @@ func TestBridgeWrites(t *testing.T) {
 	}
 	// Without a listening client the write is refused at once.
 	e.host.Close()
-	time.Sleep(50 * time.Millisecond)
+	waitUntil(t, 5*time.Second, func() bool { return !e.br.HasClient() }, "the closed host dropped")
 	write(9)
 	if r := <-done; r.err != nil || len(r.r) != 1 || r.r[0].Status == 0 {
 		t.Fatalf("write without a host %+v", r)
@@ -301,8 +301,7 @@ func TestBridgeOneClient(t *testing.T) {
 	}
 	// Once the holder leaves, the next client is served.
 	e.host.Close()
-	time.Sleep(50 * time.Millisecond)
-	e.dialBridge(fsclient.Options{NoListen: true})
+	e.redialBridge(fsclient.Options{NoListen: true})
 }
 
 func TestBridgeErrors(t *testing.T) {
