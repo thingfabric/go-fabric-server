@@ -14,9 +14,15 @@ jobs:
     steps:
       - name: Fetch Dependabot metadata
         id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98
-      - name: Enable auto-merge for non-major updates
-        if: steps.meta.outputs.update-type != 'version-update:semver-major'
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      # Non-major updates merge on green CI, except the family
+      # (thingfabric.dev/*: go-fabric, its nested modules, go-fabric-ui):
+      # a 0.x "minor" there is a breaking lift with its own reviewed pull
+      # request (decision 41; dependabot.yml groups it apart).
+      - name: Enable auto-merge for non-major updates outside the family
+        if: >-
+          steps.meta.outputs.update-type != 'version-update:semver-major' &&
+          !contains(steps.meta.outputs.dependency-names, 'thingfabric.dev/')
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}

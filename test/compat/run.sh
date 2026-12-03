@@ -21,6 +21,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 python=${PYTHON:-python3}
 work=$(mktemp -d)
 pids=()
+# shellcheck disable=SC2329 # invoked by the trap below
 cleanup() {
 	for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
 	wait 2>/dev/null || true

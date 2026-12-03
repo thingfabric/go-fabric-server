@@ -31,14 +31,16 @@ env:
   GOLANGCI_LINT_VERSION: "v2.15.0"
   GOVULNCHECK_VERSION: "v1.10.0"
   GOLICENSES_VERSION: "v1.6.0"
+  SHELLCHECK_VERSION: "v0.11.0"
+  SHELLCHECK_SHA256: "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
 
 jobs:
   lint:
     name: lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -55,15 +57,26 @@ jobs:
           golangci-lint run --timeout=5m ./...
       - name: go.mod tidiness
         run: make tidy-check
+      - name: actions pinned by commit SHA (decision 41)
+        run: make action-pins
+      - name: shellcheck (pinned release, checksum verified)
+        run: |
+          f="shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          curl -fsSLo "$RUNNER_TEMP/$f" "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/$f"
+          echo "${SHELLCHECK_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP"
+          PATH="$RUNNER_TEMP/shellcheck-${SHELLCHECK_VERSION}:$PATH" make shellcheck
+      - name: the add-on's run.sh under a stub bashio
+        run: make test-addon
 
   security:
     name: security (vuln + licenses + secrets)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -95,8 +108,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -114,8 +127,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -126,8 +139,8 @@ jobs:
     name: coverage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -138,8 +151,8 @@ jobs:
     name: fuzz-smoke
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -150,8 +163,8 @@ jobs:
     name: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -171,17 +184,51 @@ jobs:
         run: make version-check
       - name: add-on image
         run: docker build -f addon/Dockerfile -t go-fabric-server-addon:ci .
+      # The add-on's stop (SR-P3-cfg-40, decision 39): the image runs under
+      # s6-overlay's /init as the Supervisor starts it (run.sh as the CMD,
+      # options in /data/options.json, a stub Supervisor token), and a
+      # `docker stop -t 60` — what the manifest's timeout: 60 makes the
+      # Supervisor run — must let the daemon finish its shutdown: its end
+      # line in the log, no teardown budget exceeded, the container gone
+      # before Docker's kill. Not run live (decision 13): the owner's stop
+      # on Home Assistant stays the release gate.
+      - name: add-on stop (s6 delivers TERM, the daemon finishes)
+        run: |
+          set -euo pipefail
+          docker image inspect go-fabric-server-addon:ci --format '{{json .Config.Env}}' | tee "$RUNNER_TEMP/env.json"
+          grep -q '"S6_CMD_RECEIVE_SIGNALS=1"' "$RUNNER_TEMP/env.json"
+          grep -q '"S6_KILL_GRACETIME=45000"' "$RUNNER_TEMP/env.json"
+          data="$RUNNER_TEMP/addon-data"
+          mkdir -p "$data"
+          echo '{"port":5580,"log_level":"info","enable_test_net_dcl":false,"keep_onboarding_codes":false,"bridge":false,"bridge_port":5540,"bluetooth_proxies":[],"surface_extensions":[],"surface_profiles":[]}' >"$data/options.json"
+          docker run -d --name addon -e SUPERVISOR_TOKEN=ci-stub -v "$data:/data" go-fabric-server-addon:ci
+          up=0
+          for _ in $(seq 1 60); do
+            if docker exec addon /usr/bin/fabric-server --token-file /data/api_token --health-check http://127.0.0.1:5580/health 2>/dev/null; then up=1; break; fi
+            sleep 1
+          done
+          [ "$up" = 1 ] || { docker logs addon; echo "the add-on did not come up"; exit 1; }
+          start=$(date +%s)
+          docker stop -t 60 addon
+          took=$(( $(date +%s) - start ))
+          docker logs addon >"$RUNNER_TEMP/addon.log" 2>&1
+          tail -n 40 "$RUNNER_TEMP/addon.log"
+          echo "docker stop took ${took}s"
+          grep -q 'fabricserver.stopped' "$RUNNER_TEMP/addon.log" || { echo "no fabricserver.stopped: the daemon did not finish its shutdown"; exit 1; }
+          if grep -q 'fabricserver.teardown.budget_exceeded' "$RUNNER_TEMP/addon.log"; then echo "the teardown budget ran out"; exit 1; fi
+          [ "$took" -lt 55 ] || { echo "the stop took ${took}s: Docker's kill was near"; exit 1; }
+          docker rm addon >/dev/null
 
   compat-python:
     name: compat-python
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: matter-python-client (pinned, hashed)
