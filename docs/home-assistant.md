@@ -21,7 +21,7 @@ its URL; it never selects the server on its own.
    to use the official Matter Server add-on: answer **No** (submit with
    the checkbox cleared).
 4. Enter the URL `ws://localhost:5580/ws?token=<token>` — the flow's
-   default (`config_flow.py:38`, `DEFAULT_URL`) with the token appended —
+   default (`config_flow.py:41`, `DEFAULT_URL`, at `2026.11.0`) with the token appended —
    or `ws://<host>:<port>/ws?token=<token>` when the server runs
    elsewhere (plain HTTP: [operations.md](operations.md#authentication)).
    Without a token (a loopback listener without `--token`) the plain URL
@@ -35,8 +35,8 @@ mDNS.
 
 The integration acts on a Supervisor discovery only from the official
 add-on: `async_step_hassio` aborts with `not_matter_addon` unless the
-discovery's slug is `core_matter_server` (`config_flow.py:259-260`,
-`ADDON_SLUG` in `const.py:8`, at `2026.10.3`), and `async_step_on_supervisor`
+discovery's slug is `core_matter_server` (`config_flow.py:272-273`,
+`ADDON_SLUG` in `const.py:8`, at `2026.11.0`), and `async_step_on_supervisor`
 installs and starts that add-on when the answer is yes. This server's
 add-on therefore sends no discovery, and the URL step above is the way in.
 

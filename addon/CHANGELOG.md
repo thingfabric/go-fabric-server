@@ -10,7 +10,8 @@ the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-serve
   the update Home Assistant's Matter integration is refused until its URL
   is `ws://localhost:5580/ws?token=<token>`. Read the token in
   `app_configs/<slug>/api_token` (`addon_configs/` before Supervisor
-  2026.07; File editor or Samba; the add-on now maps its config folder).
+  2026.06; File editor or Samba; the add-on now maps its config folder,
+  which needs Supervisor 2026.06.0 or later).
   Then **Add integration → Matter**, answer **No**, enter the new URL: the
   flow updates the existing entry. Do not remove the integration and add
   it again, which deletes Home Assistant's devices and entities. A `/bridge` client sends the same
@@ -20,6 +21,10 @@ the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-serve
   yet paired gets new pairing codes once (the web UI shows them).
 - **No armv7 build any more**: Home Assistant publishes no armv7 base
   after 2025.11.1.
+- A stop now gives the server its full shutdown: the add-on hands the
+  Supervisor's stop signal to it at once instead of killing it 3 s later.
+- The add-on image carries the licence texts of the software it contains
+  (`/usr/share/doc/fabric-server/`) and a build provenance attestation.
 - The web UI listens on the hassio gateway address only, when the host has
   it; the Bluetooth proxies' keys are no longer on the daemon's command
   line; **enable_test_net_dcl** logs a warning at start.

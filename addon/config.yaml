@@ -57,14 +57,16 @@ backup: cold
 timeout: 60
 
 # No `discovery` key: Home Assistant's Matter config flow selects an add-on
-# by the official slug only (config_flow.py:259-260 at 2026.10.3), so a
+# by the official slug only (config_flow.py:272-273 at 2026.11.0), so a
 # discovery message of this add-on is never acted on. DOCS.md says how the
 # integration is pointed at the server.
 
 # The add-on's public config folder at /config (app_configs/<slug>/ in
-# the File editor or Samba, addon_configs/ before Supervisor 2026.07;
-# app_config is the current map type, addon_config its legacy name): run.sh puts a copy of the API token there,
-# the place an admin can read it until the pages show it (decision 22).
+# the File editor or Samba, addon_configs/ before Supervisor 2026.06;
+# app_config is the current map type, addon_config its legacy name, and
+# needs Supervisor 2026.06.0 or later): run.sh puts a copy of the API
+# token there, where an admin reads it besides the pages' status page
+# (decision 22).
 map:
   - type: app_config
     read_only: false

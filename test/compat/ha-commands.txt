@@ -12,41 +12,41 @@
 # Not listed: the client's local accessors (get_node, get_nodes,
 # server_info, subscribe_events, disconnect), which send nothing, and the
 # /ble endpoint Home Assistant opens only when server_info's
-# ble_proxy_enabled is true (__init__.py:200), which this server never
+# ble_proxy_enabled is true (homeassistant/components/matter/__init__.py:200), which this server never
 # states. The other /ws commands, which Home Assistant does not send, are
 # in docs/compat.md with the Go test that covers each one's shape.
 #
-# <kind> <client method or event> <wire command> <call sites>
-method connect - __init__.py:109 config_flow.py:57
-method start_listening start_listening __init__.py:362
-method set_default_fabric_label set_default_fabric_label __init__.py:184
-method commission_with_code commission_with_code api.py:155
-method commission_on_network commission_on_network api.py:179
-method set_thread_operational_dataset set_thread_dataset api.py:202
-method set_wifi_credentials set_wifi_credentials api.py:226
-method node_diagnostics get_node_ip_addresses api.py:250
-method ping_node ping_node api.py:272
-method open_commissioning_window open_commissioning_window api.py:295
-method remove_matter_fabric device_command api.py:319
-method interview_node interview_node api.py:344
-method get_network_topology get_network_topology api.py:403 api.py:449
-method remove_node remove_node __init__.py:465
-method send_device_command device_command entity.py:451 switch.py:159 lock_helpers.py:371 lock_helpers.py:392 lock_helpers.py:418 lock_helpers.py:456 lock_helpers.py:502 lock_helpers.py:546 lock_helpers.py:723 lock_helpers.py:741 lock_helpers.py:762 lock_helpers.py:811 lock_helpers.py:842
-method write_attribute write_attribute entity.py:470
-method get_diagnostics diagnostics diagnostics.py:46 diagnostics.py:60
-method check_node_update check_node_update update.py:148
-method update_node update_node update.py:269
-method camera_start_stream camera_start_stream camera.py:164
-method camera_provide_ice_candidates camera_provide_ice_candidates camera.py:197
-method camera_stop_stream camera_stop_stream camera.py:260
-method camera_snapshot camera_snapshot camera.py:283
-event attribute_updated - entity.py:224 entity.py:251 entity.py:270 entity.py:279
-event node_added - adapter.py:146
-event node_updated - adapter.py:151 entity.py:233 entity.py:339
-event node_removed - adapter.py:141
-event endpoint_added - adapter.py:130
-event endpoint_removed - adapter.py:124 adapter.py:136
-event node_event - event.py:103 lock.py:99
-event network_topology_updated - api.py:446
-event webrtc_callback - camera.py:98
-event camera_session_ended - camera.py:105
+# <kind> <client method or event> <wire command> <call sites at core 2026.11.0>
+method connect - homeassistant/components/matter/__init__.py:109 homeassistant/components/matter/config_flow.py:57
+method start_listening start_listening homeassistant/components/matter/__init__.py:362
+method set_default_fabric_label set_default_fabric_label homeassistant/components/matter/__init__.py:184
+method commission_with_code commission_with_code homeassistant/components/matter/api.py:155
+method commission_on_network commission_on_network homeassistant/components/matter/api.py:179
+method set_thread_operational_dataset set_thread_dataset homeassistant/components/matter/api.py:202
+method set_wifi_credentials set_wifi_credentials homeassistant/components/matter/api.py:226
+method node_diagnostics get_node_ip_addresses homeassistant/components/matter/api.py:250
+method ping_node ping_node homeassistant/components/matter/api.py:272
+method open_commissioning_window open_commissioning_window homeassistant/components/matter/api.py:295
+method remove_matter_fabric device_command homeassistant/components/matter/api.py:319
+method interview_node interview_node homeassistant/components/matter/api.py:344
+method get_network_topology get_network_topology homeassistant/components/matter/api.py:403 homeassistant/components/matter/api.py:449
+method remove_node remove_node homeassistant/components/matter/__init__.py:465
+method send_device_command device_command homeassistant/components/matter/entity.py:451 homeassistant/components/matter/switch.py:159 homeassistant/components/matter/lock_helpers.py:371 homeassistant/components/matter/lock_helpers.py:392 homeassistant/components/matter/lock_helpers.py:418 homeassistant/components/matter/lock_helpers.py:456 homeassistant/components/matter/lock_helpers.py:502 homeassistant/components/matter/lock_helpers.py:546 homeassistant/components/matter/lock_helpers.py:723 homeassistant/components/matter/lock_helpers.py:741 homeassistant/components/matter/lock_helpers.py:762 homeassistant/components/matter/lock_helpers.py:811 homeassistant/components/matter/lock_helpers.py:842
+method write_attribute write_attribute homeassistant/components/matter/entity.py:470
+method get_diagnostics diagnostics homeassistant/components/matter/diagnostics.py:46 homeassistant/components/matter/diagnostics.py:60
+method check_node_update check_node_update homeassistant/components/matter/update.py:148
+method update_node update_node homeassistant/components/matter/update.py:269
+method camera_start_stream camera_start_stream homeassistant/components/matter/camera.py:164
+method camera_provide_ice_candidates camera_provide_ice_candidates homeassistant/components/matter/camera.py:197
+method camera_stop_stream camera_stop_stream homeassistant/components/matter/camera.py:260
+method camera_snapshot camera_snapshot homeassistant/components/matter/camera.py:283
+event attribute_updated - homeassistant/components/matter/entity.py:224 homeassistant/components/matter/entity.py:251 homeassistant/components/matter/entity.py:270 homeassistant/components/matter/entity.py:279
+event node_added - homeassistant/components/matter/adapter.py:146
+event node_updated - homeassistant/components/matter/adapter.py:151 homeassistant/components/matter/entity.py:233 homeassistant/components/matter/entity.py:339
+event node_removed - homeassistant/components/matter/adapter.py:141
+event endpoint_added - homeassistant/components/matter/adapter.py:130
+event endpoint_removed - homeassistant/components/matter/adapter.py:124 homeassistant/components/matter/adapter.py:136
+event node_event - homeassistant/components/matter/event.py:103 homeassistant/components/matter/lock.py:99
+event network_topology_updated - homeassistant/components/matter/api.py:446
+event webrtc_callback - homeassistant/components/matter/camera.py:98
+event camera_session_ended - homeassistant/components/matter/camera.py:105

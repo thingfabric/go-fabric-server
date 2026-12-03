@@ -385,7 +385,8 @@ payload decoder in `packages/ws-controller/src` and
   its camera controller endpoint unconditionally (ControllerNode.ts:147) and
   reaches its camera streams on every camera command (handler.ts:714,
   :2005, :2018, :2048, :2059, :2077); the daemon always composes the service
-  (`internal/daemon/run.go:285-317`), so the state is a test backend's only.
+  (`internal/daemon/run.go`, the controller block of `Run`: `cfg.Camera`
+  and `camera.New`), so the state is a test backend's only.
 
 - `ping_node` answers `{ip: reachable}` from go-fabric's
   `client.Node.PingAddress`, not from ICMP echoes: the daemon runs without
@@ -465,8 +466,9 @@ payload decoder in `packages/ws-controller/src` and
   `args` masked by a list of field names (`"[redacted]"`,
   `packages/ws-client/src/logging-redaction.ts:25-48`, `:120-123`,
   `:198-204`; called at WebSocketControllerHandler.ts:934-937), plus the
-  WebRTC secrets: an ICE server's `username` and `credential` (`:56`) and
-  the SDP's `a=ice-ufrag`/`a=ice-pwd` lines (`:72-76`, `:143-148`). This server
+  WebRTC secrets: an ICE server's `username` and `credential`
+  (`logging-redaction.ts:56`) and the SDP's `a=ice-ufrag`/`a=ice-pwd`
+  lines (`logging-redaction.ts:72-76`, `:143-148`). This server
   logs `args` at debug for `device_command` and `write_attribute` only,
   judged by the model: a payload member or attribute the snapshot marks
   `isSecret` is `"[redacted]"` (null stays null), structs and lists are
@@ -675,11 +677,10 @@ object is refused:
   a served key declared as a withheld type leaves the node and keeps its
   endpoint number, as a replaced device does — in one step (go-fabric
   `Batch.Replace`, #585): a replacement the node refuses leaves the served
-  device served and declared, its entry carrying the `error`. At go-fabric v0.15.3 the
-  node's surface report keeps listing a removed withheld key's elements
-  until the key is declared again as a type the level knows or the
-  daemon restarts (go-fabric `node/surface.go` `recordWithheld` clears
-  its in-memory record only when the key is added again served).
+  device served and declared, its entry carrying the `error`. A removed
+  withheld key leaves the node's surface report with its removal (go-fabric
+  `node/surface.go:422-433` `dropWithheld`, which a Remove or Forget of the
+  key runs, `node/aggregator.go:1080-1110`, at v0.32.0; since v0.15.4).
 - The node judges the batch at its commit (go-fabric v0.26.0,
   `node.Partition.Batch`): a device that collides with a key another
   endpoint of the node serves is refused then, not at its call. Its entry

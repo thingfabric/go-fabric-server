@@ -234,7 +234,7 @@ async def camera_leg(client, other, node_id, attributes):
     JPEG snapshot, a live view with an offer and a key, its answer as
     webrtc_callback, ICE candidates by the key, a stop by the key; then a
     second live view that another connection stops, which its owner learns
-    as camera_session_ended (camera.py:98, :105)."""
+    as camera_session_ended (homeassistant/components/matter/camera.py:98, :105)."""
     endpoints = sorted({int(path.split("/")[0]) for path in attributes if int(path.split("/")[1]) == AVSM_CLUSTER})
     assert endpoints, "the reference bridge serves no camera"
     endpoint = endpoints[0]
@@ -336,7 +336,7 @@ async def test_commission_a_device(client, session):
     assert await client.get_node_ip_addresses(node_id)
     assert await client.ping_node(node_id)
 
-    # The topology as the integration's panel subscribes to it (api.py:444):
+    # The topology as the integration's panel subscribes to it (homeassistant/components/matter/api.py:444):
     # subscribed before the fetch, which opts this connection in.
     topology_moved = Waiter(client, EventType.NETWORK_TOPOLOGY_UPDATED)
     topology = await client.get_network_topology()
@@ -351,8 +351,8 @@ async def test_commission_a_device(client, session):
     icd = await client.get_icd_state(node_id)
     assert icd.supported is False
 
-    # Device control as an entity sends it (entity.py:451), and the
-    # attribute_updated an entity listens for on its path (entity.py:279).
+    # Device control as an entity sends it (homeassistant/components/matter/entity.py:451), and the
+    # attribute_updated an entity listens for on its path (homeassistant/components/matter/entity.py:279).
     light = min(int(p.split("/")[0]) for p in data["attributes"] if p.split("/")[1:] == ["6", "0"])
     path = f"{light}/6/0"
     was = node.get_attribute_value(light, None, Clusters.OnOff.Attributes.OnOff)
@@ -360,13 +360,13 @@ async def test_commission_a_device(client, session):
     await client.send_device_command(node_id, light, Clusters.OnOff.Commands.Toggle())
     assert await toggled.wait() is (not was)
 
-    # A write as an entity sends it (entity.py:470): the node's label.
+    # A write as an entity sends it (homeassistant/components/matter/entity.py:470): the node's label.
     label = Waiter(client, EventType.ATTRIBUTE_UPDATED, node_id, "0/40/5")
     result = await client.write_attribute(node_id, "0/40/5", "compat")
     assert result[0]["Status"] == 0
     assert await label.wait() == "compat"
 
-    # A button press as the event platform hears it (event.py:103).
+    # A button press as the event platform hears it (homeassistant/components/matter/event.py:103).
     if APP_PIPE:
         pressed = Waiter(client, EventType.NODE_EVENT, node_id)
         app_pipe("SimulateMultiPress", ButtonId=1, MultiPressNumPresses=1,
@@ -375,7 +375,7 @@ async def test_commission_a_device(client, session):
         assert event.cluster_id == Clusters.Switch.id
 
         # A bridged light added and removed, as the adapter follows the
-        # node's endpoints (adapter.py:130, :136; it subscribes to
+        # node's endpoints (homeassistant/components/matter/adapter.py:130, :136; it subscribes to
         # endpoint_added without a node filter, and the client signals that
         # event without a node id).
         ep_added = Waiter(client, EventType.ENDPOINT_ADDED, match=lambda d: d["node_id"] == node_id)
@@ -391,7 +391,7 @@ async def test_commission_a_device(client, session):
     assert diag.ip_adresses
 
     # OTA is not wired in this server (decision 28): the update entity's
-    # check (update.py:148) and install (update.py:269) are answered with
+    # check (homeassistant/components/matter/update.py:148) and install (homeassistant/components/matter/update.py:269) are answered with
     # InvalidCommand, which the client raises.
     with pytest.raises(InvalidCommand):
         await client.check_node_update(node_id)
@@ -405,7 +405,7 @@ async def test_commission_a_device(client, session):
         await other.disconnect()
         other.listen_task.cancel()
 
-    # Removing another fabric, as the integration's API does (api.py:319):
+    # Removing another fabric, as the integration's API does (homeassistant/components/matter/api.py:319):
     # an index the device does not hold, so this fabric stays.
     await client.remove_matter_fabric(node_id, 254)
 
@@ -418,7 +418,7 @@ async def test_commission_a_device(client, session):
     with pytest.raises(MatterError):
         await client.send_command("get_node", node_id=node_id)
 
-    # The topology update the panel follows (api.py:446): a node joining
+    # The topology update the panel follows (homeassistant/components/matter/api.py:446): a node joining
     # moves the graph, here a test node (import_test_node), which the
     # topology counts as a member.
     # The node is whole, as the client parses node_added into MatterNodeData.
@@ -442,7 +442,7 @@ async def test_commission_a_device(client, session):
 
     # The device, its window still open, commissioned again by the window's
     # manual code, as the integration's commission command sends it
-    # (api.py:155).
+    # (homeassistant/components/matter/api.py:155).
     again = await client.commission_with_code(window.setup_manual_code, network_only=True)
     assert again.node_id not in (0, node_id)
     await client.remove_node(again.node_id)

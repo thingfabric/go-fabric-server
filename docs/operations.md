@@ -9,10 +9,33 @@ fabric-server --listen 127.0.0.1:5580 --storage-path /var/lib/fabric-server
 Home Assistant's Matter integration then connects to
 `ws://localhost:5580/ws`.
 
+### Verifying a release
+
+From 0.11.0 on, every release archive, `SHA256SUMS`, the container image
+and each add-on image carry a build provenance attestation (Sigstore,
+signed by the release workflow on a tag whose commit is on `main`).
+Verify one with the GitHub CLI before installing it:
+
+```sh
+gh attestation verify go-fabric-server-0.11.0-linux-amd64.tar.gz --repo thingfabric/go-fabric-server
+gh attestation verify oci://ghcr.io/thingfabric/go-fabric-server:0.11.0 --repo thingfabric/go-fabric-server
+gh attestation verify oci://ghcr.io/thingfabric/go-fabric-server-addon-amd64:0.11.0 --repo thingfabric/go-fabric-server
+```
+
+A pass names the workflow (`release.yml` or `addon-image.yml`) and the
+commit it built; `sha256sum -c SHA256SUMS` then checks the other archives
+against the attested list. The archives and both images also carry the
+licence texts of every linked module (`licenses/`,
+`THIRD-PARTY-NOTICES.md`; in the images under `/usr/share/doc/fabric-server/`).
+
 ## Flags
 
 Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
-`-` as `_`), used when the flag is not given.
+`-` as `_`), used when the flag is not given — except `--version` and
+`--health-check`, which are actions, not configuration: the environment
+does not set them (`FABRIC_SERVER_VERSION` and `FABRIC_SERVER_HEALTH_CHECK`
+are ignored), so a variable left in a unit or a container cannot turn the
+daemon into a probe or make it print its version and exit.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
@@ -37,9 +60,9 @@ Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
 | `--bridge-label` | `fabric-server bridge` | the bridge node's NodeLabel, at most 32 bytes: a longer one stops the start with `--bridge` (naming the byte count). A registry node's label holds the pages' 64 characters and the node serves it cut to 32 bytes on a rune boundary |
 | `--bridge-mdns-interfaces` | — | the host interfaces every device node (the bridge node and each registry node) announces and answers mDNS on, `name[,name…]`; empty is every multicast-capable interface ([Ports and network](#ports-and-network)); an empty or repeated name stops the start |
 | `--bridge-result-timeout` | `5s` | how long a `write` or `command` event waits for the bridge client's `result` |
-| `--bridge-extensions` | — | the features go-fabric implements ahead of matter.js that the bridge node serves, by register ID, `id[,id…]`: `BD-Thread-NetComm-ThreadVariant`, `BD-chip-Thermostat-Events`, `BD-chip-TimeSynchronization-Features` at go-fabric v0.15.2 ([Surface policies](#surface-policies)); an unknown ID stops the start with the known ones; a retired one (`BD-chip-Thermostat-Schedules` since go-fabric v0.29.0) is accepted with a start warning and selects nothing |
-| `--bridge-spec-level` | the pin's (`1.6.1`) | the Matter specification level the bridge node composes at: `1.4`, `1.4.1`, `1.4.2`, `1.5.1`, `1.6.0`, `1.6.1` at go-fabric v0.15.2; another value stops the start with the list |
-| `--bridge-profile` | — | the controller profiles the bridge node composes for, `name[,name…]`: `alexa`, `apple-home`, `google-home`, `home-assistant`, `smartthings` at go-fabric v0.15.2; an unknown name, or two whose levels differ without `--bridge-spec-level`, stops the start |
+| `--bridge-extensions` | — | the features go-fabric implements ahead of matter.js that the bridge node serves, by register ID, `id[,id…]`: `BD-Thread-NetComm-ThreadVariant`, `BD-chip-ClosureControl-RulesInServer`, `BD-chip-GeneralCommissioning-TermsAndConditions`, `BD-chip-Thermostat-Events`, `BD-chip-TimeSynchronization-Features`, `BD-chip-Valve-RulesInServer` (go-fabric's `node.AheadRows`; `--help` lists the binary's) ([Surface policies](#surface-policies)); an unknown ID stops the start with the known ones; a retired one (`BD-chip-Thermostat-Schedules` since go-fabric v0.29.0) is accepted with a start warning and selects nothing |
+| `--bridge-spec-level` | the pin's (`1.6.1`) | the Matter specification level the bridge node composes at: `1.4`, `1.4.1`, `1.4.2`, `1.5.1`, `1.6.0`, `1.6.1` at go-fabric v0.32.0; another value stops the start with the list |
+| `--bridge-profile` | — | the controller profiles the bridge node composes for, `name[,name…]`: `alexa`, `apple-home`, `google-home`, `home-assistant`, `smartthings` at go-fabric v0.32.0; an unknown name, or two whose levels differ without `--bridge-spec-level`, stops the start |
 | `--bridge-bluetooth-adapter` | — | the BLE adapter of the first device node (the `--bridge-*` one): `0` is `hci0`, an adapter name is taken as it is. While that node has no fabric it is commissioned over Bluetooth LE — a node without a network at first boot. Needs `--bridge`, a `--bridge-passcode` other than the public test passcode `20202021` (refused: anyone in Bluetooth range could commission the node), and with `--controller` an adapter other than `--bluetooth-adapter`'s; the host runs bluetoothd and lets the daemon use `org.bluez` on the system bus; the start fails when the adapter cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
 | `--bridge-wifi-interface` | — | the Wi-Fi interface (`wlan0`) the first device node joins the network a commissioner provisions on, through wpa_supplicant; the node then serves NetworkCommissioning with the Wi-Fi feature. Needs `--bridge`; the host runs wpa_supplicant with its D-Bus interface (`fi.w1.wpa_supplicant1` on the system bus) and NetworkManager does not manage the interface; the start fails when the driver cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
 | `--node-limit` | `8` | the most device nodes the pages may create beside the `--bridge-*` one ([Several device nodes](#several-device-nodes)); `0` creates none |
@@ -55,7 +78,7 @@ Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
 | `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode, no credential); the start stops unless `--web-admin-unauthenticated` accepts it; not with `--web-admin-source` |
 | `--web-admin-unauthenticated` | `false` | accept an admin without a credential: `--web-admin`, where every client that reaches the pages, over plain HTTP, is their admin — every local process on a loopback `--web`, every network client beyond it —, or a `--web-admin-source` every local process shares (loopback, unspecified, an address of this host at start) |
 | `--web-admin-source` | — | answer only requests from this IP address, as an admin (an Ingress proxy: `172.30.32.2` in a Home Assistant add-on); a loopback, unspecified or host address stops the start unless `--web-admin-unauthenticated` accepts it; not with `--web-admin` |
-| `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:320-329`). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights; a loopback, unspecified or host address stops the start, with no override |
+| `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:333-343` at v0.17.0). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights; a loopback, unspecified or host address stops the start, with no override |
 | `--web-allowed-hosts` | — | the DNS names the pages answer under, `name[,name…]`, host names only (no scheme, port, path or wildcard; go-fabric-ui refuses one and the start stops naming the flag). Loopback names and IP addresses always pass; any other `Host` is 403 `host_not_allowed` |
 | `--health-check URL` | — | probe a `/health` URL and exit 0 when healthy, instead of running |
 | `--version` | — | print the version and exit |
@@ -284,14 +307,14 @@ like the fabric's keys.
 `--seal-key-file <path>` seals the secrets of the stores at rest with
 go-fabric's AES-256-GCM sealer, one key for all of them
 (`controller.Config.Sealer` is the same sealer `node.Store.Sealer` takes,
-go-fabric `controller/controller.go:159-168` at v0.28.0):
+go-fabric `controller/controller.go:159-168` at v0.32.0):
 
 - in `fabric-server.db`: the CA, the controller's fabric, the CASE
   resumption records, the group key sets, the kept onboarding codes and
   the ICD Check-In keys; certificates, fabric and node ids and the nodes'
-  attribute values stay readable (`controller/controller.go:162-168`);
+  attribute values stay readable (`controller/controller.go:162-168` at go-fabric v0.32.0);
 - in `bridge.db` and every `bridge-<key>.db`: the node's credential store
-  (`node/config.go:803-817`).
+  (`node/config.go:803-817` at go-fabric v0.32.0).
 
 `server.json` (the Wi-Fi credentials and Thread datasets) and `nodes.json`
 (the registry nodes' passcodes) are JSON files, not databases, and are not
@@ -299,19 +322,19 @@ sealed.
 
 The key file holds 32 bytes as 64 hex digits (white space around them is
 ignored), the format of go-fabric's reference controller
-(`examples/reference-controller/cli/sealkey.go:22-87`). A missing file is
+(`examples/reference-controller/cli/sealkey.go:22-87` at go-fabric v0.32.0). A missing file is
 created with a new random key, mode 0600, and the start logs
 `fabricserver.seal.key_created` at Warn; a file readable by group or
 others stops the start. Keep a copy of the key outside the storage
 directory's backup: a backup that carries its key protects nothing, and
 the sealed controller's database and a commissioned node's sealed store do
 not open without it (an uncommissioned node's store opens and reads its
-secrets as `ErrNoSealer`, `node/config.go:813-815`).
+secrets as `ErrNoSealer`, `node/config.go:813-815` at go-fabric v0.32.0).
 
 **Turning it on is one-way.** The first start with the key seals every
 secret it finds in clear and scrubs the file, so the deleted clear values
 do not stay in its free pages (`controller/controller.go:168-170`,
-`node/config.go:803-806`, `store/seal.go:147-148`). There is no unseal: the way back to a clear
+`node/config.go:803-806`, `store/seal.go:147-148` at go-fabric v0.32.0). There is no unseal: the way back to a clear
 database is a restore or a factory reset (`controller/reseal.go:35-38`).
 Back up the directory before the first sealed start; copies taken before
 keep the clear values (`store/seal.go:151-152`). A scrub that cannot
@@ -326,7 +349,7 @@ file.
 
 - under another key: `the database is sealed under another key than
   --seal-key-file's`, nothing written (`controller/controller.go:177-181`,
-  `node/config.go:811-813`). When this start created the key file — the
+  `node/config.go:811-813` at go-fabric v0.32.0). When this start created the key file — the
   stores were sealed under a key that is gone — the new file is removed
   again and the message says so;
 - without the key on the sealed controller's database or a commissioned
@@ -340,14 +363,14 @@ A lost key loses the sealed secrets: remove the stores (`fabric-server.db`
 with its `-wal` and `-shm`, `bridge*.db`) and commission every device
 again — a device node whose sealed store does not open is erased by
 removing its file, and the next start is uncommissioned (go-fabric
-`docs/security.md:174-179`).
+`docs/security.md:174-179` at v0.32.0).
 
 **Rotation.** With the daemon stopped, keep the old key file, then start
 with `--seal-key-previous-file <old>` and `--seal-key-file <new>` (a
 missing new file is created). Before each store opens, it is resealed from
 the old key to the new one: `fabric-server.db` in one transaction over
 both of its stores (`controller.Reseal`, `controller/reseal.go:16-39`),
-each device node's file on its own (`node.Reseal`, `node/facade.go:132-153`).
+each device node's file on its own (`node.Reseal`, `node/facade.go:132-153` at go-fabric v0.32.0).
 Each store logs `fabricserver.seal.rotated`, or
 `fabricserver.seal.not_rotated` when Reseal refuses it — a store already
 rotated, or a never-sealed store holding a secret in clear (a controller's
@@ -494,7 +517,10 @@ docker stop -t 60 fabric-server   # for a container started without it
 ```
 
 Compose: `stop_grace_period: 60s`. The add-on sets `timeout: 60` for the
-Supervisor (its default is 10 s), and the systemd unit `TimeoutStopSec=60`.
+Supervisor (its default is 10 s) and lets s6-overlay, the add-on image's
+PID 1, hand the signal to the daemon at once (`S6_CMD_RECEIVE_SIGNALS=1`;
+without it s6 signalled the daemon last and killed it 3 s later); the
+systemd unit sets `TimeoutStopSec=60`.
 
 A commissioning in progress when the daemon stops is given up as a
 caller's cancellation: go-fabric expires the device's fail-safe (it waits
@@ -640,7 +666,7 @@ passes go-fabric-ui's host check first: `localhost` and names under
 `Host` is 403 `host_not_allowed`. Behind the Ingress the browser's `Host`
 and `Origin` arrive unchanged and the peer is the proxy, `172.30.32.2`:
 with `--web-proxy-source` a request from that address passes the check
-under any name (go-fabric-ui `Options.AllowHost`, `fabricui/options.go:320-329`:
+under any name (go-fabric-ui `Options.AllowHost`, `fabricui/options.go:333-343` at v0.17.0:
 the host check is then the proxy's — its authentication of the user and
 its server names). `--web-admin-source` alone keeps the check. A
 loopback, unspecified or host `--web-proxy-source` stops the start, with no

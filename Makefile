@@ -158,11 +158,18 @@ ADDON_BASE ?= ghcr.io/home-assistant/amd64-base:latest@sha256:d4d8bc2b0b4b6158a2
 addon-image: ## build the add-on image for amd64 (addon/Dockerfile on ADDON_BASE)
 	$(DOCKER) build --build-arg BUILD_FROM=$(ADDON_BASE) --build-arg VERSION=$(VERSION) --build-arg BUILD_VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -f addon/Dockerfile -t $(DOCKER_IMAGE)-addon:$(VERSION) .
 
-version-check: ## fail when internal/version, addon/config.yaml and changelog.md disagree
+# The README's status line names the release and the go.mod pins of
+# go-fabric and go-fabric-ui (SR-P3-doc-46).
+version-check: ## fail when internal/version, addon/config.yaml, changelog.md and the README status line disagree
 	@v=$(RELEASE_VERSION); a=$$(awk -F'"' '/^version:/{print $$2; exit}' addon/config.yaml); \
 	test "$$v" = "$$a" || { echo "internal/version $$v, addon/config.yaml $$a"; exit 1; }; \
 	grep -q "^## \[$$v\]" changelog.md || { echo "changelog.md has no ## [$$v] section"; exit 1; }; \
-	echo "version $$v: internal/version, addon/config.yaml and changelog.md agree"
+	gf=$$($(GO) list -m -f '{{.Version}}' thingfabric.dev/go-fabric); ui=$$($(GO) list -m -f '{{.Version}}' thingfabric.dev/go-fabric-ui); \
+	st=$$(grep -m1 '^> \*\*Status:' README.md); \
+	case "$$st" in *"Status: v$$v "*) ;; *) echo "README status line does not name v$$v: $$st"; exit 1;; esac; \
+	case "$$st" in *"go-fabric $$gf "*) ;; *) echo "README status line does not name go-fabric $$gf (go.mod)"; exit 1;; esac; \
+	case "$$st" in *"go-fabric-ui $$ui "*) ;; *) echo "README status line does not name go-fabric-ui $$ui (go.mod)"; exit 1;; esac; \
+	echo "version $$v: internal/version, addon/config.yaml, changelog.md and the README status line agree"
 
 docker: ## build the container image (deploy/Dockerfile)
 	$(DOCKER) build -f deploy/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -t $(DOCKER_IMAGE):$(VERSION) .

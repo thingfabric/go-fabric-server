@@ -27,9 +27,9 @@ All notable changes to this project are documented here. The format follows
 - A cap on concurrent `/ws` clients (`controllerapi.Options.MaxConnections`,
   default 32, the new flag `--max-connections`); a client beyond it gets
   HTTP 503 before the upgrade.
-- CI job `test (386)` and `make test-386`, which vet and test on 32 bit
-  (the release ships linux/arm/v7); the controller tests now build on
-  32 bit.
+- CI job `test (386)` and `make test-386`, which vet and test on 32 bit,
+  keeping the code 32-bit clean although no 32-bit build ships (#98); the
+  controller tests now build on 32 bit.
 - `--token-file`, `--listen-allowed-hosts` and
   `--web-admin-unauthenticated` (see Security).
 - The pages' status shows the pages' admin in `--web-admin-source` mode
@@ -52,6 +52,28 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Release integrity.** A release tag whose commit is not on `main` is
+  refused; the release archives, `SHA256SUMS`, the container image and the
+  add-on images carry a build provenance attestation, verifiable with
+  `gh attestation verify` (`docs/operations.md`, Verifying a release). A
+  manual add-on image build runs only from a release tag.
+- The release archives and both images carry the licence texts of every
+  linked module (`licenses/`, `THIRD-PARTY-NOTICES.md`; in the images under
+  `/usr/share/doc/fabric-server/`), go-fabric's and go-fabric-ui's own
+  notices included; `make licenses` refuses an unknown licence and a
+  linked module without its text.
+- The images' builder and runtime bases are pinned by digest and moved by
+  Dependabot; a family lift (`thingfabric.dev/*`) is never auto-merged.
+- **The add-on's stop reaches the daemon at once.** The add-on image hands
+  the stop signal to the daemon (`S6_CMD_RECEIVE_SIGNALS=1`), which then
+  finishes its shutdown within the 60 s the Supervisor waits; before, s6
+  signalled it last and killed it 3 s later, which cut the teardown
+  (`S6_KILL_GRACETIME=45000` is s6's backstop now).
+- The add-on needs Supervisor 2026.06.0 or later (its `app_config` folder
+  map); before 2026.06 that folder is named `addon_configs`, not before
+  2026.07 as the docs said.
+- `--bridge-extensions`' help lists the IDs go-fabric serves, without the
+  retired one; `docs/operations.md` lists the same six.
 - `/bridge` `declare` refuses more than 8192 devices per declaration and a
   device key longer than 256 bytes (`InvalidArguments` naming the cap).
 - The add-on image's Home Assistant base images are pinned by digest
@@ -165,6 +187,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `FABRIC_SERVER_VERSION` and `FABRIC_SERVER_HEALTH_CHECK` are no longer
+  read from the environment: `--version` and `--health-check` are actions,
+  and such a variable stopped the start or turned the daemon into a probe.
+- The README's quickstart installs `@main` until 0.11.0 is released
+  (v0.10.0 has no `--token-file`).
+- `docs/protocol.md` no longer says a removed withheld `/bridge` key stays
+  in the surface report until a restart (go-fabric drops it since
+  v0.15.4).
 - A second `/bridge` client's refusal no longer names the holder's
   connection id, address or connect time; those are logged server side
   (`fabricserver.bridge.refused`).
@@ -272,8 +302,8 @@ All notable changes to this project are documented here. The format follows
 ### Removed
 
 - The add-on no longer builds for armv7 (no Home Assistant armv7 base
-  after 2025.11.1); the stand-alone `linux/arm/v7` archives and container
-  image stay.
+  after 2025.11.1), and since #98 no 32-bit release archive or image is
+  built at all (`linux/386`, `linux/arm/v7`; see Changed).
 
 - `protocol/schema` (Go): `Cluster.ResponseByName` (no caller).
 
