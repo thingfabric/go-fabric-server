@@ -259,6 +259,12 @@ All notable changes to this project are documented here. The format follows
   record before the pages opened a fresh window may not find it under the
   fresh code (go-fabric's discovery keeps the cached record); run
   `discover` before pairing, or pair on the configured codes.
+- A refused request's log line (`fabricserver.bridge.error`,
+  `fabricserver.ws.error`, and the debug `*.request` lines) cuts the
+  command, the message id and the details to 256 bytes.
+- `/bridge` refuses at most four second clients at once with the error
+  frame and status 4409; a further one gets HTTP 503 before the upgrade,
+  logged as `fabricserver.bridge.refused` at most once per 10 seconds.
 
 ### Removed
 
@@ -343,6 +349,15 @@ All notable changes to this project are documented here. The format follows
   IPv4 address, or a trailing dot inside the brackets (`[::1`,
   `[localhost]`, `[127.0.0.1]`, `[::1.]`) is refused instead of trimmed
   into a loopback one (`FuzzAllowHosts`, now in `make fuzz-smoke`).
+- `/bridge` refuses a declaration or patch nested deeper than 32 levels
+  (`InvalidArguments` naming the cap), and its duplicate-member check is
+  linear: one deep frame of a few MiB could take the daemon's memory, the
+  controller half with it.
+- Both halves close a connection that leaves more than 16 MiB of replies
+  unread (twice its largest reply when that is larger), logged as
+  `fabricserver.ws.terminate` and counted in `ws.closed_overflow`; a
+  client that sent requests and read no answer held that memory until the
+  5-minute watchdog.
 - A `--web-admin-source` that every local process shares — a loopback,
   unspecified or host address (one of the host's own interfaces) — stops
   the start unless `--web-admin-unauthenticated` (now also for this mode)
