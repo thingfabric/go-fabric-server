@@ -72,7 +72,9 @@ All notable changes to this project are documented here. The format follows
   the stop signal to the daemon (`S6_CMD_RECEIVE_SIGNALS=1`), which then
   finishes its shutdown within the 60 s the Supervisor waits; before, s6
   signalled it last and killed it 3 s later, which cut the teardown
-  (`S6_KILL_GRACETIME=45000` is s6's backstop now).
+  (s6's own kill grace stays at its 3 s default: s6 waits for the daemon's
+  exit before its final stage, so a stop ends about a second after the
+  daemon's teardown, decision 46).
 - The add-on needs Supervisor 2026.06.0 or later (its `app_config` folder
   map); before 2026.06 that folder is named `addon_configs`, not before
   2026.07 as the docs said.

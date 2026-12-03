@@ -51,8 +51,8 @@ backup: cold
 # (without it s6 sent TERM to the CMD last and KILL 3 s later). The daemon
 # shuts the API halves down within 5 s each, at once, then stops the
 # camera, the controller and the device nodes within a 30 s budget
-# (docs/operations.md, Stopping); S6_KILL_GRACETIME=45000 is s6's backstop
-# behind that, and 60 the outer bound. CI stops the built image and checks
+# (docs/operations.md, Stopping); s6's own kill grace keeps its 3 s default
+# after the daemon's exit (decision 46), and 60 is the outer bound. CI stops the built image and checks
 # the daemon's end line (ci.yml, build).
 timeout: 60
 
