@@ -1,4 +1,4 @@
-# Phase 1, verifier — held
+# Phase 1, verifier
 
 - Role: verifier of phase 1 (brief `notes/briefs/2026-12-03-p1-verify.md`), Opus, read only.
 - Baseline `fc967a5` (worktree `review/p1` at `7a8459f`; `git diff --stat fc967a5 HEAD -- . ':!notes'` is empty).

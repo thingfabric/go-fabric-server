@@ -1,4 +1,4 @@
-# Phase 1, pre-merge read — held
+# Phase 1, pre-merge read
 
 - Role: pre-merge reader of the phase-1 fix wave (brief `notes/briefs/2026-12-03-p1-premerge.md`,
   `c7b278d`), Opus, read only.

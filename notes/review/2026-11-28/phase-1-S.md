@@ -1,4 +1,4 @@
-# Phase 1, unit S (the security paths) — held
+# Phase 1, unit S (the security paths)
 
 - Unit: S. Reviewer: Opus. Baseline `fc967a5` (worktree `review/p1` at
   `95c900e`, which adds only the brief: `git diff --stat fc967a5 HEAD`

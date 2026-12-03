@@ -1,4 +1,4 @@
-# Phase 1, unit C — the controller half (held)
+# Phase 1, unit C — the controller half
 
 - Unit: C, `controllerapi` without unit S's files. Reviewer: Opus.
 - Baseline: `fc967a5` (worktree `review/p1` at `95c900e`, which adds only

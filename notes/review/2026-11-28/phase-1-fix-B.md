@@ -1,4 +1,4 @@
-# Phase 1 fix wave — implementer B (held)
+# Phase 1 fix wave — implementer B
 
 - Brief `notes/briefs/2026-12-03-p1-fix.md` §B, Opus, worktree `review/p1`
   (base `5eb18f1` on origin/main `1f499e2`, go-fabric v0.32.0,
