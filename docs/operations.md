@@ -50,7 +50,7 @@ Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
 | `--bridge-node`, `--node-default` | — | removed: further device nodes are created in the pages; either flag (or its environment variable) stops the start with that message |
 | `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart |
 | `--bluetooth-adapter` | — | the BLE adapter `commission_with_code` may commission over, an HCI id or an adapter name (matterjs-server's flag; `0` is `hci0`, `hci1` is taken as it is): go-fabric's BlueZ central over the system bus, which needs rights to `org.bluez` (the `bluetooth` group or a polkit rule); the start fails when the adapter cannot be opened; the BTP segment size follows the ATT_MTU BlueZ reports (BlueZ 5.62 and later; an older BlueZ settles at the minimum, 23) |
-| `--bluetooth-proxy` | — | an ESPHome Bluetooth proxy `commission_with_code` may commission through, `host[:port][,key]` (port 6053; `key` the base64 API encryption key, none for a plaintext API); repeatable; the environment variable gives a list, entries separated by white space (one per line), which keeps the keys off the command line; not with `--bluetooth-adapter`. go-fabric's `ble/esphome` central, pure Go, no adapter or D-Bus; the start fails when a proxy refuses (wrong or missing key, no active connections) or none answers ([Bluetooth through ESPHome proxies](#bluetooth-through-esphome-proxies)) |
+| `--bluetooth-proxy` | — | an ESPHome Bluetooth proxy `commission_with_code` may commission through, `host[:port][,key]` (port 6053; `key` the base64 API encryption key, none for a plaintext API); repeatable; the environment variable gives a list, one entry per line (an entry keeps its spaces), which keeps the keys off the command line; not with `--bluetooth-adapter`. go-fabric's `ble/esphome` central, pure Go, no adapter or D-Bus; the start fails when a proxy refuses (wrong or missing key, no active connections) or none answers ([Bluetooth through ESPHome proxies](#bluetooth-through-esphome-proxies)) |
 | `--web` | — | serve go-fabric-ui's pages on this address: the device nodes' with `--bridge`, the controller's with `--controller`, the Operation page always; without `--web-admin` or `--web-admin-source` the status only ([The pages](#the-pages)) |
 | `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode); on a `--web` beyond loopback the start stops unless `--web-admin-beyond-loopback`; not with `--web-admin-source` |
 | `--web-admin-beyond-loopback` | `false` | accept `--web-admin` on a `--web` beyond loopback: every client that reaches the pages, over plain HTTP, is their admin |
@@ -454,14 +454,16 @@ host, name the LAN interface beside it:
 ```sh
 docker run -d --name fabric-server --network host \
   -e FABRIC_SERVER_BRIDGE=true -e FABRIC_SERVER_BRIDGE_MDNS_INTERFACES=enp1s0 \
+  -e FABRIC_SERVER_TOKEN_FILE=/data/api_token \
   -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.10.0
 ```
 
 The image (`deploy/Dockerfile`) is distroless and runs as `nonroot`; it
 listens on `127.0.0.1:5580` (`FABRIC_SERVER_LISTEN`), keeps its state in
 `/data` and checks itself with `--health-check`. `--bridge` on that TCP
-listener needs a token: add `-e FABRIC_SERVER_TOKEN_FILE=/data/api_token`
-(created on the first start; the health check reads it too). Without a
+listener needs a token, as in the example above:
+`-e FABRIC_SERVER_TOKEN_FILE=/data/api_token` (created on the first start;
+the health check reads it too). Without a
 token every process on the host's network reaches the controller. Architectures: linux/amd64,
 linux/arm64, linux/arm/v7.
 

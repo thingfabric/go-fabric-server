@@ -9,9 +9,11 @@ the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-serve
   which the add-on creates on its first start in `/data/api_token`. After
   the update Home Assistant's Matter integration is refused until its URL
   is `ws://localhost:5580/ws?token=<token>`. Read the token in
-  `addon_configs/<slug>/api_token` (File editor or Samba; the add-on now
-  maps its config folder); `DOCS.md` says how to reconfigure the
-  integration. A `/bridge` client sends the same
+  `app_configs/<slug>/api_token` (`addon_configs/` before Supervisor
+  2026.07; File editor or Samba; the add-on now maps its config folder).
+  Then **Add integration → Matter**, answer **No**, enter the new URL: the
+  flow updates the existing entry. Do not remove the integration and add
+  it again, which deletes Home Assistant's devices and entities. A `/bridge` client sends the same
   token.
 - With **bridge**, the bridge node's passcode is drawn at random on the
   first start instead of the public test passcode `20202021`; a node not

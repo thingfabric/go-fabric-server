@@ -14,8 +14,8 @@ HA base image + bashio + the static binary).
    `https://github.com/thingfabric/go-fabric-server`.
 2. Install **go-fabric-server**, stop the official **Matter Server**
    add-on if it runs (both use port 5580), start this one.
-3. Read the add-on's API token in `addon_configs/<slug>/api_token` (File
-   editor or Samba; `DOCS.md`, *The API token*) and add the Matter integration with **No** to the official
+3. Read the add-on's API token in `app_configs/<slug>/api_token`
+   (`addon_configs/` before Supervisor 2026.07; File editor or Samba; `DOCS.md`, *The API token*) and add the Matter integration with **No** to the official
    add-on and the URL `ws://localhost:5580/ws?token=<token>`
    ([home-assistant.md](home-assistant.md)).
 
@@ -52,7 +52,7 @@ mode 0600; `run.sh` creates it first when missing, in the same format):
 every process in the host's network namespace — another add-on with host
 networking, a host service — reaches loopback, and none of them is trusted
 with the controller. `run.sh` copies it to the add-on's config folder
-(`map: addon_config`, `/config/api_token`, 0600, written only when missing
+(`map: app_config`, `/config/api_token`, 0600, written only when missing
 or different, never logged), where an admin reads it with the File editor
 or Samba (decision 22); the pages will show it once go-fabric-ui can
 (thingfabric/go-fabric-ui#100). The pages
@@ -79,8 +79,14 @@ wrong one stops the add-on on start; it waits for an owner live test
 ## Updating to the token (after 0.10.0)
 
 The API token is new: after the update the Matter integration's stored URL
-`ws://localhost:5580/ws` is refused (401) until it is reconfigured with
-`?token=<token>` (`DOCS.md`). The paired devices stay in the add-on.
+`ws://localhost:5580/ws` is refused (401). The integration has no
+Reconfigure step: **Add integration → Matter**, **No** to the official
+add-on, and the URL with `?token=<token>` updates the existing entry and
+reloads it (Home Assistant core `matter/config_flow.py`,
+`_async_create_entry_or_abort`, at 2026.11.3). Removing the entry and
+adding it again would delete Home Assistant's device and entity registry
+entries of every Matter device; the devices stay paired in the add-on
+either way.
 
 ## Updating from 0.9.3
 

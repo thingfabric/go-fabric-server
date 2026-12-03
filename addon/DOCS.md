@@ -9,7 +9,7 @@ of this add-on and the official Matter Server add-on can run: both use port
 Home Assistant does not select this add-on on its own — its Matter setup
 acts on the official add-on only — so this add-on sends no discovery:
 
-1. Read the add-on's API token in `addon_configs/<slug>/api_token` (below).
+1. Read the add-on's API token in `app_configs/<slug>/api_token` (`addon_configs/<slug>/api_token` before Supervisor 2026.07) (below).
 2. **Settings → Devices & services → Add integration → Matter**.
 3. When asked whether to use the official Matter Server add-on, answer
    **No**.
@@ -24,10 +24,12 @@ add-on creates it on its first start and keeps it; the log never shows
 the value, as add-on logs end up in the host journal, downloaded logs and
 issue reports.
 
-Read it in the add-on's config folder: `addon_configs/<slug>/api_token`
+Read it in the add-on's config folder: `app_configs/<slug>/api_token`
 (the slug ends in `_go_fabric_server`), with the **File editor** or
-**Studio Code Server** add-on, or the `addon_configs` share of the
-**Samba share** add-on. The add-on writes that copy at every start when it
+**Studio Code Server** add-on, or the `app_configs` share of the **Samba
+share** add-on. Before Supervisor 2026.07 the folder is named
+`addon_configs`; the Supervisor moves it on its update, and older File
+editor or Samba versions may still show the old name. The add-on writes that copy at every start when it
 is missing or differs. The web UI will show the token once go-fabric-ui
 can show a host's value to an admin (thingfabric/go-fabric-ui#100).
 Fallback without those add-ons, from the host's root shell:
@@ -40,11 +42,16 @@ start). Anyone with the token has the whole controller: treat the URL like
 a password, and the config folder's copy like one too (it is in the
 add-on's backups and on the Samba share).
 
-**Updating from 0.10.0 or earlier**: the integration's URL is refused
-(401) after the update until it carries the token — open the Matter
-integration's entry, **⋮ → Reconfigure** (or remove and add it again with
-the same URL plus `?token=<token>`; the paired devices stay in the
-add-on).
+**Updating from 0.10.0 or earlier**: the integration's stored URL is
+refused (401) after the update until it carries the token. Home
+Assistant's Matter integration has no Reconfigure step; instead run
+**Settings → Devices & services → Add integration → Matter**, answer
+**No** to the official add-on and enter
+`ws://localhost:5580/ws?token=<token>`: the flow updates the existing
+entry and reloads it ("Successfully reconfigured"). Do not delete the
+integration and add it again: that removes Home Assistant's devices and
+entities of every Matter device (names, areas, automations by device),
+although the devices stay paired in the add-on.
 
 ## Options
 

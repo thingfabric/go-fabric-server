@@ -20,21 +20,28 @@ export FABRIC_SERVER_LISTEN="127.0.0.1:$(bashio::config 'port')"
 export FABRIC_SERVER_TOKEN_FILE="/data/api_token"
 
 # The user reads the token in the add-on's public config folder
-# (addon_config, mounted at /config; addon_configs/<slug>/api_token in the
-# File editor or Samba): /data is not visible to them (decision 22). The
+# (app_config, mounted at /config; app_configs/<slug>/api_token in the
+# File editor or Samba, addon_configs/ on older Supervisors): /data is not visible to them (decision 22). The
 # token is created here when missing, in the daemon's format (64 hex digits,
 # mode 0600), so the copy exists before the daemon starts; the copy is
-# rewritten only when missing or different. Never logged.
-if [ ! -s "${FABRIC_SERVER_TOKEN_FILE}" ]; then
+# rewritten only when missing or different. Never logged. A file that is
+# not 64 hex digits (a failed earlier draw) is drawn again; a draw that does
+# not give 64 hex digits stops the add-on instead of leaving an empty token.
+token_valid() { grep -qxE '[0-9a-f]{64}' "$1" 2>/dev/null; }
+if ! token_valid "${FABRIC_SERVER_TOKEN_FILE}"; then
     (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"${FABRIC_SERVER_TOKEN_FILE}.new" \
-        && echo >>"${FABRIC_SERVER_TOKEN_FILE}.new" \
-        && mv "${FABRIC_SERVER_TOKEN_FILE}.new" "${FABRIC_SERVER_TOKEN_FILE}")
+        && echo >>"${FABRIC_SERVER_TOKEN_FILE}.new")
+    if ! token_valid "${FABRIC_SERVER_TOKEN_FILE}.new"; then
+        rm -f "${FABRIC_SERVER_TOKEN_FILE}.new"
+        bashio::exit.nok "Could not draw an API token (od /dev/urandom failed)."
+    fi
+    mv "${FABRIC_SERVER_TOKEN_FILE}.new" "${FABRIC_SERVER_TOKEN_FILE}"
     bashio::log.info "Created a new API token in ${FABRIC_SERVER_TOKEN_FILE}."
 fi
 if [ -d /config ] && ! cmp -s "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token; then
     (umask 077 && cp "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token.new \
         && chmod 600 /config/api_token.new && mv /config/api_token.new /config/api_token)
-    bashio::log.info "Copied the API token to the add-on config folder (addon_configs/<slug>/api_token)."
+    bashio::log.info "Copied the API token to the add-on config folder (app_configs/<slug>/api_token)."
 fi
 export FABRIC_SERVER_STORAGE_PATH="/data"
 export FABRIC_SERVER_LOG_LEVEL="$(bashio::config 'log_level')"
@@ -117,6 +124,6 @@ else
     bashio::log.info "Bluetooth proxies: ${proxies}"
 fi
 
-bashio::log.info "API on ws://${FABRIC_SERVER_LISTEN}/ws?token=<token>, the token in addon_configs/<slug>/api_token; store /data; node pages through Ingress."
+bashio::log.info "API on ws://${FABRIC_SERVER_LISTEN}/ws?token=<token>, the token in app_configs/<slug>/api_token; store /data; node pages through Ingress."
 
 exec /usr/bin/fabric-server

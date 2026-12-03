@@ -46,11 +46,12 @@ backup: cold
 # discovery message of this add-on is never acted on. DOCS.md says how the
 # integration is pointed at the server.
 
-# The add-on's public config folder at /config (addon_configs/<slug>/ in
-# the File editor or Samba): run.sh puts a copy of the API token there,
+# The add-on's public config folder at /config (app_configs/<slug>/ in
+# the File editor or Samba, addon_configs/ before Supervisor 2026.07;
+# app_config is the current map type, addon_config its legacy name): run.sh puts a copy of the API token there,
 # the place an admin can read it until the pages show it (decision 22).
 map:
-  - type: addon_config
+  - type: app_config
     read_only: false
 
 ingress: true

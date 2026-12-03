@@ -9,8 +9,8 @@ configuration:
     description: >-
       Der Port der WebSocket-API auf Loopback,
       ws://localhost:<port>/ws?token=<token> mit dem API-Token des Add-ons
-      (addon_configs/<slug>/api_token im File editor oder per Samba, siehe
-      Dokumentation). 5580 ist auch der Port des offiziellen Matter-Server-Add-ons, daher
+      (app_configs/<slug>/api_token im File editor oder per Samba,
+      addon_configs/ bei älteren Supervisoren; siehe Dokumentation). 5580 ist auch der Port des offiziellen Matter-Server-Add-ons, daher
       läuft nur eines von beiden.
   log_level:
     name: Log-Stufe
