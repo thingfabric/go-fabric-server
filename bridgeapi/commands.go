@@ -371,13 +371,11 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		}
 	}
 	s.mu.Unlock()
-	if batchErr == nil && len(forgetErrs) == 0 && !s.swept {
+	if batchErr == nil && len(forgetErrs) == 0 {
 		forgot, err := forgetRetained(ctx, n, named)
 		removed = append(removed, forgot...)
 		if err != nil {
 			other = append(other, err)
-		} else {
-			s.swept = true
 		}
 	}
 	sort.Strings(removed)
@@ -403,13 +401,14 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 // forgetRetained forgets the keys the node retains a stored endpoint
 // number for (node.Aggregator.Retained, go-fabric v0.33.0,
 // thingfabric/go-fabric#668) that the document does not name, compared by
-// Key.String(), and returns them. cmdDeclare runs it once per run, on the
-// first declaration whose batch committed whole — after the document's
-// Adds, as go-fabric requires: a Forget of a part key still under a
-// reservation frees its parent's whole reserved tree. After a restart that
-// frees what the last run's declarations and removes kept for keys the
-// document has dropped (SR-P2-brdg-40); within a run, declare forgets the
-// keys it drops itself.
+// Key.String(), and returns them. cmdDeclare runs it after every
+// declaration whose batch committed whole — after the document's Adds, as
+// go-fabric requires: a Forget of a part key still under a reservation
+// frees its parent's whole reserved tree. It frees what an earlier run's
+// declarations kept for keys the document has dropped (SR-P2-brdg-40) and
+// the numbers remove kept for keys the document does not name, so the
+// keys held by remove never outnumber the last document's devices
+// (SR-P2-bound-41, decision D).
 func forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([]string, error) {
 	retained, err := n.Aggregator().Retained(ctx)
 	if err != nil {

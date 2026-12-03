@@ -85,3 +85,10 @@ every recommendation.
 | 35 | Declarations forget nothing after a restart; reservations persist (SR-P2-brdg-40, -bound-41) | **A go-fabric issue** for listing and forgetting a node's stored endpoint reservations (facade gap); a `docs/protocol.md` line meanwhile; no second key list here (the node's store is the one truth) |
 | 36 | A fresh window keeps the stale discriminator in discovery (SR-P2-adpt-82, the lift's Q1) | **A go-fabric issue** (renew a cached device on a changed discriminator or TXT record), a server follow-up issue, a workaround line in `docs/operations.md`; no workaround in code (boundary rule) |
 | 37 | Scope of the phase-2 fix wave | **Every confirmed row with a fix**, lows and notes included (as decisions 20 and 29); upstream rows become issues |
+
+## 2026-12-03, the go-fabric v0.33.0 lift
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 38 | A cap on keys `remove` holds (SR-P2-bound-41, left open by decision 35) | **Every `declare` forgets the retained keys its document does not name** (option D of four: no cap, a hard cap on `remove`, a cap with eviction, a sweep on every declaration): one rule for a run and a restart, no new knob or error; a number `remove` kept lasts until the next `declare`, which gives it back when it names the key |
+| 39 | `bridgeapi` imports `cluster/spec` for `specjson`'s fields (the lift's facade gap) | **An interim `internal/arch` exception** naming thingfabric/go-fabric#674 (a field lookup by id for `specjson`) |

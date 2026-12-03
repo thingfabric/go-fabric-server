@@ -74,11 +74,9 @@ func TestDeclareForgetsAcrossRestart(t *testing.T) {
 
 // TestRemoveCyclesHoldNumbers (SR-P2-bound-41): a client that cycles
 // fresh keys through declare and remove leaves one stored reservation per
-// key, and they survive a restart; the first declaration of the next
-// run forgets every one the document does not name (#100), so a removed
-// key re-declared then gets a fresh number. Within one run the
-// reservations still accumulate until that run ends (the cap on keys
-// held by remove, SR-P2-bound-41, is open).
+// key; every declaration forgets those the document does not name
+// (#100, SR-P2-bound-41 decision D), across a restart too, so a removed
+// key re-declared later gets a fresh number.
 func TestRemoveCyclesHoldNumbers(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	const cycles = 200
@@ -116,6 +114,46 @@ func TestRemoveCyclesHoldNumbers(t *testing.T) {
 	t.Logf("first number %d, a fresh key after %d cycles and a restart %d, k0 re-declared %d", firstEP, cycles, got, k0)
 	if k0 == firstEP {
 		t.Fatalf("%d removed keys still hold their endpoint numbers after a restart and an empty declaration (k0 got %d back; the next fresh key got %d): the reservations accumulate without bound and no command lists or frees them short of forget by a key the client must remember", cycles, k0, got)
+	}
+}
+
+// TestRemoveKeepsNumberOnlyWhileNamed (SR-P2-bound-41, decision D): a
+// number remove kept comes back when the next declaration names the key,
+// and is forgotten when the next declaration does not.
+func TestRemoveKeepsNumberOnlyWhileNamed(t *testing.T) {
+	e := newEnv(t, bridgeapi.Options{})
+	const ab = `{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`
+	res, err := e.host.Declare(e.ctx, doc(ab))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := endpoints(t, res)
+	// Named again: the number comes back.
+	if err := e.host.Remove(e.ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = e.host.Declare(e.ctx, doc(ab)); err != nil {
+		t.Fatal(err)
+	}
+	if got := endpoints(t, res)["b"]; got != first["b"] {
+		t.Fatalf("b, removed and named by the next declaration, got %d, want its number %d", got, first["b"])
+	}
+	// Not named: forgotten, listed in removed, a fresh number later.
+	if err := e.host.Remove(e.ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	res, err = e.host.Declare(e.ctx, doc(`{"devices":[{"key":"a","type":"OnOffLight"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Removed) != 1 || res.Removed[0] != "b" {
+		t.Fatalf("removed %v, want [b]", res.Removed)
+	}
+	if res, err = e.host.Declare(e.ctx, doc(ab)); err != nil {
+		t.Fatal(err)
+	}
+	if got := endpoints(t, res)["b"]; got == first["b"] {
+		t.Fatalf("b, removed and left out of the next declaration, got its number %d back", got)
 	}
 }
 

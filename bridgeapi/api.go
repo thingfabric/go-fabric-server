@@ -74,10 +74,6 @@ type Server struct {
 	// replacing declare leaves served, never on the outgoing one, and run
 	// beside each other.
 	declMu sync.RWMutex
-	// swept is set, under declMu, once a declaration of this run has
-	// forgotten the stored endpoint numbers the node retains for keys the
-	// document does not name (node.Aggregator.Retained, go-fabric#668).
-	swept bool
 
 	// mu guards the devices, the connection and its listening flag and
 	// the pending results; every event is emitted under it.

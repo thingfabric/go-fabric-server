@@ -98,7 +98,7 @@ var exceptions = map[string]map[string]string{
 		// spec.CommandField) and decodes an attribute's node
 		// (spec.DecodeAttribute, spec.Convert). Facade gap: specjson names
 		// no field by cluster and attribute or command id, as
-		// controller/client.AttributeField does (lift report v0.33.0).
+		// controller/client.AttributeField does (thingfabric/go-fabric#674).
 		"cluster/spec": "specjson's fields",
 	},
 }

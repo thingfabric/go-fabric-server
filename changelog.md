@@ -182,12 +182,13 @@ All notable changes to this project are documented here. The format follows
 - `--trust` and `--enable-test-net-dcl` build the trust store through
   go-fabric's `controller.Trust` (thingfabric/go-fabric#667; #96); a
   malformed embedded snapshot still refuses the start, in both modes.
-- `/bridge` `declare`: the first declaration of a run forgets the endpoint
-  numbers the node still stores for keys the document does not name — a
-  key of the last run it leaves out, a number `remove` kept — and lists
-  them in `removed` (go-fabric `Aggregator.Retained`,
-  thingfabric/go-fabric#668; #100). Before, only `forget` by key freed
-  them after a restart.
+- `/bridge` `declare`: every declaration forgets the endpoint numbers the
+  node still stores for keys the document does not name — a key of the
+  last run it leaves out, a number `remove` kept — and lists them in
+  `removed` (go-fabric `Aggregator.Retained`, thingfabric/go-fabric#668;
+  #100). Before, only `forget` by key freed them after a restart. A number
+  `remove` kept therefore lasts only until the next `declare`, which gives
+  it back when it names the key (SR-P2-bound-41).
 - Go API: `protocol.ConnOptions.Nodes` is an `*atomic.Int64` the caller
   keeps, no longer a callback; `protocol.Request`, `Result` and `Error`
   carry `protocol.MessageID` instead of a string; new

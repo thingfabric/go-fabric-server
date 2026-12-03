@@ -610,17 +610,17 @@ object is refused:
   dropped before a restart, or one already forgotten): it frees whatever is
   stored under the key and answers the same whether a number was stored or
   not; only an empty `device` is `InvalidArguments`.
-- After a daemon restart the half knows no earlier declaration, so the
-  first `declare` of a run whose batch commits whole, after applying the
-  document, forgets every key the node still holds a stored endpoint number
-  for that the document does not name (`Aggregator.Retained`, go-fabric
-  v0.33.0, thingfabric/go-fabric#668): a key of the last run it leaves out
-  and a number `remove` kept. Those keys are listed in `removed`; a listing
-  or a Forget that fails answers `UnknownError`, and the next `declare`
-  tries again. Within a
-  run, a number `remove` kept stays stored until a `forget` of its key, a
-  `declare` that names it (it gets it back) or the first `declare` of the
-  next run.
+- Every `declare` whose batch commits whole, after applying the document,
+  forgets every key the node still holds a stored endpoint number for that
+  the document does not name (`Aggregator.Retained`, go-fabric v0.33.0,
+  thingfabric/go-fabric#668): a key of the last run it leaves out (the
+  half knows no earlier declaration after a restart) and a number `remove`
+  kept. Those keys are listed in `removed`; a listing or a Forget that
+  fails answers `UnknownError`, and the next `declare` tries again. So a
+  number `remove` kept survives only until the next `declare`: it comes
+  back when that declaration names the key and is forgotten when it does
+  not, which bounds the keys `remove` holds by the last document's devices
+  (SR-P2-bound-41).
 - Validation at the door: a malformed document is `InvalidArguments` naming
   the path (`devices[0].clusters.OnOff.initial.nope: the OnOff cluster has no
   attribute "nope"`); nothing is applied. The kit's own refusal of a device

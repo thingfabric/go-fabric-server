@@ -16,18 +16,19 @@ rounds 1–2), B, the daemon, the listener, node removal and the docs
 `phase-2-premerge.md`.
 
 Counts: 0 high, 3 medium, 7 low, 4 note (14 rows, none struck: the
-verifier found no duplicates among the rows). 11 fixed, 3 upstream
-(thingfabric/go-fabric#668 for brdg-40 and bound-41, #669 for adpt-82),
-0 accepted. bound-83 was filed low (X3) and re-rated medium on `/bridge`
+verifier found no duplicates among the rows). 11 fixed in the phase, 3
+upstream (thingfabric/go-fabric#668 for brdg-40 and bound-41, #669 for
+adpt-82) and fixed at the go-fabric v0.33.0 lift (PR #104; bound-41's cap
+by decision 38), 0 accepted. bound-83 was filed low (X3) and re-rated medium on `/bridge`
 by the verifier, its `/ws` path a note.
 
 | Sev. | fixed | upstream | accepted | rows |
 | --- | --- | --- | --- | --- |
 | high | 0 | 0 | 0 | 0 |
 | medium | 3 | 0 | 0 | 3 |
-| low | 4 | 3 | 0 | 7 |
+| low | 7 | 0 | 0 | 7 |
 | note | 4 | 0 | 0 | 4 |
-| total | 11 | 3 | 0 | 14 |
+| total | 14 | 0 | 0 | 14 |
 
 Every security row of this phase (the loopback admin and proxy sources
 auth-01/-02, the quadratic walk bound-43, the unbounded replies bound-83,
@@ -46,12 +47,12 @@ this pull request, scrubbed of local paths only.
 | SR-P2-bound-43 | medium | fixed (decision 32): the duplicate-member walk is linear (an explicit stack, a path built only for a refusal, names cut to 64 bytes) and `MaxNesting` 32 refuses a deeper declaration or patch before any decoder. Red `TestP2X2UniqueKeysQuadratic` / `TestP2X2DeclareDeepDocumentOverTheWire` → `TestUniqueKeysLinear`, `TestNestingCapped`, `TestDeclareDeepDocumentRefused`; `FuzzDecodeDeclaration` / `FuzzDecodePatch` assert the cap | `91348c7`, docs `bba490d` |
 | SR-P2-bound-83 | medium (`/bridge`; `/ws` a note) | fixed, both halves (decision 33): a ceiling on replies in flight in the shared `protocol.Conn` (`DefaultReplyCeiling` 16 MiB, ratcheting to twice the largest reply; overflow closes, `ws.closed_overflow`); a `docs/protocol.md` difference for `/ws` (matterjs-server sends without one). Red `TestP2X3StalledBridgeClientAnswersBounded` → `TestStalledClientClosed`; `TestConnClosesOnReplyOverflow`, `TestConnReplyCeilingRatchets` | `6ab1091`, docs `bba490d`, `4fd853b` |
 | SR-P2-auth-02 | low | fixed (decision 31): a loopback, unspecified or host-local `--web-proxy-source` is refused with no override (one helper with auth-01). Red `TestP2X1ProxySourceLoopbackRebinding` → `TestProxySourceSharedRebinding` | `8e391f1`, docs `da2b2d6` |
-| SR-P2-brdg-40 | low | upstream: thingfabric/go-fabric#668, listing and forgetting a node's stored endpoint reservations (decision 35; the node's store is the one truth, no second key list here); `docs/protocol.md` states the restart exception meanwhile; red `TestP2X2DeclareForgetsAcrossRestart` → `TestDeclareForgetsAcrossRestart`, skipped naming #668, unskipped at the lift | tests `f52ad29`, `71a9959`; docs `bba490d`, `4fd853b` |
-| SR-P2-bound-41 | low | upstream with brdg-40 (one fix, two rows): thingfabric/go-fabric#668; the cap on keys `remove` holds is decided at that lift; red `TestP2X2RemoveCyclesHoldNumbers` → `TestRemoveCyclesHoldNumbers`, skipped naming #668 | tests `f52ad29`, `71a9959`; docs `bba490d`, `4fd853b` |
+| SR-P2-brdg-40 | low | fixed (decision 35) at the go-fabric v0.33.0 lift (#100, PR #104): `declare` forgets the retained keys (thingfabric/go-fabric#668, `Aggregator.Retained`) its document does not name, after its Adds; the `docs/protocol.md` restart exception dropped; `TestDeclareForgetsAcrossRestart` unskipped | PR #104 |
+| SR-P2-bound-41 | low | fixed (decisions 35, 38) at the go-fabric v0.33.0 lift (#100, PR #104): every `declare` whose batch commits whole forgets the keys `Aggregator.Retained` lists that its document does not name, so the keys `remove` holds never outnumber the last document's devices; `TestRemoveCyclesHoldNumbers` unskipped, new `TestRemoveKeepsNumberOnlyWhileNamed` (named again: the number back; left out: forgotten) | PR #104; docs `docs/protocol.md` |
 | SR-P2-bound-42 | low | fixed, both halves: the command, message id and details of `fabricserver.bridge.error`, `fabricserver.ws.error` and both `*.request` debug lines cut to 256 bytes at a rune boundary with the original length (`protocol.Clip`, `/ws` after its redaction). Red `TestP2X2BridgeErrorLogAmplifies` → `TestRefusedRequestLogBounded` (both halves), `TestClip` | `fc1fa3d`, docs `bba490d` |
 | SR-P2-err-80 | low | fixed (decision 34, reopens decision 11): `remove_node` of a node that failed to load calls `Registry.Forget`, answers success, sends no `node_removed`; a deliberate difference from matterjs-server (`ControllerCommandHandler.ts:2308-2311`, NodeNotExists) in `docs/protocol.md`; closes #75. Red `TestP2X3RemoveLoadFailedNode` → `TestRemoveLoadFailedNode` (a second remove, a restart, no node event: test-192) | `5c62d0c`, `6dd6e07`, docs `da2b2d6` |
 | SR-P2-test-81 | low | fixed (test only): the bridge harness waits until the controller half's entry is primed after commissioning (`env.waitPrimed`, through the wire). Red `TestP2X3SetBeforePrimedIsLost` (6 of 10) → `TestSetRightAfterCommissioning` | `c2ca07e` |
-| SR-P2-adpt-82 | low | upstream (decision 36): thingfabric/go-fabric#669, a cached commissionable instance keeps its old discriminator after the node opens a new window (node `commissioning.go:197-200`, scanner `scanner.go:721-723`, `:889-893` at v0.32.0); no workaround in code (boundary rule); `docs/operations.md` workaround (pair on the configured codes, or a `discover` after the window opened) naming #669; red `TestP2X3FreshWindowOnEachNode` → `TestFreshWindowCodeOnEachNode`, skipped naming #669 (`FABRIC_SERVER_TEST_FRESH_WINDOW=1` runs it) | docs `da2b2d6`, `4fd853b`; test `6dd6e07` |
+| SR-P2-adpt-82 | low | fixed (decision 36) at the go-fabric v0.33.0 lift (#101, PR #104): go-fabric's scanner follows a cached instance's changed TXT record (thingfabric/go-fabric#669); `TestFreshWindowCodeOnEachNode` unskipped, all three subtests pass; the `docs/operations.md` workaround dropped | PR #104 |
 | SR-P2-auth-03 | note | fixed: `--token` is trimmed like the file, refused empty, and `protocol.MinTokenLength` 16 bytes holds for `--token` and `--token-file` on every listener (`protocol.CheckToken`, applied by `CheckListen` too). Red `TestP2X1TokenAsGiven` → `TestTokenRules`, `TestCheckToken` | `8e391f1`, `2d461a6`, docs `da2b2d6`, `4fd853b` |
 | SR-P2-auth-04 | note | fixed: `DefaultListen` takes `$XDG_RUNTIME_DIR` only as a directory (no symlink) of the daemon's user, not writable by others, by group only for its own gid (Windows: no check). Red `TestP2X1RuntimeDirNotChecked` → `TestDefaultListenRefusesSharedRuntimeDir` | `8e391f1`, docs `da2b2d6`, `4fd853b` |
 | SR-P2-bound-140 | note | fixed (verifier's row, X1's not-settled #6): at most `MaxRefusing` 4 second `/bridge` clients refused by frame at once, a further one 503 before the upgrade, `fabricserver.bridge.refused` at most once per 10 s; an admitted client gives its slot back at once (bound-190). Probe `TestP2VRefusedClientsHeld` → `TestRefusalsInProgressCapped`, `TestAdmittedClientHoldsNoRefusalSlot` | `2962bdd`, `18f4acf`, docs `bba490d` |
