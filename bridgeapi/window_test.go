@@ -105,7 +105,7 @@ func TestWindowCodesAcrossReconnectAndRestart(t *testing.T) {
 	decode(t, ev, &w)
 	// Reconnect: a new client while the fresh window runs.
 	_ = e.host.Close()
-	b2 := e.dialBridge(fsclient.Options{})
+	b2 := e.redialBridge(fsclient.Options{})
 	got, err := b2.Pairing(e.ctx)
 	if err != nil {
 		t.Fatal(err)

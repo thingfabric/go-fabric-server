@@ -227,8 +227,7 @@ func TestBridgeEvents(t *testing.T) {
 	event(t, e.host.Client, "subscriptions", func(raw json.RawMessage) bool { return !strings.Contains(string(raw), `"count":0`) })
 	// The dump of a second listening start.
 	e.host.Close()
-	time.Sleep(50 * time.Millisecond)
-	b := e.dialBridge(fsclient.Options{})
+	b := e.redialBridge(fsclient.Options{})
 	if devs := b.Devices(); len(devs) != 1 || devs[0].Key != "l" || devs[0].Clusters["OnOff"] == nil {
 		t.Fatalf("dump %+v", devs)
 	}

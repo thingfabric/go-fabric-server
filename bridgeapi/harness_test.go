@@ -135,6 +135,27 @@ func (e *env) dialBridge(o fsclient.Options) *fsclient.Bridge {
 	return b
 }
 
+// redialBridge connects a new bridge client after the previous one
+// closed. The half drops the old client when its read loop ends, which
+// runs after the client's Close returns, so a dial right after it may
+// still be refused with "one bridge client at a time"; the dial is
+// retried for that refusal only, until a deadline.
+func (e *env) redialBridge(o fsclient.Options) *fsclient.Bridge {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		b, err := fsclient.DialBridge(e.ctx, e.base+"/bridge", o)
+		if err == nil {
+			e.t.Cleanup(func() { _ = b.Close() })
+			return b
+		}
+		if !strings.Contains(err.Error(), "one bridge client at a time") || time.Now().After(deadline) {
+			e.t.Fatal(err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // controller connects the controller half and commissions the bridge
 // node through it, then waits until the half's entry of the node is
 // primed; it returns the node id.
