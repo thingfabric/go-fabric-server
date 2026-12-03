@@ -11,7 +11,7 @@ description: >-
   go-fabric (wire-compatible with matterjs-server, schema 14). Uncertified.
 url: https://github.com/thingfabric/go-fabric-server
 # No armv7: Home Assistant publishes no armv7 base after 2025.11.1
-# (decision 24); the stand-alone linux/arm/v7 archives and image stay.
+# (decision 24), and the stand-alone archives and image are 64-bit only.
 arch:
   - amd64
   - aarch64

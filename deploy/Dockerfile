@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # go-fabric-server image: a static binary (CGO_ENABLED=0) on distroless,
 # non-root. Multi-arch through BuildKit: the builder cross-compiles for
-# TARGETPLATFORM (linux/amd64, linux/arm64, linux/arm/v7).
+# TARGETPLATFORM (linux/amd64, linux/arm64).
 #
 # Run it with host networking — Matter needs the host's IPv6 link and
 # mDNS — and a volume for the state:

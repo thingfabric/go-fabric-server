@@ -12,10 +12,10 @@ COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS    := -s -w -X $(PKG_VER).Version=$(VERSION) -X $(PKG_VER).Commit=$(COMMIT) -X $(PKG_VER).BuildDate=$(BUILD_DATE)
 
-# The release matrix (concept v8 B.2 / v7 B.2): linux/amd64, linux/arm64,
-# linux/arm/v7. RELEASE_VERSION is internal/version's default — bumping it
+# The release matrix (concept v8 B.2 / v7 B.2): linux/amd64, linux/arm64;
+# no 32-bit targets. RELEASE_VERSION is internal/version's default — bumping it
 # and the changelog section happen in one commit.
-RELEASE_TARGETS ?= linux/amd64 linux/arm64 linux/arm/v7
+RELEASE_TARGETS ?= linux/amd64 linux/arm64
 RELEASE_VERSION ?= $(shell awk -F'"' '/^[[:space:]]*Version = /{print $$2; exit}' internal/version/version.go)
 RELEASE_PAYLOAD := README.md LICENSE changelog.md THIRD-PARTY-NOTICES.md deploy/systemd/fabric-server.service
 
@@ -54,7 +54,7 @@ test: ## go test -count=1 ./...
 race: ## go test -race (CGO_ENABLED=1 for this run only)
 	CGO_ENABLED=1 $(GO) test -race -count=1 -timeout 600s ./...
 
-test-386: ## go vet and go test on 32 bit (GOARCH=386, native on amd64); the release ships linux/arm/v7
+test-386: ## go vet and go test on 32 bit (GOARCH=386, native on amd64); keeps the code 32-bit clean
 	GOARCH=386 $(GO) vet ./...
 	GOARCH=386 $(GO) test -count=1 -timeout 600s ./...
 
