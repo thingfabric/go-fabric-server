@@ -19,6 +19,9 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric-ui/fabricui"
+
+	"thingfabric.dev/go-fabric-server/bridgeapi"
+	"thingfabric.dev/go-fabric-server/controllerapi"
 )
 
 // The API listener's and the pages' gates (review phase 2): the rule of a
@@ -288,6 +291,72 @@ func TestTokenForms(t *testing.T) {
 			if got != c.want {
 				t.Errorf("%s%s with %q: %d, want %d", path, c.query, c.auth, w.Code, c.want)
 			}
+		}
+	}
+}
+
+// TestEveryRouteBehindTheToken (SR-P3-test-01; decision 16,
+// SR-P0-auth-31): every route apiRoutes registers, with both halves
+// served (the controller half and two bridge halves, so /bridge and
+// /bridge/{key} exist), refuses a request without the token and with a
+// wrong one (query and header) before any handler sees it, and lets the
+// right one past. The routes come from apiRoutes itself, so a new route
+// is asked without a change here; /bridge/{key} is asked for each node's
+// key and for one no node has.
+func TestEveryRouteBehindTheToken(t *testing.T) {
+	const tok = "right-token-of-the-test"
+	api, err := controllerapi.New(controllerapi.Options{Version: "test", GoFabricVersion: "v-test", StoragePath: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := bridgeapi.New(bridgeapi.Options{})
+	routes := newBridgeRoutes(routeHalf{Key: fabricui.DefaultNodeKey, Server: srv}, routeHalf{Key: "second", Server: srv})
+	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), api, routes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patterns := map[string]bool{}
+	for _, r := range apiRoutes(api, routes, "test") {
+		method, path, ok := strings.Cut(r.pattern, " ")
+		if !ok {
+			method, path = http.MethodGet, r.pattern
+		}
+		patterns[path] = true
+		paths := []string{path}
+		if strings.Contains(path, "{key}") {
+			paths = make([]string, 0, 3)
+			for _, key := range []string{fabricui.DefaultNodeKey, "second", "nosuch"} {
+				paths = append(paths, strings.Replace(path, "{key}", key, 1))
+			}
+		}
+		for _, p := range paths {
+			for _, c := range []struct {
+				query, auth string
+				want        bool // past the gate
+			}{
+				{"", "", false},
+				{"?token=wrong", "", false},
+				{"", "Bearer wrong", false},
+				{"?token=" + tok, "", true},
+				{"", "Bearer " + tok, true},
+			} {
+				r := httptest.NewRequest(method, "http://127.0.0.1:5580"+p+c.query, http.NoBody)
+				if c.auth != "" {
+					r.Header.Set("Authorization", c.auth)
+				}
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				if past := w.Code != http.StatusUnauthorized; past != c.want {
+					t.Errorf("%s %s%s with %q: %d, past the gate %v, want %v", method, p, c.query, c.auth, w.Code, past, c.want)
+				}
+			}
+		}
+	}
+	// The bite line: with both halves served the table holds them, so a
+	// table that lost a half is not asked by the loop above.
+	for _, p := range []string{"/ws", "/bridge", "/bridge/{key}", "/health", "/metrics", "/schema", "/schema/declaration"} {
+		if !patterns[p] {
+			t.Errorf("apiRoutes has no %s with both halves served", p)
 		}
 	}
 }

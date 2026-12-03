@@ -164,7 +164,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	if err := api.Start(ctx, ctrl, services); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(daemon.Mux(api, o.token, "test"))
+	srv := httptest.NewServer(daemon.Mux(api, nil, o.token))
 	t.Cleanup(func() {
 		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer scancel()

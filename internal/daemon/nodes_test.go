@@ -180,8 +180,8 @@ func TestBridgeRoutes(t *testing.T) {
 	if b.get("") != nil {
 		t.Fatal("an empty set has a default")
 	}
-	b.add(BridgeHalf{Key: "default"})
-	b.add(BridgeHalf{Key: "second"})
+	b.add(routeHalf{Key: "default"})
+	b.add(routeHalf{Key: "second"})
 	// An erase's new half takes its node's place: the default stays first.
 	srv := bridgeapi.New(bridgeapi.Options{})
 	b.replace("default", srv)

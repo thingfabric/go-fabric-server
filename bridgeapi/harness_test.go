@@ -112,7 +112,7 @@ func newEnvWith(t *testing.T, opts bridgeapi.Options, configure func(*node.Confi
 	if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo}); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(daemon.MuxWith(api, br, "", "test"))
+	srv := httptest.NewServer(daemon.Mux(api, br, ""))
 	t.Cleanup(func() {
 		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer scancel()

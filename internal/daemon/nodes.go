@@ -222,7 +222,7 @@ func (l *nodeLifecycle) startHalf(s nodeSpec) (*bridgeHalf, error) {
 	}
 	h := &bridgeHalf{spec: s, sw: fabricui.NewNodeSwitch(run.node)}
 	h.cur.Store(&run)
-	l.routes.add(BridgeHalf{Key: s.Key, Server: run.srv})
+	l.routes.add(routeHalf{Key: s.Key, Server: run.srv})
 	l.mu.Lock()
 	l.halves = append(l.halves, h)
 	l.mu.Unlock()
@@ -333,8 +333,9 @@ func (l *nodeLifecycle) warnings(context.Context) []fabricui.Warning {
 	return out
 }
 
-// BridgeHalf is one bridge half under its node's key, for MuxNodes.
-type BridgeHalf struct {
+// routeHalf is one bridge half under its node's key, as bridgeRoutes
+// serve it.
+type routeHalf struct {
 	Key    string
 	Server *bridgeapi.Server
 }
@@ -344,18 +345,18 @@ type BridgeHalf struct {
 // created and removed when it is deleted, while the daemon runs.
 type bridgeRoutes struct {
 	mu     sync.RWMutex
-	halves []BridgeHalf
+	halves []routeHalf
 }
 
-func newBridgeRoutes(halves ...BridgeHalf) *bridgeRoutes {
-	return &bridgeRoutes{halves: append([]BridgeHalf(nil), halves...)}
+func newBridgeRoutes(halves ...routeHalf) *bridgeRoutes {
+	return &bridgeRoutes{halves: append([]routeHalf(nil), halves...)}
 }
 
 // all is a copy of the halves, the default first.
-func (b *bridgeRoutes) all() []BridgeHalf {
+func (b *bridgeRoutes) all() []routeHalf {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return append([]BridgeHalf(nil), b.halves...)
+	return append([]routeHalf(nil), b.halves...)
 }
 
 // get is the half of key, or the default node's for "" (/bridge).
@@ -370,7 +371,7 @@ func (b *bridgeRoutes) get(key string) *bridgeapi.Server {
 	return nil
 }
 
-func (b *bridgeRoutes) add(h BridgeHalf) {
+func (b *bridgeRoutes) add(h routeHalf) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.halves = append(b.halves, h)
