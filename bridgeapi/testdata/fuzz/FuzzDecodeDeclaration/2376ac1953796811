@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"devices\":[{\"key\":\"a\",\"type\":\"OnOffLight\",\"clusters\":{\"OnOff\":{\"initial\":{\"onOff\":\"typ},\"handle_writes\":true,\"handle_commands\":[\"Toggle\"]}}}]}")

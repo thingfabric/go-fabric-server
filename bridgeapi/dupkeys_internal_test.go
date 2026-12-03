@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestDuplicateKeysRefused: a member given twice in a declaration or a
@@ -34,5 +35,27 @@ func TestDuplicateKeysRefused(t *testing.T) {
 	// Not a duplicate: the same key in sibling objects.
 	if _, err := s.decodeDeclaration(context.Background(), json.RawMessage(`{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`)); err != nil {
 		t.Errorf("siblings: %v", err)
+	}
+}
+
+// TestUniqueKeysEndsOnBrokenJSON: a document broken inside an object
+// ends the walk; the decoder stays at its syntax error, and a walk that
+// went on read the same byte for ever (the seed
+// testdata/fuzz/FuzzDecodeDeclaration/2376ac1953796811).
+func TestUniqueKeysEndsOnBrokenJSON(t *testing.T) {
+	for _, in := range []string{
+		`{"devices":[{"clusters":{"OnOff":{"initial":{"onOff":"typ},"handle_writes":true}}}]}`,
+		`{"a":{"b":tru,"c":1}}`, `[1,{"a":}]`, `{"a":1`, `{"a" 1}`,
+	} {
+		done := make(chan error, 1)
+		go func() { done <- uniqueKeys(json.RawMessage(in), "x") }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("%s: %v (not JSON is the decoder's to report)", in, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the walk did not end", in)
+		}
 	}
 }

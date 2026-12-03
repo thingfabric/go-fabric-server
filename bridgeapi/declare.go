@@ -305,15 +305,18 @@ func featureBit(cl *schema.Cluster, name string) (int, bool) {
 // uniqueKeys refuses a JSON document in which an object gives a member
 // twice, naming the object's path under path: encoding/json takes the
 // last one silently, while a declaration and a patch are read strictly.
-// A document that is not JSON passes; its decoder reports that.
+// A document that is not JSON passes; its decoder reports that. The walk
+// ends at the first token error: a decoder does not move past a syntax
+// error, so going on would read the same bad byte for ever.
 func uniqueKeys(raw json.RawMessage, path string) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
+	errNotJSON := errors.New("not JSON")
 	var walk func(at string) error
 	walk = func(at string) error {
 		tok, err := dec.Token()
 		if err != nil {
-			return nil //nolint:nilerr // not JSON: the strict decoder words it
+			return errNotJSON
 		}
 		switch tok {
 		case json.Delim('{'):
@@ -321,7 +324,7 @@ func uniqueKeys(raw json.RawMessage, path string) error {
 			for dec.More() {
 				kt, err := dec.Token()
 				if err != nil {
-					return nil //nolint:nilerr // as above
+					return errNotJSON
 				}
 				key, _ := kt.(string)
 				if seen[key] {
@@ -332,16 +335,23 @@ func uniqueKeys(raw json.RawMessage, path string) error {
 					return err
 				}
 			}
-			_, _ = dec.Token()
+			if _, err := dec.Token(); err != nil {
+				return errNotJSON
+			}
 		case json.Delim('['):
 			for i := 0; dec.More(); i++ {
 				if err := walk(fmt.Sprintf("%s[%d]", at, i)); err != nil {
 					return err
 				}
 			}
-			_, _ = dec.Token()
+			if _, err := dec.Token(); err != nil {
+				return errNotJSON
+			}
 		}
 		return nil
 	}
-	return walk(path)
+	if err := walk(path); err != nil && !errors.Is(err, errNotJSON) {
+		return err
+	}
+	return nil
 }
