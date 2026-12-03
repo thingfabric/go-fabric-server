@@ -160,8 +160,9 @@ three times) and round 2 at `0450d99` (`action-pins`, `licenses`,
 `version-check`, `test-addon`, `lint`, citecheck, `compat-python` 3 of 3);
 all exit 0 but `check-protection.sh` (red by design until the owner's
 settings) and actionlint's two pre-existing SC2129 notes. `make docker` and
-`make addon-image` did not run locally (disk). The final guard run at
-`0450d99` is the coordinator's.
+`make addon-image` did not run locally (disk). The coordinator's final run at
+`0450d99`: `ci`, `race`, `test-386`, `cover-check`, `fuzz-smoke`, `vuln`,
+`licenses`, `secrets`, `version-check`, `release`, `action-pins`, all exit 0.
 
 ## Owner settings (decision 43)
 
