@@ -52,6 +52,13 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 		Events: ev, Logger: log, Controller: ctrl, Operations: ops,
 		ExposureReason: exposureReason, Done: done,
 		AllowedHosts: hostList(c.WebAllowedHosts),
+		// A device node without a fabric opens its own window at start
+		// and go-fabric reopens it after a fresh one closes, so "open a
+		// window" would answer 409 for as long as the node is
+		// uncommissioned: the page's window replaces the node's own
+		// (go-fabric-ui 0.17.0, issue 99). A window the page opened that
+		// still runs, and an administrator's, stay 409.
+		ReplaceOwnWindow: true,
 	}
 	if def != nil {
 		// The pages read the half's switch, never a bare *node.Node, so

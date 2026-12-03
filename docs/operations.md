@@ -601,7 +601,13 @@ the configured passcode, after a window the page opened on fresh
 credentials closes or expires (go-fabric-ui `changelog.md` 0.13.0:
 go-fabric's design). The server keeps that: it sets no
 `node.Commissioning.WindowOnDemand`, whose zero value opens the window as
-before.
+before. The page's "open window" replaces that own window in place
+(go-fabric-ui `Options.ReplaceOwnWindow`, 0.17.0; it answered 409 before
+for as long as the node had no fabric); a window the page opened that
+still runs, and another administrator's window, are still 409. While the
+page's window runs, `/bridge`'s `pairing_codes` still names the
+configured codes, which pair again once that window closed and the own
+window is back.
 The device nodes state the Aggregator as their device type
 (`ProductDescription.DeviceType`), so the commissionable record names it
 before a device is declared, and keep go-fabric's `LocationCapability`
