@@ -5,7 +5,6 @@ package controllerapi
 
 import (
 	"bytes"
-	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -104,7 +103,7 @@ func TestSettingsSaveAtomic(t *testing.T) {
 // TestSettingsUnchangedOnFailedSave pins the settings store's memory to
 // what server.json holds (SR-P1-err-06): a change whose save fails leaves
 // every entry and the label as they were, and the error is the save's,
-// not a refusal of the value (errInvalidSetting).
+// not a refusal of the value (isInvalidSetting).
 func TestSettingsUnchangedOnFailedSave(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs a directory the test cannot write")
@@ -140,14 +139,14 @@ func TestSettingsUnchangedOnFailedSave(t *testing.T) {
 		if err == nil {
 			t.Fatalf("%s: the save into a read-only directory succeeded", name)
 		}
-		if errors.Is(err, errInvalidSetting) {
+		if isInvalidSetting(err) {
 			t.Errorf("%s: a save error reads as a refused value: %v", name, err)
 		}
 		if cfg.data.FabricLabel != before.FabricLabel || !slices.Equal(cfg.data.Wifi, before.Wifi) || !slices.Equal(cfg.data.Thread, before.Thread) {
 			t.Fatalf("%s: memory changed by a failed save: %+v, want %+v", name, cfg.data, before)
 		}
 	}
-	if err := cfg.setWifi("n", "ssid", ""); !errors.Is(err, errInvalidSetting) {
-		t.Errorf("a blank password for a new entry: %v, want errInvalidSetting", err)
+	if err := cfg.setWifi("n", "ssid", ""); !isInvalidSetting(err) || err.Error() != "credentials must not be empty for a new entry" {
+		t.Errorf("a blank password for a new entry: %v, want the refusal's text alone", err)
 	}
 }

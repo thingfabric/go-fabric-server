@@ -60,9 +60,18 @@ type settingsData struct {
 	Thread      []threadCredential `json:"thread"`
 }
 
-// errInvalidSetting marks a value the store refuses, as against a failed
-// save of server.json.
-var errInvalidSetting = errors.New("invalid setting")
+// invalidSetting is a value the store refuses, as against a failed save of
+// server.json; isInvalidSetting tells the two apart, so a command answers
+// a refused value InvalidArguments and a failed save UnknownError
+// (SR-P1-err-06).
+type invalidSetting string
+
+func (e invalidSetting) Error() string { return string(e) }
+
+func isInvalidSetting(err error) bool {
+	var is invalidSetting
+	return errors.As(err, &is)
+}
 
 type settingsStore struct {
 	path string
@@ -316,7 +325,7 @@ func (s *settingsStore) setWifi(id, ssid, credentials string) error {
 			if e := &d.Wifi[i]; e.ID == id {
 				if credentials == "" {
 					if e.SSID != ssid || e.Credentials == "" {
-						return fmt.Errorf("%w: a blank password is accepted only for the unchanged SSID of a stored entry", errInvalidSetting)
+						return invalidSetting("a blank password is accepted only for the unchanged SSID of a stored entry")
 					}
 					credentials = e.Credentials
 				}
@@ -325,7 +334,7 @@ func (s *settingsStore) setWifi(id, ssid, credentials string) error {
 			}
 		}
 		if credentials == "" {
-			return fmt.Errorf("%w: credentials must not be empty for a new entry", errInvalidSetting)
+			return invalidSetting("credentials must not be empty for a new entry")
 		}
 		d.Wifi = append(d.Wifi, wifiCredential{ID: id, SSID: ssid, Credentials: credentials})
 		return nil
