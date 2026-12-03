@@ -278,7 +278,7 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 	s.mu.Unlock()
 	go s.loop()
 	if f := b.Fabric(); f != nil && f.CurrentLabel() != s.FabricLabel() {
-		s.pushLabel(context.WithoutCancel(ctx), s.FabricLabel())
+		_ = s.pushLabel(context.WithoutCancel(ctx), s.FabricLabel())
 	}
 	return nil
 }
@@ -326,6 +326,11 @@ func (s *Server) Health() (healthy bool, nodes int) {
 // Shutdown sends server_shutdown to every connection, waits until it is
 // written (or ctx ends) and closes them; then the server stops following
 // the controller. The controller itself is the caller's to close.
+//
+// It is a barrier: no connection is registered after it began, the calls
+// in flight have ended when it returns (within ctx), and a label change
+// after it is refused with [ErrServerClosed], so no push starts on a
+// closing controller.
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
 	if s.closing {
@@ -393,23 +398,35 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ws.SetReadLimit(16 << 20)
 	c := s.newConn(ws)
+	if c == nil {
+		// Shutdown began after the check above: no connection is served
+		// after it.
+		_ = ws.Close(websocket.StatusGoingAway, "server shutting down")
+		return
+	}
 	// The request's context ends with the connection; the release of its
 	// camera sessions keeps its values, not its end.
+	defer c.closeSubs()
 	defer c.close(context.WithoutCancel(r.Context()), websocket.StatusNormalClosure, "")
 	c.run(r.Context())
 }
 
+// newConn registers a connection over ws; nil once Shutdown began, which
+// closes only the connections registered before it.
 func (s *Server) newConn(ws *websocket.Conn) *wsConn {
 	id := "ws" + strconv.FormatUint(s.connSeq.Add(1), 10)
 	opts := s.opts.Conn
 	opts.ID, opts.Meter, opts.Logger, opts.Nodes = id, s.meter, s.log, &s.nodeCount
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return nil
+	}
 	c := &wsConn{
 		s: s, id: id, ws: ws, send: protocol.NewConn(protocol.WebSocket(ws), opts),
-		subs: map[subKey]*ownedSub{}, sem: make(chan struct{}, s.opts.MaxInFlight),
+		subs: map[subKey]*ownedSub{}, sem: make(chan struct{}, s.opts.MaxInFlight), done: make(chan struct{}),
 	}
-	s.mu.Lock()
 	s.conns[c] = struct{}{}
-	s.mu.Unlock()
 	return c
 }
 

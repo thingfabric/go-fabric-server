@@ -33,12 +33,16 @@ type bconn struct {
 
 	closed atomic.Bool
 	wg     sync.WaitGroup
+	// done is closed once run returned: no call of the client runs any
+	// more.
+	done chan struct{}
 }
 
 // run sends server_info, then reads requests until the connection ends;
 // each request runs on its own goroutine, at most MaxInFlight at once, so
 // a result is never stuck behind a declare.
 func (c *bconn) run(ctx context.Context) {
+	defer close(c.done)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {

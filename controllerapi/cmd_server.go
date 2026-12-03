@@ -270,6 +270,9 @@ func (s *Server) applyLabel(ctx context.Context, label string) error {
 		s.log.Debug("fabricserver.label.unchanged", slog.String("label", want))
 		return nil
 	}
+	if s.isClosing() {
+		return ErrServerClosed
+	}
 	if err := s.cfg.setLabel(want); err != nil {
 		return err
 	}
@@ -280,8 +283,14 @@ func (s *Server) applyLabel(ctx context.Context, label string) error {
 			}
 		}
 	}
-	s.pushLabel(context.WithoutCancel(ctx), want)
-	return nil
+	return s.pushLabel(context.WithoutCancel(ctx), want)
+}
+
+// isClosing reports whether Shutdown began.
+func (s *Server) isClosing() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closing
 }
 
 // fabricHolds reports whether our fabric carries label; without a backend
@@ -299,12 +308,22 @@ func (s *Server) fabricHolds(label string) bool {
 const labelPushTimeout = 2 * time.Minute
 
 // pushLabel sets our fabric's label and reconciles it to the connected
-// nodes in the background, cancelling a push still running.
-func (s *Server) pushLabel(parent context.Context, label string) {
+// nodes in the background, cancelling a push still running. Once
+// Shutdown began it starts none and returns [ErrServerClosed]: the push
+// is registered with Shutdown's wait under the lock Shutdown sets closing
+// under.
+func (s *Server) pushLabel(parent context.Context, label string) error {
 	b := s.b()
 	if b == nil {
-		return
+		return nil
 	}
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		return ErrServerClosed
+	}
+	s.bg.Add(1)
+	s.mu.Unlock()
 	s.labelPushes.Add(1)
 	ctx, cancel := context.WithTimeout(parent, labelPushTimeout)
 	s.labelMu.Lock()
@@ -313,7 +332,6 @@ func (s *Server) pushLabel(parent context.Context, label string) {
 	}
 	s.labelCancel = cancel
 	s.labelMu.Unlock()
-	s.bg.Add(1)
 	go func() {
 		defer s.bg.Done()
 		defer cancel()
@@ -321,6 +339,7 @@ func (s *Server) pushLabel(parent context.Context, label string) {
 			s.log.Warn("fabricserver.label.push", slog.String("label", label), slog.Any("error", err))
 		}
 	}()
+	return nil
 }
 
 func cmdGetFabricLabel(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {

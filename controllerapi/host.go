@@ -36,6 +36,8 @@ var (
 	// ErrLabelPinned is a label change while --default-fabric-label pins
 	// the label.
 	ErrLabelPinned = errors.New("controllerapi: the fabric label is pinned")
+	// ErrServerClosed is a label change after [Server.Shutdown] began.
+	ErrServerClosed = errors.New("controllerapi: the server is shut down")
 )
 
 // Credential is a stored credential's name, never its secret: Name is the
@@ -154,7 +156,7 @@ func (s *Server) ThreadDataset(id string) (dataset []byte, ok bool) {
 // most 32 bytes, cut on a rune boundary), stored for the next start, set on the fabric at
 // once and pushed to the nodes in the background. It does not claim the
 // label for a connection; a pinned --default-fabric-label refuses it with
-// [ErrLabelPinned].
+// [ErrLabelPinned], and one after Shutdown began with [ErrServerClosed].
 func (s *Server) SetFabricLabel(ctx context.Context, label string) error {
 	if s.opts.DefaultFabricLabel != "" {
 		return ErrLabelPinned
