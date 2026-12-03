@@ -394,15 +394,21 @@ func TestCommissionFailures(t *testing.T) {
 	if pe.Reason == nil || *pe.Reason != protocol.ReasonInvalidPayload {
 		t.Fatalf("reason %v", pe.Reason)
 	}
-	// A valid code no device answers (the test code of discriminator
-	// 3840 short 15, which the site device does not use).
-	if e.dev.Discriminator()>>8 == 15 {
-		t.Skip("the site device takes discriminator 15")
+	// A valid code no device answers: the QR code of vendor 0xFFF1,
+	// product 0x8000, on-network discovery, discriminator 1234, passcode
+	// 20202021 (a literal, so the test needs no setup-payload encoder).
+	// The site device takes fabrictest's default discriminator 3840; were
+	// it 1234, the device would answer, so that is a failure, not a skip
+	// (SR-P3-test-03: a skip on the short discriminator 15 fired on every
+	// run and left both refusals below unasserted).
+	const notDiscovered, itsDiscriminator = "MT:Y.K90Q1212-10648G00", 1234
+	if e.dev.Discriminator() == itsDiscriminator {
+		t.Fatalf("the site device takes discriminator %d, the one of the code no device may answer", itsDiscriminator)
 	}
-	err = e.client.Call(e.ctx, "commission_with_code", map[string]any{"code": "34970112332", "network_only": true, "discovery_timeout_s": 2}, nil)
+	err = e.client.Call(e.ctx, "commission_with_code", map[string]any{"code": notDiscovered, "network_only": true, "discovery_timeout_s": 2}, nil)
 	pe = wantCode(t, err, protocol.NodeCommissionFailed, "")
 	if pe.Reason == nil || *pe.Reason != protocol.ReasonNotDiscovered {
-		t.Fatalf("reason %v", pe.Reason)
+		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)
 	}
 	_, err = e.client.CommissionOnNetwork(e.ctx, e.dev.Passcode()+1, 2, uint64(e.dev.Discriminator()), "")
 	pe = wantCode(t, err, protocol.NodeCommissionFailed, "")

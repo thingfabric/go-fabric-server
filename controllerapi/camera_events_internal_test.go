@@ -5,6 +5,7 @@ package controllerapi
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -121,10 +122,33 @@ func TestEndHeldByID(t *testing.T) {
 // session it does not hold (camera.SignalRefused, go-fabric v0.19.1)
 // reaches no connection — matterjs-server forwards the requestor's offer,
 // answer, iceCandidates and end alone (WebRtcCallbackBridge.ts:51-122 at
-// 0bd06f2). The opted-in connection has no send path: a frame would panic.
+// 0bd06f2). The opted-in connection records its frames: the refusal
+// queues none, and the end signal sent after it queues one, so the
+// absence is not that of a dead send path (SR-P3-test-14).
 func TestSignalRefusedIsNoEvent(t *testing.T) {
-	c := &wsConn{id: "c"}
+	sock := &recordSocket{}
+	send := protocol.NewConn(sock, protocol.ConnOptions{})
+	defer send.Close()
+	c := &wsConn{id: "c", send: send}
 	c.cam.webrtc.Store(true)
 	s := &Server{camConns: map[string]*wsConn{"c": c}}
+	frames := func() []string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := send.Flush(ctx); err != nil {
+			t.Fatal(err)
+		}
+		sock.mu.Lock()
+		defer sock.mu.Unlock()
+		return slices.Clone(sock.frames)
+	}
 	s.cameraSignal(camera.Signal{Kind: camera.SignalRefused})
+	if f := frames(); len(f) != 0 {
+		t.Fatalf("the refusal reached the connection: %q", f)
+	}
+	s.cameraSignal(camera.Signal{Kind: camera.SignalEnd})
+	if f := frames(); len(f) != 1 || !strings.Contains(f[0], `"webrtc_callback"`) {
+		t.Fatalf("the end signal: %q", f)
+	}
 }

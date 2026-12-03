@@ -22,12 +22,18 @@ import (
 )
 
 // uiSecretsFixture is go-fabric-ui's fixture node-status.200-secrets
-// (contract 0.17.0): its host_secrets, read from the module in use.
+// (contract 0.17.0): its host_secrets, read from the module in use. It
+// asks the go tool for the module's directory; a test binary run on its
+// own, without the go tool or the module cache, skips — but never in CI
+// (the CI variable set), where the leak guard must run (SR-P3-test-13).
 func uiSecretsFixture(t *testing.T) []fabricui.HostSecret {
 	t.Helper()
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", "thingfabric.dev/go-fabric-ui").Output()
 	if err != nil {
-		t.Skipf("go list -m go-fabric-ui: %v", err)
+		if os.Getenv("CI") != "" {
+			t.Fatalf("go list -m go-fabric-ui: %v", err)
+		}
+		t.Skipf("go list -m go-fabric-ui: %v (outside CI)", err)
 	}
 	raw, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(out)), "contract", "fixtures", "node-status.200-secrets.json"))
 	if err != nil {
