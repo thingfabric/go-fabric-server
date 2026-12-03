@@ -6,6 +6,9 @@ package daemon
 import (
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -77,6 +80,38 @@ func TestExtensionHelpFromGoFabric(t *testing.T) {
 	}
 	if len(surface.RetiredExtensions()) > 0 && retired == "" {
 		t.Errorf("the help names no retired ID: %q", help)
+	}
+}
+
+// registerID is an "Ahead of matter.js" register ID as the docs write it.
+var registerID = regexp.MustCompile("`(BD-[A-Za-z0-9-]+)`")
+
+// TestOperationsDocsNameGoFabricExtensions (SR-P3-doc-44): the
+// --bridge-extensions row of docs/operations.md names exactly go-fabric's
+// register IDs (node.AheadRows, the retired ones included), so the page
+// moves with a go-fabric lift instead of keeping an old pin's list.
+func TestOperationsDocsNameGoFabricExtensions(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "operations.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var row string
+	for line := range strings.SplitSeq(string(b), "\n") {
+		if strings.HasPrefix(line, "| `--bridge-extensions`") {
+			row = line
+		}
+	}
+	if row == "" {
+		t.Fatal("docs/operations.md has no --bridge-extensions row")
+	}
+	var named []string
+	for _, m := range registerID.FindAllStringSubmatch(row, -1) {
+		named = append(named, m[1])
+	}
+	slices.Sort(named)
+	named = slices.Compact(named)
+	if want := extensionList(); !slices.Equal(named, want) {
+		t.Errorf("docs/operations.md names %v, go-fabric declares %v", named, want)
 	}
 }
 
