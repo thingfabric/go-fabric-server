@@ -49,10 +49,12 @@ RUN chmod +x /run.sh
 # to the CMD at once, so the daemon's own budgets (5 s per API half, then
 # 30 s for the teardown) govern, and the container's shutdown follows its
 # exit; without it the CMD got TERM only at the end of s6's shutdown and
-# KILL 3 s later (S6_KILL_GRACETIME's default). 45 s is that KILL's
-# backstop, under the manifest's timeout: 60, which bounds Docker's wait.
-ENV S6_CMD_RECEIVE_SIGNALS=1 \
-    S6_KILL_GRACETIME=45000
+# KILL 3 s later (S6_KILL_GRACETIME's default). That grace stays at its
+# default (decision 46): s6 starts its final stage only after the daemon
+# exited, and there s6 waits the whole grace before its KILL, so 45 s made
+# every stop last 46 s (measured in CI on #102). The manifest's timeout: 60
+# bounds Docker's wait.
+ENV S6_CMD_RECEIVE_SIGNALS=1
 ARG BUILD_ARCH=amd64
 # io.hass.version: the image workflow and `make addon-image` pass the
 # version; a bare local build is labelled dev.

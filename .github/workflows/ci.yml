@@ -197,7 +197,7 @@ jobs:
           set -euo pipefail
           docker image inspect go-fabric-server-addon:ci --format '{{json .Config.Env}}' | tee "$RUNNER_TEMP/env.json"
           grep -q '"S6_CMD_RECEIVE_SIGNALS=1"' "$RUNNER_TEMP/env.json"
-          grep -q '"S6_KILL_GRACETIME=45000"' "$RUNNER_TEMP/env.json"
+          if grep -q '"S6_KILL_GRACETIME=' "$RUNNER_TEMP/env.json"; then echo "S6_KILL_GRACETIME is set: s6 waits the whole grace after the daemon's exit (decision 46)"; exit 1; fi
           data="$RUNNER_TEMP/addon-data"
           mkdir -p "$data"
           options='{"port":5580,"log_level":"info","enable_test_net_dcl":false,"keep_onboarding_codes":false,"bridge":false,"bridge_port":5540,"bluetooth_proxies":[],"surface_extensions":[],"surface_profiles":[]}'
@@ -237,7 +237,9 @@ jobs:
           code=$(docker inspect -f '{{.State.ExitCode}}' addon)
           [ "$code" = 0 ] || { echo "the container exited with $code"; exit 1; }
           if grep -q 'fabricserver.teardown.budget_exceeded' "$RUNNER_TEMP/addon.log"; then echo "the teardown budget ran out"; exit 1; fi
-          [ "$took" -lt 55 ] || { echo "the stop took ${took}s: Docker's kill was near"; exit 1; }
+          # The daemon's teardown and s6's 3 s grace: a stop of an idle
+          # add-on ends well within 15 s (decision 46; 46 s with a 45 s grace).
+          [ "$took" -lt 15 ] || { echo "the stop took ${took}s, want under 15 s"; exit 1; }
           docker rm addon >/dev/null
           docker rm -f supervisor-stub >/dev/null
 

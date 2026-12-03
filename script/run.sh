@@ -12,8 +12,9 @@
 # S6_CMD_RECEIVE_SIGNALS=1, so the TERM of a `docker stop` reaches the
 # daemon at once and the container ends when it exits; without it the CMD
 # got TERM only at the end of s6's shutdown and KILL 3 s later, which cut
-# the teardown (SR-P3-cfg-40, decision 39). S6_KILL_GRACETIME=45000 is the
-# backstop under the manifest's timeout: 60.
+# the teardown (SR-P3-cfg-40, decisions 39 and 46). s6 waits for the
+# daemon's exit before its final stage, so its kill grace stays at the 3 s
+# default; the manifest's timeout: 60 is the outer bound.
 #
 # tests: test/addon/run_test.sh runs this script with a stub bashio
 # (`make test-addon`, part of `make ci`).
