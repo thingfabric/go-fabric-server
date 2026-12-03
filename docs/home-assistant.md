@@ -62,7 +62,9 @@ call sites at core `2026.11.0`, and the CI job `compat-python` runs every
 entry with the pinned client against the daemon and a commissioned device,
 failing when one is not exercised ([compat.md](compat.md)). Every call is
 answered ([protocol.md](protocol.md#commands)); `check_node_update` and
-`update_node` with InvalidCommand, as OTA is not wired in this server yet.
+`update_node` with `UpdateCheckError` and `UpdateError`, as
+matterjs-server answers with OTA disabled: OTA is not wired in this server
+yet, and the update entity handles those errors.
 
 Devices on BLE need a BLE backend and a stored Wi-Fi or Thread credential:
 `--bluetooth-proxy` (ESPHome Bluetooth proxies, the add-on's

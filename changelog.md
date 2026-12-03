@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `fabricserver.teardown.done`, the daemon's last log line, after the last
+  stop of the teardown; with `fabricserver.stopped` before it the shutdown
+  finished cleanly (`docs/operations.md`, Stopping). The CI stop check of
+  the add-on image reads both.
 - `--seal-key-file` seals the secrets of `fabric-server.db` (the CA, the
   fabric's keys, the resumption records, the group keys, the kept
   onboarding codes, the ICD keys) and of every device node's store at rest
@@ -144,10 +148,13 @@ All notable changes to this project are documented here. The format follows
   4294967295) is refused instead of cut to the field's width.
 - `/ws` `get_matter_fabrics` answers `SDKStackError` when the read brought
   no Fabrics list, as matterjs-server, instead of `[]`.
-- `/ws` `check_node_update`, `update_node` and `initiate_ota_upload` say
-  that OTA is not implemented in this server yet (go-fabric's controller
-  has the OTA push; wiring it here is a bundle of its own), no longer
-  naming a go-fabric milestone; `docs/protocol.md` says the same.
+- `/ws` `check_node_update` answers `UpdateCheckError` (10) and
+  `update_node` `UpdateError` (11), "OTA is not available in this
+  server", as matterjs-server does with OTA disabled, instead of
+  `InvalidCommand`: Home Assistant's update entity handles that class.
+  `initiate_ota_upload` stays `InvalidCommand`; wiring go-fabric's OTA
+  push here is a bundle of its own, and `docs/protocol.md` no longer names
+  a go-fabric milestone.
 - `/ws` `discovery_timeout_s`: the refusal takes matterjs-server's text
   (`… a number of seconds above 0 and at most 172800, got <value>`).
 - `GET /schema/declaration` states the declaration's caps: `devices`

@@ -42,8 +42,9 @@ signalled it.
   `remove_matter_fabric`, `interview_node`, `get_network_topology`,
   `remove_node`, `send_device_command` (OnOff `Toggle`),
   `write_attribute` (the node label), `get_diagnostics`,
-  `check_node_update` and `update_node` (answered with InvalidCommand:
-  OTA is not wired yet, decision 28), and the camera's `camera_snapshot`,
+  `check_node_update` and `update_node` (answered with `UpdateCheckError`
+  and `UpdateError`, as matterjs-server with OTA disabled: OTA is not
+  wired yet, decision 28), and the camera's `camera_snapshot`,
   `camera_start_stream`, `camera_provide_ice_candidates` and
   `camera_stop_stream`.
 - **Events:** `attribute_updated` (after the toggle and the write),

@@ -37,6 +37,8 @@ from matter_server.common.errors import (
     InvalidCommand,
     MatterError,
     NodeNotExists,
+    UpdateCheckError,
+    UpdateError,
 )
 from matter_server.common.models import EventType
 
@@ -206,9 +208,10 @@ async def test_open_commissioning_window_on_a_missing_node(client):
 
 @pytest.mark.asyncio
 async def test_not_implemented(client):
-    """A command the server does not answer is InvalidCommand (9)."""
+    """A command the server does not answer is InvalidCommand (9): the
+    Thread diagnostics wait for go-fabric's route."""
     with pytest.raises(InvalidCommand):
-        await client.send_command("update_node", node_id=1, software_version=2)
+        await client.send_command("get_thread_diagnostics", node_id=1)
 
 
 @pytest.mark.asyncio
@@ -338,7 +341,6 @@ async def test_commission_a_device(client, session):
 
     # The topology as the integration's panel subscribes to it (homeassistant/components/matter/api.py:444):
     # subscribed before the fetch, which opts this connection in.
-    topology_moved = Waiter(client, EventType.NETWORK_TOPOLOGY_UPDATED)
     topology = await client.get_network_topology()
     assert any(n.node_id == node_id for n in topology.nodes)
 
@@ -391,11 +393,13 @@ async def test_commission_a_device(client, session):
     assert diag.ip_adresses
 
     # OTA is not wired in this server (decision 28): the update entity's
-    # check (homeassistant/components/matter/update.py:148) and install (homeassistant/components/matter/update.py:269) are answered with
-    # InvalidCommand, which the client raises.
-    with pytest.raises(InvalidCommand):
+    # check (homeassistant/components/matter/update.py:148) and install
+    # (homeassistant/components/matter/update.py:269) are answered as
+    # matterjs-server answers with OTA disabled, UpdateCheckError (10) and
+    # UpdateError (11), the classes the entity handles (SR-P3-api-143).
+    with pytest.raises(UpdateCheckError):
         await client.check_node_update(node_id)
-    with pytest.raises(InvalidCommand):
+    with pytest.raises(UpdateError):
         await client.update_node(node_id, 2)
 
     other = await listening(session)
@@ -418,10 +422,12 @@ async def test_commission_a_device(client, session):
     with pytest.raises(MatterError):
         await client.send_command("get_node", node_id=node_id)
 
-    # The topology update the panel follows (homeassistant/components/matter/api.py:446): a node joining
-    # moves the graph, here a test node (import_test_node), which the
-    # topology counts as a member.
-    # The node is whole, as the client parses node_added into MatterNodeData.
+    # The topology update the panel follows
+    # (homeassistant/components/matter/api.py:446), moved by a test node
+    # joining (import_test_node), which the topology counts as a member.
+    # Not by the removal above: after a real node's removal the update did
+    # not arrive within 30 s in 2 of 5 local runs (round-2 report), so the
+    # removal cannot gate this job until that is settled.
     test_node = {
         "data": {
             "node": {
@@ -436,9 +442,9 @@ async def test_commission_a_device(client, session):
             }
         }
     }
+    topology_moved = Waiter(client, EventType.NETWORK_TOPOLOGY_UPDATED, match=lambda t: len(t.nodes) > 0)
     await client.send_command("import_test_node", dump=json.dumps(test_node))
-    moved = await topology_moved.wait()
-    assert moved.nodes
+    await topology_moved.wait()
 
     # The device, its window still open, commissioned again by the window's
     # manual code, as the integration's commission command sends it

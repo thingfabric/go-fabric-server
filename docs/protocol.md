@@ -72,13 +72,15 @@ exactly; send ids as integer literals, never in exponent form.
 | 7 | SDKStackError | `read_attribute` without any value |
 | 8 | InvalidArguments | malformed or missing arguments; `reason: "invalid-payload"` for a pairing code of the wrong form; on `/bridge`, a `host` statement go-fabric refuses with `device.ErrNotBridged` (`host: <go-fabric's text>`), a declaration the kit or the node's surface policies refuse (an ahead-of-matter.js feature not enabled, naming the register IDs and `--bridge-extensions`) — a device type the specification level withholds is no refusal, `declare` names it in `withheld` |
 | 9 | InvalidCommand | an unknown or not yet implemented command |
+| 10 | UpdateCheckError | `check_node_update`: "OTA is not available in this server" (matterjs-server with OTA disabled; Commands) |
+| 11 | UpdateError | `update_node`: the same |
 | 100 | IcdMultiAdmin | `register_icd` refused for a node with administrators of other vendors, with matterjs-server's JSON details |
 | 102 | CameraStreamIncompatible | the camera, the offer or the request rules the stream out; `details` the JSON `{message, reason, track?, feature?, device, requested, bound?, device_status?}` in matterjs-server's key order (types.ts:274-301) |
 | 103 | CameraResourceExhausted | the camera has no capacity; `details` `{message, allocated, max_concurrent_encoders?, max_encoded_pixel_rate?}` (types.ts:303-315) |
 | 104 | CameraStreamInUse | `camera_release_stream` refused while the stream is referenced; `details` `{message, stream_id, reference_count?}` (types.ts:317-324) |
 | 105 | CameraNotSupported | the endpoint lacks the camera clusters; `details` `{message, missing_clusters}` (types.ts:335-341) |
 | 106 | CameraPrivacyMode | a privacy switch forbids the session or the snapshot; `details` `{message, modes, device_status}` (types.ts:326-333) |
-| 6, 10, 11, 101 | VersionMismatch, UpdateCheckError, UpdateError, OtaUploadError | defined, not raised yet |
+| 6, 101 | VersionMismatch, OtaUploadError | defined, not raised yet |
 | 200 | BridgeClientConnected | `/bridge` only: a second bridge client (our own code) |
 
 `reason` (commissioning): `not-discovered`, `passcode-mismatch`,
@@ -130,7 +132,7 @@ The camera citations on this page are matterjs-server at `0bd06f2`:
 | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd` | implemented | go-fabric's ICD client; `IcdStateData` with every key; a multi-admin refusal is `IcdMultiAdmin` (100) with matterjs-server's JSON details |
 | `get_network_topology` | implemented | go-fabric's `controller/topology` graph with the test nodes as a source: Thread links from the neighbor tables, Wi-Fi access points, our `ip_addresses`; opts the connection in to `network_topology_updated` |
 | `import_test_node` | implemented | a diagnostics dump's nodes as test nodes (ids from `0xFFFFFFFE00000000`), in memory, answered as matterjs-server's TestNodeCommandHandler answers |
-| `check_node_update`, `update_node`, `initiate_ota_upload` | not implemented here | go-fabric's controller has the OTA push (`controller.Config.OTA`, the update manager's `QueryUpdates` and `ForceUpdate`, the image store); wiring it in this server — the three commands, an upload endpoint, the consent and image storage policy — is its own bundle after the review (decision 28) |
+| `check_node_update`, `update_node`, `initiate_ota_upload` | not implemented here | `check_node_update` answers `UpdateCheckError` (10) and `update_node` `UpdateError` (11), each "OTA is not available in this server": matterjs-server's answer with OTA disabled (`ControllerCommandHandler.ts:2710-2711`, `:2762-2763`; the codes `WebSocketMessageTypes.ts:100`, `:102`), which the python client raises as its `UpdateCheckError` and `UpdateError` and Home Assistant's update entity handles; `initiate_ota_upload` stays `InvalidCommand`. go-fabric's controller has the OTA push (`controller.Config.OTA`, the update manager's `QueryUpdates` and `ForceUpdate`, the image store); wiring it in this server — the three commands, an upload endpoint, the consent and image storage policy — is its own bundle after the review (decision 28) |
 | `get_thread_border_routers` | waits for go-fabric | the border-router registry carrying matter.js's whole `BorderRouterEntry` (`BorderRouterEntry.ts:15-54` at db021da0): go-fabric's `thread/brdiscovery.Entry` (v0.19.1) has the extended address and PAN id, the network, vendor, model and host names and `LastSeen`, not the required `addresses` and `sources`, the meshcop and TREL ports or the TXT `tv`, `sv`, `rv`, `dd`/`ai`, `sb`, `at`, `pt`, `dn` |
 | `get_thread_diagnostics` | waits for go-fabric | a Thread border router route (milestone 6, ADR 0027) |
 | `camera_get_capabilities`, `camera_snapshot`, `camera_release_stream` | implemented | go-fabric `controller/camera`'s `Capabilities`, `Snapshot`, `ReleaseStream`; the codecs in matterjs-server's SDP spellings (`H264`, `H265`, `H266`, `AV1`, `OPUS`, `AAC`, `JPEG`, `HEIC`, wireNames.ts:16-31), the usages and talkback modes the enum's member names; strict arguments: an unknown key is 8 naming it and the accepted keys (docs:1835-1841) |
