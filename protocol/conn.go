@@ -27,6 +27,15 @@ const (
 	// MaxUnansweredPings is the number of keepalive pings in a row a peer
 	// may leave without a pong or a message before it is terminated.
 	MaxUnansweredPings = 3
+	// DefaultReplyCeiling bounds the replies in flight (SendReliable), this
+	// server's own: matterjs-server sends them without a bound
+	// (WebSocketConnection.ts:155-158 sendReliable → #directSend), so a
+	// peer that sends requests and reads no answer grows them until the
+	// watchdog (SR-P2-bound-83, decision 33). A client that reads its
+	// answers holds about one in flight; the bound ratchets up to twice the
+	// largest reply sent, so a large start_listening dump and the answers
+	// behind it always fit.
+	DefaultReplyCeiling = 16 << 20
 )
 
 // Socket is the outgoing half of one WebSocket. Write blocks until the
@@ -56,8 +65,9 @@ const (
 	// MetricDropped counts frames dropped under backpressure.
 	MetricDropped = "ws.dropped"
 	// MetricClosedOverflow counts connections closed by the send path: more
-	// undroppable frames waiting than the cap, a stalled send, or
-	// MaxUnansweredPings keepalive pings without a pong or a message.
+	// undroppable frames waiting than the cap, more reply bytes in flight
+	// than the reply ceiling, a stalled send, or MaxUnansweredPings
+	// keepalive pings without a pong or a message.
 	MetricClosedOverflow = "ws.closed_overflow"
 )
 
@@ -109,6 +119,11 @@ type ConnOptions struct {
 	// CapBase and CapPerNode bound the outbox: max(CapBase, nodes ×
 	// CapPerNode) entries.
 	CapBase, CapPerNode int
+	// ReplyCeiling bounds the bytes of replies (SendReliable) handed to the
+	// socket and not yet written: one more past max(ReplyCeiling, twice
+	// the largest reply sent) closes the connection. A single reply always
+	// goes.
+	ReplyCeiling int
 	// Nodes is the node count the cap scales with, a counter the half
 	// keeps current; nil counts none. It is a counter, not a callback: the
 	// cap reads it under the connection's lock while the sender may hold
@@ -141,6 +156,11 @@ const (
 	coalescable
 )
 
+type inflightFrame struct {
+	frame []byte
+	reply bool
+}
+
 type outEntry struct {
 	key    string
 	build  func() []byte
@@ -159,7 +179,9 @@ type outEntry struct {
 // droppable frames are dropped, and more pinned (undroppable) frames than
 // the cap close the connection, as does an in-flight write without
 // progress for the watchdog interval. Reliable frames (responses,
-// server_info, server_shutdown) always go to the socket at once. When the
+// server_info, server_shutdown) always go to the socket at once; more of
+// them in flight than the reply ceiling close the connection (this
+// server's own bound, see DefaultReplyCeiling). When the
 // outbox and the socket drain, the connection returns to direct mode. A
 // periodic ping keeps idle connections open through proxies and terminates
 // a peer that stopped answering (#onKeepalive).
@@ -172,20 +194,23 @@ type Conn struct {
 	queued    bool // mode
 	highWater int
 	// inflight is the socket's buffer: frames handed over, not yet written.
-	inflight      [][]byte
+	inflight      []inflightFrame
 	inflightBytes int
-	outbox        []*outEntry
-	byKey         map[string]*outEntry
-	pinned        int
-	seq           uint64
-	disposed      bool
-	capWarned     bool
-	unanswered    int // keepalive pings since the last pong or message
-	watchdog      *time.Timer
-	wake          chan struct{}
-	done          chan struct{}
-	cancel        context.CancelFunc
-	ctx           context.Context
+	// replyBytes are the bytes of inflight sent by SendReliable;
+	// largestReply ratchets the reply ceiling.
+	replyBytes, largestReply int
+	outbox                   []*outEntry
+	byKey                    map[string]*outEntry
+	pinned                   int
+	seq                      uint64
+	disposed                 bool
+	capWarned                bool
+	unanswered               int // keepalive pings since the last pong or message
+	watchdog                 *time.Timer
+	wake                     chan struct{}
+	done                     chan struct{}
+	cancel                   context.CancelFunc
+	ctx                      context.Context
 }
 
 // NewConn starts the send path over sock. Close (or a fatal condition)
@@ -208,6 +233,9 @@ func NewConn(sock Socket, opts ConnOptions) *Conn {
 	}
 	if opts.Keepalive <= 0 {
 		opts.Keepalive = DefaultKeepalive
+	}
+	if opts.ReplyCeiling <= 0 {
+		opts.ReplyCeiling = DefaultReplyCeiling
 	}
 	log := opts.Logger
 	if log == nil {
@@ -256,13 +284,21 @@ func (c *Conn) Received() {
 // SendReliable sends a frame that is never queued or dropped: a response,
 // server_info, server_shutdown. Clients match responses by message id, so
 // jumping the outbox is harmless (WebSocketConnection.ts sendReliable).
+// A peer that leaves more replies unread than the reply ceiling is
+// terminated instead: it sends requests and reads no answer.
 func (c *Conn) SendReliable(frame []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.disposed {
 		return
 	}
-	c.directLocked(frame)
+	c.largestReply = max(c.largestReply, len(frame))
+	if limit := max(c.opts.ReplyCeiling, 2*c.largestReply); c.replyBytes > 0 && c.replyBytes+len(frame) > limit {
+		c.terminateLocked("more than " + strconv.Itoa(limit) + " bytes of replies waiting for the peer to read")
+		return
+	}
+	c.replyBytes += len(frame)
+	c.directLocked(frame, true)
 }
 
 // SendOrdered sends an event frame in order. Under backpressure a
@@ -276,7 +312,7 @@ func (c *Conn) SendOrdered(frame []byte, isDroppable bool) {
 		return
 	}
 	if !c.queued {
-		c.directLocked(frame)
+		c.directLocked(frame, false)
 		return
 	}
 	p := pinned
@@ -300,7 +336,7 @@ func (c *Conn) SendCoalescable(key string, build func() []byte) {
 	}
 	if !c.queued {
 		if f := build(); f != nil {
-			c.directLocked(f)
+			c.directLocked(f, false)
 		}
 		return
 	}
@@ -341,9 +377,9 @@ func (c *Conn) Close() {
 
 // directLocked hands a frame to the socket and enters queued mode when the
 // bytes in flight pass the mark (WebSocketConnection.ts #directSend).
-func (c *Conn) directLocked(frame []byte) {
+func (c *Conn) directLocked(frame []byte, reply bool) {
 	c.raiseHighWaterLocked(frame)
-	c.handLocked(frame)
+	c.handLocked(frame, reply)
 	if !c.queued && c.inflightBytes > c.highWater {
 		c.queued = true
 		c.log.Warn("fabricserver.ws.backpressure", slog.Int("in_flight_bytes", c.inflightBytes), slog.Int("high_water", c.highWater))
@@ -356,11 +392,11 @@ func (c *Conn) raiseHighWaterLocked(frame []byte) {
 	}
 }
 
-func (c *Conn) handLocked(frame []byte) {
+func (c *Conn) handLocked(frame []byte, reply bool) {
 	if c.inflightBytes == 0 {
 		c.armWatchdogLocked()
 	}
-	c.inflight = append(c.inflight, frame)
+	c.inflight = append(c.inflight, inflightFrame{frame: frame, reply: reply})
 	c.inflightBytes += len(frame)
 	c.opts.Meter.add(0, int64(len(frame)))
 	select {
@@ -443,7 +479,7 @@ func (c *Conn) drainLocked() {
 			continue
 		}
 		c.raiseHighWaterLocked(frame)
-		c.handLocked(frame)
+		c.handLocked(frame, false)
 	}
 	if len(c.outbox) == 0 && c.inflightBytes == 0 {
 		c.queued = false
@@ -545,7 +581,7 @@ func (c *Conn) writer() {
 	defer func() {
 		c.mu.Lock()
 		c.opts.Meter.add(-1, -int64(c.inflightBytes))
-		c.inflight, c.inflightBytes = nil, 0
+		c.inflight, c.inflightBytes, c.replyBytes = nil, 0, 0
 		c.mu.Unlock()
 		close(c.done)
 	}()
@@ -563,8 +599,9 @@ func (c *Conn) writer() {
 			}
 			continue
 		}
-		frame := c.inflight[0]
-		c.inflight[0] = nil
+		f := c.inflight[0]
+		frame := f.frame
+		c.inflight[0] = inflightFrame{}
 		c.inflight = c.inflight[1:]
 		disposed := c.disposed
 		c.mu.Unlock()
@@ -574,6 +611,9 @@ func (c *Conn) writer() {
 		}
 		c.mu.Lock()
 		c.inflightBytes -= len(frame)
+		if f.reply {
+			c.replyBytes -= len(frame)
+		}
 		c.opts.Meter.add(0, -int64(len(frame)))
 		if err != nil || disposed {
 			if !c.disposed {

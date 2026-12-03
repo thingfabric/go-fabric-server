@@ -6,13 +6,17 @@ package bridgeapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"thingfabric.dev/go-fabric/clock"
 	"thingfabric.dev/go-fabric/fabrictest"
@@ -20,7 +24,29 @@ import (
 
 	"thingfabric.dev/go-fabric-server/bridgeapi"
 	fsclient "thingfabric.dev/go-fabric-server/client"
+	"thingfabric.dev/go-fabric-server/protocol"
 )
+
+// counterSink adds each named counter to its own total.
+type counterSink map[string]*atomic.Int64
+
+func (s counterSink) Counter(name string, delta int64) {
+	if c := s[name]; c != nil {
+		c.Add(delta)
+	}
+}
+
+func (counterSink) Gauge(string, int64) {}
+
+// waitUntil fails the test when cond is not true within d.
+func waitUntil(t *testing.T, d time.Duration, cond func() bool, what string) {
+	t.Helper()
+	for end := time.Now().Add(d); !cond(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
 
 // TestDeclareDeepDocumentRefused (SR-P2-bound-43, end to end): one
 // declare frame of about 200 KiB — objects nested 3 000 deep, member
@@ -109,5 +135,65 @@ func TestRefusedRequestLogBounded(t *testing.T) {
 	t.Logf("input %d bytes per request; longest log line %d bytes, %d bytes logged in all", n, longest, total)
 	if longest > 4096 {
 		t.Fatalf("one refused request of %d bytes logged a line of %d bytes (%.1fx) at Info: the log quotes the client's input without a bound", n, longest, float64(longest)/float64(n))
+	}
+}
+
+// TestStalledClientClosed (SR-P2-bound-83, decision 33): a client that
+// sends requests and reads none of the answers is closed once more reply
+// bytes are in flight than the reply ceiling (1 MiB here, so the test is
+// quick; protocol's tests cover the default), and the half holds no more
+// than about that. Before the ceiling the answers bypassed every cap
+// until the 5-minute watchdog: 91 MiB held after 10 s for 100 devices'
+// start_listening dumps of about 17 KiB.
+func TestStalledClientClosed(t *testing.T) {
+	var closedOverflow atomic.Int64
+	e := newEnv(t, bridgeapi.Options{
+		Metrics: counterSink{protocol.MetricClosedOverflow: &closedOverflow},
+		Conn:    protocol.ConnOptions{ReplyCeiling: 1 << 20},
+	})
+	_ = e.host.Close()
+	time.Sleep(200 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
+	defer cancel()
+	ws, resp, err := websocket.Dial(ctx, e.base+"/bridge", nil)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	ws.SetReadLimit(64 << 20)
+	if _, _, err := ws.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	devs := make([]string, 0, 100)
+	for i := range 100 {
+		devs = append(devs, fmt.Sprintf(`{"key":"l%d","type":"OnOffLight","name":%q}`, i, strings.Repeat("n", 32)))
+	}
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"message_id":"decl","command":"declare","args":{"devices":[`+strings.Join(devs, ",")+`]}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, b, err := ws.Read(ctx); err != nil || !strings.Contains(string(b), `"added"`) {
+		t.Fatalf("declare: %.200s %v", b, err)
+	}
+	runtime.GC()
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	deadline := time.Now().Add(20 * time.Second)
+	for i := 0; closedOverflow.Load() == 0 && time.Now().Before(deadline); i++ {
+		wctx, wcancel := context.WithTimeout(ctx, 5*time.Second)
+		err := ws.Write(wctx, websocket.MessageText, fmt.Appendf(nil, `{"message_id":"s%d","command":"start_listening"}`, i))
+		wcancel()
+		if err != nil {
+			break
+		}
+	}
+	waitUntil(t, 5*time.Second, func() bool { return closedOverflow.Load() > 0 }, "a client that reads no answer closed by the send path")
+	runtime.GC()
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	if grown := int64(after.HeapInuse) - int64(before.HeapInuse); grown > 16<<20 {
+		t.Errorf("the half holds %d MiB more for one client that reads nothing", grown>>20)
 	}
 }
