@@ -9,7 +9,7 @@ of this add-on and the official Matter Server add-on can run: both use port
 Home Assistant does not select this add-on on its own — its Matter setup
 acts on the official add-on only — so this add-on sends no discovery:
 
-1. Read the add-on's API token (below).
+1. Read the add-on's API token in `addon_configs/<slug>/api_token` (below).
 2. **Settings → Devices & services → Add integration → Matter**.
 3. When asked whether to use the official Matter Server add-on, answer
    **No**.
@@ -20,21 +20,25 @@ acts on the official add-on only — so this add-on sends no discovery:
 The add-on runs on the host's network, where every other process with
 host networking reaches loopback too. So the API (`/ws`, and `/bridge`
 with **bridge**) answers only requests carrying the add-on's token. The
-add-on creates it on its first start in `/data/api_token` (readable by the
-add-on only) and keeps it; the log names the file, never the value, as
-add-on logs end up in the host journal, downloaded logs and issue reports.
-The web UI does not show the token yet. Read it once from the host's root
-shell (the Home Assistant OS console, or an SSH add-on with protection
-mode off):
+add-on creates it on its first start and keeps it; the log never shows
+the value, as add-on logs end up in the host journal, downloaded logs and
+issue reports.
 
-```sh
-docker exec $(docker ps -qf name=go_fabric_server) cat /data/api_token
-```
+Read it in the add-on's config folder: `addon_configs/<slug>/api_token`
+(the slug ends in `_go_fabric_server`), with the **File editor** or
+**Studio Code Server** add-on, or the `addon_configs` share of the
+**Samba share** add-on. The add-on writes that copy at every start when it
+is missing or differs. The web UI will show the token once go-fabric-ui
+can show a host's value to an admin (thingfabric/go-fabric-ui#100).
+Fallback without those add-ons, from the host's root shell:
+`docker exec $(docker ps -qf name=go_fabric_server) cat /data/api_token`.
 
-The token lives as long as `/data`: an update keeps it, an uninstall
-removes it. To change it, delete the file (same shell, `rm`), restart the
-add-on and enter the new URL. Anyone with the token has the whole
-controller: treat the URL like a password.
+The token lives as long as the add-on's `/data`: an update keeps it, an
+uninstall removes it. The copy in the config folder is only a copy;
+editing or deleting it changes nothing (it is written again at the next
+start). Anyone with the token has the whole controller: treat the URL like
+a password, and the config folder's copy like one too (it is in the
+add-on's backups and on the Samba share).
 
 **Updating from 0.10.0 or earlier**: the integration's URL is refused
 (401) after the update until it carries the token — open the Matter

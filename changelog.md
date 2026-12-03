@@ -37,6 +37,8 @@ All notable changes to this project are documented here. The format follows
 
 - `/bridge` `declare` refuses more than 8192 devices per declaration and a
   device key longer than 256 bytes (`InvalidArguments` naming the cap).
+- The add-on image's Home Assistant base images are pinned by digest
+  (amd64, aarch64 at 2026.11.1).
 - `/ws`: a node's `available` follows matterjs-server — true while its
   connection is Connected or Reconnecting; a node restored at start is
   unavailable until it was Connected once. A node that briefly
@@ -89,6 +91,16 @@ All notable changes to this project are documented here. The format follows
   commissioning that names it is refused with `InvalidArguments` naming
   the entry, instead of going on silently without the Thread network.
 
+- `server.json` is written through a fresh temporary file that is synced,
+  then renamed, and its directory synced; a crash cannot leave a torn
+  settings file, and a planted `server.json.tmp` is never followed.
+
+### Removed
+
+- The add-on no longer builds for armv7 (no Home Assistant armv7 base
+  after 2025.11.1); the stand-alone `linux/arm/v7` archives and container
+  image stay.
+
 ### Security
 
 - **The add-on's API needs a token (breaking).** The add-on runs the daemon
@@ -96,8 +108,10 @@ All notable changes to this project are documented here. The format follows
   first start (64 hex digits, mode 0600) and reads at every start; `/ws`
   and `/bridge` answer only requests carrying it. Home Assistant's Matter
   integration is reconfigured once with
-  `ws://localhost:5580/ws?token=<token>` (`addon/DOCS.md` says where the
-  token is read). New flag `--token-file` (not with `--token`; refused
+  `ws://localhost:5580/ws?token=<token>`. The add-on maps its config folder
+  (`addon_config`) and copies the token there, so an admin reads it as
+  `addon_configs/<slug>/api_token` in the File editor or Samba; the value
+  is never logged (`addon/DOCS.md`). New flag `--token-file` (not with `--token`; refused
   when group or others may read it, or empty); `--health-check` reads it
   too.
 - `--bridge` on a TCP listener without a token stops the start, loopback

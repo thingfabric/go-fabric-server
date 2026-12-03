@@ -10,10 +10,11 @@ description: >-
   A Matter controller server for Home Assistant's Matter integration, on
   go-fabric (wire-compatible with matterjs-server, schema 14). Uncertified.
 url: https://github.com/thingfabric/go-fabric-server
+# No armv7: Home Assistant publishes no armv7 base after 2025.11.1
+# (decision 24); the stand-alone linux/arm/v7 archives and image stay.
 arch:
   - amd64
   - aarch64
-  - armv7
 
 # Per-arch add-on image (HA base + bashio + run.sh) published by
 # .github/workflows/addon-image.yml; the Supervisor substitutes {arch} and
@@ -29,7 +30,7 @@ init: false
 # connects to ws://localhost:<port>/ws?token=<token> on the same host. The
 # API listens on loopback only and, as every process with host networking
 # reaches loopback, behind a token the daemon creates in /data/api_token
-# (script/run.sh, DOCS.md). The pages (the controller's, and the bridge
+# (script/run.sh, DOCS.md), copied into the add-on config folder below. The pages (the controller's, and the bridge
 # node's with `bridge`) listen on the hassio gateway 172.30.32.1 when the
 # host has it, else on every interface; the daemon answers only the Ingress
 # proxy (172.30.32.2). No AppArmor profile of the add-on's own yet: the
@@ -44,6 +45,13 @@ backup: cold
 # by the official slug only (config_flow.py:259-260 at 2026.10.3), so a
 # discovery message of this add-on is never acted on. DOCS.md says how the
 # integration is pointed at the server.
+
+# The add-on's public config folder at /config (addon_configs/<slug>/ in
+# the File editor or Samba): run.sh puts a copy of the API token there,
+# the place an admin can read it until the pages show it (decision 22).
+map:
+  - type: addon_config
+    read_only: false
 
 ingress: true
 ingress_port: 8099

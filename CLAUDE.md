@@ -183,7 +183,7 @@ below are what keeps that from doubling.
   to send, which names the files to read.
 - **The pipeline's guards before the pull request, not after.** The local
   guard set is what the jobs of `.github/workflows/ci.yml` run: `make ci`,
-  `make race`, `make cover-check`, `make fuzz-smoke`,
+  `make race`, `make test-386`, `make cover-check`, `make fuzz-smoke`,
   `make vuln licenses secrets`, `make release` (with `make version-check`),
   `make docker` and `make addon-image`, and `make compat-python` when `/ws`
   moved. A red pipeline costs a round of coordinator turns.

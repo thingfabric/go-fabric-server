@@ -14,8 +14,8 @@ HA base image + bashio + the static binary).
    `https://github.com/thingfabric/go-fabric-server`.
 2. Install **go-fabric-server**, stop the official **Matter Server**
    add-on if it runs (both use port 5580), start this one.
-3. Read the add-on's API token from `/data/api_token` (`DOCS.md`, *The
-   API token*) and add the Matter integration with **No** to the official
+3. Read the add-on's API token in `addon_configs/<slug>/api_token` (File
+   editor or Samba; `DOCS.md`, *The API token*) and add the Matter integration with **No** to the official
    add-on and the URL `ws://localhost:5580/ws?token=<token>`
    ([home-assistant.md](home-assistant.md)).
 
@@ -48,9 +48,14 @@ first.
 The add-on runs with `host_network: true`: Matter needs the host's IPv6 link
 and mDNS. The API listens on `127.0.0.1` only, behind a token
 (`--token-file /data/api_token`, created by the daemon on the first start,
-mode 0600): every process in the host's network namespace — another add-on
-with host networking, a host service — reaches loopback, and none of them
-is trusted with the controller. The pages
+mode 0600; `run.sh` creates it first when missing, in the same format):
+every process in the host's network namespace — another add-on with host
+networking, a host service — reaches loopback, and none of them is trusted
+with the controller. `run.sh` copies it to the add-on's config folder
+(`map: addon_config`, `/config/api_token`, 0600, written only when missing
+or different, never logged), where an admin reads it with the File editor
+or Samba (decision 22); the pages will show it once go-fabric-ui can
+(thingfabric/go-fabric-ui#100). The pages
 (go-fabric-ui: the controller's, and the bridge node's with **bridge** on)
 are on the Ingress port 8099, bound to the hassio gateway `172.30.32.1`
 (the address the Supervisor's proxy dials) when the host has it, else on

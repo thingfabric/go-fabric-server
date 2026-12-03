@@ -3,7 +3,9 @@ name: "Add-on: Build and Push"
 # Builds the Home Assistant add-on image (addon/Dockerfile: HA base + bashio +
 # run.sh entrypoint) once per architecture and pushes per-arch tags to ghcr.io.
 # The add-on manifest references ghcr.io/thingfabric/go-fabric-server-addon-{arch};
-# the Supervisor substitutes {arch} (amd64/aarch64/armv7) and pulls it.
+# the Supervisor substitutes {arch} (amd64/aarch64) and pulls it. No armv7:
+# Home Assistant publishes no armv7 base after 2025.11.1 (decision 24); the
+# stand-alone linux/arm/v7 archives and image (release.yml) stay.
 #
 # This is deliberately separate from the distroless daemon image
 # (deploy/Dockerfile, release.yml): that image runs the binary directly and has no run.sh
@@ -42,9 +44,7 @@ jobs:
       # Each base pinned by its digest (read on 2026-12-02 with docker
       # buildx imagetools inspect), so an image is reproducible from its
       # commit; bump them with addon/Dockerfile's default and the Makefile's
-      # ADDON_BASE. amd64 and aarch64 are io.hass.base.version 2026.11.1;
-      # armv7's latest is 2025.11.1 (alpine 3.22): there is no 2026.11.1
-      # armv7 base.
+      # ADDON_BASE. amd64 and aarch64 are io.hass.base.version 2026.11.1.
       matrix:
         include:
           - arch: amd64
@@ -53,9 +53,6 @@ jobs:
           - arch: aarch64
             platform: linux/arm64
             base: ghcr.io/home-assistant/aarch64-base:latest@sha256:c1c5c5d83c7b5e75489c0751da127b07314fcf1984c99e24d0dbbe5f1184b4e5
-          - arch: armv7
-            platform: linux/arm/v7
-            base: ghcr.io/home-assistant/armv7-base:latest@sha256:ae2b8be31fee7bd01078d5ca51e7c48aa323ccbaca8085420a416e354b101246
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
