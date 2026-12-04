@@ -135,3 +135,16 @@ first; the owner took every recommendation except decision 57.
 | 55 | The topology gate (SR-P4-conc-42, cause of SR-P3-conc-144; SR-P4-adpt-43) | **A go-fabric issue** for a facade call that builds the snapshot, moves the gate and tells the observers under `emitMu` (adpt-43 with it); a server follow-up issue (V10 the red test); no workaround here (boundary rule). The row stays upstream |
 | 56 | `commission_on_network`'s bound (SR-P4-adpt-40; amends decision 49) | **Through `Controller.PairDiscovered`** with `PairOptions.CommissionTimeout`; the backstop moves into `pairOptions()` (also the pages', SR-P4-api-47); the passcode checked up front with `InvalidArguments`, `ErrConfiguration` mapped; go-fabric#675 closed with a comment (the facade exists) |
 | 57 | Where the add-on's seal key lives (corrects decision 51 after the Supervisor read: every restore runs `rm -rf` on `/data` and the config folder before copying the backup in, `apps/app.py:2018-2035` at supervisor `2026.12.0`) | **`addon_configs/<slug>/seal.key`, kept in the backup** (owner's choice; the recommendation was to exclude it with `backup_exclude: seal.key`). On record: a backup then carries the key beside the sealed databases, so sealing protects the files on the running host but not a leaked backup; in exchange a restore cannot lose the fabric. `addon/DOCS.md` says both |
+
+## 2026-12-04, the phase-4 fix-wave wizards
+
+Questions the run-1 fix wave and go-fabric-ui #102 raised; the
+recommendation first, the owner took every one.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 58 | go-fabric-ui #102's open points (decision 52) | **The admin secret also opens `HostSecrets` and the onboarding codes**; a secret under 16 bytes is a start error; **wrong secrets throttled per source** (5 per minute, 429 with `Retry-After`, the right secret waits too, a bounded table); behind a proxy every request shares the proxy's address — accepted and documented (`docs/embedding.md`), no forwarded-address trust. go-fabric-ui #103, `v0.18.0` |
+| 59 | The ESPHome keys as `password?` (SR-P4-cfg-08) | **Kept**: the form masks them; with the Supervisor's pwned check on, a 5-hex SHA-1 prefix of each entry leaves (k-anonymity of a random key: nothing usable); a line in `addon/DOCS.md` |
+| 60 | Key rotation in the add-on (#84) | **`seal.key.previous`** beside the key: `run.sh` passes it as `--seal-key-previous-file`, the daemon reseals, the file is removed after a successful rotation; `addon/DOCS.md` gives the steps |
+| 61 | `bridge-credentials.json` (the first node's drawn passcode) | **Sealed with the same key** as `server.json` and `nodes.json` (extends decision 50) |
+| 62 | `commission_on_network`'s passcode check before the search (decision 56) | **A go-fabric issue** for a facade passcode check (go-fabric#679) and a server follow-up (#107); until then the refusal after the search, stated in `docs/protocol.md` |
