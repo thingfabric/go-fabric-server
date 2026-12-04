@@ -29,8 +29,15 @@ configuration:
       Keep the pairing code of each device the add-on pairs in its own
       commissioning mode (not one shared from another controller) and show it
       in the web UI's onboarding inventory, for when the paper is lost. The
-      database then holds one setup code per device, stored unsealed until
-      the database is sealed (a follow-up); back it up like a key.
+      database then holds one setup code per device, unsealed unless
+      seal_databases is on; back it up like a key.
+  seal_databases:
+    name: Seal the databases
+    description: >-
+      Seal the secrets of the databases and settings at rest with a key the
+      first start creates in app_configs/<slug>/seal.key. One-way: once on,
+      it cannot be turned off. The key is in the add-on's backups; save a
+      copy elsewhere (see the documentation).
   bridge:
     name: Bridge half
     description: >-

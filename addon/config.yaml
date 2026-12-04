@@ -41,7 +41,11 @@ init: false
 host_network: true
 
 # The controller's database and the server's settings are SQLite and JSON
-# files under /data; a cold backup stops the add-on first.
+# files under /data; a cold backup stops the add-on first. No
+# backup_exclude: with seal_databases the key in the config folder is kept
+# in the backup, so a restore (which empties /data and the config folder
+# first) cannot lose the fabric (decision 57; DOCS.md says what that
+# leaves unprotected).
 backup: cold
 
 # The stop timeout the Supervisor gives `docker stop` (seconds; its
@@ -81,6 +85,7 @@ options:
   log_level: info
   enable_test_net_dcl: false
   keep_onboarding_codes: false
+  seal_databases: false
   bridge: false
   bridge_port: 5540
   bluetooth_proxies: []
@@ -93,6 +98,10 @@ schema:
   enable_test_net_dcl: bool
   # --controller-keep-onboarding-codes, passed by run.sh.
   keep_onboarding_codes: bool
+  # --seal-key-file /config/seal.key, the key drawn by run.sh on the first
+  # sealed start (#84, decisions 51 and 57); one-way, run.sh refuses it off
+  # once the stores are sealed.
+  seal_databases: bool
   bridge: bool
   bridge_port: port
   # ESPHome Bluetooth proxies (host[:port][,key]), passed by run.sh as the

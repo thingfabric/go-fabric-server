@@ -30,8 +30,17 @@ configuration:
       geteilten), aufbewahren
       und in der Onboarding-Übersicht der Weboberfläche zeigen, falls das
       Papier verloren geht. Die Datenbank enthält dann einen Setup-Code je
-      Gerät, unversiegelt, bis die Datenbank versiegelt wird (ein
-      Folgeschritt); sie ist wie ein Schlüssel zu sichern.
+      Gerät, unversiegelt, außer mit seal_databases; sie ist wie ein
+      Schlüssel zu sichern.
+  seal_databases:
+    name: Datenbanken versiegeln
+    description: >-
+      Die Geheimnisse der Datenbanken und Einstellungen im Ruhezustand mit
+      einem Schlüssel versiegeln, den der erste Start in
+      app_configs/<slug>/seal.key anlegt. Nur in eine Richtung: einmal
+      eingeschaltet, lässt es sich nicht ausschalten. Der Schlüssel ist in
+      den Backups des Add-ons; eine Kopie woanders sichern (siehe
+      Dokumentation).
   bridge:
     name: Bridge-Hälfte
     description: >-

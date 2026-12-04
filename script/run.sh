@@ -57,6 +57,48 @@ if [ -d /config ] && ! cmp -s "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token; t
     bashio::log.info "Copied the API token to the add-on config folder (app_configs/<slug>/api_token)."
 fi
 export FABRIC_SERVER_STORAGE_PATH="/data"
+
+# --- Sealing at rest (seal_databases, #84, decisions 51 and 57) ---
+# The key lives in the add-on config folder (/config/seal.key,
+# app_configs/<slug>/seal.key in the File editor or Samba), outside /data,
+# where the daemon refuses it (it would sit beside the stores it seals),
+# and where a user can put a saved key back. It is kept in the add-on's
+# backup: a restore, which empties /data and /config before it copies the
+# backup in (Supervisor 2026.12.0, decision 57), then brings the key back
+# with the stores; a leaked backup carries it too (DOCS.md).
+#
+# /data/sealed marks that the stores were opened sealed; sealing is
+# one-way, so with the mark the start is refused when the option is off
+# (the daemon would not open the stores) or when the key is missing (a
+# new key would not open them either: never draw one over sealed stores).
+# A key file is never overwritten; its mode is set to 0600, as the daemon
+# refuses one readable by others (a key copied back through Samba).
+seal_key=/config/seal.key
+seal_mark=/data/sealed
+key_valid() { [ "$(tr -d '[:space:]' <"$1" 2>/dev/null | grep -cxE '[0-9a-f]{64}')" = 1 ]; }
+if [ "$(bashio::config 'seal_databases')" = true ]; then
+    [ -d /config ] || bashio::exit.nok "seal_databases needs the add-on config folder for its key (app_configs/<slug>/), which this Supervisor does not map."
+    if [ ! -e "${seal_key}" ]; then
+        if [ -e "${seal_mark}" ]; then
+            bashio::exit.nok "The databases are sealed, but the seal key app_configs/<slug>/seal.key is missing: put the saved key back there (File editor or Samba) and start again. A new key would not open them."
+        fi
+        (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"${seal_key}.new" \
+            && echo >>"${seal_key}.new")
+        if ! key_valid "${seal_key}.new"; then
+            rm -f "${seal_key}.new"
+            bashio::exit.nok "Could not draw a seal key (od /dev/urandom failed)."
+        fi
+        mv "${seal_key}.new" "${seal_key}"
+        bashio::log.info "Created a new seal key in app_configs/<slug>/seal.key: save a copy outside Home Assistant; without it the sealed databases do not open."
+    fi
+    key_valid "${seal_key}" || bashio::exit.nok "The seal key app_configs/<slug>/seal.key is not 64 hex digits: put the saved key back there; it is not replaced."
+    chmod 600 "${seal_key}"
+    [ -e "${seal_mark}" ] || echo "sealed with app_configs/<slug>/seal.key: seal_databases cannot be turned off" >"${seal_mark}"
+    export FABRIC_SERVER_SEAL_KEY_FILE="${seal_key}"
+    bashio::log.info "The databases are sealed with app_configs/<slug>/seal.key."
+elif [ -e "${seal_mark}" ]; then
+    bashio::exit.nok "The databases are sealed: seal_databases cannot be turned off (they would not open). Turn it back on; the way back to clear databases is a backup from before sealing or a reset of the add-on."
+fi
 FABRIC_SERVER_LOG_LEVEL="$(bashio::config 'log_level')"
 export FABRIC_SERVER_LOG_LEVEL
 FABRIC_SERVER_ENABLE_TEST_NET_DCL="$(bashio::config 'enable_test_net_dcl')"
