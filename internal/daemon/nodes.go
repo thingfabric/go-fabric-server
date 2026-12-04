@@ -166,21 +166,24 @@ func (h *bridgeHalf) live() *liveNode { return h.cur.Load() }
 // an erase brought back, if any. Run shuts the halves' servers down with
 // their routes.
 // A stop that fails (its context, the daemon's teardown budget, ended
-// first) is logged: the node may still hold its ports and store.
+// first) is logged and answered false: the node may still hold its
+// ports and store.
 //
 // An erase in flight holds h.mu: the daemon's stop cancelled it
 // (nodeLifecycle.stopping), and the stop waits for it only within ctx,
 // so the teardown budget bounds it (SR-P4-conc-110).
-func (h *bridgeHalf) stop(ctx context.Context, log *slog.Logger) {
+func (h *bridgeHalf) stop(ctx context.Context, log *slog.Logger) bool {
 	if !lockWithin(ctx, &h.mu) {
 		log.Warn("fabricserver.node.stop_failed", slog.String("node", h.spec.Key), slog.Any("error", fmt.Errorf("an erase still holds the node: %w", ctx.Err())))
-		return
+		return false
 	}
 	defer h.mu.Unlock()
 	h.ended = true
 	if err := stopNode(h.live().node, ctx); err != nil {
 		log.Warn("fabricserver.node.stop_failed", slog.String("node", h.spec.Key), slog.Any("error", err))
+		return false
 	}
+	return true
 }
 
 // resetNode and stopNode are node.FactoryReset and node.Stop; variables
@@ -227,8 +230,12 @@ func newNodeLifecycle(ctx context.Context, start startFunc, routes *bridgeRoutes
 }
 
 // stopping marks the daemon's stop: an erase or a Delete in flight is
-// cancelled, and none starts any more.
+// cancelled, and no erase, Delete or Create starts any more (stopped).
 func (l *nodeLifecycle) stopping() { l.halt() }
+
+// stopped reports whether the daemon's stop began; a nil lifecycle (a
+// registry without nodes) never stops.
+func (l *nodeLifecycle) stopped() bool { return l != nil && l.done.Err() != nil }
 
 // bounded is ctx without its cancellation (a page that goes away does
 // not leave a node half erased or deleted), ending after timeout or when
@@ -336,7 +343,7 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 	if h.ended {
 		return fmt.Errorf("%s is ended", nodeName(key))
 	}
-	if err := l.done.Err(); err != nil {
+	if l.stopped() {
 		return fmt.Errorf("%s: the daemon is stopping", nodeName(key))
 	}
 	log := l.log.With(slog.String("node", key))

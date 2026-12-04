@@ -151,3 +151,24 @@ recommendation first, the owner took every one.
 | 63 | A non-loopback `--web` with the API token as the pages' admin secret (#97, the fix wave's round 2) | **No extra acceptance: the same rule as `/ws`** (decisions 8, 16): the token already crosses a non-loopback TCP listener over plain `ws://`; a stricter rule for the pages would not protect it. The docs advise a TLS proxy for both, and the start warns |
 | 64 | `commission_on_network`'s passcode check (amends decision 62; the fix wave's round 3 found the facade check `node.ValidateSetupPIN`, `node/facade.go:192-200` at v0.33.0) | **Checked before the search** through `node.ValidateSetupPIN` (`InvalidArguments`), as a pairing code is with `controller.ParsePairingCode`; the server's follow-up #107 is done by this wave; **go-fabric#679 re-scoped to a typed `controller.ErrInvalidPasscode`** (wrapping `ErrConfiguration`) so a refusal after the search is recognised without the server's heuristic |
 | 65 | Test tokens gitleaks found in the fix wave's local commit `7f1a291` | **The unpushed history rewritten** (the tokens low-entropy in that commit), no `.gitleaksignore` |
+
+## 2026-12-04, the phase-4 run-2 wizard
+
+Questions the run-2 verifier raised (`held/phase-4-r2-verify.md`: 0 high,
+1 medium SR-P4-seal-201, 11 low, 6 note); the recommendation first, the
+owner took every one.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 66 | Scope of run 2's fix wave and what follows | **Every confirmed row** (as decision 53) plus the guards the verifier names, **a go-fabric issue for SR-P4-bound-341** (quadratic declaration cost in `Aggregator.Batch`) and a server follow-up; afterwards **a focused re-check** (one verifier: the fix diff whole, the new guards bite, V1–V3 and V6 re-run, the rotation paths end to end) **instead of a full run 3** |
+| 67 | SR-P4-conc-280/281 (a parked reader starves `result` and reads no pong) | **In `protocol.Conn.Serve`: a bounded, size-keyed small-frame lane past the byte budget and the slots, and the keepalive suspended while the reader is parked**; `protocol` stays free of command names; decision 54's "no close" holds |
+| 68 | SR-P4-seal-201 (the add-on's second rotation renames over the only key of a disabled half) | **The add-on owns the rotation**: the user places `seal.key.new`; `run.sh` renames `seal.key` → `seal.key.previous` and `seal.key.new` → `seal.key` itself and **refuses while `seal.key.previous` exists**; every start warns while it does (amends decision 60's steps) |
+| 69 | SR-P4-cfg-205 (the hardened systemd unit has no working seal key) | **A second `StateDirectory`** for the key plus a paragraph in `docs/operations.md`, verified on a systemd host before it is stated; native `$CREDENTIALS_DIRECTORY` support (`LoadCredentialEncrypted=`, TPM) later as a concept of its own |
+
+## 2026-12-04, the phase-4 run-2 fix-wave wizard
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 70 | SR-P4-leak-206's warning in the add-on (every start logged `fabricserver.web.plain_http`: the pages on the hassio gateway or `0.0.0.0`, the Ingress proxy `172.30.32.2` the only admitted source) | **In source mode (`--web-admin-source`) one Info line naming the source instead of the warning**: the operator named the only peer the token goes to; the warning stays for a non-loopback `--web` without a source. One rule graded by mode, no add-on case in the daemon, no standing warning operators learn to ignore |
+| 71 | SR-P4-cfg-205's docs paragraph (decision 69: verified on a systemd host first) | **The owner runs the recipe as root** (a test copy of the unit under `fabric-server-p4r2*` names, volatile in `/run`, cleaned up afterwards); the paragraph lands in this wave with the measured lines |
+| 72 | SR-P4-seal-365's fix (round 3's `c8ab800` removed at start every `bridge-<key>.db` `nodes.json` does not name; a missing `nodes.json` is an empty registry, `registry.go:121`, so every bridge store would go — irreversible, the class of seal-190) | **Tombstones in `nodes.json`**: a Delete or a rolled-back Create records the key as being removed in `nodes.json` before it removes the store; a start finishes only removals so recorded. A store file no entry and no tombstone names is never removed: the `previous_kept` warning names it. Removal only on the registry's own durably recorded intent |

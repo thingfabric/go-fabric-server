@@ -267,6 +267,9 @@ convergence run over the then-current HEAD, with go-fabric `v0.30.0` or
 later, yields no new high or medium; the held-back rows are published with
 the pull request that carries their fix.
 
+**Status:** done pending the merge of the phase 4 run 2 pull request; see
+[`summary.md`](summary.md).
+
 ## Open questions for the owner
 
 None open. Decided on 2026-11-28 as decisions 7–15 (`decisions.md`).

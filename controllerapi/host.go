@@ -175,7 +175,8 @@ func (s *Server) SetFabricLabel(ctx context.Context, label string) error {
 }
 
 // PairOptions is the template of a commissioning outside /ws: the
-// server's attestation policy and subscription mode, and its BLE central.
+// server's attestation policy, subscription mode and commissioning bound
+// (CommissionBackstop), and its BLE central.
 // A request's network is set on a copy.
 func (s *Server) PairOptions() controller.PairOptions {
 	o := s.pairOptions()

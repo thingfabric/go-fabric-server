@@ -69,6 +69,9 @@ type envOptions struct {
 	onEvicted func(camera.StreamEvicted)
 	// backend, when set, wraps the controller the server is started on.
 	backend func(controllerapi.Backend) controllerapi.Backend
+	// beforeStart, when set, runs right before the harness's Start, with
+	// what that Start is given.
+	beforeStart func(*controllerapi.Server, controllerapi.Backend, controllerapi.Services)
 }
 
 func logger() *slog.Logger {
@@ -166,6 +169,9 @@ func newEnv(t *testing.T, o envOptions) *env {
 	var backend controllerapi.Backend = ctrl
 	if o.backend != nil {
 		backend = o.backend(ctrl)
+	}
+	if o.beforeStart != nil {
+		o.beforeStart(api, backend, services)
 	}
 	if err := api.Start(ctx, backend, services); err != nil {
 		t.Fatal(err)

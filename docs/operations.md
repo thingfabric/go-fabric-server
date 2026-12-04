@@ -163,7 +163,26 @@ registry's label and is logged (`fabricserver.registry.rename_label`). **Deletin
 receives `server_shutdown`, `/bridge/<key>` answers 404, the node removes
 every fabric it holds (go-fabric's `node.FactoryReset`: each controller
 that paired it loses it) and stops, and its store files and its entry are
-deleted.
+deleted. The entry's removal and a tombstone for the store (`removing` in
+`nodes.json`: the key and the time it was saved, the node stopped) are
+saved together before the files go, and the tombstone is cleared once
+they are gone; a removal that failed is finished by the next start,
+before the registry nodes start (`fabricserver.registry.removal_finished`;
+`removal_failed` while it cannot be). The start removes a tombstone's
+files only if none was modified after the tombstone's time: a newer file
+is a later node's of the same key (an older `nodes.json` copy restored
+alone after the key was used again) and is kept, as are the files of a
+tombstone without a time (written before tombstones had one); the
+tombstone is cleared and `fabricserver.registry.tombstone_stale` names
+the file. The daemon
+removes no other store file: a `bridge-<key>.db` that no node and no
+tombstone in `nodes.json` names — a `nodes.json` lost or replaced by an
+older copy, a file copied in by hand, a stale tombstone's file — is kept
+and logged at every start (`fabricserver.registry.unnamed_store`, naming the
+file), and it keeps a rotation's previous key
+(`fabricserver.seal.previous_kept` names it). It may be a node's store
+with its fabrics: restore the `nodes.json` that names it, or, once it is
+known to be no node's, remove it by hand (decision 72).
 
 #### Erasing a node
 
@@ -270,7 +289,7 @@ synced, renamed into place and the directory synced.
 | `fabric-server.db` (+ `-wal`, `-shm`) | the controller's SQLite database: our fabric and its CA, the paired nodes and their attribute images (go-fabric's stores) |
 | `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |
-| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}]}` — the nodes created in the pages, in their order; it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
+| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
 | `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 
@@ -326,8 +345,10 @@ file's name (`internal/sealfile`). A file in clear is read and sealed in
 place once the store it belongs beside opened under the key —
 `server.json` when the controller's database did, `nodes.json` and
 `bridge-credentials.json` when the first device node's store did — and
-logs `fabricserver.seal.sealed`; a passcode drawn under a key is written
-sealed at once; a rotation seals each file under the new key the same
+logs `fabricserver.seal.sealed`; a passcode drawn on the first start is
+held in memory and written once that store opened, sealed under the key
+(in clear only without one), so a start that fails before writes none; a
+rotation seals each file under the new key the same
 way. A sealed file under another key, or without the key, stops the start
 with the messages below, naming the file.
 
@@ -392,8 +413,16 @@ new key then seals. A never-sealed store without a secret in clear (an
 uncommissioned node's) is moved to the new key and logs
 `fabricserver.seal.rotated` (measured, `TestResealNeverSealed`). A
 start that ends between two files is safe: start again with the same
-flags. Once every store logged one of the two, drop
-`--seal-key-previous-file` and retire the old key.
+flags. **The old key is retired on the daemon's proof only**: add
+`--seal-key-previous-remove`, and the rotation is done when a start logs
+`fabricserver.seal.previous_removed` — every store file and every sealed
+settings file in `--storage-path` was then under the new key, and the
+daemon removed the old key file itself. A start that logs
+`fabricserver.seal.previous_kept` names what still needs the old key (a
+half that is off, a node that did not start, a settings file under the
+old key) and keeps the file: start again with every half on and the same
+flags. The per-store lines above are no retire criterion — a store of a
+half that is off logs neither.
 
 Sealing gives confidentiality, not integrity: it does not detect a store
 replaced by an older copy, and deleting its seal mark makes it count as
@@ -570,6 +599,23 @@ group or others may read it). The first start creates it with a random
 token; root reads it there for the integration URL. The unit gives a stop
 `TimeoutStopSec=60` (Stopping, above).
 
+Sealing the stores ([Sealing at rest](#sealing-at-rest)) is off in the
+unit; turn it on with `systemctl edit fabric-server` and
+`Environment=FABRIC_SERVER_SEAL_KEY_FILE=/var/lib/fabric-server-seal/seal.key`,
+the unit's second `StateDirectory`: outside `--storage-path` (where the
+key is refused) and writable by the dynamic user. The first sealed start
+creates the key there, mode 0600, owned by the dynamic user
+(`fabricserver.seal.key_created`), and seals the stores under it; later
+starts open them with it. Back the key up as root, from
+`/var/lib/private/fabric-server-seal/seal.key` (with `DynamicUser=` the
+state directories live under `/var/lib/private`, `/var/lib/fabric-server-seal`
+links there): without it the sealed stores cannot be opened. Sealing is
+one-way — there is no way back to stores in clear. A key handed in with
+`LoadCredential=` is refused: systemd grants the dynamic user an ACL on the
+credential file, which the daemon's mode check reads as group bits.
+Verified on systemd 259 with the unit's hardening unchanged (SR-P4-cfg-205,
+decisions 69 and 71).
+
 ## Logs
 
 slog text lines on stderr (journald, `docker logs`); the message keys follow
@@ -696,7 +742,12 @@ controller and log streams) follows the rule a node page's write follows:
   from, the flag has no effect and the start says so
   (`fabricserver.web.admin_unauthenticated_unused`, info). An authenticating proxy on the same host reaches the
   pages from another address (a container's, as the add-on's Ingress), or
-  the pages use `--web-admin` with the API token instead.
+  the pages use `--web-admin` with the API token instead. With an API
+  token the pages hand it to the source's requests (the status page's
+  host secrets) over plain HTTP, and to no other peer: a `--web` beyond
+  loopback in this mode logs one info line naming the source
+  (`fabricserver.web.token_to_source`, decision 70), not the warning of
+  token mode — the operator named the only peer the token goes to.
 
 `--web-admin` and `--web-admin-source` together stop the start: one admin
 mode. The pages are plain HTTP, behind the API token only in `--web-admin`

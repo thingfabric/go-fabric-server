@@ -5,7 +5,9 @@
 # check-protection.sh against fixture workflows and a stub gh
 # (SR-P4-test-112): the guard must fail when a job is missing from the
 # required checks, also a job without `name:` (it reports under its key)
-# and a matrix job, and pass when every check is required.
+# and a matrix job, and pass when every check is required; a job key with
+# a trailing comment is still a job, and a line it cannot read as a job
+# fails the read closed (SR-P4-test-312).
 #
 #   script/check-protection_test.sh        (make test-scripts, part of make ci)
 set -euo pipefail
@@ -96,8 +98,50 @@ run "$(grep -vx 'test (windows-latest)' <<<"$all")"
 run "$(grep -vx lint <<<"$all")"
 [[ $status -eq 1 ]] || fail "named job not required: status $status, want 1"
 
+# 6. V12 (SR-P4-test-312): a job key with a trailing comment is read as a
+# job, not folded into the one before; the job it used to hide is named.
+cat >"$work/tree/.github/workflows/ci.yml" <<'EOF'
+name: ci
+jobs:
+  newguard:
+    name: newguard
+    runs-on: ubuntu-latest
+  lint: # the linters
+    name: lint
+    runs-on: ubuntu-latest
+  other:
+    name: other # a name's trailing comment is not part of it
+    runs-on: ubuntu-latest
+EOF
+run 'lint
+other'
+[[ $status -eq 1 ]] || fail "commented job key: status $status, want 1: $(cat "$work/out")"
+grep -qF 'ci.yml job "newguard" is not a required check' "$work/out" || fail "commented job key: newguard not named: $(cat "$work/out")"
+run 'newguard
+lint
+other'
+[[ $status -eq 0 ]] || fail "commented job key, all required: status $status: $(cat "$work/out")"
+grep -q '(3 jobs)' "$work/out" || fail "commented job key: not three jobs: $(cat "$work/out")"
+
+# 7. A line at a job key's indent that is not a job key (a flow mapping, a
+# quoted key): the read fails closed with exit 2, whatever is required.
+for line in '  inline: {runs-on: ubuntu-latest}' '  "quoted":'; do
+	cat >"$work/tree/.github/workflows/ci.yml" <<EOF
+name: ci
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+$line
+EOF
+	run 'lint
+inline
+quoted'
+	[[ $status -eq 2 ]] || fail "unrecognised job line [$line]: status $status, want 2: $(cat "$work/out")"
+	grep -qF "unrecognised job line: $line" "$work/out" || fail "unrecognised job line [$line]: not shown: $(cat "$work/out")"
+done
+
 if [[ $failures -ne 0 ]]; then
 	echo "check-protection.sh: $failures failure(s)"
 	exit 1
 fi
-echo "check-protection.sh: named, nameless and matrix jobs each refused when not required (5 cases)"
+echo "check-protection.sh: named, nameless and matrix jobs each refused when not required; a commented job key read, an unreadable job line refused (7 cases)"

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -205,13 +206,20 @@ func TestAPIHostCheck(t *testing.T) {
 }
 
 // TestBridgePasscodeDrawn: without --bridge-passcode the default node's
-// passcode is drawn once and kept beside the store (0600), never the
-// public test passcode; the flag overrides it.
+// passcode is drawn in memory (Run writes it once the node's store
+// opened), kept beside the store (0600) once written, never the public
+// test passcode; the flag overrides it.
 func TestBridgePasscodeDrawn(t *testing.T) {
 	dir := t.TempDir()
 	p, drawn, _, err := bridgePasscode(Config{StoragePath: dir}, sealfile.Keys{})
 	if err != nil || !drawn || p == 0 || p == publicTestPasscode {
 		t.Fatalf("drawn %d %v %v", p, drawn, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, bridgeCredentialsFile)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a drawn passcode written by the draw: %v", err)
+	}
+	if err := writeBridgeCredentials(dir, p, sealfile.Keys{}); err != nil {
+		t.Fatal(err)
 	}
 	fi, err := os.Stat(filepath.Join(dir, bridgeCredentialsFile))
 	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
@@ -288,7 +296,7 @@ func TestWriteFileAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &nodeRegistry{dir: dir}
-	if err := r.save([]registryEntry{{Key: "k", Passcode: 20202022}}); err != nil {
+	if err := r.save([]registryEntry{{Key: "k", Passcode: 20202022}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(victim); string(b) != "keep" {
@@ -520,8 +528,8 @@ func TestGuardErrors(t *testing.T) {
 	if err := writeFileAtomic(filepath.Join(dir, "none"), "x", nil); err == nil {
 		t.Fatal("atomic write into a missing directory")
 	}
-	if _, _, _, err := bridgePasscode(Config{StoragePath: filepath.Join(dir, "none")}, sealfile.Keys{}); err == nil {
-		t.Fatal("a drawn passcode without its directory")
+	if err := writeBridgeCredentials(filepath.Join(dir, "none"), 20202021, sealfile.Keys{}); err == nil {
+		t.Fatal("a drawn passcode written without its directory")
 	}
 	// A seal key path that cannot be made absolute is not reachable here;
 	// a key beside the store (a sibling directory) passes.

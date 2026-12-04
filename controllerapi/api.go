@@ -208,10 +208,11 @@ type Services struct {
 // DefaultMaxConnections is Options.MaxConnections' default: well above
 // the clients a home runs (the Home Assistant integration, an admin page, a
 // tool or two). Each client holds at most its request budget
-// (protocol.DefaultRequestBudget, 32 MiB) plus its reply ceiling
-// (protocol.DefaultReplyCeiling, 16 MiB) and the frame its reader holds
-// (up to 16 MiB), so the cap bounds what /ws clients can hold to about
-// 32 × 64 MiB = 2 GiB; clients that send their requests one by one, as the
+// (protocol.DefaultRequestBudget, 32 MiB), the small-frame lane past it
+// (protocol.SmallFrameSlots × protocol.SmallFrameLimit, 1 MiB), its reply
+// ceiling (protocol.DefaultReplyCeiling, 16 MiB) and the frame its reader
+// holds (up to 16 MiB), so the cap bounds what /ws clients can hold to
+// about 32 × 65 MiB ≈ 2 GiB; clients that send their requests one by one, as the
 // Home Assistant integration does, hold a small part of it.
 const DefaultMaxConnections = 32
 
@@ -301,6 +302,9 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 	// The controller's database opened under Options.Sealer's key: a
 	// server.json in clear, or under the previous key, is sealed now.
 	if err := s.cfg.sealAtRest(); err != nil {
+		// Nothing is bound yet: the server stays startable, and a
+		// Shutdown does not wait for a loop that never ran (SR-P4-conc-240).
+		s.started.Store(false)
 		return err
 	}
 	s.backend.Store(&backendRef{b: b, topo: topo, cam: svc.Camera})
@@ -414,7 +418,10 @@ func (s *Server) Shutdown(ctx context.Context) {
 	s.bg.Wait()
 	if s.started.Load() {
 		close(s.stop)
-		<-s.loopDone
+		select {
+		case <-s.loopDone:
+		case <-ctx.Done():
+		}
 	}
 }
 

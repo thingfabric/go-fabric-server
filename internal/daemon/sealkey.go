@@ -301,17 +301,23 @@ var settingsFiles = []string{controllerapi.SettingsFile, registryFile, bridgeCre
 // a file no half names — and a sealed settings file that does not open
 // under the current key alone. Only an open under the key proves a store:
 // controller.Reseal and node.Reseal answer ErrUnseal alike for a store
-// already under the current key and for one under neither.
+// already under the current key and for one under neither. The
+// directory is listed, not globbed: a pattern built from --storage-path
+// matches nothing when the path holds a metacharacter ("fabric[prod]"),
+// and an empty list would retire the key (SR-P4-seal-200).
 func (s *sealing) unproven() []string {
 	var out []string
-	dbs, err := filepath.Glob(filepath.Join(s.dir, "*.db"))
+	entries, err := os.ReadDir(s.dir)
 	if err != nil {
 		return []string{err.Error()}
 	}
 	s.mu.Lock()
-	for _, db := range dbs {
-		if !s.stores[filepath.Clean(db)] {
-			out = append(out, filepath.Base(db)+" did not open in this start")
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".db") {
+			continue
+		}
+		if !s.stores[filepath.Clean(filepath.Join(s.dir, e.Name()))] {
+			out = append(out, e.Name()+" did not open in this start")
 		}
 	}
 	s.mu.Unlock()

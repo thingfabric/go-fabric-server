@@ -331,9 +331,11 @@ func TestConnKeepaliveTerminatesSilentPeer(t *testing.T) {
 		t.Fatal("a silent peer is terminated")
 	}
 	<-c.Done()
-	if n := sock.pings.Load(); n < protocol.MaxUnansweredPings {
-		t.Fatalf("%d pings before the termination", n)
-	}
+	// Each tick sends its ping on a goroutine of its own, so a ping the
+	// termination followed may not have reached the socket yet: wait for
+	// the pings the ticks before the termination sent (none is sent
+	// after it), rather than read the count at once.
+	waitFor(t, "the pings before the termination", func() bool { return sock.pings.Load() >= protocol.MaxUnansweredPings })
 	if m.counter(protocol.MetricClosedOverflow) != 1 {
 		t.Fatal("the termination counts as a close by the send path")
 	}

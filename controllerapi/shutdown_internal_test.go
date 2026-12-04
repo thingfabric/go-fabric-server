@@ -221,3 +221,27 @@ func TestShutdownEndsDetachedWork(t *testing.T) {
 		t.Fatalf("Shutdown took %s, detached work ended: %v", took, site.done.Load())
 	}
 }
+
+// TestShutdownHonoursContext (SR-P4-conc-240): Shutdown returns within
+// its context even when the cache loop it stops does not end — here a
+// server marked started whose loop never ran, the state a Start that
+// failed past its once-only check left before the fix.
+func TestShutdownHonoursContext(t *testing.T) {
+	s, err := New(Options{StoragePath: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.started.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		s.Shutdown(ctx)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown still blocked 5 s after a context of 200 ms")
+	}
+}

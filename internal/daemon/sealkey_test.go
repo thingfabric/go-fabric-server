@@ -9,7 +9,9 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -511,10 +513,13 @@ func TestSealedBridgeCredentials(t *testing.T) {
 	next := mustSealing(t, Config{SealKeyFile: nextFile}).files()
 	rotate := mustSealing(t, Config{SealKeyFile: nextFile, SealKeyPreviousFile: keyFile}).files()
 
-	// No key: drawn in clear, kept as it is.
+	// No key: drawn, written in clear (Run writes it), kept as it is.
 	p, drawn, reseal, err := bridgePasscode(Config{StoragePath: dir}, sealfile.Keys{})
 	if err != nil || !drawn || reseal {
 		t.Fatalf("drawn without a key: %d %v %v %v", p, drawn, reseal, err)
+	}
+	if err := writeBridgeCredentials(dir, p, sealfile.Keys{}); err != nil {
+		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(path); sealfile.IsSealed(b) || !strings.Contains(string(b), strconv.FormatUint(uint64(p), 10)) {
 		t.Fatalf("without a key the file is not clear: %s", b)
@@ -543,20 +548,78 @@ func TestSealedBridgeCredentials(t *testing.T) {
 	if got, _, reseal, err := bridgePasscode(Config{StoragePath: dir}, rotate); err != nil || got != p || !reseal {
 		t.Fatalf("rotation: %d reseal %v %v", got, reseal, err)
 	}
-	// Drawn under a key: written sealed at once.
+	// Drawn under a key: held in memory, nothing written (Run writes it
+	// sealed once the default node's store opened; SR-P4-leak-203).
 	fresh := t.TempDir()
 	if _, drawn, _, err := bridgePasscode(Config{StoragePath: fresh}, key); err != nil || !drawn {
 		t.Fatalf("drawn under a key: %v %v", drawn, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(fresh, bridgeCredentialsFile)); !sealfile.IsSealed(b) {
-		t.Fatalf("a passcode drawn under a key is in clear: %s", b)
+	if _, err := os.Stat(filepath.Join(fresh, bridgeCredentialsFile)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a drawn passcode written before the store opened: %v", err)
+	}
+}
+
+// TestDrawnPasscodeWrittenOnceTheStoreOpened is the guard of
+// SR-P4-leak-203 (+ seal-310): a sealed first start that fails after the
+// default node's passcode was drawn — its UDP port taken, or a flag
+// refused — leaves no bridge-credentials.json, and none in clear; a start
+// that serves writes it once, sealed, and in clear without a key.
+func TestDrawnPasscodeWrittenOnceTheStoreOpened(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the daemon's bridge node on the host network: linux only")
+	}
+	sockDir, err := os.MkdirTemp("", "fsd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	pc, err := net.ListenPacket("udp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	defer pc.Close()
+	keyFile := filepath.Join(t.TempDir(), "seal.key")
+	for _, tc := range []struct {
+		name   string
+		config func(c *Config)
+	}{
+		{"the node's port taken", func(c *Config) { c.BridgeListen = pc.LocalAddr().String() }},
+		{"a flag refused", func(c *Config) { c.VendorID = 0x10000 }},
+	} {
+		dir := t.TempDir()
+		c := bridgeRunConfig(dir, filepath.Join(sockDir, "fs.sock"))
+		c.SealKeyFile = keyFile
+		tc.config(&c)
+		if err := Run(context.Background(), c, io.Discard); err == nil {
+			t.Fatalf("%s: the start succeeded", tc.name)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, bridgeCredentialsFile)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s: bridge-credentials.json after a failed sealed start (sealed=%v, %v)", tc.name, sealfile.IsSealed(b), err)
+		}
+	}
+	dir := t.TempDir()
+	sock := filepath.Join(sockDir, "ok.sock")
+	c := bridgeRunConfig(dir, sock)
+	c.SealKeyFile = keyFile
+	runUntilServing(t, c, sock)
+	if b, err := os.ReadFile(filepath.Join(dir, bridgeCredentialsFile)); err != nil || !sealfile.IsSealed(b) {
+		t.Fatalf("after a sealed start that served: sealed=%v %v", sealfile.IsSealed(b), err)
+	}
+	// Without a key the drawn passcode is written in clear, so the next
+	// start keeps it.
+	plain := t.TempDir()
+	sock = filepath.Join(sockDir, "clear.sock")
+	runUntilServing(t, bridgeRunConfig(plain, sock), sock)
+	if b, err := os.ReadFile(filepath.Join(plain, bridgeCredentialsFile)); err != nil || sealfile.IsSealed(b) {
+		t.Fatalf("after a start without a key that served: sealed=%v %v", sealfile.IsSealed(b), err)
 	}
 }
 
 // TestSealKeyPreviousRemove (decision 60): --seal-key-previous-remove
 // removes the previous key file once the stores of the start rotated
 // without an error; a reseal that ended with one (the scrub owed) or a
-// store that did not open keeps it; without the flag it is never
+// store that did not open keeps it, also under a --storage-path with a
+// glob metacharacter (SR-P4-seal-200); without the flag it is never
 // removed; the flag needs --seal-key-previous-file, and the environment
 // supplies it.
 func TestSealKeyPreviousRemove(t *testing.T) {
@@ -619,6 +682,25 @@ func TestSealKeyPreviousRemove(t *testing.T) {
 	}
 	if err := os.Remove(creds); err != nil {
 		t.Fatal(err)
+	}
+	// A --storage-path with a glob metacharacter (SR-P4-seal-200): its
+	// store that did not open keeps the file all the same.
+	bracket := filepath.Join(t.TempDir(), "fabric[prod]")
+	if err := os.Mkdir(bracket, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bracket, "bridge.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keyFile, prevFile := writeKeyFile(t, 1), writeKeyFile(t, 2)
+	var b syncBuffer
+	s, err := openSealing(Config{StoragePath: bracket, SealKeyFile: keyFile, SealKeyPreviousFile: prevFile, SealKeyPreviousRemove: true}, slog.New(slog.NewTextHandler(&b, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.removePrevious()
+	if _, err := os.Stat(prevFile); err != nil || !strings.Contains(b.String(), "bridge.db did not open") {
+		t.Fatalf("a store under %s that did not open: previous file %v, log %s", bracket, err, b.String())
 	}
 	if _, err := openSealing(Config{SealKeyFile: filepath.Join(t.TempDir(), "k"), SealKeyPreviousRemove: true}, discard()); err == nil || !strings.Contains(err.Error(), "needs --seal-key-previous-file") {
 		t.Fatalf("the flag without a previous file: %v", err)

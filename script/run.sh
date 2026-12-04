@@ -74,48 +74,83 @@ export FABRIC_SERVER_STORAGE_PATH="/data"
 # A key file is never overwritten; its mode is set to 0600, as the daemon
 # refuses one readable by others (a key copied back through Samba).
 #
-# Rotation (decision 60): /config/seal.key.previous beside the key is the
-# key the stores are sealed under now; it is passed as
-# --seal-key-previous-file and the daemon reseals every store to
-# seal.key at start. With it, a missing seal.key is drawn (the previous
-# key opens the stores). run.sh exec's the daemon and cannot see the
-# rotation finish, so it asks the daemon to remove the file
-# (--seal-key-previous-remove, exported below): the daemon removes it once
-# everything in /data is under seal.key and keeps it otherwise (the bridge
-# off, a store that did not open), saying why; passing it again on a later
-# start is harmless (a store already under seal.key is left as it is).
+# Rotation (decisions 60 and 68): the add-on owns it. The user puts the
+# new key as /config/seal.key.new; this script renames seal.key to
+# seal.key.previous and seal.key.new to seal.key itself (renames in the
+# one folder, so each is atomic) and refuses, both files unchanged, while
+# seal.key.previous is still there: that file is then the only key of a
+# store the last rotation did not reach (the bridge off), and renaming
+# seal.key over it would lose that store (SR-P4-seal-201). Every start
+# warns while it is there. A start that stopped between the two renames
+# (seal.key missing, seal.key.previous and seal.key.new there) finishes
+# the second one. seal.key.previous is passed as --seal-key-previous-file
+# and the daemon reseals every store to seal.key at start. run.sh exec's
+# the daemon and cannot see the rotation finish, so it asks the daemon to
+# remove the file (--seal-key-previous-remove, exported below): the daemon
+# removes it once everything in /data is under seal.key and keeps it
+# otherwise (the bridge off, a store that did not open), saying why
+# (fabricserver.seal.previous_kept); passing it again on a later start is
+# harmless (a store already under seal.key is left as it is). A missing
+# seal.key beside seal.key.previous is refused, never drawn: the stores
+# rotated already are under the missing key. A drawn key is written to
+# seal.key.draw and renamed, so an interrupted draw leaves no half key in
+# seal.key (defensive: no test can interrupt it; a seal.key.new is
+# refused before any draw, SR-P4-test-361).
 seal_key=/config/seal.key
 seal_prev=/config/seal.key.previous
+seal_new=/config/seal.key.new
 seal_mark=/data/sealed
 key_valid() { [ "$(tr -d '[:space:]' <"$1" 2>/dev/null | grep -cxE '[0-9a-f]{64}')" = 1 ]; }
+same_key() { [ "$(tr -d '[:space:]' <"$1")" = "$(tr -d '[:space:]' <"$2")" ]; }
 if [ "$(bashio::config 'seal_databases')" = true ]; then
     [ -d /config ] || bashio::exit.nok "seal_databases needs the add-on config folder for its key (app_configs/<slug>/), which this Supervisor does not map."
+    rotated=false
+    if [ -e "${seal_new}" ]; then
+        key_valid "${seal_new}" || bashio::exit.nok "The new seal key app_configs/<slug>/seal.key.new is not 64 hex digits: nothing was rotated; put the new key there, or remove the file."
+        if [ -e "${seal_key}" ]; then
+            [ ! -e "${seal_prev}" ] || bashio::exit.nok "The last rotation has not finished: app_configs/<slug>/seal.key.previous is still the key of a database not yet resealed (the log's fabricserver.seal.previous_kept says which; with bridge off, the bridge's). Nothing was rotated: move seal.key.new away, turn bridge on if it is off, and start until the add-on removes seal.key.previous; then put seal.key.new back."
+            key_valid "${seal_key}" || bashio::exit.nok "The seal key app_configs/<slug>/seal.key is not 64 hex digits: nothing was rotated; put the saved key back there."
+            same_key "${seal_new}" "${seal_key}" && bashio::exit.nok "app_configs/<slug>/seal.key.new holds the same key as seal.key: nothing to rotate; remove seal.key.new."
+            mv -f "${seal_key}" "${seal_prev}"
+            bashio::log.info "Rotating the seal key: app_configs/<slug>/seal.key renamed to seal.key.previous, seal.key.new to seal.key."
+        elif [ -e "${seal_prev}" ]; then
+            key_valid "${seal_prev}" || bashio::exit.nok "The previous seal key app_configs/<slug>/seal.key.previous is not 64 hex digits: put the old key there."
+            same_key "${seal_new}" "${seal_prev}" && bashio::exit.nok "app_configs/<slug>/seal.key.new holds the same key as seal.key.previous: nothing to rotate; rename seal.key.previous back to seal.key and remove seal.key.new."
+            bashio::log.info "Finishing an interrupted rotation: app_configs/<slug>/seal.key.new renamed to seal.key."
+        else
+            bashio::exit.nok "app_configs/<slug>/seal.key.new without seal.key: a rotation needs the current key in seal.key; to start with a key of your own, name it seal.key."
+        fi
+        mv -f "${seal_new}" "${seal_key}"
+        rotated=true
+    fi
     if [ -e "${seal_prev}" ]; then
         key_valid "${seal_prev}" || bashio::exit.nok "The previous seal key app_configs/<slug>/seal.key.previous is not 64 hex digits: put the old key there, or remove the file."
         chmod 600 "${seal_prev}"
+        [ -e "${seal_key}" ] || bashio::exit.nok "The seal key app_configs/<slug>/seal.key is missing beside seal.key.previous: put the saved key back there and start again. A new key is not drawn (the databases already rotated are under the missing key); a rotation is started with seal.key.new."
+        if [ "${rotated}" = false ]; then
+            bashio::log.warning "app_configs/<slug>/seal.key.previous is still there: the last rotation has not finished (the last start's fabricserver.seal.previous_kept says which database still needs it; with bridge off, the bridge's). This start tries again; turn bridge on if it is off. Keep a copy of seal.key.previous; a new rotation (seal.key.new) is refused until the add-on has removed it."
+        fi
     fi
     if [ ! -e "${seal_key}" ]; then
-        if [ -e "${seal_mark}" ] && [ ! -e "${seal_prev}" ]; then
+        if [ -e "${seal_mark}" ]; then
             bashio::exit.nok "The databases are sealed, but the seal key app_configs/<slug>/seal.key is missing: put the saved key back there (File editor or Samba) and start again. A new key would not open them."
         fi
-        (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"${seal_key}.new" \
-            && echo >>"${seal_key}.new")
-        if ! key_valid "${seal_key}.new"; then
-            rm -f "${seal_key}.new"
+        (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"${seal_key}.draw" \
+            && echo >>"${seal_key}.draw")
+        if ! key_valid "${seal_key}.draw"; then
+            rm -f "${seal_key}.draw"
             bashio::exit.nok "Could not draw a seal key (od /dev/urandom failed)."
         fi
-        mv "${seal_key}.new" "${seal_key}"
+        mv "${seal_key}.draw" "${seal_key}"
         bashio::log.info "Created a new seal key in app_configs/<slug>/seal.key: save a copy outside Home Assistant; without it the sealed databases do not open."
     fi
     key_valid "${seal_key}" || bashio::exit.nok "The seal key app_configs/<slug>/seal.key is not 64 hex digits: put the saved key back there; it is not replaced."
     chmod 600 "${seal_key}"
     if [ -e "${seal_prev}" ]; then
-        if [ "$(tr -d '[:space:]' <"${seal_prev}")" = "$(tr -d '[:space:]' <"${seal_key}")" ]; then
-            bashio::exit.nok "app_configs/<slug>/seal.key.previous holds the same key as seal.key: nothing to rotate; remove seal.key.previous."
-        fi
+        same_key "${seal_prev}" "${seal_key}" && bashio::exit.nok "app_configs/<slug>/seal.key.previous holds the same key as seal.key: nothing to rotate; remove seal.key.previous."
         export FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE="${seal_prev}"
         export FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=true
-        bashio::log.info "Rotating the seal key: the databases are resealed from app_configs/<slug>/seal.key.previous to seal.key, and seal.key.previous is removed once every store opened under seal.key. Save seal.key."
+        bashio::log.info "Rotating the seal key: the databases are resealed from app_configs/<slug>/seal.key.previous to seal.key, and seal.key.previous is removed once every store opened under seal.key (fabricserver.seal.previous_removed). Save seal.key."
     fi
     [ -e "${seal_mark}" ] || echo "sealed with app_configs/<slug>/seal.key: seal_databases cannot be turned off" >"${seal_mark}"
     export FABRIC_SERVER_SEAL_KEY_FILE="${seal_key}"

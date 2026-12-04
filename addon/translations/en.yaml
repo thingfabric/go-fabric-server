@@ -37,8 +37,8 @@ configuration:
       Seal the secrets of the databases and settings at rest with a key the
       first start creates in app_configs/<slug>/seal.key. One-way: once on,
       it cannot be turned off. The key is in the add-on's backups; save a
-      copy elsewhere. A seal.key.previous beside it rotates the key at the
-      next start (see the documentation).
+      copy elsewhere. A new key put beside it as seal.key.new rotates the
+      key at the next start (see the documentation).
   bridge:
     name: Bridge half
     description: >-

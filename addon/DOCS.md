@@ -142,7 +142,10 @@ logs that it did.
 
 What it protects: the files on the running host. A copy of `/data` alone —
 a disk image, another add-on or process that reads the data folder, a
-stray copy of the database — shows no secret.
+stray copy of the database — shows none of the secrets above. Two files
+there stay in clear: `api_token`, the token of the API (its copy is in the
+config folder), and the Supervisor's `options.json` with the add-on's
+options, the keys of the Bluetooth proxies among them.
 
 What it does not protect: a backup of the add-on. The key is kept in the
 backup beside the sealed databases, so a restore always brings the key
@@ -162,26 +165,43 @@ without the key). The way back to clear databases is a backup from before
 sealing, or uninstalling the add-on with its data and commissioning the
 devices again. Back up the add-on before the first sealed start.
 
-To rotate the key (a new key for the same databases):
+To rotate the key (a new key for the same databases), the add-on renames
+the files itself:
 
-1. Stop the add-on.
-2. In the config folder, rename `seal.key` to `seal.key.previous`.
-3. Put the new key in `seal.key` (64 hex digits), or leave it out and the
-   start draws one.
-4. Start the add-on. Its log says it rotates; every database and settings
-   file is resealed from the previous key to the new one.
-5. Once every database and file opened under the new key, the add-on
-   removes `seal.key.previous` itself (its log says
-   `fabricserver.seal.previous_removed`); save the new `seal.key`.
+1. Put the new key in the config folder as `seal.key.new` (64 hex digits,
+   for example from `openssl rand -hex 32`); leave `seal.key` where it is.
+2. Restart the add-on. Its log says it rotates: it renames `seal.key` to
+   `seal.key.previous` and `seal.key.new` to `seal.key`, and every database
+   and settings file is resealed from the previous key to the new one.
+3. The old key is retired only when the log says
+   `fabricserver.seal.previous_removed`: the add-on has then removed
+   `seal.key.previous` itself, every database and file being under the new
+   key. Save the new `seal.key`; until that line, keep a copy of both keys.
 
-Keep a copy of both keys until that start has succeeded: a start that
-fails halfway can leave some files under the old key and some under the
-new, and the next start with both files finishes the rotation. When a
-store could not be rotated cleanly, or a database was not opened in that
-start (with `bridge` off, the bridge's databases), the add-on keeps
-`seal.key.previous` and says why (`fabricserver.seal.previous_kept`); the
-next start tries again, so turn `bridge` back on once to finish a
-rotation it was off for.
+When a database was not opened in that start (with `bridge` off, the
+bridge's databases) or a store could not be rotated cleanly, the add-on
+keeps `seal.key.previous` and says why (`fabricserver.seal.previous_kept`):
+it is then the only key of those databases. Every start warns while it is
+there and tries again, so turn `bridge` back on once to finish a rotation
+it was off for; `previous_kept`'s reason names each file that still needs
+the key. The store of a bridge node deleted in the pages whose file could
+not be removed then is removed at the next start
+(`fabricserver.registry.removal_finished`), so it does not keep the key.
+A bridge store that no node names (`fabricserver.registry.unnamed_store`,
+for example after restoring only part of a backup) is never removed by
+the add-on and keeps the key; nor is one written after its removal was
+recorded (`fabricserver.registry.tombstone_stale`: a later node of the
+same name, for example after restoring only `nodes.json`). Restore the
+add-on's whole backup, or ask for help before resetting the add-on. A
+new rotation is refused while `seal.key.previous` is there (the add-on
+stops, `seal.key`, `seal.key.previous` and `seal.key.new` unchanged):
+renaming `seal.key` over it would lose those databases. Never rename or
+remove the key files by hand except as a refusal of the add-on says (its
+log line names the step: move `seal.key.new` away, rename
+`seal.key.previous` back, remove a `seal.key.new` or `seal.key.previous`
+it names as invalid or as the same key); a
+`seal.key.new` that is not 64 hex digits, or the same as `seal.key`, is
+refused too.
 
 ## Bluetooth through ESPHome proxies
 

@@ -359,10 +359,11 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		return fmt.Errorf("--listen-allowed-hosts: %w", err)
 	}
 	// The default node's passcode: given, or kept in
-	// bridge-credentials.json (drawn on the first start). A file in clear
-	// is read here, before the checks that need it; a sealed one waits for
-	// the key (below, after openSealing; decision 61).
-	var credsSealed bool
+	// bridge-credentials.json, or drawn in memory on the first start and
+	// written once the default node's store opened (below; SR-P4-leak-203).
+	// A file in clear is read here, before the checks that need it; a
+	// sealed one waits for the key (below, after openSealing; decision 61).
+	var credsSealed, passcodeDrawn bool
 	// passcodeKept: no --bridge-passcode, the file holds the passcode.
 	passcodeKept := c.Bridge && c.BridgePasscode == 0
 	if c.Bridge {
@@ -371,11 +372,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			if err != nil {
 				return err
 			}
-			c.BridgePasscode = passcode
-			if drawn {
-				log.Info("fabricserver.bridge.passcode_drawn", slog.String("file", filepath.Join(c.StoragePath, bridgeCredentialsFile)),
-					slog.String("reason", "the bridge node's passcode is a random one, kept there; the pages' admin sees the pairing codes"))
-			}
+			c.BridgePasscode, passcodeDrawn = passcode, drawn
 		}
 		if c.BridgePasscode == publicTestPasscode {
 			log.Warn("fabricserver.bridge.public_passcode", slog.String("reason", "--bridge-passcode is the public test passcode: anyone who reaches the node while it has no fabric can commission it"))
@@ -621,22 +618,42 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		defer radio.close()
 		life = newNodeLifecycle(ctx, nodeStarter(c, radio, seal, log), routes, log)
+		lifecycleCreated(life)
 		def, err = life.startHalf(spec)
 		if err != nil {
 			return err
 		}
-		defer func() { def.stop(td.context(), log) }() //nolint:contextcheck // the teardown outlives ctx
+		defer func() { _ = def.stop(td.context(), log) }() //nolint:contextcheck // the teardown outlives ctx
 		reg.nodeLifecycle = life
 		// The default node's store opened under the key: a nodes.json in
 		// clear, or under the previous key, is sealed now.
 		if err := reg.sealAtRest(); err != nil {
 			return err
 		}
-		if resealCredentials && seal.sealer() != nil {
+		// The removals nodes.json records are finished (decision 72); a
+		// store file it names neither way is never removed, and keeps a
+		// rotation's previous key with its name in the reason.
+		reg.finishRemovals()
+		for _, name := range reg.unnamedStores() {
+			log.Warn("fabricserver.registry.unnamed_store", slog.String("file", name),
+				slog.String("reason", "no node and no removal in nodes.json names this store: it is kept, never removed by the daemon (docs/operations.md, Deleting a node)"))
+			seal.keep(name + " is named by no node and no removal in nodes.json (kept)")
+		}
+		// A drawn passcode is written now, the one time: sealed under the
+		// key the store proved, in clear only without a key; a kept one in
+		// clear, or under the previous key, is sealed now.
+		if passcodeDrawn || (resealCredentials && seal.sealer() != nil) {
+			file := filepath.Join(c.StoragePath, bridgeCredentialsFile)
 			if err := writeBridgeCredentials(c.StoragePath, c.BridgePasscode, seal.files()); err != nil {
 				return err
 			}
-			log.Info("fabricserver.seal.sealed", slog.String("file", filepath.Join(c.StoragePath, bridgeCredentialsFile)))
+			if passcodeDrawn {
+				log.Info("fabricserver.bridge.passcode_drawn", slog.String("file", file),
+					slog.String("reason", "the bridge node's passcode is a random one, kept there; the pages' admin sees the pairing codes"))
+			}
+			if seal.sealer() != nil {
+				log.Info("fabricserver.seal.sealed", slog.String("file", file))
+			}
 		}
 		for _, key := range reg.startAll() {
 			seal.keep("the registry node " + key + " did not start")
@@ -703,12 +720,19 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 // the listener fail.
 var serveAPI = func(srv *http.Server, ln net.Listener) error { return srv.Serve(ln) }
 
+// lifecycleCreated sees the device nodes' lifecycle Run made (a seam: a
+// test checks Run's stop marks it stopping on every path).
+var lifecycleCreated = func(*nodeLifecycle) {}
+
 // warnPlainToken warns where the API token crosses plain HTTP beyond
 // loopback (decision 63): /ws on a non-loopback TCP listener (ws://), and
 // the pages beyond loopback with the token as their admin secret (the
 // browser sends it in a header over http://). Both are accepted, as the
-// same rule for both; the warning advises a TLS proxy in front. The
-// token is in no line.
+// same rule for both; the warning advises a TLS proxy in front. In
+// source mode (--web-admin-source) the pages hand the token to the
+// source's requests (HostSecrets) over plain HTTP too, but the operator
+// named the only peer it goes to: one info line naming the source, not
+// the warning (SR-P4-leak-206, decision 70). The token is in no line.
 func warnPlainToken(c Config, listen protocol.Listen, log *slog.Logger) {
 	if c.Token == "" {
 		return
@@ -717,9 +741,16 @@ func warnPlainToken(c Config, listen protocol.Listen, log *slog.Logger) {
 		log.Warn("fabricserver.api.plain_ws", slog.String("listen", listen.String()),
 			slog.String("reason", "the API token crosses this listener in clear (ws://, no TLS): beyond this host, put a TLS proxy or an SSH tunnel in front"))
 	}
-	if c.Web != "" && c.WebAdmin && !(protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
+	if c.Web == "" || (protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
+		return
+	}
+	switch {
+	case c.WebAdmin:
 		log.Warn("fabricserver.web.plain_http", slog.String("web", c.Web),
 			slog.String("reason", "the pages take the API token as their admin secret over plain HTTP (no TLS): beyond this host, put a TLS proxy in front"))
+	case c.WebAdminSource != "":
+		log.Info("fabricserver.web.token_to_source", slog.String("web", c.Web), slog.String("admin_source", c.WebAdminSource),
+			slog.String("reason", "the pages hand the API token to --web-admin-source's requests, and to no other, over plain HTTP (no TLS)"))
 	}
 }
 

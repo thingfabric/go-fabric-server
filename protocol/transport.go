@@ -30,8 +30,9 @@ func (s wsSocket) Write(ctx context.Context, frame []byte) error {
 }
 
 // Ping sends a ping and waits for the pong; coder/websocket reads the pong
-// on the connection's reader, which the controller and bridge halves run
-// for the connection's whole life.
+// only inside a Read, on the connection's reader ([Conn.Serve]). While
+// that reader is parked no pong arrives, and the keepalive does not count
+// the pings it sends then.
 func (s wsSocket) Ping(ctx context.Context) error { return s.c.Ping(ctx) }
 
 func (s wsSocket) Abort(string) { _ = s.c.CloseNow() }

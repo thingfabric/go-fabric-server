@@ -80,12 +80,18 @@ of matter.js `OperationalDataset.ts`); matterjs-server checks the hex only
 (clone `WebSocketControllerHandler.ts:2173-2200`): a dataset no device can
 join fails at commissioning time otherwise, far from its cause.
 
-**B16 — `commission_on_network`'s `ip_addr` selects, it does not dial.**
+**B16 — `commission_on_network`'s `ip_addr` prefers, it does not dial.**
 The server searches DNS-SD for the device of the filter that announces the
-address; matterjs-server commissions at the address first and falls back
-to discovery (clone `ControllerCommandHandler.ts:2058-2101`): go-fabric's
-registry commissions a discovered device (`Registry.ForDevice`), and the
-facade has no commissioning by bare address.
+address and, when the filter's device answers without it, commissions
+that device once a later 2-second round finds it again (a round that
+finds nothing searches on; at the window's end the first answer is taken);
+an IPv6 link-local address (fe80::/10) is ignored, as matterjs-server
+ignores one whose string starts with `fe80`
+(`WebSocketControllerHandler.ts:1405-1406` at `0bd06f22`). matterjs-server
+commissions at the address first and falls back to discovery (clone
+`ControllerCommandHandler.ts:2058-2101`): go-fabric's registry commissions
+a discovered device (`Registry.ForDevice`), and the facade has no
+commissioning by bare address.
 
 **B17 — `discover` answers what a device announced.** Absent TXT keys are
 absent; matterjs-server fills them with `""`, `0` or `-1` (clone

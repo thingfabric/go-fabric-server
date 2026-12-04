@@ -105,7 +105,7 @@ The camera citations on this page are matterjs-server at `0bd06f2`:
 | `start_listening` | implemented | the dump (test nodes after the real ones), then events |
 | `get_nodes`, `get_node` | implemented | |
 | `commission_with_code` | implemented | QR or manual code decoded by `controller.ParsePairingCode` (an undecodable code: 8, reason `invalid-payload`); over BLE with `--bluetooth-adapter` or `--bluetooth-proxy` and a stored Wi-Fi or Thread credential (go-fabric's BlueZ or ESPHome central, see operations; the log says whether BLE was used, `fabricserver.commission.ble`, or why not, `fabricserver.commission.ble_skipped`); an attestation the policy rejects: 1, reason `attestation-rejected`; the commissioning of the device found is bounded at 15 minutes (`CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not bound |
-| `commission_on_network` | implemented | `Controller.Discover` in 2-second rounds until the device of the filter (and `ip_addr`) answers, then go-fabric's pairing pipeline for a found device (`Controller.PairDiscovered`: the attestation policy, the diagnostic trace, `pair.failures`), its commissioning bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule `PairDiscovered` applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller, a found device without a usable address) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:320-346` at `0bd06f22`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1430-1434` at `0bd06f22`) |
+| `commission_on_network` | implemented | `Controller.Discover` in 2-second rounds until the device of the filter answers — with `ip_addr`, the one announcing it, else, one round after the filter's device answered without it, that device; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1405-1406` at `0bd06f22`) — then go-fabric's pairing pipeline for a found device (`Controller.PairDiscovered`: the attestation policy, the diagnostic trace, `pair.failures`), its commissioning bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule `PairDiscovered` applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller, a found device without a usable address) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:320-346` at `0bd06f22`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1430-1434` at `0bd06f22`) |
 | `parse_onboarding_payload` | implemented | `{type: "qr", payloads: […]}` or `{type: "manual", …}`; `vendor_id`/`product_id` left out where the code says 0 |
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
@@ -305,7 +305,8 @@ larger) is disconnected (`ws.closed_overflow`); one response always goes.
 The server pings every connection every 30 seconds, so
 proxies and remote access relays do not close an idle one; a client that
 answers neither a ping nor sends a message for three pings in a row is
-disconnected (a ping sent while the connection queues does not count).
+disconnected (a ping sent while the connection queues, or while the server
+does not read from it, does not count).
 Metrics: `ws.connections`, `ws.queued_bytes`, `ws.dropped`,
 `ws.closed_overflow` (expvar, prefix `fabricserver.`).
 
@@ -315,12 +316,24 @@ HTTP 503 before the upgrade, a limit matterjs-server does not have.
 
 Requests are answered concurrently, at most 64 at once per connection, and
 within a budget of 32 MiB of request frames per connection: a request holds
-its bytes until it is answered, and while the requests in flight hold more
-than the budget the server stops reading from that connection until one is
-answered (backpressure; nothing is closed, and one request always runs,
-however large). With the response bound above, and the one frame of up to
-16 MiB the reader holds while it waits, a connection holds at most about
-64 MiB. Both halves, `/ws` and `/bridge`, read this way.
+its bytes until it is answered. A request of at most 64 KiB that finds the
+64 slots or the budget taken runs in a lane of its own, at most 16 such
+requests at once, so a short request (a bridge host's `result`) is answered
+while long ones wait — as long as fewer than 16 short requests wait in
+that lane: the lane is keyed on size, not on the command, so a bridge host
+that pipelines 79 or more `set`s behind a running `declare` (63 slots + 16)
+fills it, and a `result` behind them waits for the declaration, whose
+duration is go-fabric's batch cost (go-fabric#694). Only when that lane is
+full too, or a larger request
+does not fit, does the server stop reading from that connection until one
+is answered (backpressure; requests are read in arrival order, so one
+behind the request that waits waits as well; one request always runs,
+however large). Nothing is closed: while the server is not reading, the
+pings it sends do not count (it reads no pong then); a client that died
+meanwhile is found once it reads again. With the response bound above,
+the lane's 1 MiB and the one frame of up to 16 MiB the reader holds while
+it waits, a connection holds at most about 65 MiB. Both halves, `/ws` and
+`/bridge`, read this way.
 
 ## Extensions
 
@@ -439,8 +452,13 @@ payload decoder in `packages/ws-controller/src` and
 - `set_thread_dataset` refuses a dataset that is hex but no MeshCoP TLVs;
   matterjs-server checks the hex only.
 - `commission_on_network` with `ip_addr` searches by DNS-SD for the device
-  that announces the address; matterjs-server commissions at the address
-  first and falls back to discovery.
+  of the filter that announces the address and, when the filter's device
+  answers without it, commissions that device once a later 2-second
+  round finds it again (a round that finds nothing searches on; at the
+  window's end the first answer is taken); matterjs-server commissions at
+  the address first and falls back to discovery once that attempt failed. An IPv6 link-local address is
+  ignored here (fe80::/10), as matterjs-server ignores one whose string
+  starts with `fe80`.
 - `discover` answers the keys a device announced; matterjs-server fills
   absent ones with defaults (`""`, `0`, `-1`). The python client's
   `CommissionableNodeData` has a default for every key.
@@ -803,9 +821,11 @@ gets `result_timeout`; the endpoint stays. Without a listening client a
 answers its pending events.
 
 **The status of a refusal.** A refusal reaches the controller with the
-status the host names: the host's `error` with a `status` (0–255) is
+status the host names: the host's `error` with a `status` of 1–255 is
 answered with that status, and with its `cluster_status` when given
 (go-fabric `contract.StatusError`, v0.12.1, report S2 Q15 closed); a
+`status` of 0 is answered FAILURE, as go-fabric answers every error
+(`contract/status.go:21-22` at v0.33.0: an error never answers Success); a
 missed deadline is TIMEOUT. A refusal without a status (`ok: false`, an
 `error` without `status`) and a `write` or `command` without a listening
 host are FAILURE.
