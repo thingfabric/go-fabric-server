@@ -7,9 +7,11 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,6 +50,34 @@ type env struct {
 	base string
 	host *fsclient.Bridge
 	ctl  *fsclient.Client
+	// received counts the bytes the server read from its connections.
+	received *atomic.Int64
+}
+
+// countingListener counts the bytes read from the connections it
+// accepts.
+type countingListener struct {
+	net.Listener
+	n *atomic.Int64
+}
+
+func (l countingListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return countingConn{Conn: c, n: l.n}, nil
+}
+
+type countingConn struct {
+	net.Conn
+	n *atomic.Int64
+}
+
+func (c countingConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.n.Add(int64(n))
+	return n, err
 }
 
 func logger() *slog.Logger {
@@ -112,7 +142,10 @@ func newEnvWith(t *testing.T, opts bridgeapi.Options, configure func(*node.Confi
 	if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo}); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(daemon.Mux(api, br, ""))
+	received := new(atomic.Int64)
+	srv := httptest.NewUnstartedServer(daemon.Mux(api, br, ""))
+	srv.Listener = countingListener{Listener: srv.Listener, n: received}
+	srv.Start()
 	t.Cleanup(func() {
 		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer scancel()
@@ -120,7 +153,7 @@ func newEnvWith(t *testing.T, opts bridgeapi.Options, configure func(*node.Confi
 		api.Shutdown(sctx)
 		srv.Close()
 	})
-	e := &env{t: t, ctx: ctx, site: site, dev: dev, br: br, api: api, ctrl: ctrl, base: "ws" + strings.TrimPrefix(srv.URL, "http")}
+	e := &env{t: t, ctx: ctx, site: site, dev: dev, br: br, api: api, ctrl: ctrl, base: "ws" + strings.TrimPrefix(srv.URL, "http"), received: received}
 	e.host = e.dialBridge(fsclient.Options{})
 	return e
 }

@@ -269,26 +269,28 @@ func TestRefusalsInProgressCapped(t *testing.T) {
 	}, "a freed refusal slot to answer with the error frame again")
 }
 
-// heapInUse is the live heap after two collections.
-func heapInUse() int64 {
-	runtime.GC()
-	runtime.GC()
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	return int64(m.HeapAlloc)
-}
-
 // TestQueuedRequestsWithinBudget (SR-P4-bound-83, decision 54): requests
 // that wait for a slot of work (here set behind a declare's lock) hold
-// their args, a copy of the frame, until they return; the connection's
-// request budget stops the reader, so the heap they hold stays within the
-// budget plus the frame the reader holds. Before the budget 16 frames of
-// 4 MiB held 64 MiB (one frame each).
+// their frames until they return; the connection's request budget stops
+// the reader, so the server holds the frames of the budget's share and
+// the one frame the reader holds parked, and reads no further frame off
+// the connection. Before the budget 16 frames of 3 MiB held 48 MiB (one
+// frame each).
+//
+// The bound is on the bytes the server read, not on the heap: every frame
+// read is held (by its call or by the parked reader) until the release,
+// and the count does not depend on what else the process allocates or
+// collects meanwhile, which made a heap bound flaky under -race. The frame
+// size does not divide the budget, so one frame more than the share and
+// the parked one is past the bound.
 func TestQueuedRequestsWithinBudget(t *testing.T) {
 	const (
-		frame  = 4 << 20
+		frame  = 3 << 20
 		budget = 8 << 20
 		n      = 16
+		// The HTTP and WebSocket readers read ahead of the frame they
+		// parse by at most their buffers (4 KiB each).
+		readAhead = 2 * 4 << 10
 	)
 	e := newEnv(t, bridgeapi.Options{Conn: protocol.ConnOptions{RequestBudget: budget}})
 	if _, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"x","type":"OnOffLight"}]}`)); err != nil {
@@ -299,7 +301,12 @@ func TestQueuedRequestsWithinBudget(t *testing.T) {
 	for i := range frames {
 		frames[i] = fmt.Appendf(nil, `{"message_id":"q%d","command":"set","args":{"device":"x","cluster":"OnOff","patch":{"onOff":true},"pad":"%s"}}`, i, pad)
 	}
-	base := heapInUse()
+	size := int64(len(frames[0]))
+	// The share admits frames while they fit the budget (one at least);
+	// the reader holds the next one parked.
+	share := max(int64(budget)/size, 1)
+	want := (share + 1) * size
+	base := e.received.Load()
 	release := e.br.HoldDeclarations()
 	ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
 	defer cancel()
@@ -307,18 +314,17 @@ func TestQueuedRequestsWithinBudget(t *testing.T) {
 	for i := range frames {
 		wg.Go(func() { _, _ = e.host.SendRaw(ctx, fmt.Sprintf("q%d", i), frames[i]) })
 	}
-	time.Sleep(time.Second)
-	held := heapInUse() - base
+	read := func() int64 { return e.received.Load() - base }
+	waitUntil(t, 30*time.Second, func() bool { return read() >= want }, "the share and the parked frame read")
+	// A reader the budget does not stop reads on: give it the time to.
+	time.Sleep(500 * time.Millisecond)
+	got := read()
 	release()
 	wg.Wait()
-	runtime.KeepAlive(frames)
-	// The bound: the budget, the frame the reader holds, a decode's
-	// second copy of one frame, and slack for the run (the race
-	// detector's runs measured 21 MiB).
-	if limit := int64(budget + 2*frame + 8<<20); held > limit {
-		t.Fatalf("%d set requests of %d MiB waiting: heap %d MiB above the baseline, want at most %d MiB (budget %d MiB + two frames + slack)", n, frame>>20, held>>20, limit>>20, budget>>20)
+	if limit := int64(budget) + size + readAhead; got > limit {
+		t.Fatalf("%d set requests of %d MiB waiting: the server read %d bytes, want at most %d (budget %d MiB + the parked frame + read-ahead)", n, frame>>20, got, limit, budget>>20)
 	}
-	t.Logf("%d set requests of %d MiB waiting: heap %d MiB above the baseline", n, frame>>20, held>>20)
+	t.Logf("%d set requests of %d MiB waiting: the server read %d bytes (%d frames)", n, frame>>20, got, got/size)
 }
 
 // TestResultAnsweredBehindFullShare is the bridgeapi form of
