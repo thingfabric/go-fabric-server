@@ -47,8 +47,9 @@ configuration:
     description: >-
       Proxys, über die Bluetooth-Geräte in Betrieb genommen werden, je
       Zeile host[:port][,key] mit dem base64-API-Verschlüsselungsschlüssel
-      des Proxys nach dem Komma, z. B. proxy-buero.local,<key>. Der Host
-      braucht keinen Bluetooth-Adapter.
+      des Proxys nach dem Komma, z. B. proxy-buero.local,<key>. Jeder
+      Eintrag wird verdeckt angezeigt, da er den Schlüssel enthält. Der
+      Host braucht keinen Bluetooth-Adapter.
   surface_extensions:
     name: Erweiterungen des Bridge-Knotens
     description: >-

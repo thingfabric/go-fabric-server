@@ -45,8 +45,8 @@ configuration:
     description: >-
       Proxies to commission Bluetooth devices through, one per line as
       host[:port][,key] with the proxy's base64 API encryption key after the
-      comma, for example proxy-office.local,<key>. The host needs no
-      Bluetooth adapter.
+      comma, for example proxy-office.local,<key>. Each entry is masked,
+      as it carries the key. The host needs no Bluetooth adapter.
   surface_extensions:
     name: Bridge node extensions
     description: >-

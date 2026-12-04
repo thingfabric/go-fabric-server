@@ -83,8 +83,10 @@ although the devices stay paired in the add-on.
 - **bluetooth_proxies** (empty): ESPHome Bluetooth proxies to commission
   BLE devices through, one entry each: `host[:port][,key]`, for example
   `proxy-office.local,<base64 API encryption key>` (port 6053 by default).
-  The keys reach the daemon through its environment, not its command
-  line.
+  The configuration form masks each entry, since it carries the key. An
+  entry can also be `!secret <name>` from Home Assistant's `secrets.yaml`,
+  holding the whole entry. The keys reach the daemon through its
+  environment, not its command line, and are not logged.
 - **surface_extensions** (empty): features go-fabric implements ahead of
   matter.js that the bridge node serves, by register ID, for example
   `BD-chip-Thermostat-Events` for a Thermostat's Events feature
