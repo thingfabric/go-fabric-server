@@ -706,7 +706,11 @@ controller and log streams) follows the rule a node page's write follows:
   from, the flag has no effect and the start says so
   (`fabricserver.web.admin_unauthenticated_unused`, info). An authenticating proxy on the same host reaches the
   pages from another address (a container's, as the add-on's Ingress), or
-  the pages use `--web-admin` with the API token instead.
+  the pages use `--web-admin` with the API token instead. With an API
+  token the pages hand it to the source's requests (the status page's
+  host secrets), over plain HTTP: a `--web` beyond loopback in this mode
+  logs the same start warning (`fabricserver.web.plain_http`), as the
+  proxy should stay on this host or reach the pages over TLS.
 
 `--web-admin` and `--web-admin-source` together stop the start: one admin
 mode. The pages are plain HTTP, behind the API token only in `--web-admin`

@@ -111,6 +111,16 @@ func strict(raw json.RawMessage, path string, dst any) error {
 // below the endpoint space a node has to give (16-bit endpoint numbers,
 // with composite devices taking several); MaxKeyBytes takes a Home
 // Assistant entity id (at most 255 characters), a UUID or a topic path.
+//
+// What the cap costs at go-fabric v0.33.0 (SR-P4-bound-341): a
+// declaration runs in one go-fabric batch (node.Aggregator.Batch →
+// Partition.Batch, node/aggregator.go:691 at v0.33.0), whose cost grows
+// quadratically with its device count — each Batch.Add (:890) looks the
+// key up linearly and checks it against every served endpoint's surface
+// (servesExceptAtLocked, :1490). Measured through /bridge: 1024 devices
+// about 4 s, 2048 about 18 s, 8192 about 8 minutes, all under declMu, so
+// the host's set and host calls wait that long. The fix is go-fabric's
+// (an index of the served keys per batch); the cap stays until then.
 const (
 	MaxDeclaredDevices = 8192
 	MaxKeyBytes        = 256

@@ -718,8 +718,10 @@ var lifecycleCreated = func(*nodeLifecycle) {}
 // warnPlainToken warns where the API token crosses plain HTTP beyond
 // loopback (decision 63): /ws on a non-loopback TCP listener (ws://), and
 // the pages beyond loopback with the token as their admin secret (the
-// browser sends it in a header over http://). Both are accepted, as the
-// same rule for both; the warning advises a TLS proxy in front. The
+// browser sends it in a header over http://), or with
+// --web-admin-source (the pages hand the token itself to the admin
+// source's requests, HostSecrets; SR-P4-leak-206). All are accepted, as
+// the same rule for all; the warning advises a TLS proxy in front. The
 // token is in no line.
 func warnPlainToken(c Config, listen protocol.Listen, log *slog.Logger) {
 	if c.Token == "" {
@@ -729,9 +731,16 @@ func warnPlainToken(c Config, listen protocol.Listen, log *slog.Logger) {
 		log.Warn("fabricserver.api.plain_ws", slog.String("listen", listen.String()),
 			slog.String("reason", "the API token crosses this listener in clear (ws://, no TLS): beyond this host, put a TLS proxy or an SSH tunnel in front"))
 	}
-	if c.Web != "" && c.WebAdmin && !(protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
+	if c.Web == "" || (protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
+		return
+	}
+	switch {
+	case c.WebAdmin:
 		log.Warn("fabricserver.web.plain_http", slog.String("web", c.Web),
 			slog.String("reason", "the pages take the API token as their admin secret over plain HTTP (no TLS): beyond this host, put a TLS proxy in front"))
+	case c.WebAdminSource != "":
+		log.Warn("fabricserver.web.plain_http", slog.String("web", c.Web), slog.String("admin_source", c.WebAdminSource),
+			slog.String("reason", "the pages hand the API token to --web-admin-source's requests over plain HTTP (no TLS): keep that proxy on this host, or put TLS between"))
 	}
 }
 

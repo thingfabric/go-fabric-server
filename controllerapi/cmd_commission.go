@@ -277,10 +277,12 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 // applies, controller/controller.go:1298-1300 at v0.33.0). Its other
 // ErrConfiguration refusals — a closed controller, a device without a
 // usable address — answer as commissionError maps them. Since the check
-// before the search (decision 64) it is reached only where go-fabric's
-// rule and node.ValidateSetupPIN part. go-fabric gives the passcode no
-// error of its own yet: this heuristic goes at the lift that brings the
-// typed controller.ErrInvalidPasscode (go-fabric#679, re-scoped).
+// before the search (decision 64) it is dead: PairDiscovered's rule is
+// node.ValidateSetupPIN's (SR-P4-err-241), so a passcode that reaches it
+// passed the check, and the heuristic, which tests the same rule again,
+// never holds. It stays until the lift that brings the typed
+// controller.ErrInvalidPasscode (go-fabric#679, re-scoped), which
+// replaces it.
 func invalidPasscode(s *Server, err error, passcode uint32) bool {
 	return errors.Is(err, controller.ErrConfiguration) && !s.isClosing() && node.ValidateSetupPIN(passcode) != nil
 }

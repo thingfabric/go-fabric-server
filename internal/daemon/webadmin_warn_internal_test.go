@@ -54,7 +54,8 @@ func TestWarnWebAdmin(t *testing.T) {
 // TestWarnPlainToken is decision 63's "the start warns" (SR-P4-auth-191):
 // the API token crossing plain HTTP beyond loopback — the /ws listener on
 // a non-loopback TCP address, the pages beyond loopback with the token as
-// their admin secret — is a warning advising a TLS proxy; loopback, a
+// their admin secret or handing it to --web-admin-source (SR-P4-leak-206)
+// — is a warning advising a TLS proxy; loopback, a
 // Unix socket, no token or no token mode is none, and the token is in no
 // line.
 func TestWarnPlainToken(t *testing.T) {
@@ -75,7 +76,10 @@ func TestWarnPlainToken(t *testing.T) {
 		{Config{Token: token, Web: "127.0.0.1:8080", WebAdmin: true}, tcp("127.0.0.1:5580"), false, false},
 		// Not the token mode: the pages do not carry the token.
 		{Config{Token: token, Web: "0.0.0.0:8080"}, tcp("127.0.0.1:5580"), false, false},
-		{Config{Token: token, Web: "0.0.0.0:8080", WebAdminSource: "172.30.32.2"}, tcp("127.0.0.1:5580"), false, false},
+		// The admin source: the pages hand it the token.
+		{Config{Token: token, Web: "0.0.0.0:8080", WebAdminSource: "172.30.32.2"}, tcp("127.0.0.1:5580"), false, true},
+		{Config{Token: token, Web: "127.0.0.1:8080", WebAdminSource: "127.0.0.1", WebAdminUnauthenticated: true}, tcp("127.0.0.1:5580"), false, false},
+		{Config{Web: "0.0.0.0:8080", WebAdminSource: "172.30.32.2"}, tcp("127.0.0.1:5580"), false, false},
 	} {
 		var b bytes.Buffer
 		warnPlainToken(c.cfg, c.listen, slog.New(slog.NewTextHandler(&b, nil)))

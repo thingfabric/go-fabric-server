@@ -30,7 +30,8 @@ type hooks struct {
 // status and a missed deadline go to go-fabric as contract.StatusError
 // (v0.12.1, Q15 closed; [asStatus]), which answers the controller with
 // that status — TIMEOUT for the deadline — as matter.js answers a
-// StatusResponseError; everything else is FAILURE.
+// StatusResponseError, and status 0 FAILURE (contract/status.go:21-22 at
+// v0.33.0: an error never answers Success); everything else is FAILURE.
 var (
 	// errNoHost: no bridge client is listening.
 	errNoHost = errors.New("bridgeapi: no bridge client is listening")

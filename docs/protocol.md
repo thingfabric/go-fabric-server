@@ -813,9 +813,11 @@ gets `result_timeout`; the endpoint stays. Without a listening client a
 answers its pending events.
 
 **The status of a refusal.** A refusal reaches the controller with the
-status the host names: the host's `error` with a `status` (0–255) is
+status the host names: the host's `error` with a `status` of 1–255 is
 answered with that status, and with its `cluster_status` when given
 (go-fabric `contract.StatusError`, v0.12.1, report S2 Q15 closed); a
+`status` of 0 is answered FAILURE, as go-fabric answers every error
+(`contract/status.go:21-22` at v0.33.0: an error never answers Success); a
 missed deadline is TIMEOUT. A refusal without a status (`ok: false`, an
 `error` without `status`) and a `write` or `command` without a listening
 host are FAILURE.
