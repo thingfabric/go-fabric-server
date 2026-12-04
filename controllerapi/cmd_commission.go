@@ -71,6 +71,18 @@ func (s *Server) commissionContext(ctx context.Context) (context.Context, contex
 	return dctx, func() { stop(); cancel() }
 }
 
+// CommissionBackstop bounds commission_with_code's commissioning of the
+// device found, from PASE to the node's start
+// (controller.PairOptions.CommissionTimeout, go-fabric#554). matter.js's
+// commissionNode and matterjs-server set no such bound; a server that
+// many clients share does (owner decision, go-fabric v0.33.0 lift): the
+// device's MaxCumulativeFailsafeSeconds reaches about 18 h and an absent
+// one sets no cumulative bound, so a slow or hostile device could hold a
+// /ws in-flight slot that long. No real device's commissioning comes
+// near it. commission_on_network has no such bound yet: go-fabric's
+// client.CommissionOptions carries none.
+const CommissionBackstop = 15 * time.Minute
+
 // pairOptions are the pairing options of the server's mode: with
 // --disable-auto-subscription a new node gets no subscription of the
 // server's; the attestation policy is the server's (--enable-test-net-dcl
@@ -154,6 +166,7 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble_skipped", bleSkipped(reason)...)
 	}
 	opts.SearchTimeout = s.searchTimeout(timeout)
+	opts.CommissionTimeout = CommissionBackstop
 	pctx, cancel := s.commissionContext(ctx)
 	defer cancel()
 	n, err := s.b().Pair(pctx, *a.Code, opts)

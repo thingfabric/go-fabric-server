@@ -179,6 +179,10 @@ All notable changes to this project are documented here. The format follows
   commissioning of a device that was found is no longer cut by it (go-fabric
   `controller.PairOptions.SearchTimeout`, thingfabric/go-fabric#666; #95).
   `controllerapi.Options.PairTimeout` is now that search's default bound.
+  `commission_with_code`'s commissioning of the device found is bounded at
+  15 minutes (`controllerapi.CommissionBackstop`, go-fabric
+  `PairOptions.CommissionTimeout`), a backstop against a device that
+  stretches it; `commission_on_network` has none yet.
 - `--trust` and `--enable-test-net-dcl` build the trust store through
   go-fabric's `controller.Trust` (thingfabric/go-fabric#667; #96); a
   malformed embedded snapshot still refuses the start, in both modes.
