@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"reflect"
 	"testing"
+
+	"thingfabric.dev/go-fabric-server/internal/sealfile"
 )
 
 // TestUpdateCarriesEveryField: update's copy holds every field of the
@@ -15,7 +17,7 @@ import (
 // change (SR-P1-data-194). The fixture sets every field: a new one fails
 // here until it is set.
 func TestUpdateCarriesEveryField(t *testing.T) {
-	st, err := openSettings(t.TempDir(), slog.New(slog.DiscardHandler))
+	st, err := openSettings(t.TempDir(), slog.New(slog.DiscardHandler), sealfile.Keys{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +47,7 @@ func TestUpdateCarriesEveryField(t *testing.T) {
 // as stored; the failed sync is logged (SR-P1-data-193).
 func TestUpdateAfterAFailedDirectorySync(t *testing.T) {
 	dir := t.TempDir()
-	st, err := openSettings(dir, slog.New(slog.DiscardHandler))
+	st, err := openSettings(dir, slog.New(slog.DiscardHandler), sealfile.Keys{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +60,7 @@ func TestUpdateAfterAFailedDirectorySync(t *testing.T) {
 	if got := st.label(); got != "new label" {
 		t.Fatalf("memory %q", got)
 	}
-	again, err := openSettings(dir, slog.New(slog.DiscardHandler))
+	again, err := openSettings(dir, slog.New(slog.DiscardHandler), sealfile.Keys{})
 	if err != nil || again.label() != "new label" {
 		t.Fatalf("the file: %q %v", again.label(), err)
 	}

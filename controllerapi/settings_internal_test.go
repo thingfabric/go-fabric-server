@@ -5,6 +5,8 @@ package controllerapi
 
 import (
 	"bytes"
+	"crypto/rand"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -13,6 +15,9 @@ import (
 	"strings"
 	"testing"
 
+	"thingfabric.dev/go-fabric/controller"
+
+	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
@@ -32,7 +37,7 @@ func TestStoredThreadDatasetReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer
-	cfg, err := openSettings(dir, slog.New(slog.NewTextHandler(&logs, nil)))
+	cfg, err := openSettings(dir, slog.New(slog.NewTextHandler(&logs, nil)), sealfile.Keys{})
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -74,7 +79,7 @@ func TestSettingsSaveAtomic(t *testing.T) {
 	if err := os.Symlink(victim, filepath.Join(dir, "server.json.tmp")); err != nil {
 		t.Skipf("no symlinks here: %v", err)
 	}
-	cfg, err := openSettings(dir, slog.New(slog.DiscardHandler))
+	cfg, err := openSettings(dir, slog.New(slog.DiscardHandler), sealfile.Keys{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +96,7 @@ func TestSettingsSaveAtomic(t *testing.T) {
 	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("server.json mode %v, want 0600", fi.Mode().Perm())
 	}
-	again, err := openSettings(dir, slog.New(slog.DiscardHandler))
+	again, err := openSettings(dir, slog.New(slog.DiscardHandler), sealfile.Keys{})
 	if err != nil || len(again.data.Thread) != 1 || again.data.Thread[0].Dataset != validDataset {
 		t.Fatalf("reopened: %+v, %v", again, err)
 	}
@@ -109,7 +114,7 @@ func TestSettingsUnchangedOnFailedSave(t *testing.T) {
 		t.Skip("needs a directory the test cannot write")
 	}
 	dir := t.TempDir()
-	cfg, err := openSettings(dir, slog.New(slog.DiscardHandler))
+	cfg, err := openSettings(dir, slog.New(slog.DiscardHandler), sealfile.Keys{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,5 +153,81 @@ func TestSettingsUnchangedOnFailedSave(t *testing.T) {
 	}
 	if err := cfg.setWifi("n", "ssid", ""); !isInvalidSetting(err) || err.Error() != "credentials must not be empty for a new entry" {
 		t.Errorf("a blank password for a new entry: %v, want the refusal's text alone", err)
+	}
+}
+
+func testSealer(t *testing.T) sealfile.Sealer {
+	t.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	s, err := controller.NewAESGCMSealer(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestSettingsSealedAtRest (#85, decision 50): under a seal key a
+// server.json in clear is read and sealed when the server starts
+// (sealAtRest); the sealed file holds no password in clear, opens under
+// its key and is refused without it or under another; a rotation opens
+// it under the previous key and seals it under the new one. Without a key
+// nothing changes (the other tests of this file read clear JSON).
+func TestSettingsSealedAtRest(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "server.json")
+	log := slog.New(slog.DiscardHandler)
+	inClear, err := openSettings(dir, log, sealfile.Keys{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := inClear.setWifi("w", "home", "secret-password"); err != nil {
+		t.Fatal(err)
+	}
+	key, next := testSealer(t), testSealer(t)
+	// Migration: read in clear, sealed at Start, not before.
+	s, err := openSettings(dir, log, sealfile.Keys{Current: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); !bytes.Contains(b, []byte("secret-password")) {
+		t.Fatal("server.json sealed before Start")
+	}
+	if err := s.sealAtRest(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(b, []byte("secret-password")) || !sealfile.IsSealed(b) {
+		t.Fatalf("after sealAtRest: %s %v", b, err)
+	}
+	// Round trip under its key; refused without it and under another.
+	again, err := openSettings(dir, log, sealfile.Keys{Current: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _, _ := again.credentials(new("w"), nil); w == nil || w.Credentials != "secret-password" {
+		t.Fatalf("sealed round trip: %+v", w)
+	}
+	if _, err := openSettings(dir, log, sealfile.Keys{}); !errors.Is(err, sealfile.ErrNoKey) {
+		t.Fatalf("no key: %v", err)
+	}
+	if _, err := openSettings(dir, log, sealfile.Keys{Current: next}); !errors.Is(err, sealfile.ErrWrongKey) {
+		t.Fatalf("another key: %v", err)
+	}
+	// Rotation: opened under the previous key, sealed under the new one.
+	rotated, err := openSettings(dir, log, sealfile.Keys{Current: next, Previous: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rotated.sealAtRest(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openSettings(dir, log, sealfile.Keys{Current: next}); err != nil {
+		t.Fatalf("after the rotation, under the new key: %v", err)
+	}
+	if _, err := openSettings(dir, log, sealfile.Keys{Current: key}); !errors.Is(err, sealfile.ErrWrongKey) {
+		t.Fatalf("after the rotation, under the old key: %v", err)
 	}
 }

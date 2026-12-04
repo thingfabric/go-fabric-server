@@ -67,7 +67,7 @@ daemon into a probe or make it print its version and exit.
 | `--bridge-wifi-interface` | — | the Wi-Fi interface (`wlan0`) the first device node joins the network a commissioner provisions on, through wpa_supplicant; the node then serves NetworkCommissioning with the Wi-Fi feature. Needs `--bridge`; the host runs wpa_supplicant with its D-Bus interface (`fi.w1.wpa_supplicant1` on the system bus) and NetworkManager does not manage the interface; the start fails when the driver cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
 | `--node-limit` | `8` | the most device nodes the pages may create beside the `--bridge-*` one ([Several device nodes](#several-device-nodes)); `0` creates none |
 | `--controller-keep-onboarding-codes` | `false` | keep the pairing code of a device paired in its own (Basic) commissioning mode; the code of a window another controller opened (an Enhanced Commissioning Window), of a pairing by address and of a pairing that replaced the passcode is not kept (go-fabric `controller.Config.KeepOnboardingCodes`, `controller/controller.go:147-158`) and show it in the controller pages' onboarding inventory, to an admin by `--web-admin-source` only (501 in token mode). The database then holds one setup code per paired device, unsealed unless `--seal-key-file` ([Sealing at rest](#sealing-at-rest)); without `--web` the start warns, nothing shows them; without `--seal-key-file` the start warns (`fabricserver.seal.off`); add-on option `keep_onboarding_codes` |
-| `--seal-key-file` | — | seal the secrets of `fabric-server.db` and of every device node's store at rest under the key in this file: 64 hex digits, created with a new random key (mode 0600) when missing; a file readable by group or others stops the start (not checked on Windows, which has no such bits), and so does a file inside `--storage-path` (it would be in the same backup); a file of another user logs `fabricserver.seal.key_foreign_owner`. One-way: the controller's database and a commissioned device node's store do not open again without the same file ([Sealing at rest](#sealing-at-rest)). Standalone daemon only, no add-on option |
+| `--seal-key-file` | — | seal the secrets of `fabric-server.db` and of every device node's store, and the files `server.json` and `nodes.json`, at rest under the key in this file: 64 hex digits, created with a new random key (mode 0600) when missing; a file readable by group or others stops the start (not checked on Windows, which has no such bits), and so does a file inside `--storage-path` (it would be in the same backup); a file of another user logs `fabricserver.seal.key_foreign_owner`. One-way: the controller's database, a commissioned device node's store and the sealed `server.json` and `nodes.json` do not open again without the same file ([Sealing at rest](#sealing-at-rest)); add-on option `seal_databases` (the add-on passes `/config/seal.key`, its config folder's, through `FABRIC_SERVER_SEAL_KEY_FILE`) |
 | `--seal-key-previous-file` | — | rotate the key: at start each store is resealed from the key in this file to `--seal-key-file`'s; needs `--seal-key-file`; a store already under the new key is left as it is ([Sealing at rest](#sealing-at-rest)) |
 | `--controller-diagnostics-capacity` | `0` (go-fabric's `256`) | the events the controller's diagnostic trace keeps, the oldest dropped first (the controller pages' Diagnostics tab, [The pages](#the-pages)); `0` is go-fabric's `diag.DefaultDiagnosticsCapacity`; a negative value stops the start. No add-on option |
 | `--bridge-node`, `--node-default` | — | removed: further device nodes are created in the pages; either flag (or its environment variable) stops the start with that message |
@@ -267,9 +267,9 @@ synced, renamed into place and the directory synced.
 | File | Content |
 | --- | --- |
 | `fabric-server.db` (+ `-wal`, `-shm`) | the controller's SQLite database: our fabric and its CA, the paired nodes and their attribute images (go-fabric's stores) |
-| `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; not sealed by `--seal-key-file` |
+| `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |
-| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}]}` — the nodes created in the pages, in their order; it holds their passcodes; not sealed by `--seal-key-file` |
+| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}]}` — the nodes created in the pages, in their order; it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
 | `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; not sealed by `--seal-key-file` |
 
@@ -317,8 +317,17 @@ go-fabric `controller/controller.go:159-168` at v0.32.0):
   (`node/config.go:803-817` at go-fabric v0.32.0).
 
 `server.json` (the Wi-Fi credentials and Thread datasets) and `nodes.json`
-(the registry nodes' passcodes) are JSON files, not databases, and are not
-sealed.
+(the registry nodes' passcodes) are sealed whole under the same key, with
+the same sealer (decision 50, #85): the file is then
+`{"sealed": "v1", "data": "<base64>"}`, its JSON sealed and bound to the
+file's name (`internal/sealfile`). A file in clear is read and sealed in
+place once the store it belongs beside opened under the key —
+`server.json` when the controller's database did, `nodes.json` when the
+first device node's store did — and logs `fabricserver.seal.sealed`; a
+rotation seals it under the new key the same way. A sealed file under
+another key, or without the key, stops the start with the messages below,
+naming the file. `bridge-credentials.json` (the first node's drawn
+passcode) stays in clear.
 
 The key file holds 32 bytes as 64 hex digits (white space around them is
 ignored), the format of go-fabric's reference controller
@@ -348,13 +357,14 @@ file.
 **Starts that fail.** The daemon never deletes a store:
 
 - under another key: `the database is sealed under another key than
-  --seal-key-file's`, nothing written (`controller/controller.go:177-181`,
+  --seal-key-file's` (for `server.json` and `nodes.json` after the file's
+  path and `the file is sealed under another key`), nothing written (`controller/controller.go:177-181`,
   `node/config.go:811-813` at go-fabric v0.32.0). When this start created the key file — the
   stores were sealed under a key that is gone — the new file is removed
   again and the message says so;
-- without the key on the sealed controller's database or a commissioned
-  node's sealed store: `the database is sealed: set
-  --seal-key-file to its key` — the controller's database fails reading
+- without the key on the sealed controller's database, a commissioned
+  node's sealed store or a sealed `server.json` or `nodes.json`: `the
+  database is sealed: set --seal-key-file to its key` — the controller's database fails reading
   its sealed CA (`controller/seal.go:16-19`, `controller/controller.go:180-181`), and a commissioned device
   node's store fails loading its group key sets (measured,
   `internal/daemon/sealkey_test.go`, `TestSealedNodeStore`).

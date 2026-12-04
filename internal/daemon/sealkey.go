@@ -20,6 +20,8 @@ import (
 
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/node"
+
+	"thingfabric.dev/go-fabric-server/internal/sealfile"
 )
 
 // sealKeySize is the key's length: go-fabric's AES-256-GCM sealer takes 32
@@ -142,6 +144,21 @@ func (s *sealing) sealer() node.Sealer {
 	return s.current
 }
 
+// previousSealer is --seal-key-previous-file's sealer; nil without one.
+func (s *sealing) previousSealer() node.Sealer {
+	if s == nil || s.previous == nil {
+		return nil
+	}
+	return s.previous
+}
+
+// files are the keys of the settings files (server.json, nodes.json,
+// internal/sealfile): the current and the previous sealer; none when
+// sealing is off.
+func (s *sealing) files() sealfile.Keys {
+	return sealfile.Keys{Current: s.sealer(), Previous: s.previousSealer()}
+}
+
 // resealController moves the controller's database from the previous key
 // to the current one before controller.New opens it; existed is whether
 // the file was there before controller.OpenDB (Reseal needs the schemas a
@@ -217,7 +234,7 @@ func (s *sealing) explain(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, controller.ErrUnseal):
+	case errors.Is(err, controller.ErrUnseal), errors.Is(err, sealfile.ErrWrongKey):
 		if s == nil {
 			return err
 		}
@@ -231,7 +248,7 @@ func (s *sealing) explain(err error) error {
 			}
 		}
 		return fmt.Errorf("the database is sealed under another key than --seal-key-file's (%s): %w", s.path, err)
-	case errors.Is(err, controller.ErrNoSealer):
+	case errors.Is(err, controller.ErrNoSealer), errors.Is(err, sealfile.ErrNoKey):
 		return fmt.Errorf("the database is sealed: set --seal-key-file to its key: %w", err)
 	}
 	return err

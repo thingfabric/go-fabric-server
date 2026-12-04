@@ -24,9 +24,22 @@ All notable changes to this project are documented here. The format follows
   controller database or a commissioned node's sealed store, fails naming
   the flag; nothing is deleted. With
   `--controller-keep-onboarding-codes` and no key the start warns
-  (`fabricserver.seal.off`). `server.json` and `nodes.json` are not
-  sealed. Standalone daemon only, no add-on option yet
-  (`docs/operations.md`, Sealing at rest; #76).
+  (`fabricserver.seal.off`). `server.json` (the Wi-Fi credentials and
+  Thread datasets) and `nodes.json` (the registry nodes' passcodes) are
+  sealed whole under the same key (`{"sealed": "v1", "data": …}`): a file
+  in clear is sealed in place once the store beside it opened under the
+  key, a rotation moves it to the new key, and one under another key or
+  without the key stops the start naming the file (#85, decision 50).
+  (`docs/operations.md`, Sealing at rest; #76.)
+- Add-on option `seal_databases` (off by default) seals the stores at
+  rest with a key the first sealed start creates in
+  `addon_configs/<slug>/seal.key`; the key is kept in the add-on's backup.
+  One-way: with sealed stores the add-on refuses to start with the option
+  off or the key missing (#84).
+- Tooling: `coverfloor` fails a package without a floor
+  (`cmd/fabric-server` has one now); `check-protection.sh` also checks the
+  jobs without `name:`; citecheck reads the go-fabric and go-fabric-ui pins
+  from `go list -m` (SR-P4-test-117, -test-112, -cite-114).
 
 - A cap on concurrent `/ws` clients (`controllerapi.Options.MaxConnections`,
   default 32, the new flag `--max-connections`); a client beyond it gets
@@ -56,6 +69,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The add-on's `bluetooth_proxies` entries are masked in the configuration
+  form (they carry the ESPHome API key).
 - **Release integrity.** A release tag whose commit is not on `main` is
   refused; the release archives, `SHA256SUMS`, the container image and the
   add-on images carry a build provenance attestation, verifiable with
@@ -252,6 +267,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The `:latest` image tags (add-on and daemon) move only on the highest
+  release tag; rebuilding or patching an older release no longer moves them
+  back.
 - `docs/operations.md`: a replacement node that finds the BLE service
   taken is logged as `commissioning.ble.start`, not `matter.ble.serve`
   (SR-P4-doc-115).

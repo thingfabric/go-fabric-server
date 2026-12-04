@@ -397,3 +397,83 @@ func TestSealKeyCreatedSynced(t *testing.T) {
 		t.Fatalf("read back: %x %v, want %x", got, err, key)
 	}
 }
+
+// TestSealedRegistry (#85, decision 50): under --seal-key-file a
+// nodes.json in clear is read and sealed once the default node's store
+// opened (sealAtRest), its passcodes then out of the clear file; the
+// sealed file opens under its key, is refused without it (the explained
+// message names --seal-key-file) and under another key, and a rotation
+// (--seal-key-previous-file) seals it under the new key. Without a key
+// nothing changes.
+func TestSealedRegistry(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, registryFile)
+	inClear := `{"nodes":[{"key":"a","label":"A","listen":":5541","discriminator":1,"passcode":34567890}]}`
+	if err := os.WriteFile(path, []byte(inClear), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	primary := nodeSpec{Key: "default", Label: "Bridge", Passcode: 20202021, Discriminator: 3840}
+	life := newNodeLifecycle(context.Background(), nil, newBridgeRoutes(), discard())
+	open := func(c Config) (*nodeRegistry, *sealing, error) {
+		t.Helper()
+		r, err := openRegistry(registryOptions{dir: dir, limit: 4, primary: primary, life: life})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := mustSealing(t, c)
+		if err := r.unseal(s.files()); err != nil {
+			err = s.explain(err)
+			return r, s, err
+		}
+		return r, s, nil
+	}
+	// No key: the clear file read, nothing written.
+	r, _, err := open(Config{})
+	if err != nil || len(r.entries) != 1 {
+		t.Fatalf("no key: %d entries, %v", len(r.entries), err)
+	}
+	if err := r.sealAtRest(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); string(b) != inClear {
+		t.Fatalf("no key: nodes.json rewritten: %s", b)
+	}
+	keyFile, nextFile := filepath.Join(dir, "seal.key"), filepath.Join(dir, "next.key")
+	writeKey(t, keyFile, 1)
+	writeKey(t, nextFile, 2)
+	// Migration.
+	r, _, err = open(Config{SealKeyFile: keyFile})
+	if err != nil || len(r.entries) != 1 {
+		t.Fatalf("clear file under a key: %d entries, %v", len(r.entries), err)
+	}
+	if err := r.sealAtRest(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "34567890") {
+		t.Fatalf("after sealAtRest the passcode is in clear: %s", b)
+	}
+	// Round trip; refused without the key and under another.
+	if r, _, err = open(Config{SealKeyFile: keyFile}); err != nil || len(r.entries) != 1 || r.entries[0].Passcode != 34567890 {
+		t.Fatalf("sealed round trip: %+v %v", r.entries, err)
+	}
+	if _, _, err := open(Config{}); err == nil || !strings.Contains(err.Error(), "set --seal-key-file") {
+		t.Fatalf("no key on a sealed nodes.json: %v", err)
+	}
+	if _, _, err := open(Config{SealKeyFile: nextFile}); err == nil || !strings.Contains(err.Error(), "another key") {
+		t.Fatalf("another key: %v", err)
+	}
+	// Rotation.
+	r, _, err = open(Config{SealKeyFile: nextFile, SealKeyPreviousFile: keyFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.sealAtRest(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := open(Config{SealKeyFile: nextFile}); err != nil {
+		t.Fatalf("after the rotation, under the new key: %v", err)
+	}
+	if _, _, err := open(Config{SealKeyFile: keyFile}); err == nil {
+		t.Fatal("after the rotation, the old key still opens nodes.json")
+	}
+}

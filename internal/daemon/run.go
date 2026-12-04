@@ -416,6 +416,13 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// nodes.json opens under the key (decision 50); a sealed file waited
+	// for it, before any store opens.
+	if reg != nil {
+		if err := reg.unseal(seal.files()); err != nil {
+			return seal.explain(err)
+		}
+	}
 	if seal == nil && c.Controller && c.ControllerKeepOnboardingCodes {
 		log.Warn("fabricserver.seal.off", slog.String("reason", "--controller-keep-onboarding-codes without --seal-key-file: the database keeps the codes unsealed"))
 	}
@@ -467,9 +474,11 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := seal.resealController(ctx, db, dbPath, statErr == nil); err != nil {
 			return err
 		}
-		api, err = controllerapi.New(controllerOptions(c, log, lvl, central))
+		// server.json opens under the key (decision 50); a success marks
+		// nothing as opened, since a clear file proves no key.
+		api, err = controllerapi.New(controllerOptions(c, log, lvl, central, seal))
 		if err != nil {
-			return err
+			return seal.explain(err)
 		}
 		cfg := controller.Config{
 			DB: db, Attestation: trust, Listen: c.MatterListen,
@@ -575,6 +584,11 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		defer func() { def.stop(td.context(), log) }() //nolint:contextcheck // the teardown outlives ctx
 		reg.nodeLifecycle = life
+		// The default node's store opened under the key: a nodes.json in
+		// clear, or under the previous key, is sealed now.
+		if err := reg.sealAtRest(); err != nil {
+			return err
+		}
 		reg.startAll()
 		defer func() { reg.stopAll(td.context()) }() //nolint:contextcheck // the teardown outlives ctx
 	}
@@ -1044,8 +1058,9 @@ func adapterCentral(adapter string) (ble.Central, error) {
 // controllerOptions are the controller half's options; BLE is the central
 // of --bluetooth-proxy or --bluetooth-adapter, which commission_with_code
 // commissions over.
-func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, central ble.Central) controllerapi.Options {
+func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, central ble.Central, seal *sealing) controllerapi.Options {
 	return controllerapi.Options{
+		Sealer: seal.sealer(), PreviousSealer: seal.previousSealer(),
 		Version: version.Version, GoFabricVersion: version.GoFabric(), StoragePath: c.StoragePath,
 		DisableAutoSubscription: c.DisableAutoSubscription, DefaultFabricLabel: c.DefaultFabricLabel,
 		Logger: log, LogLevel: lvl, Metrics: expvarmetrics.New("fabricserver."), BLE: central,

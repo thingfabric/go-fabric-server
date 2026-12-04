@@ -37,7 +37,9 @@ import (
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/topology"
+	"thingfabric.dev/go-fabric/node"
 
+	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
@@ -55,6 +57,15 @@ type Options struct {
 	// --disable-auto-subscription: new nodes are paired without the
 	// server's own subscription, and subscribe/unsubscribe are available.
 	DisableAutoSubscription bool
+	// Sealer seals server.json at rest — the Wi-Fi passwords and Thread
+	// datasets it holds — with the sealer of the controller's database
+	// (controller.Config.Sealer, --seal-key-file; decision 50, #85): a
+	// file in clear is read and sealed when Start runs, after the
+	// controller's database opened under the same key; one sealed under
+	// another key fails New. PreviousSealer opens one sealed before a
+	// rotation (--seal-key-previous-file), sealed again under Sealer at
+	// Start. Without Sealer a sealed server.json fails New.
+	Sealer, PreviousSealer node.Sealer
 	// DefaultFabricLabel pins the fabric label; set_default_fabric_label
 	// then succeeds without effect (--default-fabric-label).
 	DefaultFabricLabel string
@@ -229,7 +240,7 @@ func New(opts Options) (*Server, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	cfg, err := openSettings(opts.StoragePath, log)
+	cfg, err := openSettings(opts.StoragePath, log, sealfile.Keys{Current: opts.Sealer, Previous: opts.PreviousSealer})
 	if err != nil {
 		return nil, err
 	}
@@ -286,6 +297,11 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 	}
 	if !s.started.CompareAndSwap(false, true) {
 		return errors.New("controllerapi: already started")
+	}
+	// The controller's database opened under Options.Sealer's key: a
+	// server.json in clear, or under the previous key, is sealed now.
+	if err := s.cfg.sealAtRest(); err != nil {
+		return err
 	}
 	s.backend.Store(&backendRef{b: b, topo: topo, cam: svc.Camera})
 	s.mu.Lock()

@@ -56,14 +56,14 @@ func TestBluetoothAdapterWired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := controllerOptions(Config{StoragePath: t.TempDir()}, slog.New(slog.DiscardHandler), new(slog.LevelVar), c)
+	opts := controllerOptions(Config{StoragePath: t.TempDir()}, slog.New(slog.DiscardHandler), new(slog.LevelVar), c, nil)
 	if opts.BLE != fake {
 		t.Fatalf("Options.BLE = %v, want the adapter's central", opts.BLE)
 	}
 	if _, err := controllerapi.New(opts); err != nil {
 		t.Fatal(err)
 	}
-	if o := controllerOptions(Config{MaxConnections: 5}, slog.New(slog.DiscardHandler), new(slog.LevelVar), nil); o.MaxConnections != 5 {
+	if o := controllerOptions(Config{MaxConnections: 5}, slog.New(slog.DiscardHandler), new(slog.LevelVar), nil, nil); o.MaxConnections != 5 {
 		t.Fatalf("--max-connections: Options.MaxConnections %d", o.MaxConnections)
 	}
 
