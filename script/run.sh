@@ -73,13 +73,27 @@ export FABRIC_SERVER_STORAGE_PATH="/data"
 # new key would not open them either: never draw one over sealed stores).
 # A key file is never overwritten; its mode is set to 0600, as the daemon
 # refuses one readable by others (a key copied back through Samba).
+#
+# Rotation (decision 60): /config/seal.key.previous beside the key is the
+# key the stores are sealed under now; it is passed as
+# --seal-key-previous-file and the daemon reseals every store to
+# seal.key at start. With it, a missing seal.key is drawn (the previous
+# key opens the stores). run.sh exec's the daemon and cannot see the
+# rotation finish, so it does not remove the file; passing it again on a
+# later start is harmless (a store already under seal.key is left as it
+# is), and DOCS.md tells the user to remove it after the start.
 seal_key=/config/seal.key
+seal_prev=/config/seal.key.previous
 seal_mark=/data/sealed
 key_valid() { [ "$(tr -d '[:space:]' <"$1" 2>/dev/null | grep -cxE '[0-9a-f]{64}')" = 1 ]; }
 if [ "$(bashio::config 'seal_databases')" = true ]; then
     [ -d /config ] || bashio::exit.nok "seal_databases needs the add-on config folder for its key (app_configs/<slug>/), which this Supervisor does not map."
+    if [ -e "${seal_prev}" ]; then
+        key_valid "${seal_prev}" || bashio::exit.nok "The previous seal key app_configs/<slug>/seal.key.previous is not 64 hex digits: put the old key there, or remove the file."
+        chmod 600 "${seal_prev}"
+    fi
     if [ ! -e "${seal_key}" ]; then
-        if [ -e "${seal_mark}" ]; then
+        if [ -e "${seal_mark}" ] && [ ! -e "${seal_prev}" ]; then
             bashio::exit.nok "The databases are sealed, but the seal key app_configs/<slug>/seal.key is missing: put the saved key back there (File editor or Samba) and start again. A new key would not open them."
         fi
         (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"${seal_key}.new" \
@@ -93,6 +107,13 @@ if [ "$(bashio::config 'seal_databases')" = true ]; then
     fi
     key_valid "${seal_key}" || bashio::exit.nok "The seal key app_configs/<slug>/seal.key is not 64 hex digits: put the saved key back there; it is not replaced."
     chmod 600 "${seal_key}"
+    if [ -e "${seal_prev}" ]; then
+        if [ "$(tr -d '[:space:]' <"${seal_prev}")" = "$(tr -d '[:space:]' <"${seal_key}")" ]; then
+            bashio::exit.nok "app_configs/<slug>/seal.key.previous holds the same key as seal.key: nothing to rotate; remove seal.key.previous."
+        fi
+        export FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE="${seal_prev}"
+        bashio::log.info "Rotating the seal key: the databases are resealed from app_configs/<slug>/seal.key.previous to seal.key. Once this start has succeeded, save seal.key and remove seal.key.previous."
+    fi
     [ -e "${seal_mark}" ] || echo "sealed with app_configs/<slug>/seal.key: seal_databases cannot be turned off" >"${seal_mark}"
     export FABRIC_SERVER_SEAL_KEY_FILE="${seal_key}"
     bashio::log.info "The databases are sealed with app_configs/<slug>/seal.key."

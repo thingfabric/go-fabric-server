@@ -89,7 +89,10 @@ although the devices stay paired in the add-on.
   The configuration form masks each entry, since it carries the key. An
   entry can also be `!secret <name>` from Home Assistant's `secrets.yaml`,
   holding the whole entry. The keys reach the daemon through its
-  environment, not its command line, and are not logged.
+  environment, not its command line, and are not logged. With the
+  Supervisor's pwned-secrets check on, a 5-hex-digit prefix of each
+  entry's SHA-1 hash is sent to Have I Been Pwned (k-anonymity): nothing
+  usable for a random key.
 - **surface_extensions** (empty): features go-fabric implements ahead of
   matter.js that the bridge node serves, by register ID, for example
   `BD-chip-Thermostat-Events` for a Thermostat's Events feature
@@ -131,9 +134,9 @@ first start; the default label `HomeAssistant` is not affected.
 With **seal_databases** on, the add-on seals the secrets of its stores
 under `/data` with one key: in the controller's database the fabric's CA,
 its operational credentials, the group keys and the kept pairing codes; in
-the bridge nodes' databases their credentials; and the settings and node
-registry files with the Wi-Fi and Thread credentials and the nodes'
-passcodes. The first start with the option creates the key in the add-on
+the bridge nodes' databases their credentials; and the settings, node
+registry and bridge credentials files with the Wi-Fi and Thread
+credentials and the nodes' passcodes. The first start with the option creates the key in the add-on
 config folder, `app_configs/<slug>/seal.key` (File editor or Samba), and
 logs that it did.
 
@@ -158,6 +161,23 @@ stops the add-on with a log line saying so (the databases would not open
 without the key). The way back to clear databases is a backup from before
 sealing, or uninstalling the add-on with its data and commissioning the
 devices again. Back up the add-on before the first sealed start.
+
+To rotate the key (a new key for the same databases):
+
+1. Stop the add-on.
+2. In the config folder, rename `seal.key` to `seal.key.previous`.
+3. Put the new key in `seal.key` (64 hex digits), or leave it out and the
+   start draws one.
+4. Start the add-on. Its log says it rotates; every database and settings
+   file is resealed from the previous key to the new one.
+5. Once the add-on runs, save the new `seal.key` and remove
+   `seal.key.previous`.
+
+Keep a copy of both keys until that start has succeeded: a start that
+fails halfway can leave some files under the old key and some under the
+new, and the next start with both files finishes the rotation. Leaving
+`seal.key.previous` in place does no harm to later starts, but the old
+key stays on the host and in the backups.
 
 ## Bluetooth through ESPHome proxies
 
