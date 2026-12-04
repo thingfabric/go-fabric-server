@@ -19,16 +19,19 @@ repo=${1:-thingfabric/go-fabric-server}
 ci="$root/.github/workflows/ci.yml"
 
 # The check names ci.yml's jobs report: each job's `name:`, a matrix
-# `${{ matrix.os }}` expanded over the job's `os: [...]` list.
+# `${{ matrix.os }}` expanded over the job's `os: [...]` list; a job
+# without `name:` reports under its key (SR-P4-test-112), a matrix one as
+# `key (os)`. script/check-protection_test.sh shows each case failing.
 jobs=$(awk '
 	/^jobs:/ { injobs = 1; next }
 	injobs && /^[^ #]/ { injobs = 0 }
 	!injobs { next }
-	/^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); name = ""; os = ""; next }
+	/^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); id = $0; gsub(/^[[:space:]]+|:[[:space:]]*$/, "", id); name = ""; os = ""; next }
 	/^    name:/ { sub(/^    name:[[:space:]]*/, ""); gsub(/^"|"$/, ""); name = $0; next }
 	/^        os:[[:space:]]*\[/ { s = $0; sub(/^[^[]*\[/, "", s); sub(/\].*$/, "", s); gsub(/[[:space:]]/, "", s); os = s; next }
 	function flush(   n, a, i) {
-		if (name == "") return
+		if (id == "") return
+		if (name == "") name = (os != "") ? id " (${{ matrix.os }})" : id
 		if (name ~ /\$\{\{ *matrix\.os *\}\}/) {
 			n = split(os, a, ",")
 			for (i = 1; i <= n; i++) { v = name; sub(/\$\{\{ *matrix\.os *\}\}/, a[i], v); print v }
