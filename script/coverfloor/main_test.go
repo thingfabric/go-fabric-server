@@ -53,7 +53,7 @@ func TestCheck(t *testing.T) {
 	if pct["a"] != 100 || pct["b"] != 0 || pct["c"] != 100 {
 		t.Fatalf("coverage %v", pct)
 	}
-	floors, err := parseFloors("# comment\na 98 own 60\nb 0\n")
+	floors, err := parseFloors("# comment\na 98 own 60\nb 0\nc 98\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,6 +65,11 @@ func TestCheck(t *testing.T) {
 	if !failed || !strings.Contains(strings.Join(lines, "\n"), "a (own)") {
 		t.Fatalf("an own coverage 4.5 points above its floor passed:\n%s", strings.Join(lines, "\n"))
 	}
+	delete(floors, "c")
+	if lines, failed = check(pct, floors, map[string]float64{"a": 60}); !failed || !strings.Contains(strings.Join(lines, "\n"), "has no floor") {
+		t.Fatalf("a package without a floor passed (SR-P4-test-117):\n%s", strings.Join(lines, "\n"))
+	}
+	floors["c"] = floor{all: 98}
 	floors["gone"] = floor{all: 50}
 	if lines, failed = check(pct, floors, map[string]float64{"a": 60}); !failed || !strings.Contains(strings.Join(lines, "\n"), "gone") {
 		t.Fatalf("a floor without statements passed:\n%s", strings.Join(lines, "\n"))

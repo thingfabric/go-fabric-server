@@ -4,8 +4,13 @@
 # is the measured coverage minus 2 (the run-to-run spread is a few tenths).
 # "own <percent>" is a second floor against the package's own tests alone
 # (the first counts every package's tests, -coverpkg=./...).
+# Every package with statements needs a line: coverfloor fails one
+# without (SR-P4-test-117).
 bridgeapi         88
 client            96 own 96
+# main only: flags and signals into daemon.Run, which internal/daemon's
+# tests cover; the build job runs the binary (--version).
+cmd/fabric-server  0
 controllerapi     83
 internal/daemon   88
 internal/gen      89
