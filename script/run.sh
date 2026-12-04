@@ -93,7 +93,9 @@ export FABRIC_SERVER_STORAGE_PATH="/data"
 # harmless (a store already under seal.key is left as it is). A missing
 # seal.key beside seal.key.previous is refused, never drawn: the stores
 # rotated already are under the missing key. A drawn key is written to
-# seal.key.draw first, never to seal.key.new, the user's file.
+# seal.key.draw and renamed, so an interrupted draw leaves no half key in
+# seal.key (defensive: no test can interrupt it; a seal.key.new is
+# refused before any draw, SR-P4-test-361).
 seal_key=/config/seal.key
 seal_prev=/config/seal.key.previous
 seal_new=/config/seal.key.new

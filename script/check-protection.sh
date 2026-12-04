@@ -44,8 +44,10 @@ jobs=$(awk '
 	END { flush() }
 ' "$ci") || jobs="$jobs
 (awk failed)"
+# An unrecognised job line ends awk with status 2, so the "(awk failed)"
+# marker is the one check of it (the line itself is shown below).
 # shellcheck disable=SC2016 # a literal ${{, not an expansion
-if [[ -z "$jobs" ]] || grep -qE '\$\{\{|^unrecognised job line: |^\(awk failed\)$' <<<"$jobs"; then
+if [[ -z "$jobs" ]] || grep -qE '\$\{\{|^\(awk failed\)$' <<<"$jobs"; then
 	echo "protection-check: could not read the job names of ci.yml:"
 	echo "$jobs"
 	exit 2
