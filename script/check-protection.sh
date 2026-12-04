@@ -21,13 +21,17 @@ ci="$root/.github/workflows/ci.yml"
 # The check names ci.yml's jobs report: each job's `name:`, a matrix
 # `${{ matrix.os }}` expanded over the job's `os: [...]` list; a job
 # without `name:` reports under its key (SR-P4-test-112), a matrix one as
-# `key (os)`. script/check-protection_test.sh shows each case failing.
+# `key (os)`. A job key may carry a trailing comment (SR-P4-test-312);
+# any other line at a job key's indent fails the read closed (exit 2)
+# instead of folding that job into the one before.
+# script/check-protection_test.sh shows each case failing.
 jobs=$(awk '
 	/^jobs:/ { injobs = 1; next }
 	injobs && /^[^ #]/ { injobs = 0 }
 	!injobs { next }
-	/^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); id = $0; gsub(/^[[:space:]]+|:[[:space:]]*$/, "", id); name = ""; os = ""; next }
-	/^    name:/ { sub(/^    name:[[:space:]]*/, ""); gsub(/^"|"$/, ""); name = $0; next }
+	/^  [A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ { flush(); id = $0; sub(/[[:space:]]*#.*$/, "", id); gsub(/^[[:space:]]+|:[[:space:]]*$/, "", id); name = ""; os = ""; next }
+	/^  [^ #]/ { print "unrecognised job line: " $0; exit 2 }
+	/^    name:/ { sub(/^    name:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/^"|"$/, ""); name = $0; next }
 	/^        os:[[:space:]]*\[/ { s = $0; sub(/^[^[]*\[/, "", s); sub(/\].*$/, "", s); gsub(/[[:space:]]/, "", s); os = s; next }
 	function flush(   n, a, i) {
 		if (id == "") return
@@ -38,9 +42,10 @@ jobs=$(awk '
 		} else print name
 	}
 	END { flush() }
-' "$ci")
+' "$ci") || jobs="$jobs
+(awk failed)"
 # shellcheck disable=SC2016 # a literal ${{, not an expansion
-if [[ -z "$jobs" ]] || grep -q '\${{' <<<"$jobs"; then
+if [[ -z "$jobs" ]] || grep -qE '\$\{\{|^unrecognised job line: |^\(awk failed\)$' <<<"$jobs"; then
 	echo "protection-check: could not read the job names of ci.yml:"
 	echo "$jobs"
 	exit 2
