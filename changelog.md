@@ -252,6 +252,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `GET /schema/declaration` marks a secret attribute `"x-secret": true`
+  (DoorLock's `aliroGroupResolvingKey`), as `docs/protocol.md` says and
+  `GET /schema` does; before, only struct fields carried the mark there
+  (SR-P4-gen-113).
 - The daemon's stop cancels an erase or a node deletion a page started,
   and the teardown budget bounds the wait for one still running; before,
   the stop waited up to the erase's own 30 s past the budget
