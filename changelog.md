@@ -252,6 +252,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `docs/operations.md`: a replacement node that finds the BLE service
+  taken is logged as `commissioning.ble.start`, not `matter.ble.serve`
+  (SR-P4-doc-115).
 - `GET /schema/declaration` marks a secret attribute `"x-secret": true`
   (DoorLock's `aliroGroupResolvingKey`), as `docs/protocol.md` says and
   `GET /schema` does; before, only struct fields carried the mark there

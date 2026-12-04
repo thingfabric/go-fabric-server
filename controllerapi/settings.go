@@ -301,8 +301,6 @@ func (s *settingsStore) defaults() (*wifiCredential, *threadCredential) {
 	return w, t
 }
 
-// setWifi stores an entry. A blank password keeps the stored one for an
-// unchanged SSID only (docs/websockets_api.md:214-219).
 // credentials returns the stored Wi-Fi and Thread entries of the ids
 // given (nil or empty: the default entries, absent ones nil); missing
 // names an id given that is not stored.
@@ -341,6 +339,8 @@ func (s *settingsStore) credentials(wifiID, threadID *string) (w *wifiCredential
 	return w, t, ""
 }
 
+// setWifi stores an entry. A blank password keeps the stored one for an
+// unchanged SSID only (docs/websockets_api.md:214-219).
 func (s *settingsStore) setWifi(id, ssid, credentials string) error {
 	return s.update(func(d *settingsData) error {
 		for i := range d.Wifi {
@@ -376,8 +376,8 @@ func (s *settingsStore) setThread(id, dataset string) error {
 	})
 }
 
-// removeWifi removes a named entry; the default entry is cleared, not
-// removed.
+// removeWifi removes the entry with the id, the default one included;
+// the summaries list a default entry whether one is stored or not.
 func (s *settingsStore) removeWifi(id string) error {
 	return s.update(func(d *settingsData) error {
 		d.Wifi = slices.DeleteFunc(d.Wifi, func(e wifiCredential) bool { return e.ID == id })

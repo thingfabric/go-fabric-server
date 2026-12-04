@@ -819,7 +819,8 @@ fabric-server --bridge --bridge-bluetooth-adapter hci1 --bridge-wifi-interface w
   again to retry) rather than putting a replacement on a radio the old
   node may still hold. Should a replacement still find the service taken,
   it stays off the radio and go-fabric reports it only as a warning in the
-  log (`matter.ble.serve`); restart the daemon. With the adapter set, its QR code names BLE discovery; the
+  log (`commissioning.ble.start`, `node/commissioning.go:399-400` at
+  v0.33.0); restart the daemon. With the adapter set, its QR code names BLE discovery; the
   manual code names none, so commission with the QR code. Once commissioned,
   the node leaves the radio and the advertisement stops.
 - **The host.** bluetoothd runs and the adapter is powered on; the daemon

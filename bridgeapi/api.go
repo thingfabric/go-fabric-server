@@ -240,8 +240,9 @@ var beforeAdmit = func() {}
 const refusedLogEvery = 10 * time.Second
 
 // ServeHTTP serves the bridge client's WebSocket. A second client while
-// one is connected receives an error frame naming the holder and the
-// close status [StatusBusy]; beyond MaxRefusing such refusals in
+// one is connected receives an error frame stating that the half has a
+// client (the holder goes to the log only, SR-P0-leak-83) and the close
+// status [StatusBusy]; beyond MaxRefusing such refusals in
 // progress, a 503 before the upgrade.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()

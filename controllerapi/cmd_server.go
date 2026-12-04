@@ -193,10 +193,10 @@ func cmdRemoveThreadDataset(_ context.Context, s *Server, c *call) (any, *protoc
 	return struct{}{}, nil
 }
 
-// cmdGetAllCredentials returns the summaries, never a secret. The Thread
-// entries carry only their id: networkName and extPanId need a reading of
-// the operational dataset go-fabric's facade does not export (report S1,
-// Left out).
+// cmdGetAllCredentials returns the summaries, never a secret: a Wi-Fi
+// entry's id and SSID, a Thread entry's id with the networkName and
+// extPanId its operational dataset carries (threadSummary, through
+// go-fabric's thread.DecodeDatasetHex).
 func cmdGetAllCredentials(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {
 	wifi, threads := s.cfg.summaries()
 	return map[string]any{"wifi": wifi, "thread": threads}, nil
