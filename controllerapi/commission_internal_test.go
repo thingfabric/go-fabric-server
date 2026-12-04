@@ -161,7 +161,8 @@ func TestSearchTimeoutBoundsTheSearchOnly(t *testing.T) {
 
 // TestCommissionBackstop pins the owner's bound on a commissioning a
 // device can stretch (go-fabric v0.33.0 lift): generous, above the search
-// and above go-fabric's own handshake budgets.
+// and above go-fabric's own handshake budgets. That every commissioning
+// carries it is TestCommissionOptionsReachTheBackend's.
 func TestCommissionBackstop(t *testing.T) {
 	if CommissionBackstop < 10*time.Minute || CommissionBackstop <= controller.DefaultPairTimeout {
 		t.Errorf("CommissionBackstop %v is not generous", CommissionBackstop)

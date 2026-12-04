@@ -68,6 +68,12 @@ func commissionError(err error) *protocol.Error {
 	if errors.Is(err, controller.ErrPairingCode) {
 		return protocol.Errorf(protocol.InvalidArguments, "Invalid pairing code: %v", err).WithReason(protocol.ReasonInvalidPayload)
 	}
+	// What the pairing refuses before it reaches the device: for
+	// commission_on_network a passcode the setup codes refuse
+	// (controller.Controller.PairDiscovered); the arguments, not the device.
+	if errors.Is(err, controller.ErrConfiguration) {
+		return protocol.Errorf(protocol.InvalidArguments, "Commissioning refused: %v", err).WithReason(protocol.ReasonInvalidPayload)
+	}
 	reason := protocol.ReasonOther
 	switch {
 	case errors.Is(err, commissioner.ErrAttestationRejected):

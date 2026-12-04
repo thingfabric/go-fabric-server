@@ -5,6 +5,7 @@ package controllerapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,11 +14,15 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
 	onoffdef "thingfabric.dev/go-fabric/cluster/spec/onoff"
+	"thingfabric.dev/go-fabric/controller"
+	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/node"
 
 	fsclient "thingfabric.dev/go-fabric-server/client"
@@ -415,6 +420,81 @@ func TestCommissionFailures(t *testing.T) {
 	pe = wantCode(t, err, protocol.NodeCommissionFailed, "")
 	if pe.Reason == nil || *pe.Reason != protocol.ReasonPasscodeMismatch {
 		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)
+	}
+	// A passcode the setup codes refuse (all digits the same) is the
+	// caller's argument, not a failed handshake (SR-P4-adpt-40).
+	_, err = e.client.CommissionOnNetwork(e.ctx, 11111111, 2, uint64(e.dev.Discriminator()), "")
+	pe = wantCode(t, err, protocol.InvalidArguments, "invalid passcode")
+	if pe.Reason == nil || *pe.Reason != protocol.ReasonInvalidPayload {
+		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)
+	}
+}
+
+// pairRecorder records the PairOptions every commissioning hands to the
+// backend; Pair fails at once (no device), PairDiscovered commissions.
+type pairRecorder struct {
+	controllerapi.Backend
+	mu         sync.Mutex
+	pair       []controller.PairOptions
+	discovered []controller.PairOptions
+}
+
+func (r *pairRecorder) Pair(_ context.Context, _ string, opts controller.PairOptions) (*client.Node, error) {
+	r.mu.Lock()
+	r.pair = append(r.pair, opts)
+	r.mu.Unlock()
+	return nil, controller.ErrNoDevice
+}
+
+func (r *pairRecorder) PairDiscovered(ctx context.Context, dev client.Device, passcode uint32, opts controller.PairOptions) (*client.Node, error) {
+	r.mu.Lock()
+	r.discovered = append(r.discovered, opts)
+	r.mu.Unlock()
+	return r.Backend.PairDiscovered(ctx, dev, passcode, opts)
+}
+
+// TestCommissionOptionsReachTheBackend is the guard of SR-P4-adpt-40,
+// -test-41 and -api-47 (decisions 49 and 56): the bounds and the policy of
+// a commissioning reach go-fabric on every surface — commission_with_code
+// (the search bound from discovery_timeout_s, given and absent, and the
+// backstop), commission_on_network (through PairDiscovered, with the
+// backstop) and the pages' template (PairOptions) — not only a constant.
+func TestCommissionOptionsReachTheBackend(t *testing.T) {
+	rec := &pairRecorder{}
+	e := newEnv(t, envOptions{backend: func(b controllerapi.Backend) controllerapi.Backend {
+		rec.Backend = b
+		return rec
+	}})
+	const code = "MT:Y.K90Q1212-10648G00"
+	_ = e.client.Call(e.ctx, "commission_with_code", map[string]any{"code": code, "network_only": true, "discovery_timeout_s": 2}, nil)
+	_ = e.client.Call(e.ctx, "commission_with_code", map[string]any{"code": code, "network_only": true}, nil)
+	if _, err := e.client.CommissionOnNetwork(e.ctx, e.dev.Passcode(), 2, uint64(e.dev.Discriminator()), ""); err != nil {
+		t.Fatalf("commission_on_network: %v", err)
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.pair) != 2 {
+		t.Fatalf("commission_with_code reached Pair %d times, want 2", len(rec.pair))
+	}
+	if got := rec.pair[0].SearchTimeout; got != 2*time.Second {
+		t.Errorf("commission_with_code discovery_timeout_s 2: SearchTimeout %v", got)
+	}
+	if got := rec.pair[1].SearchTimeout; got != controller.DefaultPairTimeout {
+		t.Errorf("commission_with_code without discovery_timeout_s: SearchTimeout %v, want %v", got, controller.DefaultPairTimeout)
+	}
+	for i, o := range rec.pair {
+		if o.CommissionTimeout != controllerapi.CommissionBackstop {
+			t.Errorf("commission_with_code %d: CommissionTimeout %v, want the backstop %v", i, o.CommissionTimeout, controllerapi.CommissionBackstop)
+		}
+	}
+	if len(rec.discovered) != 1 {
+		t.Fatalf("commission_on_network reached PairDiscovered %d times, want 1", len(rec.discovered))
+	}
+	if got := rec.discovered[0].CommissionTimeout; got != controllerapi.CommissionBackstop {
+		t.Errorf("commission_on_network: CommissionTimeout %v, want the backstop %v", got, controllerapi.CommissionBackstop)
+	}
+	if got := e.api.PairOptions().CommissionTimeout; got != controllerapi.CommissionBackstop {
+		t.Errorf("the pages' template: CommissionTimeout %v, want the backstop %v", got, controllerapi.CommissionBackstop)
 	}
 }
 
