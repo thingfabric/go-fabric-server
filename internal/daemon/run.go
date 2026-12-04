@@ -592,14 +592,21 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	srv := newHTTPServer(handler)
 	served := make(chan error, 1)
-	go func() { served <- srv.Serve(ln) }()
+	go func() { served <- serveAPI(srv, ln) }()
 	log.Info("fabricserver.listening", slog.String("listen", listen.String()))
+	// A listener that fails ends the daemon like a signal, through the
+	// same shutdown, and Run returns its error after it (SR-P4-err-111).
+	var serveErr error
 	select {
 	case <-ctx.Done():
 	case err := <-served:
 		if !errors.Is(err, http.ErrServerClosed) {
-			return err
+			serveErr = err
+			log.Error("fabricserver.serve", slog.Any("error", err))
 		}
+	}
+	if life != nil {
+		life.stopping()
 	}
 	var halves []shutdowner
 	for _, h := range routes.all() {
@@ -616,9 +623,16 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
 	afterAPIShutdown()
+	if serveErr != nil {
+		return serveErr
+	}
 	log.Info("fabricserver.stopped")
 	return nil
 }
+
+// serveAPI is the API server's Serve on ln; a variable so a test can make
+// the listener fail.
+var serveAPI = func(srv *http.Server, ln net.Listener) error { return srv.Serve(ln) }
 
 // warnWebAdmin logs the accepted unauthenticated admin of the pages:
 // with --web, where checkWebAdmin made --web-admin-unauthenticated a

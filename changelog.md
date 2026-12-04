@@ -252,6 +252,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The daemon's stop cancels an erase or a node deletion a page started,
+  and the teardown budget bounds the wait for one still running; before,
+  the stop waited up to the erase's own 30 s past the budget
+  (SR-P4-conc-110). An API listener that fails ends the daemon through the
+  ordered shutdown (`server_shutdown` to the clients, the halves closed
+  before the controller) and the process exits 1 after it; before, it
+  exited at once under live connections (SR-P4-err-111).
+  `docs/operations.md` (Stopping) states the bound: up to about 45 s.
 - `/ws` `set_default_fabric_label` and the pages' label change run one at
   a time: two at once could leave `server.json` on one label and the
   fabric and the nodes on the other (SR-P4-conc-44). Two `remove_node`

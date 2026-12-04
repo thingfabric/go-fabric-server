@@ -12,7 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric-ui/fabricui"
+	"thingfabric.dev/go-fabric/clock"
+	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
+
+	"thingfabric.dev/go-fabric-server/bridgeapi"
 )
 
 // syncBuffer is a log sink the stops' goroutines may share.
@@ -82,4 +87,86 @@ func TestTeardownBudget(t *testing.T) {
 			t.Errorf("no %s in the log:\n%s", want, out.String())
 		}
 	}
+}
+
+// TestStopBoundedWhileAnEraseRuns (SR-P4-conc-110): an erase holds its
+// node's lock for its whole run under its own 30 s; the daemon's stop
+// cancels it (nodeLifecycle.stopping), and the node's stop waits for it
+// only within the teardown budget. Before, h.stop under a 200 ms budget
+// took the erase's 3 s.
+func TestStopBoundedWhileAnEraseRuns(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		reset func(entered chan struct{}) func(*node.Node, context.Context) error
+	}{
+		// A reset that ends with its context: the stop's cancellation
+		// ends the erase, and the stop takes the node.
+		{"a reset that honours its context", func(entered chan struct{}) func(*node.Node, context.Context) error {
+			return func(_ *node.Node, ctx context.Context) error {
+				close(entered)
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(3 * time.Second):
+					return nil
+				}
+			}
+		}},
+		// A reset that does not: the stop gives up at the budget.
+		{"a reset that hangs", func(entered chan struct{}) func(*node.Node, context.Context) error {
+			return func(*node.Node, context.Context) error { close(entered); time.Sleep(3 * time.Second); return nil }
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			log := slog.New(slog.DiscardHandler)
+			site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: log})
+			savedR, savedS := resetNode, stopNode
+			t.Cleanup(func() { resetNode, stopNode = savedR, savedS })
+			entered := make(chan struct{})
+			resetNode = c.reset(entered)
+			stopNode = func(_ *node.Node, ctx context.Context) error { return ctx.Err() }
+			mk := func() liveNode {
+				return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Logger: log})}
+			}
+			start := func(context.Context, nodeSpec) (liveNode, error) { return mk(), nil }
+			life := newNodeLifecycle(context.Background(), start, newBridgeRoutes(), log)
+			first := mk()
+			h := &bridgeHalf{spec: nodeSpec{Key: "default"}, sw: fabricui.NewNodeSwitch(first.node)}
+			h.cur.Store(&first)
+			erased := make(chan error, 1)
+			go func() { erased <- life.erase(context.Background(), h) }()
+			<-entered
+			life.stopping()
+			td := newTeardown(context.Background(), 200*time.Millisecond, log)
+			begin := time.Now()
+			h.stop(td.context(), log)
+			if took := time.Since(begin); took > time.Second {
+				t.Fatalf("h.stop under a 200ms teardown budget took %v", took.Round(10*time.Millisecond))
+			}
+			if err := <-erased; err == nil {
+				t.Fatal("the erase the daemon's stop cancelled succeeded and restarted the node")
+			}
+		})
+	}
+}
+
+// TestLockWithin: lockWithin takes a free lock, gives up on a held one
+// when its context ends, and leaves no lock held behind once it gave up.
+func TestLockWithin(t *testing.T) {
+	var mu sync.Mutex
+	if !lockWithin(context.Background(), &mu) {
+		t.Fatal("a free lock was not taken")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if lockWithin(ctx, &mu) {
+		t.Fatal("a held lock was taken")
+	}
+	mu.Unlock()
+	ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
+	defer cancel2()
+	if !lockWithin(ctx2, &mu) {
+		t.Fatal("the lock, released, was held by the attempt that gave up")
+	}
+	mu.Unlock()
 }

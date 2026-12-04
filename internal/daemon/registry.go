@@ -185,8 +185,14 @@ func (r *nodeRegistry) startAll() {
 // nodes a failed stop left running — a Delete's whose reset failed
 // (unreset), a Create's whose rollback failed (stranded) — so none
 // outlives the daemon's stop.
+//
+// A Delete in flight holds r.mu: the daemon's stop cancelled it, and
+// stopAll waits for it only within ctx (SR-P4-conc-110).
 func (r *nodeRegistry) stopAll(ctx context.Context) {
-	r.mu.Lock()
+	if !lockWithin(ctx, &r.mu) {
+		r.log.Warn("fabricserver.registry.stop_failed", slog.Any("error", fmt.Errorf("a Delete still holds the registry: %w", ctx.Err())))
+		return
+	}
 	defer r.mu.Unlock()
 	for i := len(r.entries) - 1; i >= 0; i-- {
 		if h := r.running[r.entries[i].Key]; h != nil {
@@ -321,8 +327,9 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 	if key == fabricui.DefaultNodeKey {
 		return fmt.Errorf("%w: the default node is --bridge's", fabricui.ErrDefaultNode)
 	}
-	// A page that goes away does not leave a node half deleted.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	// A page that goes away does not leave a node half deleted; the
+	// daemon's stop ends it (SR-P4-conc-110).
+	ctx, cancel := r.bounded(ctx, 30*time.Second)
 	defer cancel()
 	r.mu.Lock()
 	defer r.mu.Unlock()
