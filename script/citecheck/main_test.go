@@ -6,6 +6,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -108,6 +109,61 @@ func TestResolve(t *testing.T) {
 			if r.err != nil || r.self || r.k.String() != c.want {
 				t.Errorf("%q: %+v, want %s", c.text, r, c.want)
 			}
+		}
+	}
+}
+
+// TestResolveAtModulePin (SR-P4-cite-114): a citation without a version
+// recognises go-fabric's files at the build list's pin, so a file new at
+// that pin is refused as unversioned, not as no file of a pinned source;
+// and the pins are the build list's, not a constant.
+func TestResolveAtModulePin(t *testing.T) {
+	cache := t.TempDir()
+	for f, v := range map[string]string{"controller/open.go": "v0.32.0", "cluster/spec/specjson/specjson.go": "v0.33.0"} {
+		for _, pin := range []string{"v0.32.0", "v0.33.0"} {
+			if pin == "v0.32.0" && v == "v0.33.0" {
+				continue // new at v0.33.0
+			}
+			name := filepath.Join(cache, "thingfabric.dev", "go-fabric@"+pin, filepath.FromSlash(f))
+			if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(name, []byte("package x\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	p := &pinned{gomodcache: cache, latest: map[string]string{"go-fabric": "v0.33.0"}, lists: map[string][]string{}}
+	for _, c := range []struct{ text, err string }{
+		{"// go-fabric's codec (cluster/spec/specjson/specjson.go:10) decodes", "without a version"},
+		{"// go-fabric's opener (controller/open.go:88) builds", "without a version"},
+	} {
+		r := resolve(cite(t, "x.go", c.text), nil, p.files, map[string]bool{})
+		if r.err == nil || !strings.Contains(r.err.Error(), c.err) {
+			t.Errorf("%q: %+v, want the refusal %q", c.text, r, c.err)
+		}
+	}
+	r := resolve(cite(t, "x.go", "// go-fabric's cluster/spec/specjson/specjson.go:10 at v0.33.0"), nil, p.files, map[string]bool{})
+	if r.err != nil || r.k.String() != "go-fabric@v0.33.0:cluster/spec/specjson/specjson.go" {
+		t.Errorf("versioned: %+v", r)
+	}
+
+	// The pins come from go.mod's build list.
+	pins, err := modulePins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for src, path := range goModules {
+		m := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(path) + `\s+(v\S+)`).FindSubmatch(mod)
+		if m == nil {
+			t.Fatalf("go.mod requires no %s", path)
+		}
+		if pins[src] != string(m[1]) {
+			t.Errorf("%s pinned %q, go.mod %q", src, pins[src], m[1])
 		}
 	}
 }

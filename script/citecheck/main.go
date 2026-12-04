@@ -667,20 +667,48 @@ func rng(c citation) string { return strconv.Itoa(c.a) + "-" + strconv.Itoa(c.b)
 // clones beside the repository.
 type pinned struct {
 	gomodcache string
-	lists      map[string][]string
+	// latest is each source's pin for recognising its files when no
+	// version is stated: go-fabric's and go-fabric-ui's from the build
+	// list (`go list -m`), the clones' heads.
+	latest map[string]string
+	lists  map[string][]string
 }
+
+// goModules are the modules whose pins come from the build list, by
+// source name.
+var goModules = map[string]string{"go-fabric": "thingfabric.dev/go-fabric", "go-fabric-ui": "thingfabric.dev/go-fabric-ui"}
 
 func newPinned() (*pinned, error) {
 	out, err := exec.CommandContext(context.Background(), "go", "env", "GOMODCACHE").Output()
 	if err != nil {
 		return nil, fmt.Errorf("go env GOMODCACHE: %w", err)
 	}
-	return &pinned{gomodcache: strings.TrimSpace(string(out)), lists: map[string][]string{}}, nil
+	latest, err := modulePins()
+	if err != nil {
+		return nil, err
+	}
+	return &pinned{gomodcache: strings.TrimSpace(string(out)), latest: latest, lists: map[string][]string{}}, nil
 }
 
-// latest pins, for recognising a source's files when no version is
-// stated: the go.mod pins and the clones' heads.
-var latest = map[string]string{"go-fabric": "v0.32.0", "go-fabric-ui": "v0.17.0", "matter.js": "HEAD"}
+// modulePins reads go-fabric's and go-fabric-ui's versions from the build
+// list, so a family lift moves them with go.mod (SR-P4-cite-114: a
+// constant here stayed at the old pin, and an unversioned citation of a
+// file new at the lift was refused for the wrong reason).
+func modulePins() (map[string]string, error) {
+	latest := map[string]string{"matter.js": "HEAD"}
+	for src, mod := range goModules {
+		out, err := exec.CommandContext(context.Background(), "go", "list", "-m", "-f", "{{.Version}}", mod).Output() //nolint:gosec // a fixed module path
+		if err != nil {
+			return nil, fmt.Errorf("go list -m %s: %w", mod, err)
+		}
+		v := strings.TrimSpace(string(out))
+		if v == "" {
+			return nil, fmt.Errorf("go list -m %s: no version", mod)
+		}
+		latest[src] = v
+	}
+	return latest, nil
+}
 
 func (p *pinned) clone(src string) string {
 	switch src {
@@ -712,7 +740,7 @@ func (p *pinned) module(src, pin string) string {
 
 func (p *pinned) files(src, pin string) ([]string, error) {
 	if pin == "*" {
-		pin = latest[src]
+		pin = p.latest[src]
 		if pin == "" {
 			pin = sourceByName(src).def
 		}
