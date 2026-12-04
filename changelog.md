@@ -331,11 +331,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- A registry node's store file `nodes.json` does not name (a Delete whose
-  file removal failed, a Create rolled back) is removed at the next start
-  (`fabricserver.registry.orphan_removed`); before, it kept the seal
-  key's previous file on every start, and the add-on refused every new
-  rotation with no way out (SR-P4-seal-365).
+- A registry node's Delete (and a rolled-back Create) records the store's
+  removal as a tombstone in `nodes.json` (`removing`) before the files go;
+  a removal that failed is finished at the next start
+  (`fabricserver.registry.removal_finished`). Before, such a file kept the
+  seal key's previous file on every start, and the add-on refused every
+  new rotation with no way out. A store file no node and no tombstone
+  names is never removed: every start logs it
+  (`fabricserver.registry.unnamed_store`) and `previous_kept` names it
+  (SR-P4-seal-365, decision 72). A `nodes.json` without `removing` loads.
 - The pages' Create and Delete of a registry node are refused once the
   daemon's stop began; before, one that arrived during the stop started a
   node the stop did not end, or reset one (SR-P4-conc-313).

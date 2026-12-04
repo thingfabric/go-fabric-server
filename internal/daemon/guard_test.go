@@ -296,7 +296,7 @@ func TestWriteFileAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &nodeRegistry{dir: dir}
-	if err := r.save([]registryEntry{{Key: "k", Passcode: 20202022}}); err != nil {
+	if err := r.save([]registryEntry{{Key: "k", Passcode: 20202022}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(victim); string(b) != "keep" {

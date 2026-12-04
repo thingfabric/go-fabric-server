@@ -186,7 +186,11 @@ there and tries again, so turn `bridge` back on once to finish a rotation
 it was off for; `previous_kept`'s reason names each file that still needs
 the key. The store of a bridge node deleted in the pages whose file could
 not be removed then is removed at the next start
-(`fabricserver.registry.orphan_removed`), so it does not keep the key. A
+(`fabricserver.registry.removal_finished`), so it does not keep the key.
+A bridge store that no node names (`fabricserver.registry.unnamed_store`,
+for example after restoring only part of a backup) is never removed by
+the add-on and keeps the key: restore the add-on's whole backup, or ask
+for help before resetting the add-on. A
 new rotation is refused while `seal.key.previous` is there (the add-on
 stops, `seal.key`, `seal.key.previous` and `seal.key.new` unchanged):
 renaming `seal.key` over it would lose those databases. Never rename or

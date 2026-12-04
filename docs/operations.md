@@ -163,11 +163,19 @@ registry's label and is logged (`fabricserver.registry.rename_label`). **Deletin
 receives `server_shutdown`, `/bridge/<key>` answers 404, the node removes
 every fabric it holds (go-fabric's `node.FactoryReset`: each controller
 that paired it loses it) and stops, and its store files and its entry are
-deleted. A store file whose removal failed then — or any `bridge-<key>.db`
-`nodes.json` does not name, which only a removal the registry started
-leaves — is removed at the next start, before the registry nodes start
-(`fabricserver.registry.orphan_removed`; `orphan_kept` when it cannot
-be), so it does not keep a rotation's previous key for good.
+deleted. The entry's removal and a tombstone for the store (`removing` in
+`nodes.json`) are saved together before the files go, and the tombstone
+is cleared once they are gone; a removal that failed is finished by the
+next start, before the registry nodes start
+(`fabricserver.registry.removal_finished`; `removal_failed` while it
+cannot be). The daemon removes no other store file: a `bridge-<key>.db`
+that no node and no tombstone in `nodes.json` names — a `nodes.json` lost
+or replaced by an older copy, a file copied in by hand — is kept and
+logged at every start (`fabricserver.registry.unnamed_store`, naming the
+file), and it keeps a rotation's previous key
+(`fabricserver.seal.previous_kept` names it). It may be a node's store
+with its fabrics: restore the `nodes.json` that names it, or, once it is
+known to be no node's, remove it by hand (decision 72).
 
 #### Erasing a node
 
@@ -274,7 +282,7 @@ synced, renamed into place and the directory synced.
 | `fabric-server.db` (+ `-wal`, `-shm`) | the controller's SQLite database: our fabric and its CA, the paired nodes and their attribute images (go-fabric's stores) |
 | `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |
-| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}]}` — the nodes created in the pages, in their order; it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
+| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}], "removing": ["key", …]}` — the nodes created in the pages, in their order, and the keys whose store files are being removed (left out when none; a file without it loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
 | `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 

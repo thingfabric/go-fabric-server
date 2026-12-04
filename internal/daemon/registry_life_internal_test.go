@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -242,63 +244,167 @@ func TestRunMarksTheLifecycleStopping(t *testing.T) {
 	}
 }
 
-// TestOrphanStoresRemovedAtStart (SR-P4-seal-365): a registry node's
-// store nodes.json does not name — a Delete whose file removal failed —
-// is removed at the next start, before any registry node starts, so it
-// cannot keep a rotation's previous key for good; a named node's store,
-// the default node's and other files stay.
-func TestOrphanStoresRemovedAtStart(t *testing.T) {
+// tombstoneRun is a sock for runUntilServing in a short directory.
+func tombstoneRun(t *testing.T) string {
+	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("the daemon's bridge node on the host network: linux only")
 	}
-	dir := t.TempDir()
-	for _, name := range []string{"bridge-ghost.db", "bridge-ghost.db-wal", "other.db"} {
-		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sockDir, err := os.MkdirTemp("", "fso")
+	sockDir, err := os.MkdirTemp("", "fst")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
-	sock := filepath.Join(sockDir, "fs.sock")
-	log := runUntilServing(t, bridgeRunConfig(dir, sock), sock)
-	for _, name := range []string{"bridge-ghost.db", "bridge-ghost.db-wal"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("%s after a start: %v; want removed (log: %s)", name, err, log)
-		}
-	}
-	if !strings.Contains(log, "fabricserver.registry.orphan_removed file=bridge-ghost.db") {
-		t.Fatalf("no orphan_removed line naming the file: %s", log)
-	}
-	for _, name := range []string{"other.db", "bridge.db"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			t.Fatalf("%s removed: %v", name, err)
+	return filepath.Join(sockDir, "fs.sock")
+}
+
+func touch(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
 
-// TestOrphanStoresKeepNamedNodes: removeOrphanStores removes only what
-// nodes.json does not name; a registry node's store stays.
-func TestOrphanStoresKeepNamedNodes(t *testing.T) {
+func readRegistry(t *testing.T, dir string) registryData {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, registryFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d registryData
+	if err := json.Unmarshal(b, &d); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// TestStoresKeptWithoutNodesJSON (SR-P4-seal-365, decision 72): with no
+// nodes.json — an empty registry — no bridge-<key>.db is removed; each is
+// named in an unnamed_store warning.
+func TestStoresKeptWithoutNodesJSON(t *testing.T) {
+	sock := tombstoneRun(t)
+	dir := t.TempDir()
+	touch(t, dir, "bridge-a.db", "bridge-b.db", "bridge-b.db-wal")
+	log := runUntilServing(t, bridgeRunConfig(dir, sock), sock)
+	for _, name := range []string{"bridge-a.db", "bridge-b.db", "bridge-b.db-wal"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("%s without nodes.json: %v; want kept", name, err)
+		}
+	}
+	for _, name := range []string{"bridge-a.db", "bridge-b.db"} {
+		if !strings.Contains(log, "msg=fabricserver.registry.unnamed_store file="+name) {
+			t.Fatalf("no unnamed_store warning for %s: %s", name, log)
+		}
+	}
+}
+
+// TestUnnamedStoreNamedInTheReason (decision 72): a store no entry and no
+// tombstone names keeps the previous seal key, and previous_kept's reason
+// says why, naming the file.
+func TestUnnamedStoreNamedInTheReason(t *testing.T) {
+	sock := tombstoneRun(t)
+	dir := t.TempDir()
+	touch(t, dir, "bridge-ghost.db")
+	c := bridgeRunConfig(dir, sock)
+	c.SealKeyFile, c.SealKeyPreviousFile, c.SealKeyPreviousRemove = writeKeyFile(t, 1), writeKeyFile(t, 2), true
+	log := runUntilServing(t, c, sock)
+	if _, err := os.Stat(c.SealKeyPreviousFile); err != nil {
+		t.Fatalf("the previous key file with an unnamed store: %v; want kept", err)
+	}
+	if !strings.Contains(log, "fabricserver.seal.previous_kept") || !strings.Contains(log, "bridge-ghost.db is named by no node and no removal in nodes.json") {
+		t.Fatalf("previous_kept does not name the unnamed store: %s", log)
+	}
+}
+
+// TestTombstoneFinishedAtStart (decision 72): a removal nodes.json
+// records is finished at the next start — the store files go, and so
+// does the tombstone.
+func TestTombstoneFinishedAtStart(t *testing.T) {
+	sock := tombstoneRun(t)
+	dir := t.TempDir()
+	touch(t, dir, "bridge-ghost.db", "bridge-ghost.db-wal")
+	if err := os.WriteFile(filepath.Join(dir, registryFile), []byte(`{"nodes":[],"removing":["ghost"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log := runUntilServing(t, bridgeRunConfig(dir, sock), sock)
+	for _, name := range []string{"bridge-ghost.db", "bridge-ghost.db-wal"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s with a tombstone after a start: %v; want removed (log: %s)", name, err, log)
+		}
+	}
+	if d := readRegistry(t, dir); len(d.Removing) != 0 {
+		t.Fatalf("tombstones after the removal finished: %q", d.Removing)
+	}
+}
+
+// TestDeleteLeavesTombstoneWhenRemovalFails (decision 72): a Delete whose
+// store removal fails has saved the tombstone with the entry's removal,
+// and the next start (a registry opened again) finishes it.
+func TestDeleteLeavesTombstoneWhenRemovalFails(t *testing.T) {
 	r, ctx := lifeRegistry(t)
 	e, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.stopAll(ctx)
-	named, orphan := filepath.Join(r.dir, registryStore(e.Key)), filepath.Join(r.dir, registryStore("ghost"))
-	for _, p := range []string{named, orphan} {
-		if err := os.WriteFile(p, nil, 0o600); err != nil {
+	// A store path os.Remove cannot remove: a directory that is not empty.
+	store := filepath.Join(r.dir, registryStore(e.Key))
+	if err := os.Mkdir(store, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, store, "x")
+	if err := r.Delete(ctx, e.Key); err == nil {
+		t.Fatal("a Delete whose store removal failed succeeded")
+	}
+	if d := readRegistry(t, r.dir); len(d.Nodes) != 0 || !slices.Contains(d.Removing, e.Key) {
+		t.Fatalf("nodes.json after the failed removal: %+v; want no entry and the tombstone %q", d, e.Key)
+	}
+	if err := os.Remove(filepath.Join(store, "x")); err != nil {
+		t.Fatal(err)
+	}
+	again, err := openRegistry(registryOptions{dir: r.dir, limit: 4, primary: r.primary, life: r.nodeLifecycle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.finishRemovals()
+	if _, err := os.Stat(store); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the store after the next start: %v; want removed", err)
+	}
+	if d := readRegistry(t, r.dir); len(d.Removing) != 0 {
+		t.Fatalf("tombstones after the next start: %q", d.Removing)
+	}
+}
+
+// TestRegistryLoadsWithoutTombstones (decision 72): a nodes.json written
+// before the tombstones (no "removing") loads, and one without any
+// tombstone is written without the field; a malformed tombstone is
+// refused naming the file.
+func TestRegistryLoadsWithoutTombstones(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"nodes":[{"key":"kitchen","label":"Kitchen","listen":"[::1]:5541","discriminator":1234,"passcode":20202022,"created_at":"2026-11-01T00:00:00Z"}]}`
+	if err := os.WriteFile(filepath.Join(dir, registryFile), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := openRegistry(registryOptions{dir: dir, limit: 4, primary: nodeSpec{Listen: "[::1]:5540", Discriminator: 3840}})
+	if err != nil {
+		t.Fatalf("an old nodes.json: %v", err)
+	}
+	if len(r.entries) != 1 || r.removing != nil {
+		t.Fatalf("an old nodes.json: %d entries, removing %q", len(r.entries), r.removing)
+	}
+	if err := r.save(r.entries, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, registryFile)); strings.Contains(string(b), "removing") {
+		t.Fatalf("a registry without tombstones written with the field: %s", b)
+	}
+	for _, bad := range []string{`["../x"]`, `["kitchen"]`, `[""]`} {
+		if err := os.WriteFile(filepath.Join(dir, registryFile), []byte(old[:len(old)-1]+`,"removing":`+bad+`}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	r.removeOrphanStores()
-	if _, err := os.Stat(named); err != nil {
-		t.Fatalf("the store of %s, named in nodes.json: %v", e.Key, err)
-	}
-	if _, err := os.Stat(orphan); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the orphan store: %v; want removed", err)
+		if _, err := openRegistry(registryOptions{dir: dir, limit: 4, primary: nodeSpec{Listen: "[::1]:5540", Discriminator: 3840}}); err == nil || !strings.Contains(err.Error(), registryFile) {
+			t.Fatalf("removing %s: %v; want refused naming the file", bad, err)
+		}
 	}
 }

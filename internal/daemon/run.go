@@ -625,11 +625,19 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		defer func() { def.stop(td.context(), log) }() //nolint:contextcheck // the teardown outlives ctx
 		reg.nodeLifecycle = life
-		reg.removeOrphanStores()
 		// The default node's store opened under the key: a nodes.json in
 		// clear, or under the previous key, is sealed now.
 		if err := reg.sealAtRest(); err != nil {
 			return err
+		}
+		// The removals nodes.json records are finished (decision 72); a
+		// store file it names neither way is never removed, and keeps a
+		// rotation's previous key with its name in the reason.
+		reg.finishRemovals()
+		for _, name := range reg.unnamedStores() {
+			log.Warn("fabricserver.registry.unnamed_store", slog.String("file", name),
+				slog.String("reason", "no node and no removal in nodes.json names this store: it is kept, never removed by the daemon (docs/operations.md, Deleting a node)"))
+			seal.keep(name + " is named by no node and no removal in nodes.json (kept)")
 		}
 		// A drawn passcode is written now, the one time: sealed under the
 		// key the store proved, in clear only without a key; a kept one in

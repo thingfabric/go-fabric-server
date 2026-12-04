@@ -46,9 +46,15 @@ type registryEntry struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
-// registryData is nodes.json.
+// registryData is nodes.json. Removing holds the tombstones: the keys of
+// registry nodes whose store files the registry decided to remove (a
+// Delete, a rolled-back Create), saved before the removal and cleared
+// once the files are gone, so a start finishes a removal an earlier run
+// could not (SR-P4-seal-365, decision 72). A file without it (before
+// v0.11) loads as one without tombstones.
 type registryData struct {
-	Nodes []registryEntry `json:"nodes"`
+	Nodes    []registryEntry `json:"nodes"`
+	Removing []string        `json:"removing,omitempty"`
 }
 
 // startFunc builds and starts one device node with its bridge half
@@ -77,7 +83,9 @@ type nodeRegistry struct {
 	// the entries as List answers them, swapped after each write.
 	mu      sync.Mutex
 	entries []registryEntry
-	running map[string]*bridgeHalf
+	// removing is nodes.json's tombstones (registryData.Removing).
+	removing []string
+	running  map[string]*bridgeHalf
 	// unreset holds the ended halves whose reset in Delete failed: the
 	// entry stays listed (without a source) and a Delete again resets the
 	// stopped node, which erases its store again (SR-P1-err-112).
@@ -144,7 +152,13 @@ func (r *nodeRegistry) load(path string, b []byte) error {
 			return fmt.Errorf("node registry %s: %w", path, err)
 		}
 	}
-	r.entries = d.Nodes
+	for i, k := range d.Removing {
+		if k == "" || k == "." || k == ".." || strings.ContainsAny(k, `/\`) || slices.Contains(d.Removing[:i], k) ||
+			slices.ContainsFunc(d.Nodes, func(e registryEntry) bool { return e.Key == k }) {
+			return fmt.Errorf("node registry %s: removing %q is no removable node key", path, k)
+		}
+	}
+	r.entries, r.removing = d.Nodes, d.Removing
 	return nil
 }
 
@@ -181,7 +195,7 @@ func (r *nodeRegistry) sealAtRest() error {
 	if !r.reseal {
 		return nil
 	}
-	if err := r.save(r.entries); err != nil {
+	if err := r.save(r.entries, r.removing); err != nil {
 		return err
 	}
 	r.reseal = false
@@ -337,19 +351,22 @@ func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabr
 	// created it (startHalf starts it on the daemon's context).
 	h, err := r.startHalf(registrySpec(r.primary, &e))
 	if err != nil {
-		_ = r.removeStore(e.Key)
+		_ = r.removeRecorded(e.Key)
 		return fabricui.NodeEntry{}, err
 	}
 	entries := append(slices.Clone(r.entries), e)
-	if err := r.save(entries); err != nil {
+	if err := r.save(entries, r.removing); err != nil {
 		if stopErr := r.end(context.WithoutCancel(ctx), h, false); stopErr != nil {
 			// The node did not stop and keeps its store: it is not
 			// removed under it.
 			r.log.Warn("fabricserver.registry.rollback_stop_failed", slog.String("node", e.Key), slog.Any("error", stopErr))
 			r.stranded[e.Key] = h
+			// Its store is removed at the next start, if the
+			// tombstone can be saved (a save just failed).
+			_ = r.tombstone(e.Key)
 			return fabricui.NodeEntry{}, err
 		}
-		_ = r.removeStore(e.Key)
+		_ = r.removeRecorded(e.Key)
 		return fabricui.NodeEntry{}, err
 	}
 	r.entries = entries
@@ -378,7 +395,7 @@ func (r *nodeRegistry) Rename(ctx context.Context, key, label string) error {
 	}
 	entries := slices.Clone(r.entries)
 	entries[i].Label = strings.TrimSpace(label)
-	if err := r.save(entries); err != nil {
+	if err := r.save(entries, r.removing); err != nil {
 		return err
 	}
 	r.entries = entries
@@ -426,53 +443,122 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 		}
 	}
 	delete(r.unreset, key)
+	// The entry goes and the tombstone comes in one save: the store is
+	// removed only on that durable record, and a removal that fails here
+	// is finished by the next start (SR-P4-seal-365, decision 72).
 	entries := slices.Delete(slices.Clone(r.entries), i, i+1)
-	if err := r.save(entries); err != nil {
+	removing := appendKey(r.removing, key)
+	if err := r.save(entries, removing); err != nil {
 		r.publish()
 		return err
 	}
-	r.entries = entries
+	r.entries, r.removing = entries, removing
 	if err := r.removeStore(key); err != nil {
 		r.publish()
 		return err
 	}
+	r.clearTombstone(key)
 	r.publish()
 	r.log.Info("fabricserver.registry.deleted", slog.String("node", key))
 	return nil
 }
 
-// removeOrphanStores removes the store files of registry nodes nodes.json
-// does not name (SR-P4-seal-365): a bridge-<key>.db is made by the
-// registry only, and it outlives its entry only where the registry
-// dropped the node and the removal failed or did not run — a Delete
-// whose removeStore failed after nodes.json was saved (the node was
-// reset first), a Create rolled back, or a Create whose node could not
-// stop (stranded until the daemon's stop). Each is a removal the registry
-// started; finishing it at the next start keeps such a file from holding
-// a rotation's previous key for good (the add-on cannot reach /data). Run
-// calls it once nodes.json was read, before any registry node starts; a
-// file that
-// cannot be removed stays and is named by the reasons that keep the key.
-func (r *nodeRegistry) removeOrphanStores() {
-	entries, err := os.ReadDir(r.dir)
-	if err != nil {
+// appendKey is keys with key, once.
+func appendKey(keys []string, key string) []string {
+	if slices.Contains(keys, key) {
+		return keys
+	}
+	return append(slices.Clone(keys), key)
+}
+
+// tombstone records in nodes.json that the store of key is to be
+// removed; r.mu held.
+func (r *nodeRegistry) tombstone(key string) error {
+	removing := appendKey(r.removing, key)
+	if err := r.save(r.entries, removing); err != nil {
+		return err
+	}
+	r.removing = removing
+	return nil
+}
+
+// clearTombstone drops key's tombstone once its store files are gone; a
+// save that fails leaves it, and the next start clears it (the files are
+// gone, removeStore finds nothing). r.mu held.
+func (r *nodeRegistry) clearTombstone(key string) {
+	removing := slices.DeleteFunc(slices.Clone(r.removing), func(k string) bool { return k == key })
+	if err := r.save(r.entries, removing); err != nil {
+		r.log.Warn("fabricserver.registry.tombstone_kept", slog.String("node", key), slog.Any("error", err))
 		return
 	}
+	r.removing = removing
+}
+
+// removeRecorded removes the store of key on a durable record: the
+// tombstone first, then the files, then the tombstone again. Without the
+// record nothing is removed (the file stays, named by no entry). r.mu
+// held. Where no store file is there (a node that did not start far
+// enough to make one), nothing is recorded.
+func (r *nodeRegistry) removeRecorded(key string) error {
+	base := filepath.Join(r.dir, registryStore(key))
+	if !slices.ContainsFunc([]string{"", "-wal", "-shm", "-journal"}, func(suffix string) bool {
+		_, err := os.Lstat(base + suffix)
+		return !errors.Is(err, os.ErrNotExist)
+	}) {
+		return nil
+	}
+	if err := r.tombstone(key); err != nil {
+		return err
+	}
+	if err := r.removeStore(key); err != nil {
+		return err
+	}
+	r.clearTombstone(key)
+	return nil
+}
+
+// finishRemovals removes the stores nodes.json's tombstones name — the
+// removals an earlier run decided and could not finish — and clears each
+// tombstone once its files are gone (SR-P4-seal-365, decision 72). Run
+// calls it once the default node's store proved the key nodes.json is
+// written under, before any registry node starts. It removes nothing
+// else: a store file no entry and no tombstone names stays
+// (unnamedStores).
+func (r *nodeRegistry) finishRemovals() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, key := range slices.Clone(r.removing) {
+		if err := r.removeStore(key); err != nil {
+			r.log.Warn("fabricserver.registry.removal_failed", slog.String("node", key), slog.Any("error", err))
+			continue
+		}
+		r.clearTombstone(key)
+		r.log.Info("fabricserver.registry.removal_finished", slog.String("node", key), slog.String("file", registryStore(key)))
+	}
+}
+
+// unnamedStores lists the bridge-<key>.db files of --storage-path that no
+// entry and no tombstone names. The daemon never removes one: a missing
+// or older nodes.json would name none, and the store may hold a node's
+// fabric (decision 72).
+func (r *nodeRegistry) unnamedStores() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entries, err := os.ReadDir(r.dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
 	for _, e := range entries {
 		key, ok := strings.CutPrefix(e.Name(), "bridge-")
 		if !ok || e.IsDir() {
 			continue
 		}
-		if key, ok = strings.CutSuffix(key, ".db"); !ok || key == "" || r.index(key) >= 0 {
-			continue
+		if key, ok = strings.CutSuffix(key, ".db"); ok && key != "" && r.index(key) < 0 && !slices.Contains(r.removing, key) {
+			out = append(out, e.Name())
 		}
-		if err := r.removeStore(key); err != nil {
-			r.log.Warn("fabricserver.registry.orphan_kept", slog.String("file", e.Name()), slog.Any("error", err))
-			continue
-		}
-		r.log.Info("fabricserver.registry.orphan_removed", slog.String("file", e.Name()),
-			slog.String("reason", "a registry node's store nodes.json does not name: the removal of a deleted or rolled-back node finished"))
 	}
+	return out
 }
 
 func (r *nodeRegistry) index(key string) int {
@@ -482,8 +568,8 @@ func (r *nodeRegistry) index(key string) int {
 // save writes nodes.json atomically and durably (writeFileAtomic),
 // readable by the owner only: it holds the nodes' passcodes; sealed under
 // the current key when one is set.
-func (r *nodeRegistry) save(entries []registryEntry) error {
-	b, err := json.MarshalIndent(registryData{Nodes: entries}, "", "  ")
+func (r *nodeRegistry) save(entries []registryEntry, removing []string) error {
+	b, err := json.MarshalIndent(registryData{Nodes: entries, Removing: removing}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -543,7 +629,7 @@ func (r *nodeRegistry) allocKey(label string) string {
 	}
 	taken := func(k string) bool {
 		if k == fabricui.DefaultNodeKey || slices.Contains(pageNames, k) || r.index(k) >= 0 ||
-			r.stranded[k] != nil || r.unreset[k] != nil {
+			r.stranded[k] != nil || r.unreset[k] != nil || slices.Contains(r.removing, k) {
 			return true
 		}
 		_, err := os.Stat(filepath.Join(r.dir, registryStore(k)))
