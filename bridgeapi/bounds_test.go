@@ -268,3 +268,52 @@ func TestRefusalsInProgressCapped(t *testing.T) {
 		return rerr == nil && strings.Contains(string(b), "one bridge client at a time")
 	}, "a freed refusal slot to answer with the error frame again")
 }
+
+// heapInUse is the live heap after two collections.
+func heapInUse() int64 {
+	runtime.GC()
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc)
+}
+
+// TestQueuedRequestsWithinBudget (SR-P4-bound-83, decision 54): requests
+// that wait for a slot of work (here set behind a declare's lock) hold
+// their args, a copy of the frame, until they return; the connection's
+// request budget stops the reader, so the heap they hold stays within the
+// budget plus the frame the reader holds. Before the budget 12 frames of
+// 4 MiB held 48 MiB (one frame each).
+func TestQueuedRequestsWithinBudget(t *testing.T) {
+	const (
+		frame  = 4 << 20
+		budget = 8 << 20
+		n      = 12
+	)
+	e := newEnv(t, bridgeapi.Options{Conn: protocol.ConnOptions{RequestBudget: budget}})
+	if _, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"x","type":"OnOffLight"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	pad := strings.Repeat("A", frame)
+	frames := make([][]byte, n)
+	for i := range frames {
+		frames[i] = fmt.Appendf(nil, `{"message_id":"q%d","command":"set","args":{"device":"x","cluster":"OnOff","patch":{"onOff":true},"pad":"%s"}}`, i, pad)
+	}
+	base := heapInUse()
+	release := e.br.HoldDeclarations()
+	ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
+	defer cancel()
+	var wg sync.WaitGroup
+	for i := range frames {
+		wg.Go(func() { _, _ = e.host.SendRaw(ctx, fmt.Sprintf("q%d", i), frames[i]) })
+	}
+	time.Sleep(time.Second)
+	held := heapInUse() - base
+	release()
+	wg.Wait()
+	runtime.KeepAlive(frames)
+	if limit := int64(budget + frame + 8<<20); held > limit {
+		t.Fatalf("%d set requests of %d MiB waiting: heap %d MiB above the baseline, want at most %d MiB (budget %d MiB + one frame + slack)", n, frame>>20, held>>20, limit>>20, budget>>20)
+	}
+	t.Logf("%d set requests of %d MiB waiting: heap %d MiB above the baseline", n, frame>>20, held>>20)
+}

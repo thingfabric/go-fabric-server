@@ -313,6 +313,14 @@ At most `--max-connections` clients (32 by default,
 `controllerapi.Options.MaxConnections`) are served at once; one more gets
 HTTP 503 before the upgrade, a limit matterjs-server does not have.
 
+Requests are answered concurrently, at most 64 at once per connection, and
+within a budget of 32 MiB of request frames per connection: a request holds
+its bytes until it is answered, and while the requests in flight hold more
+than the budget the server stops reading from that connection until one is
+answered (backpressure; nothing is closed, and one request always runs,
+however large). With the response bound above a connection holds at most
+about 48 MiB. Both halves, `/ws` and `/bridge`, read this way.
+
 ## Extensions
 
 Ignorable by a client that does not know them:
@@ -405,6 +413,10 @@ payload decoder in `packages/ws-controller/src` and
   responses without a bound until its 5-minute watchdog
   (`WebSocketConnection.ts:155-158` `sendReliable` → `#directSend`,
   watchdog `:68`, at `0bd06f22`).
+- The requests of one connection hold at most 32 MiB of request frames
+  while they are answered; beyond it the server stops reading from the
+  connection until one is answered (SR-P4-bound-83). matterjs-server has no
+  such budget.
 - A missing or non-numeric `node_id` is `InvalidArguments` for every command
   (matterjs-server answers `UnknownError` for some), as python-matter-server
   does. A `node_id` of a class that can never name a node is

@@ -44,7 +44,8 @@ type Options struct {
 	Logger *slog.Logger
 	// Metrics receives the send path's metrics.
 	Metrics protocol.Metrics
-	// Conn overrides the backpressure defaults of the connection (tests).
+	// Conn overrides the backpressure defaults and the request budget of the
+	// connection (tests).
 	Conn protocol.ConnOptions
 	// MaxInFlight bounds the requests the client runs at once; 0 is 64.
 	MaxInFlight int
@@ -281,7 +282,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	opts := s.opts.Conn
 	opts.ID, opts.Meter, opts.Logger = id, s.meter, s.log
 	opts.Nodes = &s.count
-	c := &bconn{s: s, id: id, remote: r.RemoteAddr, since: time.Now(), ws: ws, sem: make(chan struct{}, s.opts.MaxInFlight), done: make(chan struct{})}
+	c := &bconn{s: s, id: id, remote: r.RemoteAddr, since: time.Now(), ws: ws, done: make(chan struct{})}
 	beforeAdmit()
 	holder, ok := s.admit(c, opts)
 	if !ok {

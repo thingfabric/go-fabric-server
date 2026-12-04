@@ -71,7 +71,8 @@ type Options struct {
 	LogLevel *slog.LevelVar
 	// Metrics receives the send path's metrics.
 	Metrics protocol.Metrics
-	// Conn overrides the backpressure defaults of each connection (tests).
+	// Conn overrides the backpressure defaults and the request budget of
+	// each connection (tests).
 	Conn protocol.ConnOptions
 	// MaxInFlight bounds the requests a connection runs at once; 0 is 64.
 	MaxInFlight int
@@ -191,8 +192,12 @@ type Services struct {
 
 // DefaultMaxConnections is Options.MaxConnections' default: well above
 // the clients a home runs (the Home Assistant integration, an admin page, a
-// tool or two), well below what the descriptors and memory of a small host
-// carry when each client may hold MaxInFlight requests of up to 16 MiB.
+// tool or two). Each client holds at most its request budget
+// (protocol.DefaultRequestBudget, 32 MiB) plus its reply ceiling
+// (protocol.DefaultReplyCeiling, 16 MiB) and the frame its reader holds
+// (up to 16 MiB), so the cap bounds what /ws clients can hold to about
+// 32 × 64 MiB = 2 GiB; clients that send their requests one by one, as the
+// Home Assistant integration does, hold a small part of it.
 const DefaultMaxConnections = 32
 
 // New returns a server; it loads the settings under opts.StoragePath.
@@ -443,7 +448,7 @@ func (s *Server) newConn(ws *websocket.Conn) *wsConn {
 	}
 	c := &wsConn{
 		s: s, id: id, ws: ws, send: protocol.NewConn(protocol.WebSocket(ws), opts),
-		subs: map[subKey]*ownedSub{}, sem: make(chan struct{}, s.opts.MaxInFlight), done: make(chan struct{}),
+		subs: map[subKey]*ownedSub{}, done: make(chan struct{}),
 	}
 	s.conns[c] = struct{}{}
 	return c

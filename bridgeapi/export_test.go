@@ -39,3 +39,10 @@ func SetBatchForget(f func(bt *node.Batch, key device.SourceKey) error) (restore
 	batchForget = f
 	return func() { batchForget = prev }
 }
+
+// HoldDeclarations takes declMu as a long declare would; the returned
+// function lets it go.
+func (s *Server) HoldDeclarations() (release func()) {
+	s.declMu.Lock()
+	return s.declMu.Unlock
+}

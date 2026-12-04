@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
-	"sync"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -165,11 +164,9 @@ func (s *Server) Capabilities() []string {
 	return out
 }
 
-// handle answers one frame; ready is closed once the frame's preamble
+// handle answers one frame; ready is called once the frame's preamble
 // ran (call.ready), at the latest when it is answered.
-func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, ready chan struct{}) {
-	var once sync.Once
-	release := func() { once.Do(func() { close(ready) }) }
+func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, release func()) {
 	defer release()
 	req, perr := protocol.DecodeRequest(frame)
 	if perr != nil {

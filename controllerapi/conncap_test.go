@@ -4,9 +4,13 @@
 package controllerapi_test
 
 import (
+	"context"
+	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +18,7 @@ import (
 
 	fsclient "thingfabric.dev/go-fabric-server/client"
 	"thingfabric.dev/go-fabric-server/controllerapi"
+	"thingfabric.dev/go-fabric-server/protocol"
 )
 
 // TestConnectionCap: /ws serves at most Options.MaxConnections clients at
@@ -50,4 +55,50 @@ func TestConnectionCap(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// heapInUse is the live heap after two collections.
+func heapInUse() int64 {
+	runtime.GC()
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return int64(m.HeapAlloc)
+}
+
+// TestQueuedRequestsWithinBudget (SR-P4-bound-83, decision 54, the /ws
+// half): requests that wait (here commission_on_network on a discovery
+// that finds nothing) hold their args, a copy of the frame, until they
+// return; the connection's request budget stops the reader, so the heap
+// they hold stays within the budget plus the frame the reader holds.
+// Before the budget 12 frames of 4 MiB held 48 MiB (one frame each).
+func TestQueuedRequestsWithinBudget(t *testing.T) {
+	const (
+		frame  = 4 << 20
+		budget = 8 << 20
+		n      = 12
+	)
+	e := newEnv(t, envOptions{server: controllerapi.Options{Conn: protocol.ConnOptions{RequestBudget: budget}}})
+	pad := strings.Repeat("A", frame)
+	frames := make([][]byte, n)
+	for i := range frames {
+		frames[i] = fmt.Appendf(nil, `{"message_id":"q%d","command":"commission_on_network","args":{"setup_pin_code":20202021,"filter_type":2,"filter":4000,"discovery_timeout_s":30,"pad":"%s"}}`, i, pad)
+	}
+	base := heapInUse()
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	for i := range frames {
+		wg.Go(func() { _, _ = e.client.SendRaw(ctx, fmt.Sprintf("q%d", i), frames[i]) })
+	}
+	time.Sleep(time.Second)
+	held := heapInUse() - base
+	// The requests' end closes the client's connection, which ends the
+	// calls waiting on the discovery.
+	cancel()
+	wg.Wait()
+	runtime.KeepAlive(frames)
+	if limit := int64(budget + frame + 8<<20); held > limit {
+		t.Fatalf("%d commission_on_network requests of %d MiB waiting: heap %d MiB above the baseline, want at most %d MiB (budget %d MiB + one frame + slack)", n, frame>>20, held>>20, limit>>20, budget>>20)
+	}
+	t.Logf("%d commission_on_network requests of %d MiB waiting: heap %d MiB above the baseline", n, frame>>20, held>>20)
 }
