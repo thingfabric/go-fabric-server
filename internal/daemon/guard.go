@@ -25,6 +25,7 @@ import (
 	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/controllerapi"
+	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/internal/version"
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -142,13 +143,18 @@ func checkBridgeListen(c Config, l protocol.Listen) error {
 	return nil
 }
 
-// checkWebAdmin is the pages' admin rule (decisions 18, 20, 26, 31): one
-// admin mode, not both; the token mode (--web-admin) has no credential of
-// its own — its token is in the pages' open answer — so it needs
-// --web-admin-unauthenticated on every --web: on loopback every local
-// process (untrusted, decision 8) would be the pages' admin, beyond it
-// every network client. The same rule as --bridge on a tokenless TCP
-// listener (decision 16): the pages hand out the same pairing codes.
+// checkWebAdmin is the pages' admin rule (decisions 18, 20, 26, 31, 52):
+// one admin mode, not both. With an API token (--token, --token-file) the
+// token mode (--web-admin) asks for it (fabricui.Options.AdminSecret,
+// go-fabric-ui 0.18.0): the pages have the API's credential and need no
+// acceptance, on loopback or beyond it, as the API itself on a TCP
+// listener with the token. Without a token the token mode has no
+// credential of its own — its drawn token is in the pages' open answer —
+// so it needs --web-admin-unauthenticated on every --web: on loopback
+// every local process (untrusted, decision 8) would be the pages' admin,
+// beyond it every network client. The same rule as --bridge on a
+// tokenless TCP listener (decision 16): the pages hand out the same
+// pairing codes.
 //
 // A source address is a credential only where the proxy alone produces
 // it (decision 31): a --web-admin-source that every local process shares
@@ -181,14 +187,31 @@ func checkWebAdmin(c Config) error {
 		}
 		return nil
 	}
-	if c.Web == "" || !c.WebAdmin || c.WebAdminUnauthenticated {
+	if c.Web == "" || !c.WebAdmin || c.WebAdminUnauthenticated || c.Token != "" || c.TokenFile != "" {
 		return nil
 	}
 	who := "every client that reaches the pages (plain HTTP)"
 	if (protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
 		who = "every local process"
 	}
-	return fmt.Errorf("--web-admin on --web %s without a credential: %s would be their admin (pairing codes, erase, the controller's admin routes); use --web-admin-source with an authenticating proxy on another address (not loopback, not this host's), or accept it with --web-admin-unauthenticated", c.Web, who)
+	return fmt.Errorf("--web-admin on --web %s without a credential: %s would be their admin (pairing codes, erase, the controller's admin routes); set an API token (--token-file or --token), which the pages then ask for, use --web-admin-source with an authenticating proxy on another address (not loopback, not this host's), or accept it with --web-admin-unauthenticated", c.Web, who)
+}
+
+// checkAdminSecret refuses, at start, an API token the pages cannot take
+// as their admin secret (go-fabric-ui's rule for Options.AdminSecret:
+// visible ASCII, 0x21 to 0x7e, since a header carries it; its length is
+// protocol.CheckToken's). It applies where the pages use it: --web with
+// --web-admin. The token is in no message.
+func checkAdminSecret(c Config) error {
+	if c.Web == "" || !c.WebAdmin || c.Token == "" {
+		return nil
+	}
+	for i := range len(c.Token) {
+		if b := c.Token[i]; b < 0x21 || b > 0x7e {
+			return fmt.Errorf("--web-admin: the API token has a byte outside visible ASCII at offset %d; the pages take it as their admin secret in a header, which cannot carry it: use a token of visible ASCII (the one --token-file creates is hex)", i)
+		}
+	}
+	return nil
 }
 
 // sharedSource parses the source address of flag and says why every
@@ -270,37 +293,71 @@ type bridgeCredentials struct {
 // (drawn reports a new one). A kept passcode is not drawn again when the
 // node refuses it (node.Config.Validate names it at the start): the
 // node's pairing codes would change silently.
-func bridgePasscode(c Config) (passcode uint, drawn bool, err error) {
+//
+// The file is sealed with keys as server.json and nodes.json are
+// (internal/sealfile, decision 61): a drawn passcode is written under the
+// current key; a kept file in clear, or under the previous key, opens and
+// reports reseal — Run writes it again under the current key
+// (sealBridgeCredentials) once the default node's store opened under it.
+// A sealed file without the key, or under another, is refused.
+func bridgePasscode(c Config, keys sealfile.Keys) (passcode uint, drawn, reseal bool, err error) {
 	if c.BridgePasscode != 0 {
-		return c.BridgePasscode, false, nil
+		return c.BridgePasscode, false, false, nil
 	}
 	path := filepath.Join(c.StoragePath, bridgeCredentialsFile)
 	b, err := readSecretFile(path)
 	if err == nil {
+		if b, reseal, err = sealfile.Open(path, b, keys); err != nil {
+			return 0, false, false, fmt.Errorf("the bridge node's passcode: %w", err)
+		}
 		var kept bridgeCredentials
 		if err := json.Unmarshal(b, &kept); err != nil {
-			return 0, false, fmt.Errorf("%s: %w", path, err)
+			return 0, false, false, fmt.Errorf("%s: %w", path, err)
 		}
 		if kept.Passcode == 0 {
-			return 0, false, fmt.Errorf("%s: no passcode", path)
+			return 0, false, false, fmt.Errorf("%s: no passcode", path)
 		}
-		return uint(kept.Passcode), false, nil
+		return uint(kept.Passcode), false, reseal, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
-		return 0, false, err
+		return 0, false, false, err
 	}
 	creds, err := node.NewCommissioningCredentials()
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
-	out, err := json.Marshal(bridgeCredentials{Passcode: creds.Passcode})
+	if err := writeBridgeCredentials(c.StoragePath, uint(creds.Passcode), keys); err != nil {
+		return 0, false, false, err
+	}
+	return uint(creds.Passcode), true, false, nil
+}
+
+// bridgeCredentialsSealed reports whether bridge-credentials.json is
+// sealed (its passcode needs the key) for a node without
+// --bridge-passcode.
+func bridgeCredentialsSealed(c Config) bool {
+	if c.BridgePasscode != 0 {
+		return false
+	}
+	b, err := readSecretFile(filepath.Join(c.StoragePath, bridgeCredentialsFile))
+	return err == nil && sealfile.IsSealed(b)
+}
+
+// writeBridgeCredentials writes bridgeCredentialsFile under dir, sealed
+// under keys.Current when set.
+func writeBridgeCredentials(dir string, passcode uint, keys sealfile.Keys) error {
+	out, err := json.Marshal(bridgeCredentials{Passcode: uint32(passcode)}) //nolint:gosec // a passcode node.Config.Validate bounds
 	if err != nil {
-		return 0, false, err
+		return err
 	}
-	if err := writeFileAtomic(c.StoragePath, bridgeCredentialsFile, out); err != nil {
-		return 0, false, fmt.Errorf("the bridge node's passcode: %w", err)
+	path := filepath.Join(dir, bridgeCredentialsFile)
+	if out, err = sealfile.Seal(path, out, keys.Current); err != nil {
+		return fmt.Errorf("the bridge node's passcode: %w", err)
 	}
-	return uint(creds.Passcode), true, nil
+	if err := writeFileAtomic(dir, bridgeCredentialsFile, out); err != nil {
+		return fmt.Errorf("the bridge node's passcode: %w", err)
+	}
+	return nil
 }
 
 // prepareStorage makes the storage directory private: a new one is

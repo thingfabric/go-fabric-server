@@ -110,3 +110,44 @@ first; the owner took every recommendation.
 | 47 | A cap on keys `remove` holds (SR-P2-bound-41, left open by decision 35) | **Every `declare` forgets the retained keys its document does not name** (option D of four: no cap, a hard cap on `remove`, a cap with eviction, a sweep on every declaration): one rule for a run and a restart, no new knob or error; a number `remove` kept lasts until the next `declare`, which gives it back when it names the key |
 | 48 | `bridgeapi` imports `cluster/spec` for `specjson`'s fields (the lift's facade gap) | **An interim `internal/arch` exception** naming thingfabric/go-fabric#674 (a field lookup by id for `specjson`) |
 | 49 | A bound on a commissioning the device can stretch (the lift's Fable read of #104: with the whole-commissioning deadline gone, only the device's `MaxCumulativeFailsafeSeconds` bounds it) | **A generous backstop of 15 minutes** for `commission_with_code` (`controllerapi.CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not set; `commission_on_network` follows with thingfabric/go-fabric#675 |
+
+## 2026-12-04, the phase-4 wizard on the open issues
+
+The owner asked that phase 4 also close the open issues (reopens decision
+11 for #84 and #85); the recommendation first, the owner took it for #84
+and #85 and chose the second option for #97.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 50 | `server.json` and `nodes.json` in clear (#85, SR-P0-seal-55) | **Sealed with the `--seal-key-file` key** as the databases are: rotated by `--seal-rotate`, clear files migrated at start; without a key nothing changes. One key for everything at rest |
+| 51 | The add-on's sealing (#84, SR-P0-seal-56) | **An add-on option `seal_databases` (off by default)**: the key generated under `/data` and excluded from the add-on's backup (`backup_exclude`, the Supervisor facts re-read at their pin first); `addon/DOCS.md` says plainly that a restore without the separately saved key loses the fabric |
+| 52 | The pages' admin credential in token mode (#97, SR-P1-auth-11, decision 26) | **go-fabric-ui #102 implemented now** in its own bundle (brief `go-fabric-ui/notes/briefs/2026-12-04-admin-secret-102.md`, release `v0.18.0`); the phase-4 fix wave lifts it, passes the API token as the pages' admin secret and drops the need for `--web-admin-unauthenticated` on loopback |
+
+## 2026-12-04, the phase-4 run-1 wizards
+
+Put after the run-1 verifier (`phase-4-r1-verify.md`), the recommendation
+first; the owner took every recommendation except decision 57.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 53 | Scope of the run-1 fix wave | **Every confirmed row with a fix**, lows and notes included (as decisions 20, 29, 37, 38), the verifier's guard table, and decisions 50–52; upstream rows become issues; then convergence run 2 |
+| 54 | Request bytes held in flight (SR-P4-bound-83) | **A byte budget per connection** (about 32 MiB, one frame always admitted) in the read loop both halves share: a call holds its bytes until its handler returns, over budget the reader stops reading (no close); with decision 33's reply cap a connection holds at most budget + reply cap; a `docs/protocol.md` difference line for `/ws`, the `DefaultMaxConnections` comment corrected |
+| 55 | The topology gate (SR-P4-conc-42, cause of SR-P3-conc-144; SR-P4-adpt-43) | **A go-fabric issue** for a facade call that builds the snapshot, moves the gate and tells the observers under `emitMu` (adpt-43 with it); a server follow-up issue (V10 the red test); no workaround here (boundary rule). The row stays upstream |
+| 56 | `commission_on_network`'s bound (SR-P4-adpt-40; amends decision 49) | **Through `Controller.PairDiscovered`** with `PairOptions.CommissionTimeout`; the backstop moves into `pairOptions()` (also the pages', SR-P4-api-47); the passcode checked up front with `InvalidArguments`, `ErrConfiguration` mapped; go-fabric#675 closed with a comment (the facade exists) |
+| 57 | Where the add-on's seal key lives (corrects decision 51 after the Supervisor read: every restore runs `rm -rf` on `/data` and the config folder before copying the backup in, `apps/app.py:2018-2035` at supervisor `2026.12.0`) | **`addon_configs/<slug>/seal.key`, kept in the backup** (owner's choice; the recommendation was to exclude it with `backup_exclude: seal.key`). On record: a backup then carries the key beside the sealed databases, so sealing protects the files on the running host but not a leaked backup; in exchange a restore cannot lose the fabric. `addon/DOCS.md` says both |
+
+## 2026-12-04, the phase-4 fix-wave wizards
+
+Questions the run-1 fix wave and go-fabric-ui #102 raised; the
+recommendation first, the owner took every one.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 58 | go-fabric-ui #102's open points (decision 52) | **The admin secret also opens `HostSecrets` and the onboarding codes**; a secret under 16 bytes is a start error; **wrong secrets throttled per source** (5 per minute, 429 with `Retry-After`, the right secret waits too, a bounded table); behind a proxy every request shares the proxy's address — accepted and documented (`docs/embedding.md`), no forwarded-address trust. go-fabric-ui #103, `v0.18.0` |
+| 59 | The ESPHome keys as `password?` (SR-P4-cfg-08) | **Kept**: the form masks them; with the Supervisor's pwned check on, a 5-hex SHA-1 prefix of each entry leaves (k-anonymity of a random key: nothing usable); a line in `addon/DOCS.md` |
+| 60 | Key rotation in the add-on (#84) | **`seal.key.previous`** beside the key: `run.sh` passes it as `--seal-key-previous-file`, the daemon reseals, the file is removed after a successful rotation; `addon/DOCS.md` gives the steps |
+| 61 | `bridge-credentials.json` (the first node's drawn passcode) | **Sealed with the same key** as `server.json` and `nodes.json` (extends decision 50) |
+| 62 | `commission_on_network`'s passcode check before the search (decision 56) | **A go-fabric issue** for a facade passcode check (go-fabric#679) and a server follow-up (#107); until then the refusal after the search, stated in `docs/protocol.md` |
+| 63 | A non-loopback `--web` with the API token as the pages' admin secret (#97, the fix wave's round 2) | **No extra acceptance: the same rule as `/ws`** (decisions 8, 16): the token already crosses a non-loopback TCP listener over plain `ws://`; a stricter rule for the pages would not protect it. The docs advise a TLS proxy for both, and the start warns |
+| 64 | `commission_on_network`'s passcode check (amends decision 62; the fix wave's round 3 found the facade check `node.ValidateSetupPIN`, `node/facade.go:192-200` at v0.33.0) | **Checked before the search** through `node.ValidateSetupPIN` (`InvalidArguments`), as a pairing code is with `controller.ParsePairingCode`; the server's follow-up #107 is done by this wave; **go-fabric#679 re-scoped to a typed `controller.ErrInvalidPasscode`** (wrapping `ErrConfiguration`) so a refusal after the search is recognised without the server's heuristic |
+| 65 | Test tokens gitleaks found in the fix wave's local commit `7f1a291` | **The unpushed history rewritten** (the tokens low-entropy in that commit), no `.gitleaksignore` |

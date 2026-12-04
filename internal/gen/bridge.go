@@ -187,6 +187,10 @@ func (g *gen) declarationSchema(pkgs map[string]defPackage) ([]byte, error) {
 			if a.Effective.Quality.Nullable {
 				s = nullable(s)
 			}
+			// As schema.json marks it (jsonSchema): a host or a log filter
+			// that redacts by x-secret sees the mark in a patch too
+			// (SR-P4-gen-113).
+			secret(s, a.Effective.Secret)
 			props[camelize(a.Name)] = s
 		}
 		defs["patch."+c.Name] = map[string]any{

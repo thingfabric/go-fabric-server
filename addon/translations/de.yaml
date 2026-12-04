@@ -30,8 +30,18 @@ configuration:
       geteilten), aufbewahren
       und in der Onboarding-Übersicht der Weboberfläche zeigen, falls das
       Papier verloren geht. Die Datenbank enthält dann einen Setup-Code je
-      Gerät, unversiegelt, bis die Datenbank versiegelt wird (ein
-      Folgeschritt); sie ist wie ein Schlüssel zu sichern.
+      Gerät, unversiegelt, außer mit seal_databases; sie ist wie ein
+      Schlüssel zu sichern.
+  seal_databases:
+    name: Datenbanken versiegeln
+    description: >-
+      Die Geheimnisse der Datenbanken und Einstellungen im Ruhezustand mit
+      einem Schlüssel versiegeln, den der erste Start in
+      app_configs/<slug>/seal.key anlegt. Nur in eine Richtung: einmal
+      eingeschaltet, lässt es sich nicht ausschalten. Der Schlüssel ist in
+      den Backups des Add-ons; eine Kopie woanders sichern. Eine
+      seal.key.previous daneben wechselt den Schlüssel beim nächsten Start
+      (siehe Dokumentation).
   bridge:
     name: Bridge-Hälfte
     description: >-
@@ -47,8 +57,9 @@ configuration:
     description: >-
       Proxys, über die Bluetooth-Geräte in Betrieb genommen werden, je
       Zeile host[:port][,key] mit dem base64-API-Verschlüsselungsschlüssel
-      des Proxys nach dem Komma, z. B. proxy-buero.local,<key>. Der Host
-      braucht keinen Bluetooth-Adapter.
+      des Proxys nach dem Komma, z. B. proxy-buero.local,<key>. Jeder
+      Eintrag wird verdeckt angezeigt, da er den Schlüssel enthält. Der
+      Host braucht keinen Bluetooth-Adapter.
   surface_extensions:
     name: Erweiterungen des Bridge-Knotens
     description: >-

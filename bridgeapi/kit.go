@@ -52,6 +52,10 @@ type clusterKit interface {
 	// handles reports whether the Declare has a handler field for the
 	// command.
 	handles(cmd uint32) bool
+	// responseDecoder decodes a host's response to the handled command
+	// cmd into a value of its own, a pointer to the handler's response
+	// type ([decodeResponse]); nil for a command not handled.
+	responseDecoder(cmd uint32) func(json.RawMessage) (any, error)
 	// patchAttributes are the attribute ids the Patch sets, ascending.
 	patchAttributes() []uint32
 }
@@ -372,27 +376,44 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 		}
 		ft := dv.Field(idx).Type()
 		respType := ft.Out(0)
-		reqField, respField := k.commandFields(cmd)
+		reqField, _ := k.commandFields(cmd)
+		decode := k.responseDecoder(cmd)
 		fn := reflect.MakeFunc(ft, func(args []reflect.Value) []reflect.Value {
 			ctx, _ := args[0].Interface().(context.Context)
-			resp := reflect.New(respType)
 			wf, err := wireFields(reqField, args[1].Interface())
 			if err != nil {
 				h.s.encodeFailed(h.device, h.cluster, err)
 			}
-			err = h.command(ctx, cmd, wf, func(raw json.RawMessage) error {
-				return decodeResponse(respField, raw, resp.Interface())
-			})
-			out := []reflect.Value{resp.Elem(), reflect.Zero(reflect.TypeFor[error]())}
+			resp, err := h.command(ctx, cmd, wf, decode)
+			out := []reflect.Value{reflect.Zero(respType), reflect.Zero(reflect.TypeFor[error]())}
 			if err != nil {
-				out[0] = reflect.Zero(respType)
 				out[1] = reflect.ValueOf(&err).Elem()
+			} else if resp != nil {
+				out[0] = reflect.ValueOf(resp).Elem()
 			}
 			return out
 		})
 		dv.Field(idx).Set(fn)
 	}
 	return d, nil
+}
+
+func (k *kit[P, S, D, T]) responseDecoder(cmd uint32) func(json.RawMessage) (any, error) {
+	idx, ok := k.handlers[cmd]
+	if !ok {
+		return nil
+	}
+	respType := reflect.TypeFor[D]().Field(idx).Type.Out(0)
+	_, respField := k.commandFields(cmd)
+	// Each result is decoded into a value of its own: a refused one
+	// leaves nothing behind for the next (SR-P4-brdg-80).
+	return func(raw json.RawMessage) (any, error) {
+		v := reflect.New(respType)
+		if err := decodeResponse(respField, raw, v.Interface()); err != nil {
+			return nil, err
+		}
+		return v.Interface(), nil
+	}
 }
 
 // commandFields are the codec's fields of request cmd's payload and of
@@ -417,13 +438,19 @@ func (k *kit[P, S, D, T]) commandFields(cmd uint32) (req, resp *spec.Field) {
 // response command's field f): members by camelCase or model name without
 // regard to case, null a nullable member's null, an unknown member
 // refused. A command answered with a status only (f nil, dst a
-// *struct{}) takes an empty object. A response is untrusted /bridge input
-// like a declaration or a patch, read by the same rules first
-// (uniqueKeys): a member given twice and a document nested deeper than
-// MaxNesting are refused (SR-P3-brdg-05).
+// *struct{}) takes an empty object or none. An absent response of a
+// command with a response is read as {}: refused while a member is
+// mandatory, as specjson refuses a mandatory member left out
+// (SR-P4-brdg-81). A response is untrusted /bridge input like a
+// declaration or a patch, read by the same rules first (uniqueKeys): a
+// member given twice and a document nested deeper than MaxNesting are
+// refused (SR-P3-brdg-05).
 func decodeResponse(f *spec.Field, raw json.RawMessage, dst any) error {
 	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
-		return nil
+		if f == nil {
+			return nil
+		}
+		raw = json.RawMessage(`{}`)
 	}
 	if err := uniqueKeys(raw, "response"); err != nil {
 		return err

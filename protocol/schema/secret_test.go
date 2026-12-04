@@ -259,24 +259,55 @@ func TestSecretMarks(t *testing.T) {
 	}
 }
 
-// TestSecretInJSONSchema: schema.json marks DoorLock's
-// AliroGroupResolvingKey, the snapshot's secret attribute, "x-secret".
+// TestSecretInJSONSchema: every attribute the snapshot marks secret
+// carries "x-secret" in schema.json and, where the bridge half takes a
+// patch of its cluster, in declaration.schema.json (GET /schema and GET
+// /schema/declaration); DoorLock's AliroGroupResolvingKey is one. Before
+// SR-P4-gen-113 the declaration schema marked no attribute.
 func TestSecretInJSONSchema(t *testing.T) {
 	dl := schema.ClusterByName("DoorLock")
-	a := dl.AttributeByName("AliroGroupResolvingKey")
-	if a == nil || !a.Secret {
+	if a := dl.AttributeByName("AliroGroupResolvingKey"); a == nil || !a.Secret {
 		t.Fatalf("DoorLock.AliroGroupResolvingKey: %+v", a)
 	}
-	var doc struct {
+	type doc struct {
 		Defs map[string]struct {
 			Properties map[string]map[string]any `json:"properties"`
 		} `json:"$defs"`
 	}
-	if err := json.Unmarshal(schema.JSONSchema(), &doc); err != nil {
+	var full, decl doc
+	if err := json.Unmarshal(schema.JSONSchema(), &full); err != nil {
 		t.Fatal(err)
 	}
-	p := doc.Defs["cluster."+strconv.FormatUint(uint64(dl.ID), 10)].Properties[strconv.FormatUint(uint64(a.ID), 10)]
-	if p["x-secret"] != true {
-		t.Fatalf("schema.json DoorLock AliroGroupResolvingKey: %v", p)
+	if err := json.Unmarshal(schema.DeclarationSchema(), &decl); err != nil {
+		t.Fatal(err)
+	}
+	marked, inDecl := 0, 0
+	for _, c := range schema.Clusters() {
+		patch, hasPatch := decl.Defs["patch."+c.Name]
+		for i := range c.Attributes {
+			a := &c.Attributes[i]
+			if !a.Secret {
+				continue
+			}
+			marked++
+			p := full.Defs["cluster."+strconv.FormatUint(uint64(c.ID), 10)].Properties[strconv.FormatUint(uint64(a.ID), 10)]
+			if p["x-secret"] != true {
+				t.Errorf("schema.json %s.%s: %v", c.Name, a.Name, p)
+			}
+			if !hasPatch {
+				continue
+			}
+			for _, p := range patch.Properties {
+				if p["title"] == a.Name {
+					inDecl++
+					if p["x-secret"] != true {
+						t.Errorf("declaration.schema.json %s.%s: %v", c.Name, a.Name, p)
+					}
+				}
+			}
+		}
+	}
+	if marked == 0 || inDecl == 0 {
+		t.Fatalf("%d secret attributes, %d of them in a patch: the test reads nothing", marked, inDecl)
 	}
 }

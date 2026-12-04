@@ -67,6 +67,8 @@ type envOptions struct {
 	// hears of an evicted stream — before the start that evicted it
 	// allocates again.
 	onEvicted func(camera.StreamEvicted)
+	// backend, when set, wraps the controller the server is started on.
+	backend func(controllerapi.Backend) controllerapi.Backend
 }
 
 func logger() *slog.Logger {
@@ -161,7 +163,11 @@ func newEnv(t *testing.T, o envOptions) *env {
 	if o.noCameraService {
 		services.Camera = nil
 	}
-	if err := api.Start(ctx, ctrl, services); err != nil {
+	var backend controllerapi.Backend = ctrl
+	if o.backend != nil {
+		backend = o.backend(ctrl)
+	}
+	if err := api.Start(ctx, backend, services); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(daemon.Mux(api, nil, o.token))

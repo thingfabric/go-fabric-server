@@ -105,7 +105,7 @@ The camera citations on this page are matterjs-server at `0bd06f2`:
 | `start_listening` | implemented | the dump (test nodes after the real ones), then events |
 | `get_nodes`, `get_node` | implemented | |
 | `commission_with_code` | implemented | QR or manual code decoded by `controller.ParsePairingCode` (an undecodable code: 8, reason `invalid-payload`); over BLE with `--bluetooth-adapter` or `--bluetooth-proxy` and a stored Wi-Fi or Thread credential (go-fabric's BlueZ or ESPHome central, see operations; the log says whether BLE was used, `fabricserver.commission.ble`, or why not, `fabricserver.commission.ble_skipped`); an attestation the policy rejects: 1, reason `attestation-rejected`; the commissioning of the device found is bounded at 15 minutes (`CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not bound |
-| `commission_on_network` | implemented | `Controller.Discover` in 2-second rounds until the device of the filter (and `ip_addr`) answers, then the registry's commissioning; `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1430-1434` at `0bd06f22`) |
+| `commission_on_network` | implemented | `Controller.Discover` in 2-second rounds until the device of the filter (and `ip_addr`) answers, then go-fabric's pairing pipeline for a found device (`Controller.PairDiscovered`: the attestation policy, the diagnostic trace, `pair.failures`), its commissioning bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule `PairDiscovered` applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller, a found device without a usable address) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:320-346` at `0bd06f22`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1430-1434` at `0bd06f22`) |
 | `parse_onboarding_payload` | implemented | `{type: "qr", payloads: […]}` or `{type: "manual", …}`; `vendor_id`/`product_id` left out where the code says 0 |
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
@@ -313,6 +313,15 @@ At most `--max-connections` clients (32 by default,
 `controllerapi.Options.MaxConnections`) are served at once; one more gets
 HTTP 503 before the upgrade, a limit matterjs-server does not have.
 
+Requests are answered concurrently, at most 64 at once per connection, and
+within a budget of 32 MiB of request frames per connection: a request holds
+its bytes until it is answered, and while the requests in flight hold more
+than the budget the server stops reading from that connection until one is
+answered (backpressure; nothing is closed, and one request always runs,
+however large). With the response bound above, and the one frame of up to
+16 MiB the reader holds while it waits, a connection holds at most about
+64 MiB. Both halves, `/ws` and `/bridge`, read this way.
+
 ## Extensions
 
 Ignorable by a client that does not know them:
@@ -405,6 +414,10 @@ payload decoder in `packages/ws-controller/src` and
   responses without a bound until its 5-minute watchdog
   (`WebSocketConnection.ts:155-158` `sendReliable` → `#directSend`,
   watchdog `:68`, at `0bd06f22`).
+- The requests of one connection hold at most 32 MiB of request frames
+  while they are answered; beyond it the server stops reading from the
+  connection until one is answered (SR-P4-bound-83). matterjs-server has no
+  such budget.
 - A missing or non-numeric `node_id` is `InvalidArguments` for every command
   (matterjs-server answers `UnknownError` for some), as python-matter-server
   does. A `node_id` of a class that can never name a node is
@@ -772,7 +785,12 @@ command from its state; the host sees `changed`. With
 `ok` stores it, with `error` refuses it. With `handle_commands` the host
 answers the named commands in place of the kit (`Handle<Command>`): the
 `command` event carries the request fields by name, `result` answers with
-an optional `response` (the response fields by name). A command the host
+a `response` (the response fields by name). The `response` may be left out
+only when the command's response has no mandatory member, or the command
+is answered with a status only: a result without one is read as `{}`, so
+it is refused (`InvalidArguments`, the event stays pending) where `{}`
+would be. Each `result` is read on its own: a refused one leaves nothing
+behind for the next. A command the host
 answers changes no state by itself: the host `set`s what the command
 changed.
 
@@ -784,11 +802,13 @@ gets `result_timeout`; the endpoint stays. Without a listening client a
 `write` or `command` is refused at once, and a client that disconnects
 answers its pending events.
 
-**The status of a refusal.** go-fabric's facade has no error that carries
-an IM status, so every refusal — the host's `error` with any `status`, a
-missed deadline, no host — reaches the controller as FAILURE (report S2,
-Questions Q15). The `status` and `cluster_status` the host gives are
-logged.
+**The status of a refusal.** A refusal reaches the controller with the
+status the host names: the host's `error` with a `status` (0–255) is
+answered with that status, and with its `cluster_status` when given
+(go-fabric `contract.StatusError`, v0.12.1, report S2 Q15 closed); a
+missed deadline is TIMEOUT. A refusal without a status (`ok: false`, an
+`error` without `status`) and a `write` or `command` without a listening
+host are FAILURE.
 
 **Identify.** The kit refuses a host's Identify declaration on a bridged
 device, whose Identify the endpoint assembler mounts itself (report S2,

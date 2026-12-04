@@ -79,10 +79,11 @@ func asStatus(err error) error {
 	return err
 }
 
-// outcome is a client's result for one pending event.
+// outcome is a client's result for one pending event: the refusal, or a
+// command's response as decoded once, when the result arrived.
 type outcome struct {
 	err      *hostError
-	response json.RawMessage
+	response any
 }
 
 // pending is one write or command event waiting for its result.
@@ -92,8 +93,9 @@ type pending struct {
 	cluster     string
 	what        string // "write" or "command"
 	element     string // the attribute or command name
-	// decode checks a command's response; nil for a write.
-	decode func(json.RawMessage) error
+	// decode decodes a command's response into a value of its own; nil
+	// for a write.
+	decode func(json.RawMessage) (any, error)
 	done   chan outcome
 }
 
@@ -115,11 +117,11 @@ func (h *hooks) write(ctx context.Context, attrID uint32, value any) error {
 }
 
 // command is a command handler: the command event, and the client's
-// result is the answer; decode takes the response.
-func (h *hooks) command(ctx context.Context, cmdID uint32, fields any, decode func(json.RawMessage) error) error {
+// result is the answer — the response decode made of it.
+func (h *hooks) command(ctx context.Context, cmdID uint32, fields any, decode func(json.RawMessage) (any, error)) (any, error) {
 	cl, err := kitByName(h.cluster)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	name := fmt.Sprintf("0x%02X", cmdID)
 	if c := cl.cluster().Command(cmdID); c != nil {
@@ -129,10 +131,10 @@ func (h *hooks) command(ctx context.Context, cmdID uint32, fields any, decode fu
 	data := map[string]any{"device": h.device, "cluster": h.cluster, "command": name, "fields": fields}
 	o, err := h.s.await(ctx, p, "command", data)
 	if err != nil {
-		return asStatus(err)
+		return nil, asStatus(err)
 	}
-	// The response was checked when the result arrived.
-	return decode(o.response)
+	// Decoded when the result arrived (cmdResult), once.
+	return o.response, nil
 }
 
 // await registers p, sends the event to the listening client and waits

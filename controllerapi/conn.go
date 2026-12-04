@@ -20,7 +20,6 @@ type wsConn struct {
 	id   string
 	ws   *websocket.Conn
 	send *protocol.Conn
-	sem  chan struct{}
 
 	// listening is set once start_listening has answered; the server's
 	// lock guards its reads and writes, so an event is emitted either
@@ -30,7 +29,6 @@ type wsConn struct {
 	mu     sync.Mutex
 	subs   map[subKey]*ownedSub
 	closed atomic.Bool
-	wg     sync.WaitGroup
 	// done is closed once run returned: no call of the connection runs
 	// any more.
 	done chan struct{}
@@ -44,53 +42,27 @@ type wsConn struct {
 	cam connCamera
 }
 
-// run sends server_info, then reads requests until the connection ends.
-// Each request runs on its own goroutine, at most MaxInFlight at once, as
-// matterjs-server answers requests concurrently.
+// run sends server_info, then reads requests until the connection ends
+// (protocol.Conn.Serve): each request runs on its own goroutine, at most
+// MaxInFlight at once and within the connection's request budget, as
+// matterjs-server answers requests concurrently. The next frame is read
+// once this one's preamble ran (its decoding, its camera opt-ins, a camera
+// start's or a keyed candidates' registration; call.ready): what a frame
+// registers is in arrival order, while the calls themselves run
+// concurrently.
 func (c *wsConn) run(ctx context.Context) {
 	defer close(c.done)
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		select {
-		case <-c.send.Done():
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
 	// On connect the bare server_info object, before any response
 	// (WebSocketControllerHandler.ts:862-866).
 	c.send.SendReliable(protocol.MustEncode(c.s.serverInfo()))
-	for {
-		_, data, err := c.ws.Read(ctx)
-		if err != nil {
-			break
-		}
-		c.send.Received()
-		select {
-		case c.sem <- struct{}{}:
-		case <-ctx.Done():
-		}
-		if ctx.Err() != nil {
-			break
-		}
-		// The next frame is read once this one's preamble ran (its
-		// decoding, its camera opt-ins, a camera start's or a keyed
-		// candidates' registration; call.ready): what a frame registers is
-		// in arrival order, while the calls themselves run concurrently.
-		ready := make(chan struct{})
-		c.wg.Add(1)
-		go func() {
-			defer func() { <-c.sem; c.wg.Done() }()
-			c.s.handle(ctx, c, data, ready)
-		}()
-		select {
-		case <-ready:
-		case <-ctx.Done():
-		}
-	}
-	cancel()
-	c.wg.Wait()
+	c.send.Serve(ctx, c.read, c.s.opts.MaxInFlight, func(ctx context.Context, frame []byte, ready func()) {
+		c.s.handle(ctx, c, frame, ready)
+	})
+}
+
+func (c *wsConn) read(ctx context.Context) ([]byte, error) {
+	_, data, err := c.ws.Read(ctx)
+	return data, err
 }
 
 // reply sends the response v to the request id; one that does not encode

@@ -24,9 +24,38 @@ All notable changes to this project are documented here. The format follows
   controller database or a commissioned node's sealed store, fails naming
   the flag; nothing is deleted. With
   `--controller-keep-onboarding-codes` and no key the start warns
-  (`fabricserver.seal.off`). `server.json` and `nodes.json` are not
-  sealed. Standalone daemon only, no add-on option yet
-  (`docs/operations.md`, Sealing at rest; #76).
+  (`fabricserver.seal.off`). `server.json` (the Wi-Fi credentials and
+  Thread datasets) and `nodes.json` (the registry nodes' passcodes) are
+  sealed whole under the same key (`{"sealed": "v1", "data": …}`): a file
+  in clear is sealed in place once the store beside it opened under the
+  key, a rotation moves it to the new key, and one under another key or
+  without the key stops the start naming the file (#85, decision 50); so
+  is `bridge-credentials.json`, the first node's drawn passcode (decision
+  61). (`docs/operations.md`, Sealing at rest; #76.)
+- `--seal-key-previous-remove` (env `FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE`,
+  needs `--seal-key-previous-file`): the previous key file is removed once
+  everything in `--storage-path` is under the new key, before the daemon
+  serves (`fabricserver.seal.previous_removed`): every store file opened
+  in this start and every sealed settings file opens under the new key. A
+  reseal with an error, a store this start did not open (a half that is
+  off, a registry node that did not start) or a settings file still under
+  the old key keeps it (`fabricserver.seal.previous_kept`, with the
+  reasons); the next start with the file finishes the rotation (decision
+  60, SR-P4-seal-190).
+- The add-on rotates its seal key: a `seal.key.previous` beside `seal.key`
+  in the add-on config folder is the old key, and the next start reseals
+  every store to the new one and then removes `seal.key.previous`; with
+  the bridge off it keeps the file until a start with the bridge has
+  moved the bridge's stores too (decision 60).
+- Add-on option `seal_databases` (off by default) seals the stores at
+  rest with a key the first sealed start creates in
+  `addon_configs/<slug>/seal.key`; the key is kept in the add-on's backup.
+  One-way: with sealed stores the add-on refuses to start with the option
+  off or the key missing (#84).
+- Tooling: `coverfloor` fails a package without a floor
+  (`cmd/fabric-server` has one now); `check-protection.sh` also checks the
+  jobs without `name:`; citecheck reads the go-fabric and go-fabric-ui pins
+  from `go list -m` (SR-P4-test-117, -test-112, -cite-114).
 
 - A cap on concurrent `/ws` clients (`controllerapi.Options.MaxConnections`,
   default 32, the new flag `--max-connections`); a client beyond it gets
@@ -41,8 +70,9 @@ All notable changes to this project are documented here. The format follows
   (`ws://localhost:5580/ws?token=<token>` for the add-on; the bound
   listener's address and port, a Unix socket's path) and the token, each
   hidden until revealed, with a copy button (go-fabric-ui
-  `Options.HostSecrets`, thingfabric/go-fabric-ui#100). Not in
-  `--web-admin` (token mode), not without a token, never logged. The
+  `Options.HostSecrets`, thingfabric/go-fabric-ui#100); in `--web-admin`
+  with an API token, to a request carrying it (go-fabric-ui v0.18.0's
+  admin secret, see Changed). Not without an API token, never logged. The
   add-on's `api_token` copy in its config folder stays; `addon/DOCS.md`
   names the web UI first.
 - The pages' "open window" on a device node without a fabric replaces
@@ -56,6 +86,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- go-fabric-ui v0.17.0 → v0.18.0. The pages ask for the API token: with
+  `--web-admin` and an API token (`--token-file`, `--token`) the token is
+  the pages' admin secret (`fabricui.Options.AdminSecret`, #97, decisions
+  52 and 58); an admin request carries it, and with it reads the API URL
+  with the token and the kept onboarding codes; wrong tokens are throttled
+  per source (429). `--web-admin` with an API token no longer needs
+  `--web-admin-unauthenticated`, on loopback or beyond (without a token it
+  still does); a token with a byte outside visible ASCII stops the start
+  with `--web-admin`. Where the token crosses plain HTTP beyond loopback
+  the start warns and advises a TLS proxy (decision 63):
+  `fabricserver.api.plain_ws` for `/ws` on a non-loopback TCP listener,
+  `fabricserver.web.plain_http` for `--web` beyond loopback with the
+  token as the pages' admin secret.
+- The add-on's `bluetooth_proxies` entries are masked in the configuration
+  form (they carry the ESPHome API key).
 - **Release integrity.** A release tag whose commit is not on `main` is
   refused; the release archives, `SHA256SUMS`, the container image and the
   add-on images carry a build provenance attestation, verifiable with
@@ -212,10 +257,22 @@ All notable changes to this project are documented here. The format follows
   commissioning of a device that was found is no longer cut by it (go-fabric
   `controller.PairOptions.SearchTimeout`, thingfabric/go-fabric#666; #95).
   `controllerapi.Options.PairTimeout` is now that search's default bound.
-  `commission_with_code`'s commissioning of the device found is bounded at
-  15 minutes (`controllerapi.CommissionBackstop`, go-fabric
+  The commissioning of the device found is bounded at 15 minutes
+  (`controllerapi.CommissionBackstop`, go-fabric
   `PairOptions.CommissionTimeout`), a backstop against a device that
-  stretches it; `commission_on_network` has none yet.
+  stretches it — for `commission_with_code`, `commission_on_network` and
+  the pages' commissioning alike (`Server.PairOptions`).
+  `commission_on_network` commissions through go-fabric's pairing pipeline
+  (`Controller.PairDiscovered`) instead of the registry: the attestation
+  policy, the diagnostic trace and `pair.failures` as for
+  `commission_with_code`; a passcode the setup codes refuse is
+  `InvalidArguments` (8, `invalid-payload`, `Invalid passcode: …`),
+  refused before the search (go-fabric's `node.ValidateSetupPIN`,
+  decision 64, #107), instead of a failed handshake
+  (SR-P4-adpt-40, -api-47). go-fabric's other refusals of a pairing (a
+  closed controller, a found device without a usable address, BLE without
+  a network) stay `NodeCommissionFailed` with reason `other`
+  (SR-P4-adpt-192).
 - `--trust` and `--enable-test-net-dcl` build the trust store through
   go-fabric's `controller.Trust` (thingfabric/go-fabric#667; #96); a
   malformed embedded snapshot still refuses the start, in both modes.
@@ -226,6 +283,18 @@ All notable changes to this project are documented here. The format follows
   #100). Before, only `forget` by key freed them after a restart. A number
   `remove` kept therefore lasts only until the next `declare`, which gives
   it back when it names the key (SR-P2-bound-41).
+- `/ws` and `/bridge`: the requests of one connection hold at most 32 MiB
+  of request frames while they are answered; beyond it the server stops
+  reading from the connection until one is answered (backpressure, nothing
+  is closed; one request always runs). Before, a client could hold 64
+  frames of up to 16 MiB each (SR-P4-bound-83). New
+  `protocol.ConnOptions.RequestBudget` and `protocol.Conn.Serve`, the read
+  loop both halves share.
+- `/bridge` `result`: the `response` may be left out only when the
+  command's response has no mandatory member (or the command answers with
+  a status only); a result without it is read as `{}` and refused where
+  `{}` is (before: a zero response reached the controller,
+  SR-P4-brdg-81).
 - Go API: `protocol.ConnOptions.Nodes` is an `*atomic.Int64` the caller
   keeps, no longer a callback; `protocol.Request`, `Result` and `Error`
   carry `protocol.MessageID` instead of a string; new
@@ -233,6 +302,41 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The `:latest` image tags (add-on and daemon) move only on the highest
+  release tag; rebuilding or patching an older release no longer moves them
+  back.
+- `docs/operations.md`: a replacement node that finds the BLE service
+  taken is logged as `commissioning.ble.start`, not `matter.ble.serve`
+  (SR-P4-doc-115).
+- `GET /schema/declaration` marks a secret attribute `"x-secret": true`
+  (DoorLock's `aliroGroupResolvingKey`), as `docs/protocol.md` says and
+  `GET /schema` does; before, only struct fields carried the mark there
+  (SR-P4-gen-113).
+- The daemon's stop cancels an erase or a node deletion a page started,
+  and the teardown budget bounds the wait for one still running; before,
+  the stop waited up to the erase's own 30 s past the budget
+  (SR-P4-conc-110). An API listener that fails ends the daemon through the
+  ordered shutdown (`server_shutdown` to the clients, the halves closed
+  before the controller) and the process exits 1 after it; before, it
+  exited at once under live connections (SR-P4-err-111).
+  `docs/operations.md` (Stopping) states the bound: up to about 45 s.
+- `/ws` `set_default_fabric_label` and the pages' label change run one at
+  a time: two at once could leave `server.json` on one label and the
+  fabric and the nodes on the other (SR-P4-conc-44). Two `remove_node`
+  calls for one test node at once send one `node_removed`; the other
+  answers `NodeNotExists` (SR-P4-conc-45).
+- `/bridge` `result`: a refused response leaves no members behind for the
+  next result of the same event (SR-P4-brdg-80); the response is decoded
+  once, outside the half's lock, so a large one no longer stalls the
+  half's events and hooks (SR-P4-bound-84).
+- `/bridge`: a member given twice under names that differ only in case
+  (`"devices"` and `"Devices"`) is refused as a member given twice;
+  before, the last one won (SR-P4-data-82). "Differ only in case" is
+  `strings.EqualFold`'s rule, the one the decoder matches by (`İ` is no
+  case of `I`; SR-P4-data-196).
+- `docs/protocol.md` states what reaches the controller for a refused
+  `write` or `command`: the host's status and cluster status, TIMEOUT for
+  a missed deadline, FAILURE otherwise (SR-P4-doc-86).
 - `FABRIC_SERVER_VERSION` and `FABRIC_SERVER_HEALTH_CHECK` are no longer
   read from the environment: `--version` and `--health-check` are actions,
   and such a variable stopped the start or turned the daemon into a probe.
@@ -382,16 +486,19 @@ All notable changes to this project are documented here. The format follows
   controller's database or a node's store.
 - Two starts creating the same missing `--token-file` at once: the second
   reads the first one's token instead of failing.
-- `--web-admin` (the pages' token mode, whose token is in an open answer)
-  stops the start on every `--web`, loopback included, unless the new
-  `--web-admin-unauthenticated` accepts that every client reaching the
-  pages is their admin — on loopback every local process (breaking for a
-  stand-alone `--web 127.0.0.1:… --web-admin`: add
-  `--web-admin-unauthenticated`, or use `--web-admin-source` behind an
-  authenticating proxy; the add-on is not affected). The accepted mode
+- `--web-admin` without an API token (the pages' token mode, whose token
+  is in an open answer) stops the start on every `--web`, loopback
+  included, unless the new `--web-admin-unauthenticated` accepts that
+  every client reaching the pages is their admin (with an API token the
+  pages ask for it instead, see Changed) — on loopback every local
+  process (breaking for a stand-alone `--web 127.0.0.1:… --web-admin`
+  without a token: add `--web-admin-unauthenticated`, or use
+  `--web-admin-source` behind an authenticating proxy; the add-on is not
+  affected). The accepted mode
   logs `fabricserver.web.admin_unauthenticated` at start. `--web-admin`
   together with `--web-admin-source` stops the start. The docs say the
-  pages are plain HTTP and not behind `--token`.
+  pages are plain HTTP, and behind the API token only in `--web-admin`
+  with one.
 - The bridge node's passcode is no longer the public test passcode by
   default: without `--bridge-passcode` a random one is drawn on the first
   start (go-fabric `node.NewCommissioningCredentials`) and kept in

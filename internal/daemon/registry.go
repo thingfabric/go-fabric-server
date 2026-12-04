@@ -22,6 +22,8 @@ import (
 
 	"thingfabric.dev/go-fabric-ui/fabricui"
 	"thingfabric.dev/go-fabric/node"
+
+	"thingfabric.dev/go-fabric-server/internal/sealfile"
 )
 
 // registryFile is the node registry's file under --storage-path.
@@ -85,6 +87,14 @@ type nodeRegistry struct {
 	// allocKey skips its key, and stopAll stops it.
 	stranded map[string]*bridgeHalf
 	list     atomic.Pointer[[]fabricui.NodeEntry]
+
+	// keys seal nodes.json at rest (--seal-key-file, decision 50);
+	// sealed is the file as read while it waits for them (unseal);
+	// reseal: the file is in clear or under the previous key, written
+	// again under the current one by sealAtRest.
+	keys   sealfile.Keys
+	sealed []byte
+	reseal bool
 }
 
 // registryOptions configure openRegistry.
@@ -98,7 +108,8 @@ type registryOptions struct {
 // openRegistry reads nodes.json under dir (none is an empty registry);
 // an entry that is malformed — an invalid or duplicated key, a
 // discriminator or port another node holds — stops the start, naming the
-// file.
+// file. A sealed file waits for the key (unseal), which the start reads
+// later.
 func openRegistry(o registryOptions) (*nodeRegistry, error) {
 	r := &nodeRegistry{
 		nodeLifecycle: o.life, dir: o.dir, limit: o.limit, primary: o.primary,
@@ -110,20 +121,72 @@ func openRegistry(o registryOptions) (*nodeRegistry, error) {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
 		return nil, fmt.Errorf("node registry: %w", err)
+	case sealfile.IsSealed(b):
+		r.sealed = b
 	default:
-		var d registryData
-		if err := json.Unmarshal(b, &d); err != nil {
-			return nil, fmt.Errorf("node registry %s: %w", path, err)
+		if err := r.load(path, b); err != nil {
+			return nil, err
 		}
-		for i := range d.Nodes {
-			if err := r.check(&d.Nodes[i], d.Nodes[:i]); err != nil {
-				return nil, fmt.Errorf("node registry %s: %w", path, err)
-			}
-		}
-		r.entries = d.Nodes
+		r.reseal = true // in clear: sealed once a key is set (unseal)
 	}
 	r.publish()
 	return r, nil
+}
+
+// load takes the entries of nodes.json's clear content b.
+func (r *nodeRegistry) load(path string, b []byte) error {
+	var d registryData
+	if err := json.Unmarshal(b, &d); err != nil {
+		return fmt.Errorf("node registry %s: %w", path, err)
+	}
+	for i := range d.Nodes {
+		if err := r.check(&d.Nodes[i], d.Nodes[:i]); err != nil {
+			return fmt.Errorf("node registry %s: %w", path, err)
+		}
+	}
+	r.entries = d.Nodes
+	return nil
+}
+
+// unseal sets the keys nodes.json is sealed with (decision 50) and opens
+// a sealed file under them: one sealed under another key, or without a
+// key, is refused (sealfile.ErrWrongKey, ErrNoKey). A file in clear, or
+// one under the previous key, is written again under the current key by
+// sealAtRest.
+func (r *nodeRegistry) unseal(keys sealfile.Keys) error {
+	r.keys = keys
+	if r.sealed == nil {
+		r.reseal = r.reseal && keys.Current != nil
+		return nil
+	}
+	path := filepath.Join(r.dir, registryFile)
+	plain, rewrite, err := sealfile.Open(path, r.sealed, keys)
+	if err != nil {
+		return fmt.Errorf("node registry: %w", err)
+	}
+	if err := r.load(path, plain); err != nil {
+		return err
+	}
+	r.sealed, r.reseal = nil, rewrite
+	r.publish()
+	return nil
+}
+
+// sealAtRest writes a nodes.json read in clear, or under the previous
+// key, again under the current key; Run calls it once the default node's
+// store opened under that key.
+func (r *nodeRegistry) sealAtRest() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.reseal {
+		return nil
+	}
+	if err := r.save(r.entries); err != nil {
+		return err
+	}
+	r.reseal = false
+	r.log.Info("fabricserver.seal.sealed", slog.String("file", filepath.Join(r.dir, registryFile)))
+	return nil
 }
 
 // check validates e against the default node and the entries before it.
@@ -165,7 +228,9 @@ func samePort(a, b string) bool {
 // reach it, to delete it — and the daemon runs on: a registry node is
 // state, and a start error of one must not lock the operator out of the
 // pages that fix it.
-func (r *nodeRegistry) startAll() {
+//
+// It returns the keys of the nodes that did not start.
+func (r *nodeRegistry) startAll() (failed []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.entries {
@@ -173,11 +238,13 @@ func (r *nodeRegistry) startAll() {
 		h, err := r.startHalf(registrySpec(r.primary, e))
 		if err != nil {
 			r.log.Error("fabricserver.registry.start_failed", slog.String("node", e.Key), slog.Any("error", err))
+			failed = append(failed, e.Key)
 			continue
 		}
 		r.running[e.Key] = h
 	}
 	r.publish()
+	return failed
 }
 
 // stopAll stops every running registry node, the last first: each
@@ -185,8 +252,14 @@ func (r *nodeRegistry) startAll() {
 // nodes a failed stop left running — a Delete's whose reset failed
 // (unreset), a Create's whose rollback failed (stranded) — so none
 // outlives the daemon's stop.
+//
+// A Delete in flight holds r.mu: the daemon's stop cancelled it, and
+// stopAll waits for it only within ctx (SR-P4-conc-110).
 func (r *nodeRegistry) stopAll(ctx context.Context) {
-	r.mu.Lock()
+	if !lockWithin(ctx, &r.mu) {
+		r.log.Warn("fabricserver.registry.stop_failed", slog.Any("error", fmt.Errorf("a Delete still holds the registry: %w", ctx.Err())))
+		return
+	}
 	defer r.mu.Unlock()
 	for i := len(r.entries) - 1; i >= 0; i-- {
 		if h := r.running[r.entries[i].Key]; h != nil {
@@ -321,8 +394,9 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 	if key == fabricui.DefaultNodeKey {
 		return fmt.Errorf("%w: the default node is --bridge's", fabricui.ErrDefaultNode)
 	}
-	// A page that goes away does not leave a node half deleted.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	// A page that goes away does not leave a node half deleted; the
+	// daemon's stop ends it (SR-P4-conc-110).
+	ctx, cancel := r.bounded(ctx, 30*time.Second)
 	defer cancel()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -364,11 +438,15 @@ func (r *nodeRegistry) index(key string) int {
 }
 
 // save writes nodes.json atomically and durably (writeFileAtomic),
-// readable by the owner only: it holds the nodes' passcodes.
+// readable by the owner only: it holds the nodes' passcodes; sealed under
+// the current key when one is set.
 func (r *nodeRegistry) save(entries []registryEntry) error {
 	b, err := json.MarshalIndent(registryData{Nodes: entries}, "", "  ")
 	if err != nil {
 		return err
+	}
+	if b, err = sealfile.Seal(filepath.Join(r.dir, registryFile), b, r.keys.Current); err != nil {
+		return fmt.Errorf("node registry: %w", err)
 	}
 	if err := writeFileAtomic(r.dir, registryFile, b); err != nil {
 		return fmt.Errorf("node registry: %w", err)

@@ -522,3 +522,73 @@ func TestRunLeavesTheNextSocket(t *testing.T) {
 		t.Fatalf("the next instance's socket was removed: %v", err)
 	}
 }
+
+// TestRunServeFailureShutsDown (SR-P4-err-111): an API listener that
+// fails ends the daemon through the same shutdown as a signal — the
+// halves' clients get server_shutdown — and Run returns the error after
+// it. Before, Run returned at once, under live connections.
+func TestRunServeFailureShutsDown(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// The controller half opens go-fabric's mDNS discovery, which does
+		// not join multicast groups on windows (not implemented there).
+		t.Skip("the daemon's controller half needs mDNS: not on windows")
+	}
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "s.sock")
+	failed := errors.New("accept: the listener failed")
+	fail := make(chan struct{})
+	saved := serveAPI
+	t.Cleanup(func() { serveAPI = saved })
+	serveAPI = func(srv *http.Server, ln net.Listener) error {
+		go func() { _ = srv.Serve(ln) }()
+		<-fail
+		return failed
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(context.Background(), Config{Listen: "unix:" + sock, LogLevel: "info", StoragePath: filepath.Join(dir, "store"), Controller: true, Trust: "production"}, io.Discard)
+	}()
+	var c *fsclient.Client
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		dctx, dcancel := context.WithTimeout(context.Background(), 5*time.Second)
+		var err error
+		c, err = fsclient.Dial(dctx, "unix:"+sock, fsclient.Options{})
+		dcancel()
+		if err == nil {
+			break
+		}
+		select {
+		case rerr := <-done:
+			t.Fatalf("Run returned before the listener failed: %v", rerr)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("dial: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	defer c.Close()
+	close(fail)
+	got := false
+	timeout := time.After(10 * time.Second)
+	for !got {
+		select {
+		case ev, ok := <-c.Events():
+			if !ok {
+				t.Fatal("the client's events ended without server_shutdown")
+			}
+			got = ev.Event == "server_shutdown"
+		case <-timeout:
+			t.Fatal("no server_shutdown after the listener failed")
+		}
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, failed) {
+			t.Fatalf("Run: %v, want the listener's error", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("Run did not return after the listener failed")
+	}
+}

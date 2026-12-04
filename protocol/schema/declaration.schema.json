@@ -16884,7 +16884,8 @@
        "type": "null"
       }
      ],
-     "title": "AliroGroupResolvingKey"
+     "title": "AliroGroupResolvingKey",
+     "x-secret": true
     },
     "aliroReaderGroupIdentifier": {
      "anyOf": [

@@ -6,6 +6,7 @@ package controllerapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/netip"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
+	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -71,24 +73,25 @@ func (s *Server) commissionContext(ctx context.Context) (context.Context, contex
 	return dctx, func() { stop(); cancel() }
 }
 
-// CommissionBackstop bounds commission_with_code's commissioning of the
-// device found, from PASE to the node's start
+// CommissionBackstop bounds every commissioning of the server — of the
+// device commission_with_code finds, of the one commission_on_network
+// found, and the pages' (PairOptions) — from PASE to the node's start
 // (controller.PairOptions.CommissionTimeout, go-fabric#554). matter.js's
 // commissionNode and matterjs-server set no such bound; a server that
-// many clients share does (owner decision, go-fabric v0.33.0 lift): the
-// device's MaxCumulativeFailsafeSeconds reaches about 18 h and an absent
-// one sets no cumulative bound, so a slow or hostile device could hold a
-// /ws in-flight slot that long. No real device's commissioning comes
-// near it. commission_on_network has no such bound yet: go-fabric's
-// client.CommissionOptions carries none.
+// many clients share does (owner decisions 49 and 56): the device's
+// MaxCumulativeFailsafeSeconds reaches about 18 h and an absent one sets
+// no cumulative bound, so a slow or hostile device could hold a /ws
+// in-flight slot that long. No real device's commissioning comes near it.
 const CommissionBackstop = 15 * time.Minute
 
-// pairOptions are the pairing options of the server's mode: with
-// --disable-auto-subscription a new node gets no subscription of the
-// server's; the attestation policy is the server's (--enable-test-net-dcl
-// accepts the findings of a test certificate, report S3 D4).
+// pairOptions are the pairing options of the server's mode, the template
+// of every commissioning: with --disable-auto-subscription a new node gets
+// no subscription of the server's; the attestation policy is the server's
+// (--enable-test-net-dcl accepts the findings of a test certificate,
+// report S3 D4); the commissioning of the device found is bounded by
+// CommissionBackstop.
 func (s *Server) pairOptions() controller.PairOptions {
-	o := controller.PairOptions{OnAttestationFailure: s.opts.Attestation}
+	o := controller.PairOptions{OnAttestationFailure: s.opts.Attestation, CommissionTimeout: CommissionBackstop}
 	if s.opts.DisableAutoSubscription {
 		off := false
 		o.AutoSubscribe = &off
@@ -166,7 +169,6 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble_skipped", bleSkipped(reason)...)
 	}
 	opts.SearchTimeout = s.searchTimeout(timeout)
-	opts.CommissionTimeout = CommissionBackstop
 	pctx, cancel := s.commissionContext(ctx)
 	defer cancel()
 	n, err := s.b().Pair(pctx, *a.Code, opts)
@@ -189,7 +191,11 @@ func (s *Server) commissioned(n *client.Node) (any, *protocol.Error) {
 // (0 none, 1 short discriminator, 2 long discriminator, 3 vendor id, 4
 // device type; docs/websockets_api.md:359-364), and, with ip_addr, the
 // one announcing that address, then commissions it with setup_pin_code
-// through the registry (client.Registry.ForDevice and Commission).
+// through the pairing pipeline of commission_with_code and the pages
+// (controller.Controller.PairDiscovered): the server's attestation policy,
+// the diagnostic trace, pair.failures, and CommissionBackstop. A passcode
+// the setup codes refuse is InvalidArguments, before the search
+// (decision 64).
 func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		SetupPinCode      *uint32         `json:"setup_pin_code"`
@@ -203,6 +209,13 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	if a.SetupPinCode == nil {
 		return nil, invalidArgs(c.req.Command, "setup_pin_code is required")
+	}
+	// A passcode the setup codes refuse is the caller's argument, refused
+	// before the search as an undecodable pairing code is (decision 64):
+	// go-fabric's rule through its facade (node.ValidateSetupPIN, the
+	// rule PairDiscovered applies). The value stays out of the answer.
+	if err := node.ValidateSetupPIN(*a.SetupPinCode); err != nil {
+		return nil, protocol.Errorf(protocol.InvalidArguments, "Invalid passcode: %v", err).WithReason(protocol.ReasonInvalidPayload)
 	}
 	id, perr := commissionFilter(c.req.Command, a.FilterType, a.Filter)
 	if perr != nil {
@@ -236,17 +249,29 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	if dev == nil {
 		return nil, commissionError(controller.ErrNoDevice)
 	}
-	reg := s.b().Registry()
-	n, err := reg.ForDevice(pctx, *dev, "")
+	n, err := s.b().PairDiscovered(pctx, *dev, *a.SetupPinCode, s.pairOptions())
 	if err != nil {
-		return nil, commissionError(err)
-	}
-	po := s.pairOptions()
-	o := client.CommissionOptions{Options: commissioner.Options{Passcode: *a.SetupPinCode, OnAttestationFailure: po.OnAttestationFailure}, AutoSubscribe: po.AutoSubscribe}
-	if err := reg.Commission(pctx, n, o); err != nil {
+		if invalidPasscode(s, err, *a.SetupPinCode) {
+			return nil, protocol.Errorf(protocol.InvalidArguments, "Commissioning refused: %v", err).WithReason(protocol.ReasonInvalidPayload)
+		}
 		return nil, commissionError(err)
 	}
 	return s.commissioned(n)
+}
+
+// invalidPasscode reports whether PairDiscovered's err is its refusal of
+// the passcode, the caller's argument (SR-P4-adpt-40, -adpt-192): an
+// ErrConfiguration of a server not closing for a passcode go-fabric's
+// setup codes refuse (node.ValidateSetupPIN, the rule PairDiscovered
+// applies, controller/controller.go:1298-1300 at v0.33.0). Its other
+// ErrConfiguration refusals — a closed controller, a device without a
+// usable address — answer as commissionError maps them. Since the check
+// before the search (decision 64) it is reached only where go-fabric's
+// rule and node.ValidateSetupPIN part. go-fabric gives the passcode no
+// error of its own yet: this heuristic goes at the lift that brings the
+// typed controller.ErrInvalidPasscode (go-fabric#679, re-scoped).
+func invalidPasscode(s *Server, err error, passcode uint32) bool {
+	return errors.Is(err, controller.ErrConfiguration) && !s.isClosing() && node.ValidateSetupPIN(passcode) != nil
 }
 
 // commissionFilter is the discovery filter of commission_on_network

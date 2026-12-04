@@ -5,8 +5,11 @@
 # The add-on entrypoint script/run.sh under a stub bashio (SR-P3-test-10):
 # decision 16's add-on half — the token drawn into /data/api_token (64 hex
 # digits, mode 0600), its copy to /config/api_token, a malformed token
-# drawn again, the stop when no token can be drawn — and the option
-# mapping onto the daemon's environment, lists included (#45).
+# drawn again, the stop when no token can be drawn — the option
+# mapping onto the daemon's environment, lists included (#45), and
+# seal_databases (#84): the key drawn into /config/seal.key, kept, never
+# drawn over sealed stores, the refusals, and the rotation through
+# seal.key.previous (decision 60).
 #
 # run.sh runs under the Supervisor with fixed paths; the test runs a copy
 # whose /data, /config and /usr/bin/fabric-server point into a temporary
@@ -32,7 +35,7 @@ fail() {
 # shellcheck disable=SC2016 # ${T} is expanded in the copy, not here
 sed_expr=(-e 's|/data/|${T}/data/|g' -e 's|"/data"|"${T}/data"|g' -e 's|/config/|${T}/config/|g'
 	-e 's|-d /config |-d "${T}/config" |g' -e 's|exec /usr/bin/fabric-server|exec "${T}/bin/fabric-server"|')
-for anchor in '/data/api_token' '"/data"' '/config/api_token' '-d /config ' 'exec /usr/bin/fabric-server'; do
+for anchor in '/data/api_token' '"/data"' '/config/api_token' '-d /config ' 'exec /usr/bin/fabric-server' '/config/seal.key' '/config/seal.key.previous' '/data/sealed'; do
 	grep -qF -- "$anchor" "$root/script/run.sh" || {
 		echo "run.sh no longer contains $anchor: update test/addon/run_test.sh"
 		exit 1
@@ -70,6 +73,7 @@ port=5580
 log_level=info
 enable_test_net_dcl=false
 keep_onboarding_codes=false
+seal_databases=false
 bridge=false
 bridge_port=5540
 EOF
@@ -146,8 +150,151 @@ rmdir "$T/config"
 run
 [[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "noconfig: status $status: $(cat "$T/out")"
 
+# seal_on: the option set in $T/options (the default line replaced).
+seal_on() { sed -i 's/^seal_databases=false$/seal_databases=true/' "$T/options"; }
+
+# 6. Sealing off, no mark: no key, no key file passed.
+new_case sealoff
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealoff: status $status: $(cat "$T/out")"
+[[ ! -e "$T/config/seal.key" && ! -e "$T/data/sealed" ]] || fail "sealoff: a key or a mark was written"
+grep -q '^FABRIC_SERVER_SEAL_KEY_FILE=' "$T/daemon.env" && fail "sealoff: a key file passed"
+
+# 7. First sealed start: the key drawn (64 hex digits, 0600) in the
+# config folder, the mark set, the key file passed, the key not logged.
+new_case sealfirst
+seal_on
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealfirst: status $status: $(cat "$T/out")"
+hex64 "$T/config/seal.key" || fail "sealfirst: /config/seal.key is not 64 hex digits"
+[[ $(mode "$T/config/seal.key") == 600 ]] || fail "sealfirst: seal.key mode $(mode "$T/config/seal.key"), want 600"
+[[ -e "$T/data/sealed" ]] || fail "sealfirst: no mark"
+grep -qxF "FABRIC_SERVER_SEAL_KEY_FILE=$T/config/seal.key" "$T/daemon.env" || fail "sealfirst: FABRIC_SERVER_SEAL_KEY_FILE not passed"
+grep -qF "$(cat "$T/config/seal.key")" "$T/out" && fail "sealfirst: the key is in the log"
+grep -q 'Created a new seal key' "$T/out" || fail "sealfirst: the new key not logged"
+
+# 8. A later sealed start keeps the key (copied back with a loose mode:
+# set to 0600) and the mark.
+new_case sealkeep
+seal_on
+printf '%064d\n' 0 | tr 0 b >"$T/config/seal.key"
+chmod 644 "$T/config/seal.key"
+echo mark >"$T/data/sealed"
+before=$(cat "$T/config/seal.key")
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealkeep: status $status: $(cat "$T/out")"
+[[ $(cat "$T/config/seal.key") == "$before" ]] || fail "sealkeep: the key was replaced"
+[[ $(mode "$T/config/seal.key") == 600 ]] || fail "sealkeep: seal.key mode $(mode "$T/config/seal.key"), want 600"
+grep -q 'Created a new seal key' "$T/out" && fail "sealkeep: a new key logged"
+
+# 9. Sealed stores, key missing (a restore without it, a deleted file):
+# refused, no key drawn, no daemon.
+new_case sealnokey
+seal_on
+echo mark >"$T/data/sealed"
+run
+[[ $status -ne 0 ]] || fail "sealnokey: run.sh went on without the key"
+grep -q 'NOK: The databases are sealed, but the seal key .* is missing' "$T/out" || fail "sealnokey: no refusal line: $(cat "$T/out")"
+[[ ! -e "$T/config/seal.key" && ! -e "$T/config/seal.key.new" ]] || fail "sealnokey: a key was drawn over sealed stores"
+[[ ! -e "$T/daemon.env" ]] || fail "sealnokey: the daemon was started"
+
+# 10. Sealed stores, option turned off: refused, no daemon.
+new_case sealturnedoff
+echo mark >"$T/data/sealed"
+printf '%064d\n' 0 | tr 0 b >"$T/config/seal.key"
+run
+[[ $status -ne 0 ]] || fail "sealturnedoff: run.sh went on unsealed"
+grep -q 'NOK: The databases are sealed: seal_databases cannot be turned off' "$T/out" || fail "sealturnedoff: no refusal line: $(cat "$T/out")"
+[[ ! -e "$T/daemon.env" ]] || fail "sealturnedoff: the daemon was started"
+
+# 11. A malformed key file is refused, not replaced.
+new_case sealbadkey
+seal_on
+echo 'not a key' >"$T/config/seal.key"
+run
+[[ $status -ne 0 ]] || fail "sealbadkey: run.sh went on with a malformed key"
+grep -q 'NOK: The seal key .* is not 64 hex digits' "$T/out" || fail "sealbadkey: no refusal line: $(cat "$T/out")"
+[[ $(cat "$T/config/seal.key") == 'not a key' ]] || fail "sealbadkey: the key file was replaced"
+[[ ! -e "$T/daemon.env" ]] || fail "sealbadkey: the daemon was started"
+
+# 12. No key can be drawn: refused, no key file, no mark.
+new_case sealnodraw
+seal_on
+printf '#!/bin/sh\nexit 1\n' >"$T/path/od"
+chmod +x "$T/path/od"
+printf '%064d\n' 0 | tr 0 a >"$T/data/api_token"
+run
+[[ $status -ne 0 ]] || fail "sealnodraw: run.sh went on without a key"
+grep -q 'NOK: Could not draw a seal key' "$T/out" || fail "sealnodraw: no refusal line: $(cat "$T/out")"
+[[ ! -e "$T/config/seal.key" && ! -e "$T/config/seal.key.new" && ! -e "$T/data/sealed" ]] || fail "sealnodraw: a key or a mark was left"
+
+# 13. No config folder: sealing refused (nowhere to keep the key).
+new_case sealnoconfig
+seal_on
+rmdir "$T/config"
+run
+[[ $status -ne 0 ]] || fail "sealnoconfig: run.sh went on without a config folder"
+grep -q 'NOK: seal_databases needs the add-on config folder' "$T/out" || fail "sealnoconfig: no refusal line: $(cat "$T/out")"
+
+# 14. Rotation: seal.key.previous beside a new seal.key is passed as the
+# previous key (mode set to 0600), the new key as the key; neither is
+# replaced, removed or logged.
+new_case sealrotate
+seal_on
+echo mark >"$T/data/sealed"
+printf '%064d\n' 0 | tr 0 b >"$T/config/seal.key"
+printf '%064d\n' 0 | tr 0 c >"$T/config/seal.key.previous"
+chmod 644 "$T/config/seal.key.previous"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealrotate: status $status: $(cat "$T/out")"
+grep -qxF "FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=$T/config/seal.key.previous" "$T/daemon.env" || fail "sealrotate: the previous key file not passed"
+grep -qxF "FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=true" "$T/daemon.env" || fail "sealrotate: the daemon not asked to remove the previous key file"
+grep -qxF "FABRIC_SERVER_SEAL_KEY_FILE=$T/config/seal.key" "$T/daemon.env" || fail "sealrotate: the key file not passed"
+[[ $(mode "$T/config/seal.key.previous") == 600 ]] || fail "sealrotate: seal.key.previous mode $(mode "$T/config/seal.key.previous"), want 600"
+[[ $(cat "$T/config/seal.key.previous") == "$(printf '%064d' 0 | tr 0 c)" ]] || fail "sealrotate: seal.key.previous changed"
+grep -q 'Rotating the seal key' "$T/out" || fail "sealrotate: the rotation not logged"
+grep -qE 'b{64}|c{64}' "$T/out" && fail "sealrotate: a key is in the log"
+
+# 15. Rotation with seal.key moved away and no new key put: a new key is
+# drawn (the previous key opens the sealed stores), both passed.
+new_case sealrotatedraw
+seal_on
+echo mark >"$T/data/sealed"
+printf '%064d\n' 0 | tr 0 c >"$T/config/seal.key.previous"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealrotatedraw: status $status: $(cat "$T/out")"
+hex64 "$T/config/seal.key" || fail "sealrotatedraw: no new key drawn"
+grep -qxF "FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=$T/config/seal.key.previous" "$T/daemon.env" || fail "sealrotatedraw: the previous key file not passed"
+
+# 16. The same key in both files: refused (the daemon would refuse it too).
+new_case sealrotatesame
+seal_on
+echo mark >"$T/data/sealed"
+printf '%064d\n' 0 | tr 0 b >"$T/config/seal.key"
+cp "$T/config/seal.key" "$T/config/seal.key.previous"
+run
+[[ $status -ne 0 ]] || fail "sealrotatesame: run.sh went on with the same key twice"
+grep -q 'NOK: .*seal.key.previous holds the same key as seal.key' "$T/out" || fail "sealrotatesame: no refusal line: $(cat "$T/out")"
+[[ ! -e "$T/daemon.env" ]] || fail "sealrotatesame: the daemon was started"
+
+# 17. A malformed seal.key.previous: refused, nothing drawn or replaced.
+new_case sealrotatebad
+seal_on
+echo mark >"$T/data/sealed"
+echo 'not a key' >"$T/config/seal.key.previous"
+run
+[[ $status -ne 0 ]] || fail "sealrotatebad: run.sh went on with a malformed previous key"
+grep -q 'NOK: The previous seal key .* is not 64 hex digits' "$T/out" || fail "sealrotatebad: no refusal line: $(cat "$T/out")"
+[[ ! -e "$T/config/seal.key" ]] || fail "sealrotatebad: a key was drawn"
+[[ $(cat "$T/config/seal.key.previous") == 'not a key' ]] || fail "sealrotatebad: seal.key.previous replaced"
+[[ ! -e "$T/daemon.env" ]] || fail "sealrotatebad: the daemon was started"
+
+# 18. Without seal.key.previous no previous key is passed (case 8's start).
+grep -q '^FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=' "$work/sealkeep/daemon.env" && fail "sealkeep: a previous key file passed"
+grep -q '^FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=' "$work/sealkeep/daemon.env" && fail "sealkeep: the previous key's removal asked without a previous key"
+
 if [[ $failures -ne 0 ]]; then
 	echo "run.sh: $failures failure(s)"
 	exit 1
 fi
-echo "run.sh: token drawn, kept, redrawn and refused; options mapped (5 cases)"
+echo "run.sh: token drawn, kept, redrawn and refused; options mapped; seal key drawn, kept, rotated and refused (17 cases)"

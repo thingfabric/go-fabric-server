@@ -68,6 +68,8 @@ jobs:
           PATH="$RUNNER_TEMP/shellcheck-${SHELLCHECK_VERSION}:$PATH" make shellcheck
       - name: the add-on's run.sh under a stub bashio
         run: make test-addon
+      - name: the guard scripts against fixtures
+        run: make test-scripts
 
   security:
     name: security (vuln + licenses + secrets)

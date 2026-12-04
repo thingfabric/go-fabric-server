@@ -74,6 +74,8 @@ file go-fabric@v0.32.0:node/aggregator.go 1843
 file go-fabric@v0.32.0:node/config.go 1181
 file go-fabric@v0.32.0:node/facade.go 303
 file go-fabric@v0.32.0:store/seal.go 1084
+file go-fabric@v0.33.0:controller/controller.go 1454
+file go-fabric@v0.33.0:node/commissioning.go 800
 file matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts 1044
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
 file matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
@@ -270,6 +272,8 @@ cite go-fabric@v0.32.0:store/seal.go:122-126 3fee98f52d8c753e
 cite go-fabric@v0.32.0:store/seal.go:137-138 c4c2963e2b8e7cf5
 cite go-fabric@v0.32.0:store/seal.go:147-148 8f64910b72329f9c
 cite go-fabric@v0.32.0:store/seal.go:151-152 d623cd7e3803249a
+cite go-fabric@v0.33.0:controller/controller.go:1298-1300 6a38c7ceb1c2d186
+cite go-fabric@v0.33.0:node/commissioning.go:399-400 3547b99ca7c3239e
 cite matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts:462-500 c448dd09404786bf
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:1024-1032 7d2ffd8790f4742e
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:987-992 19c52a13fe5fc03e
@@ -416,6 +420,7 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:305-314 9a3aa6a9efd7f06b
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:305-345 01921a85f8d8b58d
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:306-308 111294965c87b1f6
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:320-346 2bdc4acc754027c8
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:654-655 063bce93f1bfec66
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:941-947 525d42c2963379e8
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:949-951 16bc4f5f6898543d

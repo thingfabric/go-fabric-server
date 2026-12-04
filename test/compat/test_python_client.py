@@ -153,9 +153,12 @@ async def test_nodes_and_vendor_names(client):
 
 @pytest.mark.asyncio
 async def test_fabric_label(client):
-    """set_default_fabric_label as the integration calls it, and back."""
-    await client.set_default_fabric_label("HomeAssistant")
-    assert await client.get_fabric_label() == "HomeAssistant"
+    """set_default_fabric_label as the integration calls it, and back.
+
+    The label set first differs from the default, so the reset with None
+    is seen to act (SR-P4-test-46: a reset that did nothing passed)."""
+    await client.set_default_fabric_label("compat-label")
+    assert await client.get_fabric_label() == "compat-label"
     await client.set_default_fabric_label(None)
     assert await client.get_fabric_label() == "HomeAssistant"
 
@@ -337,7 +340,10 @@ async def test_commission_a_device(client, session):
     node = client.get_node(node_id)
     assert node.node_id == node_id
     assert await client.get_node_ip_addresses(node_id)
-    assert await client.ping_node(node_id)
+    # ping_node answers {address: reachable}; a non-empty map of False is
+    # truthy, so at least one address must answer (SR-P4-test-46).
+    pinged = await client.ping_node(node_id)
+    assert any(pinged.values()), pinged
 
     # The topology as the integration's panel subscribes to it (homeassistant/components/matter/api.py:444):
     # subscribed before the fetch, which opts this connection in.

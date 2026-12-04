@@ -20,6 +20,8 @@ import (
 
 	"thingfabric.dev/go-fabric/controller/commissioner"
 	"thingfabric.dev/go-fabric/thread"
+
+	"thingfabric.dev/go-fabric-server/internal/sealfile"
 )
 
 // defaultCredentialID is the reserved entry pre-schema-12 callers use
@@ -76,9 +78,18 @@ func isInvalidSetting(err error) bool {
 type settingsStore struct {
 	log  *slog.Logger
 	path string
-	mu   sync.Mutex
-	data settingsData
+	// keys seal the file at rest (Options.Sealer); reseal: the file read
+	// is in clear or under the previous key, written again under the
+	// current one by sealAtRest.
+	keys   sealfile.Keys
+	mu     sync.Mutex
+	data   settingsData
+	reseal bool
 }
+
+// SettingsFile is the name of the server's settings file under
+// Options.StoragePath (server.json).
+const SettingsFile = "server.json"
 
 // openSettings loads server.json under dir. A stored fabric label beyond
 // commissioner.MaxLabelLength bytes — 0.9.3 cut labels to 32 characters —
@@ -86,17 +97,23 @@ type settingsStore struct {
 // as go-fabric cuts a stored NodeLabel (CHANGELOG.md, 0.25.0,
 // RestoreNodeLabel) and, since v0.26.0, a stored fabric label
 // (CHANGELOG.md:149 at v0.26.0, #587).
-func openSettings(dir string, log *slog.Logger) (*settingsStore, error) {
-	s := &settingsStore{log: log, data: settingsData{FabricLabel: defaultFabricLabel}}
+//
+// Under keys (Options.Sealer) a sealed file is opened, one sealed under
+// another key or without a key refused (sealfile.ErrWrongKey, ErrNoKey).
+func openSettings(dir string, log *slog.Logger, keys sealfile.Keys) (*settingsStore, error) {
+	s := &settingsStore{log: log, keys: keys, data: settingsData{FabricLabel: defaultFabricLabel}}
 	if dir == "" {
 		return s, nil
 	}
-	s.path = filepath.Join(dir, "server.json")
+	s.path = filepath.Join(dir, SettingsFile)
 	b, err := os.ReadFile(s.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 		return s, nil
 	case err != nil:
+		return nil, fmt.Errorf("settings: %w", err)
+	}
+	if b, s.reseal, err = sealfile.Open(s.path, b, keys); err != nil {
 		return nil, fmt.Errorf("settings: %w", err)
 	}
 	if err := json.Unmarshal(b, &s.data); err != nil {
@@ -127,9 +144,26 @@ func openSettings(dir string, log *slog.Logger) (*settingsStore, error) {
 }
 
 // saveLocked writes server.json atomically, readable by the owner only:
-// it holds the Wi-Fi passwords and Thread datasets.
+// it holds the Wi-Fi passwords and Thread datasets; sealed under the
+// current key when one is set.
 func (s *settingsStore) saveLocked() error {
 	return s.save(&s.data)
+}
+
+// sealAtRest writes a server.json read in clear, or under the previous
+// key, again under the current key (Start).
+func (s *settingsStore) sealAtRest() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.reseal {
+		return nil
+	}
+	if err := s.saveLocked(); err != nil {
+		return fmt.Errorf("settings: sealing %s: %w", s.path, err)
+	}
+	s.reseal = false
+	s.log.Info("fabricserver.seal.sealed", slog.String("file", s.path))
+	return nil
 }
 
 // save writes d as server.json (no file for a store without a path).
@@ -139,6 +173,9 @@ func (s *settingsStore) save(d *settingsData) error {
 	}
 	b, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
+		return err
+	}
+	if b, err = sealfile.Seal(s.path, b, s.keys.Current); err != nil {
 		return err
 	}
 	return writeFileAtomic(filepath.Dir(s.path), filepath.Base(s.path), b)
@@ -301,8 +338,6 @@ func (s *settingsStore) defaults() (*wifiCredential, *threadCredential) {
 	return w, t
 }
 
-// setWifi stores an entry. A blank password keeps the stored one for an
-// unchanged SSID only (docs/websockets_api.md:214-219).
 // credentials returns the stored Wi-Fi and Thread entries of the ids
 // given (nil or empty: the default entries, absent ones nil); missing
 // names an id given that is not stored.
@@ -341,6 +376,8 @@ func (s *settingsStore) credentials(wifiID, threadID *string) (w *wifiCredential
 	return w, t, ""
 }
 
+// setWifi stores an entry. A blank password keeps the stored one for an
+// unchanged SSID only (docs/websockets_api.md:214-219).
 func (s *settingsStore) setWifi(id, ssid, credentials string) error {
 	return s.update(func(d *settingsData) error {
 		for i := range d.Wifi {
@@ -376,8 +413,8 @@ func (s *settingsStore) setThread(id, dataset string) error {
 	})
 }
 
-// removeWifi removes a named entry; the default entry is cleared, not
-// removed.
+// removeWifi removes the entry with the id, the default one included;
+// the summaries list a default entry whether one is stored or not.
 func (s *settingsStore) removeWifi(id string) error {
 	return s.update(func(d *settingsData) error {
 		d.Wifi = slices.DeleteFunc(d.Wifi, func(e wifiCredential) bool { return e.ID == id })

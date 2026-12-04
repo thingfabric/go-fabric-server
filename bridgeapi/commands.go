@@ -121,6 +121,14 @@ var batchAdd = func(bt *node.Batch, ep node.Endpoint) error { return bt.Add(ep) 
 // forget fail at its call.
 var batchForget = func(bt *node.Batch, key device.SourceKey) error { return bt.Forget(key) }
 
+// aggregatorRetained and aggregatorForget are node.Aggregator's Retained
+// and Forget as forgetRetained calls them; variables so a test can make
+// the listing or a Forget fail (SR-P4-test-87).
+var (
+	aggregatorRetained = func(ctx context.Context, a *node.Aggregator) ([]node.RetainedEndpoint, error) { return a.Retained(ctx) }
+	aggregatorForget   = func(ctx context.Context, a *node.Aggregator, key device.SourceKey) error { return a.Forget(ctx, key) }
+)
+
 // batchReplace is node.Batch.Replace; a variable so a test can make a
 // replacement fail.
 var batchReplace = func(bt *node.Batch, key device.SourceKey, ep node.Endpoint) error { return bt.Replace(key, ep) }
@@ -411,7 +419,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 // keys held by remove never outnumber the last document's devices
 // (SR-P2-bound-41, decision D).
 func forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([]string, error) {
-	retained, err := n.Aggregator().Retained(ctx)
+	retained, err := aggregatorRetained(ctx, n.Aggregator())
 	if err != nil {
 		return nil, fmt.Errorf("the node's retained endpoint numbers: %w", err)
 	}
@@ -422,7 +430,7 @@ func forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([
 		if named[key] {
 			continue
 		}
-		if err := n.Aggregator().Forget(ctx, r.Key); err != nil {
+		if err := aggregatorForget(ctx, n.Aggregator(), r.Key); err != nil {
 			errs = append(errs, fmt.Errorf("forget %s: %w", key, err))
 			continue
 		}
@@ -649,11 +657,14 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 		}
 	}
 	id := uint64(*a.Correlation)
+	notPending := func() *protocol.Error {
+		return invalidArgs(c.req.Command, "correlation %d is not pending: answered, past its deadline, or never sent", id)
+	}
 	s.mu.Lock()
 	p, ok := s.pending[id]
+	s.mu.Unlock()
 	if !ok {
-		s.mu.Unlock()
-		return nil, invalidArgs(c.req.Command, "correlation %d is not pending: answered, past its deadline, or never sent", id)
+		return nil, notPending()
 	}
 	var o outcome
 	switch {
@@ -662,17 +673,31 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	case a.OK != nil && !*a.OK:
 		o.err = &hostError{}
 	case p.decode != nil:
-		if err := p.decode(a.Response); err != nil {
-			s.mu.Unlock()
+		// Decoded outside the server's lock, which every event, hook and
+		// Health takes (SR-P4-bound-84); a refusal keeps the event
+		// pending, so the host may answer again.
+		v, err := decodeResult(p, a.Response)
+		if err != nil {
 			return nil, invalidArgs(c.req.Command, "%v", err)
 		}
-		o.response = a.Response
+		o.response = v
+	}
+	s.mu.Lock()
+	if s.pending[id] != p {
+		// Answered by a concurrent result, or past its deadline, while
+		// this one was decoded.
+		s.mu.Unlock()
+		return nil, notPending()
 	}
 	delete(s.pending, id)
 	s.mu.Unlock()
 	p.done <- o
 	return struct{}{}, nil
 }
+
+// decodeResult decodes a result's response for p (a seam: a test checks
+// the server's lock is free while it runs).
+var decodeResult = func(p *pending, raw json.RawMessage) (any, error) { return p.decode(raw) }
 
 // cmdPairingCodes names the codes that pair with the node now (decision
 // 30): those of the open window, by its kind and generation, or the

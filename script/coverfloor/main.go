@@ -12,7 +12,9 @@
 //
 // The floors are a ratchet, and the tool keeps it (SR-P3-test-06): a
 // package below its floor fails, and so does one more than maxSlack
-// points above it — raise the floor in the commit that raises the
+// points above it, and one with statements but no floor
+// (SR-P4-test-117: a new package is not unguarded until someone
+// remembers its line) — raise the floor in the commit that raises the
 // coverage, never lower one without a reason in that commit.
 //
 // The profile counts a package as covered by every package's tests
@@ -126,7 +128,8 @@ func judge(pct, floor float64) string {
 
 // check judges every package of pct against floors (and the own
 // coverages against the own floors); it returns the report's lines and
-// whether a check failed. A package without a floor is reported only.
+// whether a check failed. A package with statements but without a floor
+// fails, as does a floor without statements.
 func check(pct map[string]float64, floors map[string]floor, own map[string]float64) (lines []string, failed bool) {
 	pkgs := make([]string, 0, len(pct))
 	for p := range pct {
@@ -135,7 +138,7 @@ func check(pct map[string]float64, floors map[string]floor, own map[string]float
 	sort.Strings(pkgs)
 	for _, p := range pkgs {
 		f, ok := floors[p]
-		mark, why := "  ", ""
+		mark, why := "  ", "has no floor: add its line to script/coverfloor/floors.txt"
 		if ok {
 			why = judge(pct[p], f.all)
 		}

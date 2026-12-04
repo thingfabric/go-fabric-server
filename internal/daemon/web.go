@@ -79,6 +79,13 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 		return nil, err
 	}
 	o.Admin = admin
+	if c.WebAdmin && c.Token != "" {
+		// Token mode with the API token as the pages' admin secret
+		// (go-fabric-ui 0.18.0, issue 102; decisions 52, 58): one
+		// credential for the API and the pages; a request that carries
+		// it is an admin and reads HostSecrets and the onboarding codes.
+		o.AdminSecret = c.Token
+	}
 	if c.WebProxySource != "" {
 		proxy, err := netip.ParseAddr(c.WebProxySource)
 		if err != nil {
@@ -112,7 +119,8 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 // apiSecrets is Options.HostSecrets (go-fabric-ui 0.17.0, issue 100;
 // decisions 16 and 22): the API's integration URL with its token and the
 // token itself, which go-fabric-ui hands to an admin's request in host
-// mode only (--web-admin-source) and never logs. Nil — no host_secrets —
+// mode (--web-admin-source) and to a request that carries the admin secret
+// in token mode (0.18.0, decision 58), and never logs. Nil — no host_secrets —
 // without a token: nothing on the API is then a secret. On a Unix socket
 // the URL is the socket's path, the token beside it.
 func apiSecrets(token string, api net.Addr) func(context.Context) []fabricui.HostSecret {
@@ -181,7 +189,8 @@ func defaultNodeConfig(s nodeSpec) *fabricui.NodeConfigView {
 
 // webAdmin is Options.Admin: with --web-admin-source an admin is a request
 // from that address (the Ingress proxy vouches for its user), with
-// --web-admin nil (the page's token mode), else nobody (read-only). With
+// --web-admin nil (the page's token mode, with the API token as its
+// secret when there is one, webHandler), else nobody (read-only). With
 // --web-admin-source the pages answer that address only (webHandler).
 func webAdmin(c Config) (func(*http.Request) bool, error) {
 	switch {

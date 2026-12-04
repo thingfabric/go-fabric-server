@@ -167,8 +167,15 @@ func (h *bridgeHalf) live() *liveNode { return h.cur.Load() }
 // their routes.
 // A stop that fails (its context, the daemon's teardown budget, ended
 // first) is logged: the node may still hold its ports and store.
+//
+// An erase in flight holds h.mu: the daemon's stop cancelled it
+// (nodeLifecycle.stopping), and the stop waits for it only within ctx,
+// so the teardown budget bounds it (SR-P4-conc-110).
 func (h *bridgeHalf) stop(ctx context.Context, log *slog.Logger) {
-	h.mu.Lock()
+	if !lockWithin(ctx, &h.mu) {
+		log.Warn("fabricserver.node.stop_failed", slog.String("node", h.spec.Key), slog.Any("error", fmt.Errorf("an erase still holds the node: %w", ctx.Err())))
+		return
+	}
 	defer h.mu.Unlock()
 	h.ended = true
 	if err := stopNode(h.live().node, ctx); err != nil {
@@ -200,7 +207,12 @@ const (
 // the daemon's context, its bridge half at its route, its source the
 // half's NodeSwitch.
 type nodeLifecycle struct {
-	ctx    context.Context // the daemon's: the nodes' lifetime
+	ctx context.Context // the daemon's: the nodes' lifetime
+	// done ends when the daemon's stop begins (stopping), or with ctx: an
+	// erase or a Delete in flight is cancelled then, so the teardown does
+	// not wait for its own 30 s (SR-P4-conc-110).
+	done   context.Context
+	halt   context.CancelFunc
 	start  startFunc
 	routes *bridgeRoutes
 	log    *slog.Logger
@@ -210,7 +222,49 @@ type nodeLifecycle struct {
 }
 
 func newNodeLifecycle(ctx context.Context, start startFunc, routes *bridgeRoutes, log *slog.Logger) *nodeLifecycle {
-	return &nodeLifecycle{ctx: ctx, start: start, routes: routes, log: log}
+	done, halt := context.WithCancel(ctx)
+	return &nodeLifecycle{ctx: ctx, done: done, halt: halt, start: start, routes: routes, log: log}
+}
+
+// stopping marks the daemon's stop: an erase or a Delete in flight is
+// cancelled, and none starts any more.
+func (l *nodeLifecycle) stopping() { l.halt() }
+
+// bounded is ctx without its cancellation (a page that goes away does
+// not leave a node half erased or deleted), ending after timeout or when
+// the daemon's stop begins.
+func (l *nodeLifecycle) bounded(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	if l == nil {
+		// A registry without nodes (a test's): nothing to stop.
+		return bctx, cancel
+	}
+	stop := context.AfterFunc(l.done, cancel)
+	return bctx, func() { stop(); cancel() }
+}
+
+// lockWithin takes mu, or gives up when ctx ends first; true when it
+// holds mu.
+func lockWithin(ctx context.Context, mu *sync.Mutex) bool {
+	if mu.TryLock() {
+		return true
+	}
+	got, abandoned := make(chan struct{}), make(chan struct{})
+	go func() {
+		mu.Lock()
+		select {
+		case got <- struct{}{}:
+		case <-abandoned:
+			mu.Unlock()
+		}
+	}()
+	select {
+	case <-got:
+		return true
+	case <-ctx.Done():
+		close(abandoned)
+		return false
+	}
 }
 
 // startHalf starts the node of s with its bridge half and serves the half
@@ -274,13 +328,16 @@ func (l *nodeLifecycle) eraser(h *bridgeHalf) func(context.Context) error {
 // (node_restart_failed). An erase again — FactoryReset of a stopped node
 // erases its store again — retries both.
 func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), eraseTimeout)
+	ctx, cancel := l.bounded(ctx, eraseTimeout)
 	defer cancel()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	key := h.spec.Key
 	if h.ended {
 		return fmt.Errorf("%s is ended", nodeName(key))
+	}
+	if err := l.done.Err(); err != nil {
+		return fmt.Errorf("%s: the daemon is stopping", nodeName(key))
 	}
 	log := l.log.With(slog.String("node", key))
 	old := h.live()

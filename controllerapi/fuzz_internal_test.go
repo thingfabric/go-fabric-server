@@ -18,6 +18,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
 
+	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
@@ -169,7 +170,7 @@ func FuzzOpenSettings(f *testing.F) {
 		if err := os.WriteFile(filepath.Join(dir, "server.json"), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		s, err := openSettings(dir, slog.New(slog.DiscardHandler))
+		s, err := openSettings(dir, slog.New(slog.DiscardHandler), sealfile.Keys{})
 		if err != nil {
 			return
 		}
@@ -177,7 +178,7 @@ func FuzzOpenSettings(f *testing.F) {
 		if label == "" || len(label) > commissioner.MaxLabelLength || !utf8.ValidString(label) && utf8.ValidString(string(b)) {
 			t.Fatalf("%s: label %q", b, label)
 		}
-		again, err := openSettings(dir, slog.New(slog.DiscardHandler))
+		again, err := openSettings(dir, slog.New(slog.DiscardHandler), sealfile.Keys{})
 		if err != nil || again.data.FabricLabel != label {
 			t.Fatalf("%s: reopened as %v, %v", b, again, err)
 		}

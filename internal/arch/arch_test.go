@@ -101,12 +101,23 @@ var exceptions = map[string]map[string]string{
 	"bridgeapi": {
 		// go-fabric's codec of generated values (cluster/spec/specjson,
 		// go-fabric#664, v0.33.0) takes the definition's *spec.Field, and
-		// only cluster/spec builds one (spec.Lookup, spec.AttributeField,
-		// spec.CommandField) and decodes an attribute's node
-		// (spec.DecodeAttribute, spec.Convert). Facade gap: specjson names
-		// no field by cluster and attribute or command id, as
-		// controller/client.AttributeField does (thingfabric/go-fabric#674).
-		"cluster/spec": "specjson's fields",
+		// only cluster/spec builds one. Every symbol bridgeapi uses
+		// (kit.go), by the gap it fills:
+		//   - fields by id: spec.Lookup, the definition walk over
+		//     spec.Cluster (Attribute, Command, Commands, spec.Request,
+		//     spec.Response), spec.AttributeField, spec.CommandField and
+		//     the type spec.Field. thingfabric/go-fabric#674 (specjson
+		//     names no field by cluster and attribute or command id, as
+		//     controller/client.AttributeField does) covers these.
+		//   - attribute values: spec.DecodeAttribute and spec.Convert
+		//     (a patch member's node into the Patch field's type),
+		//     spec.Stored (a State value into the stored form
+		//     node.AttributeValue.JSON renders) and the interface
+		//     spec.Encodable (a generated payload specjson encodes). #674
+		//     as filed does not cover these: they need a by-id value codec
+		//     for hosts (proposed there as a comment, SR-P4-adpt-85).
+		// The exception ends when both are in specjson.
+		"cluster/spec": "specjson's fields and values (go-fabric#674)",
 	},
 }
 
@@ -137,10 +148,11 @@ var layers = map[string][]string{
 	"internal/gen":      {},
 	"internal/arch":     {},
 	"internal/version":  {},
+	"internal/sealfile": {},
 	"client":            {"protocol"},
-	"controllerapi":     {"protocol", "protocol/schema"},
+	"controllerapi":     {"protocol", "protocol/schema", "internal/sealfile"},
 	"bridgeapi":         {"protocol", "protocol/schema"},
-	"internal/daemon":   {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version"},
+	"internal/daemon":   {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile"},
 	"cmd/fabric-server": {"internal/daemon"},
 	"script/coverfloor": {},
 	"script/citecheck":  {},

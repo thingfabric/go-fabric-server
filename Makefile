@@ -78,7 +78,7 @@ action-pins: ## fail on a workflow action not pinned by commit SHA with its tag 
 # The shell scripts: the add-on entrypoint, the compat job, the checks.
 # The lint job installs the pinned shellcheck (ci.yml); locally a missing
 # shellcheck is reported and skipped.
-SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh
+SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh
 
 shellcheck: ## shellcheck the shell scripts (the add-on's run.sh, the compat job, the checks)
 	@if command -v shellcheck >/dev/null; then shellcheck $(SHELL_SCRIPTS) && echo "shellcheck: clean"; \
@@ -88,6 +88,10 @@ shellcheck: ## shellcheck the shell scripts (the add-on's run.sh, the compat job
 test-addon: ## the add-on's run.sh under a stub bashio: token drawn, kept, redrawn, refused; options mapped
 	@if command -v bash >/dev/null; then bash test/addon/run_test.sh; \
 	else echo "bash not found: test-addon skipped"; fi
+
+test-scripts: ## the guard scripts against fixtures: check-protection.sh refuses an unrequired job, named or not
+	@if command -v bash >/dev/null; then bash script/check-protection_test.sh; \
+	else echo "bash not found: test-scripts skipped"; fi
 
 protection-check: ## fail when a ci.yml job is not a required check of main (needs gh with Administration: read)
 	script/check-protection.sh
@@ -122,6 +126,7 @@ fuzz-smoke: ## every fuzz target: the decoders, the token and listener rules, th
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodeDeclaration$$' -fuzztime $(FUZZTIME) ./bridgeapi/
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodePatch$$' -fuzztime $(FUZZTIME) ./bridgeapi/
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodeResponse$$' -fuzztime $(FUZZTIME) ./bridgeapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzFoldKey$$' -fuzztime $(FUZZTIME) ./bridgeapi/
 
 compat-python: ## the python-client compatibility job (PYTHON: a venv with test/compat/requirements.txt; COMPAT_BRIDGE=1 commissions a reference bridge)
 	test/compat/run.sh
@@ -191,7 +196,7 @@ release: version-check ## stage the cross-compiled release archives and notes in
 	@script/extract-release-notes.sh $(RELEASE_VERSION) > $(DIST_DIR)/RELEASE_NOTES.md
 	@ls -lh $(DIST_DIR)
 
-ci: build vet test lint test-addon ## everything the pipeline's main jobs run
+ci: build vet test lint test-addon test-scripts ## everything the pipeline's main jobs run
 
 clean: ## remove build artefacts
 	rm -rf $(BIN_DIR) $(DIST_DIR) coverage.out
@@ -201,4 +206,4 @@ version: ## print the resolved build metadata
 	@echo "COMMIT     = $(COMMIT)"
 	@echo "BUILD_DATE = $(BUILD_DATE)"
 
-.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins shellcheck test-addon protection-check tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version
+.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins shellcheck test-addon test-scripts protection-check tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version

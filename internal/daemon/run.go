@@ -37,6 +37,7 @@ import (
 
 	"thingfabric.dev/go-fabric-server/bridgeapi"
 	"thingfabric.dev/go-fabric-server/controllerapi"
+	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/internal/version"
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -123,7 +124,12 @@ type Config struct {
 	// (--seal-key-previous-file): each store is resealed from it to
 	// SealKeyFile's at start (controller.Reseal, node.Reseal).
 	SealKeyPreviousFile string
-	ShowVersion         bool
+	// SealKeyPreviousRemove (--seal-key-previous-remove, decision 60)
+	// removes the SealKeyPreviousFile file once everything in StoragePath
+	// is under SealKeyFile's key (sealing.removePrevious), before the
+	// daemon serves; without it the file is never removed.
+	SealKeyPreviousRemove bool
+	ShowVersion           bool
 	// HealthCheck, when set, is a URL to probe instead of running: exit 0
 	// when it answers 200 (the image's HEALTHCHECK; distroless has no
 	// shell or curl).
@@ -232,6 +238,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.Var(removedFlag(removedNodeDefault), "node-default", "removed: "+removedNodeDefault)
 	fs.StringVar(&c.SealKeyFile, "seal-key-file", "", "seal the secrets of the controller's database and of every device node's store at rest under the key in this file (64 hex digits; created with a new random key when missing; readable by its owner only); one-way: a sealed store does not open without the key — keep it outside the storage directory's backup")
 	fs.StringVar(&c.SealKeyPreviousFile, "seal-key-previous-file", "", "rotate: reseal every store from the key in this file to --seal-key-file's at start; a store already under the new key is left as it is")
+	fs.BoolVar(&c.SealKeyPreviousRemove, "seal-key-previous-remove", false, "remove the --seal-key-previous-file file once everything in --storage-path is under --seal-key-file's key (every store file opened in this start, every sealed settings file opens under the key), before serving; kept otherwise, with the reasons logged; needs --seal-key-previous-file")
 	fs.BoolVar(&c.ShowVersion, "version", false, "print the version and exit")
 	fs.StringVar(&c.HealthCheck, "health-check", "", "probe this /health URL and exit 0 when healthy, instead of running")
 	fs.BoolVar(&c.EnableTestNetDCL, "enable-test-net-dcl", false, "trust the CSA test roots besides the production DCL (as --trust development)")
@@ -342,21 +349,33 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err := protocol.CheckListen(listen, c.Token); err != nil {
 		return err
 	}
+	if err := checkAdminSecret(c); err != nil {
+		return err
+	}
 	if err := checkBridgeListen(c, listen); err != nil {
 		return err
 	}
 	if _, err := protocol.AllowHosts(hostList(c.ListenAllowedHosts), http.NotFoundHandler()); err != nil {
 		return fmt.Errorf("--listen-allowed-hosts: %w", err)
 	}
+	// The default node's passcode: given, or kept in
+	// bridge-credentials.json (drawn on the first start). A file in clear
+	// is read here, before the checks that need it; a sealed one waits for
+	// the key (below, after openSealing; decision 61).
+	var credsSealed bool
+	// passcodeKept: no --bridge-passcode, the file holds the passcode.
+	passcodeKept := c.Bridge && c.BridgePasscode == 0
 	if c.Bridge {
-		passcode, drawn, err := bridgePasscode(c)
-		if err != nil {
-			return err
-		}
-		c.BridgePasscode = passcode
-		if drawn {
-			log.Info("fabricserver.bridge.passcode_drawn", slog.String("file", filepath.Join(c.StoragePath, bridgeCredentialsFile)),
-				slog.String("reason", "the bridge node's passcode is a random one, kept there; the pages' admin sees the pairing codes"))
+		if credsSealed = bridgeCredentialsSealed(c); !credsSealed {
+			passcode, drawn, _, err := bridgePasscode(c, sealfile.Keys{})
+			if err != nil {
+				return err
+			}
+			c.BridgePasscode = passcode
+			if drawn {
+				log.Info("fabricserver.bridge.passcode_drawn", slog.String("file", filepath.Join(c.StoragePath, bridgeCredentialsFile)),
+					slog.String("reason", "the bridge node's passcode is a random one, kept there; the pages' admin sees the pairing codes"))
+			}
 		}
 		if c.BridgePasscode == publicTestPasscode {
 			log.Warn("fabricserver.bridge.public_passcode", slog.String("reason", "--bridge-passcode is the public test passcode: anyone who reaches the node while it has no fabric can commission it"))
@@ -398,6 +417,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	warnTrust(c, log)
 	warnWebAdmin(c, log)
+	warnPlainToken(c, listen, log)
 	// The API listener first, before the stores open and the controller
 	// or a node starts: a second instance on a live socket, or a tokenless
 	// listener bound beyond loopback, refuses before it touches
@@ -415,6 +435,28 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	seal, err := openSealing(c, log)
 	if err != nil {
 		return err
+	}
+	// nodes.json opens under the key (decision 50); a sealed file waited
+	// for it, before any store opens.
+	if reg != nil {
+		if err := reg.unseal(seal.files()); err != nil {
+			return seal.explain(err)
+		}
+	}
+	// The default node's kept passcode under the key (decision 61): a
+	// sealed bridge-credentials.json opens now; one in clear, or under the
+	// previous key, is sealed once the node's store opened.
+	var resealCredentials bool
+	switch {
+	case credsSealed:
+		passcode, _, reseal, err := bridgePasscode(c, seal.files())
+		if err != nil {
+			return seal.explain(err)
+		}
+		c.BridgePasscode, resealCredentials = passcode, reseal
+	case passcodeKept:
+		// In clear (kept or drawn above): sealed once a key is set.
+		resealCredentials = seal.sealer() != nil
 	}
 	if seal == nil && c.Controller && c.ControllerKeepOnboardingCodes {
 		log.Warn("fabricserver.seal.off", slog.String("reason", "--controller-keep-onboarding-codes without --seal-key-file: the database keeps the codes unsealed"))
@@ -457,6 +499,13 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			// (no /ws command, #74).
 			log.Warn("fabricserver.onboarding_codes.unserved", slog.String("reason", "--controller-keep-onboarding-codes without --web: the database keeps the codes and no page shows them"))
 		}
+		// server.json under the keys before the database is touched: one
+		// under a third key is refused before Reseal rewrites
+		// fabric-server.db (SR-P4-seal-199); controllerapi.New opens it
+		// again below.
+		if err := seal.checkFile(filepath.Join(c.StoragePath, controllerapi.SettingsFile)); err != nil {
+			return seal.explain(err)
+		}
 		dbPath := filepath.Join(c.StoragePath, "fabric-server.db")
 		_, statErr := os.Stat(dbPath)
 		db, err := controller.OpenDB(dbPath)
@@ -467,9 +516,11 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := seal.resealController(ctx, db, dbPath, statErr == nil); err != nil {
 			return err
 		}
-		api, err = controllerapi.New(controllerOptions(c, log, lvl, central))
+		// server.json opens under the key (decision 50); a success marks
+		// nothing as opened, since a clear file proves no key.
+		api, err = controllerapi.New(controllerOptions(c, log, lvl, central, seal))
 		if err != nil {
-			return err
+			return seal.explain(err)
 		}
 		cfg := controller.Config{
 			DB: db, Attestation: trust, Listen: c.MatterListen,
@@ -513,6 +564,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := seal.explain(err); err != nil {
 			return fmt.Errorf("controller: %w", err)
 		}
+		seal.storeOpened(dbPath)
 		topo := topology.New(ctrl, topology.Config{Changes: &changes})
 		var cam *camera.Service
 		defer func() { //nolint:contextcheck // the teardown outlives ctx
@@ -575,7 +627,20 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		defer func() { def.stop(td.context(), log) }() //nolint:contextcheck // the teardown outlives ctx
 		reg.nodeLifecycle = life
-		reg.startAll()
+		// The default node's store opened under the key: a nodes.json in
+		// clear, or under the previous key, is sealed now.
+		if err := reg.sealAtRest(); err != nil {
+			return err
+		}
+		if resealCredentials && seal.sealer() != nil {
+			if err := writeBridgeCredentials(c.StoragePath, c.BridgePasscode, seal.files()); err != nil {
+				return err
+			}
+			log.Info("fabricserver.seal.sealed", slog.String("file", filepath.Join(c.StoragePath, bridgeCredentialsFile)))
+		}
+		for _, key := range reg.startAll() {
+			seal.keep("the registry node " + key + " did not start")
+		}
 		defer func() { reg.stopAll(td.context()) }() //nolint:contextcheck // the teardown outlives ctx
 	}
 	if c.Web != "" {
@@ -586,20 +651,31 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		defer stop()
 	}
 
+	// The stores of this start opened under the key: the previous key
+	// file goes when asked (decision 60), if nothing else in the storage
+	// directory still needs it (SR-P4-seal-190).
+	seal.removePrevious()
 	handler, err := apiHandler(c, listen, api, routes)
 	if err != nil {
 		return err
 	}
 	srv := newHTTPServer(handler)
 	served := make(chan error, 1)
-	go func() { served <- srv.Serve(ln) }()
+	go func() { served <- serveAPI(srv, ln) }()
 	log.Info("fabricserver.listening", slog.String("listen", listen.String()))
+	// A listener that fails ends the daemon like a signal, through the
+	// same shutdown, and Run returns its error after it (SR-P4-err-111).
+	var serveErr error
 	select {
 	case <-ctx.Done():
 	case err := <-served:
 		if !errors.Is(err, http.ErrServerClosed) {
-			return err
+			serveErr = err
+			log.Error("fabricserver.serve", slog.Any("error", err))
 		}
+	}
+	if life != nil {
+		life.stopping()
 	}
 	var halves []shutdowner
 	for _, h := range routes.all() {
@@ -616,8 +692,35 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
 	afterAPIShutdown()
+	if serveErr != nil {
+		return serveErr
+	}
 	log.Info("fabricserver.stopped")
 	return nil
+}
+
+// serveAPI is the API server's Serve on ln; a variable so a test can make
+// the listener fail.
+var serveAPI = func(srv *http.Server, ln net.Listener) error { return srv.Serve(ln) }
+
+// warnPlainToken warns where the API token crosses plain HTTP beyond
+// loopback (decision 63): /ws on a non-loopback TCP listener (ws://), and
+// the pages beyond loopback with the token as their admin secret (the
+// browser sends it in a header over http://). Both are accepted, as the
+// same rule for both; the warning advises a TLS proxy in front. The
+// token is in no line.
+func warnPlainToken(c Config, listen protocol.Listen, log *slog.Logger) {
+	if c.Token == "" {
+		return
+	}
+	if listen.Network == "tcp" && !listen.Loopback() {
+		log.Warn("fabricserver.api.plain_ws", slog.String("listen", listen.String()),
+			slog.String("reason", "the API token crosses this listener in clear (ws://, no TLS): beyond this host, put a TLS proxy or an SSH tunnel in front"))
+	}
+	if c.Web != "" && c.WebAdmin && !(protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
+		log.Warn("fabricserver.web.plain_http", slog.String("web", c.Web),
+			slog.String("reason", "the pages take the API token as their admin secret over plain HTTP (no TLS): beyond this host, put a TLS proxy in front"))
+	}
 }
 
 // warnWebAdmin logs the accepted unauthenticated admin of the pages:
@@ -627,6 +730,13 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 func warnWebAdmin(c Config, log *slog.Logger) {
 	switch {
 	case c.Web == "":
+	case c.WebAdmin && c.Token != "":
+		// The pages ask for the API token (decision 52): nothing to
+		// accept.
+		if c.WebAdminUnauthenticated {
+			log.Info("fabricserver.web.admin_unauthenticated_unused", slog.String("web", c.Web),
+				slog.String("reason", "--web-admin-unauthenticated has no effect: with an API token the pages ask for it as their admin secret"))
+		}
 	case c.WebAdmin:
 		log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web),
 			slog.String("reason", "--web-admin-unauthenticated: every client that reaches the pages is their admin (pairing codes, erase, the controller's admin routes); --web-admin-source with an authenticating proxy on another address needs no such acceptance"))
@@ -822,6 +932,7 @@ func startBridge(ctx context.Context, c Config, s nodeSpec, radio *nodeRadio, se
 	if err := seal.explain(err); err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", nodeName(s.Key), err)
 	}
+	seal.storeOpened(cfg.Store.Path)
 	if err := n.Start(ctx); err != nil {
 		_ = n.Stop(context.WithoutCancel(ctx))
 		return nil, nil, fmt.Errorf("%s: %w", nodeName(s.Key), err)
@@ -900,6 +1011,16 @@ func probe(ctx context.Context, url, token string) error {
 func checkBridgeConfig(c Config, log *slog.Logger) error {
 	if c.NodeLimit < 0 {
 		return fmt.Errorf("--node-limit %d is negative", c.NodeLimit)
+	}
+	if c.BridgePasscode == 0 {
+		// A sealed bridge-credentials.json opens after the key (Run): the
+		// rest of the configuration is checked with a stand-in drawn as
+		// the kept one was; the node's start checks the kept one.
+		creds, err := node.NewCommissioningCredentials()
+		if err != nil {
+			return err
+		}
+		c.BridgePasscode = uint(creds.Passcode)
 	}
 	cfg, err := bridgeConfig(c, primaryNode(c), nil, nil, log)
 	if err != nil {
@@ -1030,8 +1151,9 @@ func adapterCentral(adapter string) (ble.Central, error) {
 // controllerOptions are the controller half's options; BLE is the central
 // of --bluetooth-proxy or --bluetooth-adapter, which commission_with_code
 // commissions over.
-func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, central ble.Central) controllerapi.Options {
+func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, central ble.Central, seal *sealing) controllerapi.Options {
 	return controllerapi.Options{
+		Sealer: seal.sealer(), PreviousSealer: seal.previousSealer(),
 		Version: version.Version, GoFabricVersion: version.GoFabric(), StoragePath: c.StoragePath,
 		DisableAutoSubscription: c.DisableAutoSubscription, DefaultFabricLabel: c.DefaultFabricLabel,
 		Logger: log, LogLevel: lvl, Metrics: expvarmetrics.New("fabricserver."), BLE: central,

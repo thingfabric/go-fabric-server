@@ -193,10 +193,10 @@ func cmdRemoveThreadDataset(_ context.Context, s *Server, c *call) (any, *protoc
 	return struct{}{}, nil
 }
 
-// cmdGetAllCredentials returns the summaries, never a secret. The Thread
-// entries carry only their id: networkName and extPanId need a reading of
-// the operational dataset go-fabric's facade does not export (report S1,
-// Left out).
+// cmdGetAllCredentials returns the summaries, never a secret: a Wi-Fi
+// entry's id and SSID, a Thread entry's id with the networkName and
+// extPanId its operational dataset carries (threadSummary, through
+// go-fabric's thread.DecodeDatasetHex).
 func cmdGetAllCredentials(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {
 	wifi, threads := s.cfg.summaries()
 	return map[string]any{"wifi": wifi, "thread": threads}, nil
@@ -273,9 +273,14 @@ func cmdSetDefaultFabricLabel(ctx context.Context, s *Server, c *call) (any, *pr
 // [Server.SetFabricLabel]: a label the store and our fabric already hold
 // changes nothing and tells no node; otherwise it is stored, set on the
 // fabric at once (so a repeat during the push is seen as held), and pushed
-// to the connected nodes in the background.
+// to the connected nodes in the background. Changes run one at a time
+// (applyMu): two concurrent ones, from the label owner and a page, could
+// otherwise leave the store on one label and the fabric and the nodes on
+// the other (SR-P4-conc-44).
 func (s *Server) applyLabel(ctx context.Context, label string) error {
 	want := normalizeLabel(label)
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
 	if want == s.cfg.label() && s.fabricHolds(want) {
 		s.log.Debug("fabricserver.label.unchanged", slog.String("label", want))
 		return nil
@@ -286,6 +291,7 @@ func (s *Server) applyLabel(ctx context.Context, label string) error {
 	if err := s.cfg.setLabel(want); err != nil {
 		return err
 	}
+	labelStored()
 	if b := s.b(); b != nil {
 		if f := b.Fabric(); f != nil {
 			if err := f.SetLabel(want); err != nil {
@@ -295,6 +301,10 @@ func (s *Server) applyLabel(ctx context.Context, label string) error {
 	}
 	return s.pushLabel(context.WithoutCancel(ctx), want)
 }
+
+// labelStored runs between a label change's store and its fabric (a
+// seam: a test widens the window two concurrent changes race in).
+var labelStored = func() {}
 
 // isClosing reports whether Shutdown began.
 func (s *Server) isClosing() bool {

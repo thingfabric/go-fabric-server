@@ -4,15 +4,21 @@
 package bridgeapi_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/device"
+	"thingfabric.dev/go-fabric/node"
+
 	"thingfabric.dev/go-fabric-server/bridgeapi"
 	fsclient "thingfabric.dev/go-fabric-server/client"
 	"thingfabric.dev/go-fabric-server/internal/daemon"
+	"thingfabric.dev/go-fabric-server/protocol"
 )
 
 // restartHalf stops the bridge half and its node, restarts the node on
@@ -154,6 +160,50 @@ func TestRemoveKeepsNumberOnlyWhileNamed(t *testing.T) {
 	}
 	if got := endpoints(t, res)["b"]; got == first["b"] {
 		t.Fatalf("b, removed and left out of the next declaration, got its number %d back", got)
+	}
+}
+
+// TestRetainedForgetFailures (SR-P4-test-87): when the node's listing of
+// its retained keys or one of their Forgets fails, the declaration is
+// applied and answered UnknownError, and the next declare forgets the key
+// (docs/protocol.md: "the next declare tries again").
+func TestRetainedForgetFailures(t *testing.T) {
+	e := newEnv(t, bridgeapi.Options{})
+	const ab = `{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`
+	const a = `{"devices":[{"key":"a","type":"OnOffLight"}]}`
+	refused := errors.New("refused by the test")
+	for _, c := range []struct {
+		name  string
+		fault func() (restore func())
+	}{
+		{"the listing", func() func() {
+			return bridgeapi.SetAggregatorRetained(func(context.Context, *node.Aggregator) ([]node.RetainedEndpoint, error) { return nil, refused })
+		}},
+		{"a Forget", func() func() {
+			return bridgeapi.SetAggregatorForget(func(context.Context, *node.Aggregator, device.SourceKey) error { return refused })
+		}},
+	} {
+		if _, err := e.host.Declare(e.ctx, doc(ab)); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.host.Remove(e.ctx, "b"); err != nil {
+			t.Fatal(err)
+		}
+		restore := c.fault()
+		_, err := e.host.Declare(e.ctx, doc(a))
+		restore()
+		var perr *protocol.Error
+		if !errors.As(err, &perr) || perr.ErrorCode != protocol.UnknownError || !strings.Contains(perr.Details, "refused by the test") {
+			t.Fatalf("%s failing: %v, want UnknownError naming the failure", c.name, err)
+		}
+		// The document was applied: a is declared, unchanged now.
+		res, err := e.host.Declare(e.ctx, doc(a))
+		if err != nil {
+			t.Fatalf("%s failing, the retry: %v", c.name, err)
+		}
+		if len(res.Removed) != 1 || res.Removed[0] != "b" {
+			t.Fatalf("%s failing, the retry removed %v, want [b]", c.name, res.Removed)
+		}
 	}
 }
 

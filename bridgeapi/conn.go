@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -25,55 +24,33 @@ type bconn struct {
 	since  time.Time
 	ws     *websocket.Conn
 	send   *protocol.Conn
-	sem    chan struct{}
 
 	// listening is set once start_listening has answered; the server's
 	// lock guards it.
 	listening bool
 
 	closed atomic.Bool
-	wg     sync.WaitGroup
 	// done is closed once run returned: no call of the client runs any
 	// more.
 	done chan struct{}
 }
 
-// run sends server_info, then reads requests until the connection ends;
-// each request runs on its own goroutine, at most MaxInFlight at once, so
-// a result is never stuck behind a declare.
+// run sends server_info, then reads requests until the connection ends
+// (protocol.Conn.Serve): each request runs on its own goroutine, at most
+// MaxInFlight at once and within the connection's request budget, so a
+// result is never stuck behind a declare.
 func (c *bconn) run(ctx context.Context) {
 	defer close(c.done)
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		select {
-		case <-c.send.Done():
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
 	c.send.SendReliable(protocol.MustEncode(c.s.serverInfo()))
-	for {
-		_, data, err := c.ws.Read(ctx)
-		if err != nil {
-			break
-		}
-		c.send.Received()
-		select {
-		case c.sem <- struct{}{}:
-		case <-ctx.Done():
-		}
-		if ctx.Err() != nil {
-			break
-		}
-		c.wg.Add(1)
-		go func() {
-			defer func() { <-c.sem; c.wg.Done() }()
-			c.s.handle(ctx, c, data)
-		}()
-	}
-	cancel()
-	c.wg.Wait()
+	c.send.Serve(ctx, c.read, c.s.opts.MaxInFlight, func(ctx context.Context, frame []byte, ready func()) {
+		ready()
+		c.s.handle(ctx, c, frame)
+	})
+}
+
+func (c *bconn) read(ctx context.Context) ([]byte, error) {
+	_, data, err := c.ws.Read(ctx)
+	return data, err
 }
 
 // reply sends the response v to the request id; one that does not encode

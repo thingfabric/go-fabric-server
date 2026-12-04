@@ -18,7 +18,9 @@ name: "Add-on: Build and Push"
 # replaces the <version> or latest image every installed
 # add-on pulls (SR-P3-sup-50). There is no input: the version is the tag's.
 # The tag's commit must be on main, as release.yml requires (decision 42),
-# and each image gets a build provenance attestation.
+# and each image gets a build provenance attestation. `:latest` moves only
+# when the tag is the highest release tag, so rebuilding an older release
+# does not move it back (SR-P4-sup-09).
 # yamllint disable-line rule:truthy
 on:
   push:
@@ -85,7 +87,7 @@ jobs:
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
           echo "COMMIT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
-          echo "Publishing ${IMAGE}-${{ matrix.arch }}:${VERSION} and :latest"
+          echo "Publishing ${IMAGE}-${{ matrix.arch }}:${VERSION}"
 
       # The Supervisor pulls <image>:<version> with the version of
       # addon/config.yaml, so an image tagged with another version would be
@@ -97,6 +99,23 @@ jobs:
           test "$addon" = "$VERSION" || { echo "tag $VERSION, addon/config.yaml $addon"; exit 1; }
           want=$(awk -F'"' '/^[[:space:]]*Version = /{print $2; exit}' internal/version/version.go)
           test "$want" = "$VERSION" || { echo "tag $VERSION, internal/version $want"; exit 1; }
+
+      # `:latest` is the newest release, not the newest build: a dispatch
+      # from an older tag (the rebuild above) pushes only its <version>.
+      # Release tags are vX.Y.Z; a pre-release tag never becomes latest.
+      - name: Tag latest only from the highest release tag
+        id: latest
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          highest=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+          if [ "$GITHUB_REF_NAME" = "$highest" ]; then
+            echo "tag=${IMAGE}-${ARCH}:latest" >> "$GITHUB_OUTPUT"
+            echo "${GITHUB_REF_NAME} is the highest release tag: :latest moves"
+          else
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "${GITHUB_REF_NAME} is not the highest release tag (${highest:-none}): :latest stays"
+          fi
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -129,9 +148,11 @@ jobs:
             VERSION=${{ env.VERSION }}
             COMMIT=${{ env.COMMIT }}
             BUILD_DATE=${{ env.BUILD_DATE }}
+          # The latest step's tag is empty unless this is the highest
+          # release tag; an empty line is no tag.
           tags: |
-            ${{ env.IMAGE }}-${{ matrix.arch }}:latest
             ${{ env.IMAGE }}-${{ matrix.arch }}:${{ env.VERSION }}
+            ${{ steps.latest.outputs.tag }}
           cache-from: type=gha,scope=addon-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=addon-${{ matrix.arch }}
 

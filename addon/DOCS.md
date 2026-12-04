@@ -72,8 +72,11 @@ although the devices stay paired in the add-on.
   from another controller) and show it in the web UI's onboarding inventory
   (`--controller-keep-onboarding-codes`). The database then holds one
   setup code per device — with it and a factory reset anyone can pair the
-  device — stored unsealed until the database is sealed (a follow-up), so
-  its backups are secrets like a key.
+  device — stored unsealed unless **seal_databases** is on, so its
+  backups are secrets like a key.
+- **seal_databases** (false): seal the secrets at rest with a key the
+  add-on creates on the first sealed start (see
+  [Sealing the databases](#sealing-the-databases)). One-way.
 - **bridge** (false): also run the bridge half for hosts that declare
   devices over `/bridge`, with its own Matter node. A `/bridge` client
   sends the same API token. The node's passcode is drawn at random on its
@@ -83,8 +86,13 @@ although the devices stay paired in the add-on.
 - **bluetooth_proxies** (empty): ESPHome Bluetooth proxies to commission
   BLE devices through, one entry each: `host[:port][,key]`, for example
   `proxy-office.local,<base64 API encryption key>` (port 6053 by default).
-  The keys reach the daemon through its environment, not its command
-  line.
+  The configuration form masks each entry, since it carries the key. An
+  entry can also be `!secret <name>` from Home Assistant's `secrets.yaml`,
+  holding the whole entry. The keys reach the daemon through its
+  environment, not its command line, and are not logged. With the
+  Supervisor's pwned-secrets check on, a 5-hex-digit prefix of each
+  entry's SHA-1 hash is sent to Have I Been Pwned (k-anonymity): nothing
+  usable for a random key.
 - **surface_extensions** (empty): features go-fabric implements ahead of
   matter.js that the bridge node serves, by register ID, for example
   `BD-chip-Thermostat-Events` for a Thermostat's Events feature
@@ -109,11 +117,71 @@ the pages answer under the name your browser uses. A reverse proxy in
 front of Home Assistant must forward the `Host` header unchanged, or the
 web UI refuses changes (`origin_not_allowed`).
 
+When the add-on stops, its log may show `sh: invalid number '--'` once.
+It is harmless: the base image's init (s6-overlay) forwards the stop
+signal to the server with `kill -s TERM -- <pid>`, and the BusyBox shell
+of the image rejects the `--` with that message but sends the signal all
+the same; the server's `fabricserver.teardown.done` line follows.
+
 Back up the add-on before updating from 0.9.3: the first start upgrades
 the database one way, with no way back to 0.9.3. A fabric label of more
 than 32 bytes set under 0.9.3 (32 characters admitted then; umlauts and
 CJK characters take more than one byte each) is cut to 32 bytes at the
 first start; the default label `HomeAssistant` is not affected.
+
+## Sealing the databases
+
+With **seal_databases** on, the add-on seals the secrets of its stores
+under `/data` with one key: in the controller's database the fabric's CA,
+its operational credentials, the group keys and the kept pairing codes; in
+the bridge nodes' databases their credentials; and the settings, node
+registry and bridge credentials files with the Wi-Fi and Thread
+credentials and the nodes' passcodes. The first start with the option creates the key in the add-on
+config folder, `app_configs/<slug>/seal.key` (File editor or Samba), and
+logs that it did.
+
+What it protects: the files on the running host. A copy of `/data` alone —
+a disk image, another add-on or process that reads the data folder, a
+stray copy of the database — shows no secret.
+
+What it does not protect: a backup of the add-on. The key is kept in the
+backup beside the sealed databases, so a restore always brings the key
+back and cannot lose the fabric; but a leaked backup carries the key and
+opens like an unsealed one. Treat the backups as secrets either way.
+
+Save the key: copy `seal.key` from the config folder to a password
+manager or another safe place. Should the file be lost — deleted by hand,
+or a restore of a backup made without it — the add-on refuses to start
+with a log line saying so; put the saved file back in the config folder
+and start again. Without the key the sealed databases do not open, and
+every device has to be commissioned again.
+
+Sealing is one-way: once the databases are sealed, turning the option off
+stops the add-on with a log line saying so (the databases would not open
+without the key). The way back to clear databases is a backup from before
+sealing, or uninstalling the add-on with its data and commissioning the
+devices again. Back up the add-on before the first sealed start.
+
+To rotate the key (a new key for the same databases):
+
+1. Stop the add-on.
+2. In the config folder, rename `seal.key` to `seal.key.previous`.
+3. Put the new key in `seal.key` (64 hex digits), or leave it out and the
+   start draws one.
+4. Start the add-on. Its log says it rotates; every database and settings
+   file is resealed from the previous key to the new one.
+5. Once every database and file opened under the new key, the add-on
+   removes `seal.key.previous` itself (its log says
+   `fabricserver.seal.previous_removed`); save the new `seal.key`.
+
+Keep a copy of both keys until that start has succeeded: a start that
+fails halfway can leave some files under the old key and some under the
+new, and the next start with both files finishes the rotation. When a
+store could not be rotated cleanly, or a database was not opened in that
+start (with `bridge` off, the bridge's databases), the add-on keeps
+`seal.key.previous` and says why (`fabricserver.seal.previous_kept`); the
+next start tries again, so turn `bridge` back on once to finish a
+rotation it was off for.
 
 ## Bluetooth through ESPHome proxies
 

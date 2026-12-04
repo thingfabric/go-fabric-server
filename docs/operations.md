@@ -66,17 +66,18 @@ daemon into a probe or make it print its version and exit.
 | `--bridge-bluetooth-adapter` | — | the BLE adapter of the first device node (the `--bridge-*` one): `0` is `hci0`, an adapter name is taken as it is. While that node has no fabric it is commissioned over Bluetooth LE — a node without a network at first boot. Needs `--bridge`, a `--bridge-passcode` other than the public test passcode `20202021` (refused: anyone in Bluetooth range could commission the node), and with `--controller` an adapter other than `--bluetooth-adapter`'s; the host runs bluetoothd and lets the daemon use `org.bluez` on the system bus; the start fails when the adapter cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
 | `--bridge-wifi-interface` | — | the Wi-Fi interface (`wlan0`) the first device node joins the network a commissioner provisions on, through wpa_supplicant; the node then serves NetworkCommissioning with the Wi-Fi feature. Needs `--bridge`; the host runs wpa_supplicant with its D-Bus interface (`fi.w1.wpa_supplicant1` on the system bus) and NetworkManager does not manage the interface; the start fails when the driver cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
 | `--node-limit` | `8` | the most device nodes the pages may create beside the `--bridge-*` one ([Several device nodes](#several-device-nodes)); `0` creates none |
-| `--controller-keep-onboarding-codes` | `false` | keep the pairing code of a device paired in its own (Basic) commissioning mode; the code of a window another controller opened (an Enhanced Commissioning Window), of a pairing by address and of a pairing that replaced the passcode is not kept (go-fabric `controller.Config.KeepOnboardingCodes`, `controller/controller.go:147-158`) and show it in the controller pages' onboarding inventory, to an admin by `--web-admin-source` only (501 in token mode). The database then holds one setup code per paired device, unsealed unless `--seal-key-file` ([Sealing at rest](#sealing-at-rest)); without `--web` the start warns, nothing shows them; without `--seal-key-file` the start warns (`fabricserver.seal.off`); add-on option `keep_onboarding_codes` |
-| `--seal-key-file` | — | seal the secrets of `fabric-server.db` and of every device node's store at rest under the key in this file: 64 hex digits, created with a new random key (mode 0600) when missing; a file readable by group or others stops the start (not checked on Windows, which has no such bits), and so does a file inside `--storage-path` (it would be in the same backup); a file of another user logs `fabricserver.seal.key_foreign_owner`. One-way: the controller's database and a commissioned device node's store do not open again without the same file ([Sealing at rest](#sealing-at-rest)). Standalone daemon only, no add-on option |
+| `--controller-keep-onboarding-codes` | `false` | keep the pairing code of a device paired in its own (Basic) commissioning mode; the code of a window another controller opened (an Enhanced Commissioning Window), of a pairing by address and of a pairing that replaced the passcode is not kept (go-fabric `controller.Config.KeepOnboardingCodes`, `controller/controller.go:147-158`) and show it in the controller pages' onboarding inventory, to an admin by `--web-admin-source`, or in token mode to a request that carries the API token (501 in token mode without one). The database then holds one setup code per paired device, unsealed unless `--seal-key-file` ([Sealing at rest](#sealing-at-rest)); without `--web` the start warns, nothing shows them; without `--seal-key-file` the start warns (`fabricserver.seal.off`); add-on option `keep_onboarding_codes` |
+| `--seal-key-file` | — | seal the secrets of `fabric-server.db` and of every device node's store, and the files `server.json` and `nodes.json`, at rest under the key in this file: 64 hex digits, created with a new random key (mode 0600) when missing; a file readable by group or others stops the start (not checked on Windows, which has no such bits), and so does a file inside `--storage-path` (it would be in the same backup); a file of another user logs `fabricserver.seal.key_foreign_owner`. One-way: the controller's database, a commissioned device node's store and the sealed `server.json` and `nodes.json` do not open again without the same file ([Sealing at rest](#sealing-at-rest)); add-on option `seal_databases` (the add-on passes `/config/seal.key`, its config folder's, through `FABRIC_SERVER_SEAL_KEY_FILE`) |
 | `--seal-key-previous-file` | — | rotate the key: at start each store is resealed from the key in this file to `--seal-key-file`'s; needs `--seal-key-file`; a store already under the new key is left as it is ([Sealing at rest](#sealing-at-rest)) |
+| `--seal-key-previous-remove` | `false` | remove the `--seal-key-previous-file` file once everything in `--storage-path` is under `--seal-key-file`'s key, before the daemon serves (`fabricserver.seal.previous_removed`): every store file there (`fabric-server.db`, each device node's `*.db`) opened in this start, and every sealed settings file (`server.json`, `nodes.json`, `bridge-credentials.json`) opens under the new key. A reseal that ended with an error (the scrub owed), a store this start did not open (a half that is off, a registry node that did not start) or a settings file still under the old key keeps it (`fabricserver.seal.previous_kept`, with the reasons); a later start with the file and the halves on finishes the rotation. Needs `--seal-key-previous-file`; the add-on sets it when it rotates |
 | `--controller-diagnostics-capacity` | `0` (go-fabric's `256`) | the events the controller's diagnostic trace keeps, the oldest dropped first (the controller pages' Diagnostics tab, [The pages](#the-pages)); `0` is go-fabric's `diag.DefaultDiagnosticsCapacity`; a negative value stops the start. No add-on option |
 | `--bridge-node`, `--node-default` | — | removed: further device nodes are created in the pages; either flag (or its environment variable) stops the start with that message |
 | `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart |
 | `--bluetooth-adapter` | — | the BLE adapter `commission_with_code` may commission over, an HCI id or an adapter name (matterjs-server's flag; `0` is `hci0`, `hci1` is taken as it is): go-fabric's BlueZ central over the system bus, which needs rights to `org.bluez` (the `bluetooth` group or a polkit rule); the start fails when the adapter cannot be opened; the BTP segment size follows the ATT_MTU BlueZ reports (BlueZ 5.62 and later; an older BlueZ settles at the minimum, 23) |
 | `--bluetooth-proxy` | — | an ESPHome Bluetooth proxy `commission_with_code` may commission through, `host[:port][,key]` (port 6053; `key` the base64 API encryption key, none for a plaintext API); repeatable; the environment variable gives a list, one entry per line (an entry keeps its spaces), which keeps the keys off the command line; not with `--bluetooth-adapter`. go-fabric's `ble/esphome` central, pure Go, no adapter or D-Bus; the start fails when a proxy refuses (wrong or missing key, no active connections) or none answers ([Bluetooth through ESPHome proxies](#bluetooth-through-esphome-proxies)) |
 | `--web` | — | serve go-fabric-ui's pages on this address: the device nodes' with `--bridge`, the controller's with `--controller`, the Operation page always; without `--web-admin` or `--web-admin-source` the status only ([The pages](#the-pages)) |
-| `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode, no credential); the start stops unless `--web-admin-unauthenticated` accepts it; not with `--web-admin-source` |
-| `--web-admin-unauthenticated` | `false` | accept an admin without a credential: `--web-admin`, where every client that reaches the pages, over plain HTTP, is their admin — every local process on a loopback `--web`, every network client beyond it —, or a `--web-admin-source` every local process shares (loopback, unspecified, an address of this host at start) |
+| `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode): with an API token (`--token-file`, `--token`) the pages ask for it and an admin request carries it; without one the start stops unless `--web-admin-unauthenticated` accepts a token mode without a credential; a token with a byte outside visible ASCII stops the start; not with `--web-admin-source` |
+| `--web-admin-unauthenticated` | `false` | accept an admin without a credential: `--web-admin` without an API token (with one it has no effect), where every client that reaches the pages, over plain HTTP, is their admin — every local process on a loopback `--web`, every network client beyond it —, or a `--web-admin-source` every local process shares (loopback, unspecified, an address of this host at start) |
 | `--web-admin-source` | — | answer only requests from this IP address, as an admin (an Ingress proxy: `172.30.32.2` in a Home Assistant add-on); a loopback, unspecified or host address stops the start unless `--web-admin-unauthenticated` accepts it; not with `--web-admin` |
 | `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:333-343` at v0.17.0). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights; a loopback, unspecified or host address stops the start, with no override |
 | `--web-allowed-hosts` | — | the DNS names the pages answer under, `name[,name…]`, host names only (no scheme, port, path or wildcard; go-fabric-ui refuses one and the start stops naming the flag). Loopback names and IP addresses always pass; any other `Host` is 403 `host_not_allowed` |
@@ -267,11 +268,11 @@ synced, renamed into place and the directory synced.
 | File | Content |
 | --- | --- |
 | `fabric-server.db` (+ `-wal`, `-shm`) | the controller's SQLite database: our fabric and its CA, the paired nodes and their attribute images (go-fabric's stores) |
-| `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; not sealed by `--seal-key-file` |
+| `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |
-| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}]}` — the nodes created in the pages, in their order; it holds their passcodes; not sealed by `--seal-key-file` |
+| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}]}` — the nodes created in the pages, in their order; it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
-| `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; not sealed by `--seal-key-file` |
+| `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 
 Back up the whole directory with the daemon stopped (or with
 `sqlite3 fabric-server.db .backup`). Losing `fabric-server.db` loses the
@@ -316,9 +317,19 @@ go-fabric `controller/controller.go:159-168` at v0.32.0):
 - in `bridge.db` and every `bridge-<key>.db`: the node's credential store
   (`node/config.go:803-817` at go-fabric v0.32.0).
 
-`server.json` (the Wi-Fi credentials and Thread datasets) and `nodes.json`
-(the registry nodes' passcodes) are JSON files, not databases, and are not
-sealed.
+`server.json` (the Wi-Fi credentials and Thread datasets), `nodes.json`
+(the registry nodes' passcodes) and `bridge-credentials.json` (the first
+node's drawn passcode) are sealed whole under the same key, with the same
+sealer (decisions 50 and 61, #85): the file is then
+`{"sealed": "v1", "data": "<base64>"}`, its JSON sealed and bound to the
+file's name (`internal/sealfile`). A file in clear is read and sealed in
+place once the store it belongs beside opened under the key —
+`server.json` when the controller's database did, `nodes.json` and
+`bridge-credentials.json` when the first device node's store did — and
+logs `fabricserver.seal.sealed`; a passcode drawn under a key is written
+sealed at once; a rotation seals each file under the new key the same
+way. A sealed file under another key, or without the key, stops the start
+with the messages below, naming the file.
 
 The key file holds 32 bytes as 64 hex digits (white space around them is
 ignored), the format of go-fabric's reference controller
@@ -348,13 +359,15 @@ file.
 **Starts that fail.** The daemon never deletes a store:
 
 - under another key: `the database is sealed under another key than
-  --seal-key-file's`, nothing written (`controller/controller.go:177-181`,
+  --seal-key-file's` (for the three files after the file's
+  path and `the file is sealed under another key`), nothing written (`controller/controller.go:177-181`,
   `node/config.go:811-813` at go-fabric v0.32.0). When this start created the key file — the
   stores were sealed under a key that is gone — the new file is removed
   again and the message says so;
-- without the key on the sealed controller's database or a commissioned
-  node's sealed store: `the database is sealed: set
-  --seal-key-file to its key` — the controller's database fails reading
+- without the key on the sealed controller's database, a commissioned
+  node's sealed store or a sealed `server.json`, `nodes.json` or
+  `bridge-credentials.json`: `the
+  database is sealed: set --seal-key-file to its key` — the controller's database fails reading
   its sealed CA (`controller/seal.go:16-19`, `controller/controller.go:180-181`), and a commissioned device
   node's store fails loading its group key sets (measured,
   `internal/daemon/sealkey_test.go`, `TestSealedNodeStore`).
@@ -447,9 +460,12 @@ never sealed (`store/seal.go:122-126` at v0.32.0, `:137-138` at v0.32.0).
 - The listener is plain HTTP: beyond the host, the token and every frame
   (pairing codes, Wi-Fi credentials, Thread datasets) cross the network in
   clear. Put a TLS proxy or an SSH tunnel in front, and prefer the header
-  to `?token=`, which lands in URLs and whatever logs them.
-- `--token` does not cover the pages: `--web` is a server of its own with
-  its own admin modes ([The pages](#the-pages)).
+  to `?token=`, which lands in URLs and whatever logs them. A TCP
+  listener beyond loopback with a token is accepted with a start warning
+  (`fabricserver.api.plain_ws`, decision 63).
+- `--token` does not cover the pages, except as their admin secret in
+  `--web-admin`: `--web` is a server of its own with its own admin modes
+  ([The pages](#the-pages)).
 - Home Assistant's Matter integration takes the token in the URL:
   `ws://localhost:5580/ws?token=<token>` (the add-on's form, [addon.md](addon.md)).
 - The pages' admin in `--web-admin-source` mode reads the API URL with
@@ -500,18 +516,23 @@ linux/arm64.
 
 ### Stopping
 
-On SIGTERM or SIGINT the daemon shuts the API down — every half at once,
-each within 5 s: `server_shutdown` to its clients, the clients closed, the
-calls in flight ended — and then stops the camera service, the controller
-and the device nodes within one 30 s budget (a stop that outlasts it is
-logged as `fabricserver.teardown.budget_exceeded`, and the daemon exits
-without waiting for it); a second signal ends the process at once. A
-clean stop logs `fabricserver.stopped` when the API is down and
-`fabricserver.teardown.done` as the daemon's last line, after the last
-stop of the teardown (an exit on an error logs it too, without
-`fabricserver.stopped`); a supervisor or a test reads the pair as "the
-shutdown finished". A stop
-therefore needs up to about 40 s. Docker's default stop timeout is 10 s,
+On SIGTERM or SIGINT — or when the API's listener fails — the daemon
+cancels an erase or a node deletion a page started, shuts the API down —
+every half at once, each within 5 s: `server_shutdown` to its clients, the
+clients closed, the calls in flight ended — and the API's server within
+5 s more, then stops the pages' server (a request in flight gets 5 s), and
+then the camera service, the controller and the device nodes within one
+30 s budget (a stop that outlasts it is logged as
+`fabricserver.teardown.budget_exceeded`, and the stops that take the
+budget's context give up waiting for it — an erase or a deletion still
+running among them; a few closes without a context, the Bluetooth radio's
+and the databases', still run to their end); a second signal ends the
+process at once. A clean stop logs `fabricserver.stopped` when the API is
+down and `fabricserver.teardown.done` as the daemon's last line, after
+the last stop of the teardown (an exit on an error, a failed listener's
+included, logs it too, without `fabricserver.stopped`, and the process
+exits 1); a supervisor or a test reads the pair as "the shutdown
+finished". A stop therefore needs up to about 45 s. Docker's default stop timeout is 10 s,
 after which it kills the process in the middle of the teardown; give the
 container more:
 
@@ -636,7 +657,24 @@ controller and log streams) follows the rule a node page's write follows:
   open, trimmed (no `config.store`, warnings by code only); every other
   route is 403 `forbidden` (go-fabric-ui `changelog.md`, 0.13.0, "Admin
   rights on the reading routes");
-- `--web-admin` — the page's token mode: a random per-process token in
+- `--web-admin` with an API token — the page's token mode with the API
+  token as its admin secret (go-fabric-ui 0.18.0 `Options.AdminSecret`,
+  decisions 52 and 58): the page asks for the token once, keeps it in the
+  tab and sends it with every request; a request without it, or with a
+  wrong one, is no admin (403 on an admin route). A request that carries
+  it also reads the API URL with the token and the token itself (the
+  status page's host secrets) and the kept onboarding codes. Wrong tokens
+  are throttled per source: after 5 within a minute every request of that
+  source that carries one answers 429 with `Retry-After` until the minute
+  ends, the right one included (behind a proxy every request shares the
+  proxy's address). One credential for the API and the pages, so no
+  acceptance is needed, on loopback or beyond; the pages are plain HTTP,
+  as `ws://` is — beyond the host, put a TLS proxy in front; a `--web`
+  beyond loopback in this mode logs a start warning
+  (`fabricserver.web.plain_http`, decision 63). The token
+  must be visible ASCII (the one `--token-file` creates is hex), else the
+  start stops (the token in no message);
+- `--web-admin` without an API token — a random per-process token in
   `GET /api/v1/node/status` and `GET /api/v1/controller/status` the page
   sends with every write. That token is in an open answer, so whoever
   reaches the pages is their admin — on a loopback `--web` every local
@@ -657,12 +695,12 @@ controller and log streams) follows the rule a node page's write follows:
   start warning; with a source only another host or container connects
   from, the flag has no effect and the start says so
   (`fabricserver.web.admin_unauthenticated_unused`, info). An authenticating proxy on the same host reaches the
-  pages from another address (a container's, as the add-on's Ingress) or
-  needs a credential of the pages' own (go-fabric-ui #102).
+  pages from another address (a container's, as the add-on's Ingress), or
+  the pages use `--web-admin` with the API token instead.
 
 `--web-admin` and `--web-admin-source` together stop the start: one admin
-mode. The pages are plain HTTP and not behind `--token`; beyond the host,
-put a TLS proxy in front.
+mode. The pages are plain HTTP, behind the API token only in `--web-admin`
+with one; beyond the host, put a TLS proxy in front.
 
 An admin request carries `X-Fabric-UI: 1` (the shipped page sends it); a
 writing request's body is `Content-Type: application/json`. Every request
@@ -814,7 +852,8 @@ fabric-server --bridge --bridge-bluetooth-adapter hci1 --bridge-wifi-interface w
   again to retry) rather than putting a replacement on a radio the old
   node may still hold. Should a replacement still find the service taken,
   it stays off the radio and go-fabric reports it only as a warning in the
-  log (`matter.ble.serve`); restart the daemon. With the adapter set, its QR code names BLE discovery; the
+  log (`commissioning.ble.start`, `node/commissioning.go:399-400` at
+  v0.33.0); restart the daemon. With the adapter set, its QR code names BLE discovery; the
   manual code names none, so commission with the QR code. Once commissioned,
   the node leaves the radio and the advertisement stops.
 - **The host.** bluetoothd runs and the adapter is powered on; the daemon

@@ -42,7 +42,7 @@ func (t *teardown) context() context.Context {
 		context.AfterFunc(t.ctx, func() {
 			if errors.Is(t.ctx.Err(), context.DeadlineExceeded) {
 				t.log.Warn("fabricserver.teardown.budget_exceeded", slog.Duration("budget", t.budget),
-					slog.String("reason", "a stop did not finish within the teardown budget; the daemon exits without waiting for it"))
+					slog.String("reason", "a stop did not finish within the teardown budget; the stops that take its context give up waiting (an erase or a node deletion in flight among them), only a close without a context still runs to its end"))
 			}
 		})
 	})
