@@ -325,7 +325,13 @@ func TestTombstoneFinishedAtStart(t *testing.T) {
 	sock := tombstoneRun(t)
 	dir := t.TempDir()
 	touch(t, dir, "bridge-ghost.db", "bridge-ghost.db-wal")
-	if err := os.WriteFile(filepath.Join(dir, registryFile), []byte(`{"nodes":[],"removing":["ghost"]}`), 0o600); err != nil {
+	at := time.Now().UTC()
+	for _, name := range []string{"bridge-ghost.db", "bridge-ghost.db-wal"} {
+		if err := os.Chtimes(filepath.Join(dir, name), at.Add(-time.Hour), at.Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, registryFile), []byte(`{"nodes":[],"removing":[{"key":"ghost","at":"`+at.Format(time.RFC3339Nano)+`"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	log := runUntilServing(t, bridgeRunConfig(dir, sock), sock)
@@ -357,10 +363,17 @@ func TestDeleteLeavesTombstoneWhenRemovalFails(t *testing.T) {
 	if err := r.Delete(ctx, e.Key); err == nil {
 		t.Fatal("a Delete whose store removal failed succeeded")
 	}
-	if d := readRegistry(t, r.dir); len(d.Nodes) != 0 || !slices.Contains(d.Removing, e.Key) {
-		t.Fatalf("nodes.json after the failed removal: %+v; want no entry and the tombstone %q", d, e.Key)
+	d := readRegistry(t, r.dir)
+	if len(d.Nodes) != 0 || len(d.Removing) != 1 || d.Removing[0].Key != e.Key || d.Removing[0].At.IsZero() {
+		t.Fatalf("nodes.json after the failed removal: %+v; want no entry and the tombstone %q with its time", d, e.Key)
 	}
 	if err := os.Remove(filepath.Join(store, "x")); err != nil {
+		t.Fatal(err)
+	}
+	// Emptying the directory modified it; the store as the stopped node
+	// left it is older than the tombstone.
+	before := d.Removing[0].At.Add(-time.Second)
+	if err := os.Chtimes(store, before, before); err != nil {
 		t.Fatal(err)
 	}
 	again, err := openRegistry(registryOptions{dir: r.dir, limit: 4, primary: r.primary, life: r.nodeLifecycle})
@@ -399,7 +412,17 @@ func TestRegistryLoadsWithoutTombstones(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, registryFile)); strings.Contains(string(b), "removing") {
 		t.Fatalf("a registry without tombstones written with the field: %s", b)
 	}
-	for _, bad := range []string{`["../x"]`, `["kitchen"]`, `[""]`} {
+	plain := old[:len(old)-1] + `,"removing":["ghost"]}`
+	if err := os.WriteFile(filepath.Join(dir, registryFile), []byte(plain), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r, err = openRegistry(registryOptions{dir: dir, limit: 4, primary: nodeSpec{Listen: "[::1]:5540", Discriminator: 3840}}); err != nil {
+		t.Fatalf("round 4's plain tombstone: %v", err)
+	}
+	if len(r.removing) != 1 || r.removing[0].Key != "ghost" || !r.removing[0].At.IsZero() {
+		t.Fatalf("round 4's plain tombstone loaded as %+v; want ghost without a time", r.removing)
+	}
+	for _, bad := range []string{`["../x"]`, `["kitchen"]`, `[""]`, `[{"key":"../x","at":"2026-12-04T00:00:00Z"}]`, `[{"at":"2026-12-04T00:00:00Z"}]`, `["ghost",{"key":"ghost"}]`} {
 		if err := os.WriteFile(filepath.Join(dir, registryFile), []byte(old[:len(old)-1]+`,"removing":`+bad+`}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -407,4 +430,245 @@ func TestRegistryLoadsWithoutTombstones(t *testing.T) {
 			t.Fatalf("removing %s: %v; want refused naming the file", bad, err)
 		}
 	}
+}
+
+// storeWriting gives r a lifecycle whose nodes write their store file at
+// the start, as a real node does (the site's nodes write none), and that
+// logs to the buffer returned; failing makes the start fail after the
+// file is written.
+func storeWriting(ctx context.Context, r *nodeRegistry, failing bool) *syncBuffer {
+	var log syncBuffer
+	start := r.start
+	r.nodeLifecycle = newNodeLifecycle(ctx, func(c context.Context, s nodeSpec) (liveNode, error) {
+		if err := os.WriteFile(filepath.Join(r.dir, registryStore(s.Key)), []byte("fabric"), 0o600); err != nil {
+			return liveNode{}, err
+		}
+		if failing {
+			return liveNode{}, errors.New("start: the port is taken")
+		}
+		return start(c, s)
+	}, newBridgeRoutes(), slog.New(slog.NewTextHandler(&log, nil)))
+	return &log
+}
+
+// TestStaleTombstoneKeepsTheReusedStore (SR-P4-seal-380): an older
+// nodes.json copy holding a tombstone, restored alone after the key was
+// reused, does not remove the new node's store: it was modified after the
+// tombstone, so the start keeps it, clears the tombstone and names the
+// file.
+func TestStaleTombstoneKeepsTheReusedStore(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	e, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := filepath.Join(r.dir, registryStore(e.Key))
+	if err := os.Mkdir(store, 0o700); err != nil { // the removal fails
+		t.Fatal(err)
+	}
+	touch(t, store, "x")
+	if err := r.Delete(ctx, e.Key); err == nil {
+		t.Fatal("a Delete whose store removal failed succeeded")
+	}
+	old, err := os.ReadFile(filepath.Join(r.dir, registryFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := readRegistry(t, r.dir).Removing[0].At
+	if err := os.RemoveAll(store); err != nil {
+		t.Fatal(err)
+	}
+	again, err := openRegistry(registryOptions{dir: r.dir, limit: 4, primary: r.primary, life: r.nodeLifecycle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.finishRemovals()
+	e2, err := again.Create(ctx, fabricui.NodeSpec{Label: "kitchen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e2.Key != e.Key {
+		t.Fatalf("the key after the removal finished: %s; want %s again", e2.Key, e.Key)
+	}
+	// The new node's store, written after the tombstone.
+	if err := os.WriteFile(store, []byte("the new node's fabric"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(store, at.Add(time.Second), at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.dir, registryFile), old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	third, err := openRegistry(registryOptions{dir: r.dir, limit: 4, primary: r.primary, life: r.nodeLifecycle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := storeWriting(ctx, third, false)
+	third.finishRemovals()
+	if _, err := os.Stat(store); err != nil {
+		t.Fatalf("the reused key's store after restoring the older nodes.json alone: %v; want kept", err)
+	}
+	if d := readRegistry(t, r.dir); len(d.Removing) != 0 {
+		t.Fatalf("the stale tombstone after the start: %+v; want cleared", d.Removing)
+	}
+	if !strings.Contains(log.String(), "msg=fabricserver.registry.tombstone_stale node="+e.Key+" file="+registryStore(e.Key)) {
+		t.Fatalf("no tombstone_stale naming the file: %s", log)
+	}
+	if got := third.unnamedStores(); !slices.Equal(got, []string{registryStore(e.Key)}) {
+		t.Fatalf("unnamed stores: %q; want the kept store", got)
+	}
+}
+
+// TestTombstoneWithoutTimeKeepsTheStore (SR-P4-seal-380): round 4's plain
+// tombstone has no time, so the start cannot tell its store from a later
+// node's: the files are kept, the tombstone is cleared and the start
+// says so; without files it is cleared quietly.
+func TestTombstoneWithoutTimeKeepsTheStore(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	log := storeWriting(ctx, r, false)
+	touch(t, r.dir, "bridge-ghost.db-wal")
+	if err := os.WriteFile(filepath.Join(r.dir, registryFile), []byte(`{"nodes":[],"removing":["ghost","gone"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again, err := openRegistry(registryOptions{dir: r.dir, limit: 4, primary: r.primary, life: r.nodeLifecycle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.finishRemovals()
+	if _, err := os.Stat(filepath.Join(r.dir, "bridge-ghost.db-wal")); err != nil {
+		t.Fatalf("a plain tombstone's file after the start: %v; want kept", err)
+	}
+	if d := readRegistry(t, r.dir); len(d.Removing) != 0 {
+		t.Fatalf("tombstones after the start: %+v; want cleared", d.Removing)
+	}
+	if !strings.Contains(log.String(), "msg=fabricserver.registry.tombstone_stale node=ghost file=bridge-ghost.db-wal") ||
+		!strings.Contains(log.String(), "has no time") || strings.Contains(log.String(), "tombstone_stale node=gone") {
+		t.Fatalf("tombstone_stale: %s; want it for ghost alone, saying the time is unknown", log)
+	}
+}
+
+// TestTombstonedKeyNotReused (SR-P4-test-381): a partly failed removal
+// (its -wal left) keeps the tombstone; the next Create of the label gets
+// another key, else nodes.json names the key as entry and tombstone and
+// the next start is refused.
+func TestTombstonedKeyNotReused(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	e, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wal := filepath.Join(r.dir, registryStore(e.Key)+"-wal")
+	if err := os.Mkdir(wal, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, wal, "x")
+	if err := r.Delete(ctx, e.Key); err == nil {
+		t.Fatal("a Delete whose -wal removal failed succeeded")
+	}
+	e2, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e2.Key == e.Key {
+		t.Fatalf("the tombstoned key %s was given again", e.Key)
+	}
+	if _, err := openRegistry(registryOptions{dir: r.dir, limit: 4, primary: r.primary}); err != nil {
+		t.Fatalf("the next start: %v", err)
+	}
+}
+
+// TestCreateRollbackRemovesTheStore (SR-P4-test-381): a Create whose start
+// fails after the node wrote its store removes that store on a tombstone,
+// and clears the tombstone.
+func TestCreateRollbackRemovesTheStore(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	storeWriting(ctx, r, true)
+	if _, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"}); err == nil {
+		t.Fatal("a Create whose start failed succeeded")
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, registryStore("kitchen"))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the failed start's store: %v; want removed", err)
+	}
+	if d := readRegistry(t, r.dir); len(d.Nodes) != 0 || len(d.Removing) != 0 {
+		t.Fatalf("nodes.json after the rollback: %+v; want empty", d)
+	}
+}
+
+// TestCreateRollbackAfterAFailedSave (SR-P4-test-381): a Create whose save
+// fails stops the node and removes its store on a tombstone (the saves
+// work again by then).
+func TestCreateRollbackAfterAFailedSave(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	storeWriting(ctx, r, false)
+	nodesJSON := failingSave(t, r, false)
+	if _, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"}); err == nil {
+		t.Fatal("a Create whose save failed succeeded")
+	}
+	if _, err := os.Stat(filepath.Join(r.dir, registryStore("kitchen"))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the rolled-back node's store: %v; want removed", err)
+	}
+	if d := readRegistry(t, filepath.Dir(nodesJSON)); len(d.Nodes) != 0 || len(d.Removing) != 0 {
+		t.Fatalf("nodes.json after the rollback: %+v; want empty", d)
+	}
+}
+
+// TestStrandedCreateTombstoned (SR-P4-test-381, SR-P4-seal-380): a Create
+// whose save fails and whose node does not stop records the store's
+// removal; the daemon's stop, once it stopped the node, gives the
+// tombstone its time, so the next start removes the store the node wrote
+// after the first one.
+func TestStrandedCreateTombstoned(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	storeWriting(ctx, r, false)
+	failingSave(t, r, true)
+	if _, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"}); err == nil {
+		t.Fatal("a Create whose save failed succeeded")
+	}
+	d := readRegistry(t, r.dir)
+	if len(d.Nodes) != 0 || len(d.Removing) != 1 || d.Removing[0].Key != "kitchen" {
+		t.Fatalf("nodes.json after the stranded Create: %+v; want the tombstone of kitchen", d)
+	}
+	// The stranded node runs on and writes its store after the tombstone.
+	store := filepath.Join(r.dir, registryStore("kitchen"))
+	later := d.Removing[0].At.Add(time.Millisecond)
+	if err := os.Chtimes(store, later, later); err != nil {
+		t.Fatal(err)
+	}
+	for time.Now().Before(later.Add(time.Millisecond)) {
+		time.Sleep(time.Millisecond)
+	}
+	r.stopAll(ctx)
+	again, err := openRegistry(registryOptions{dir: r.dir, limit: 4, primary: r.primary, life: r.nodeLifecycle})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.finishRemovals()
+	if _, err := os.Stat(store); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the stranded node's store at the next start: %v; want removed", err)
+	}
+}
+
+// failingSave makes r's next save fail (nodes.json is a directory, the
+// rename fails) and the saves work again once the rollback stops the node;
+// stuck makes that stop fail. It returns nodes.json's path.
+func failingSave(t *testing.T, r *nodeRegistry, stuck bool) string {
+	t.Helper()
+	nodesJSON := filepath.Join(r.dir, registryFile)
+	_ = os.Remove(nodesJSON)
+	if err := os.Mkdir(nodesJSON, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	saved := stopNode
+	t.Cleanup(func() { stopNode = saved })
+	var once sync.Once
+	stopNode = func(n *node.Node, ctx context.Context) error {
+		first := false
+		once.Do(func() { first = true; _ = os.Remove(nodesJSON) })
+		if first && stuck {
+			return errors.New("stop: the peer does not let go")
+		}
+		return saved(n, ctx)
+	}
+	return nodesJSON
 }

@@ -339,7 +339,13 @@ All notable changes to this project are documented here. The format follows
   new rotation with no way out. A store file no node and no tombstone
   names is never removed: every start logs it
   (`fabricserver.registry.unnamed_store`) and `previous_kept` names it
-  (SR-P4-seal-365, decision 72). A `nodes.json` without `removing` loads.
+  (SR-P4-seal-365, decision 72). A tombstone holds the key and the time it
+  was saved: a start removes only files not modified after it, and keeps a
+  newer one — a later node's of the same key, as an older `nodes.json`
+  restored alone may name — clearing the tombstone and naming the file
+  (`fabricserver.registry.tombstone_stale`; SR-P4-seal-380). A `nodes.json`
+  without `removing` loads, and so does a tombstone that is a plain key
+  (its files are kept).
 - The pages' Create and Delete of a registry node are refused once the
   daemon's stop began; before, one that arrived during the stop started a
   node the stop did not end, or reset one (SR-P4-conc-313).
