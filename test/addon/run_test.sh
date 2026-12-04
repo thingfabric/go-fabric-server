@@ -9,7 +9,9 @@
 # mapping onto the daemon's environment, lists included (#45), and
 # seal_databases (#84): the key drawn into /config/seal.key, kept, never
 # drawn over sealed stores, the refusals, and the rotation through
-# seal.key.previous (decision 60).
+# seal.key.previous (decision 60), which the add-on performs itself from
+# seal.key.new and refuses while seal.key.previous is still there
+# (decision 68, SR-P4-seal-201).
 #
 # run.sh runs under the Supervisor with fixed paths; the test runs a copy
 # whose /data, /config and /usr/bin/fabric-server point into a temporary
@@ -35,7 +37,7 @@ fail() {
 # shellcheck disable=SC2016 # ${T} is expanded in the copy, not here
 sed_expr=(-e 's|/data/|${T}/data/|g' -e 's|"/data"|"${T}/data"|g' -e 's|/config/|${T}/config/|g'
 	-e 's|-d /config |-d "${T}/config" |g' -e 's|exec /usr/bin/fabric-server|exec "${T}/bin/fabric-server"|')
-for anchor in '/data/api_token' '"/data"' '/config/api_token' '-d /config ' 'exec /usr/bin/fabric-server' '/config/seal.key' '/config/seal.key.previous' '/data/sealed'; do
+for anchor in '/data/api_token' '"/data"' '/config/api_token' '-d /config ' 'exec /usr/bin/fabric-server' '/config/seal.key' '/config/seal.key.previous' '/config/seal.key.new' '/data/sealed'; do
 	grep -qF -- "$anchor" "$root/script/run.sh" || {
 		echo "run.sh no longer contains $anchor: update test/addon/run_test.sh"
 		exit 1
@@ -48,6 +50,7 @@ sed "${sed_expr[@]}" "$root/script/run.sh" >"$work/run.sh"
 # newline after the last).
 cat >"$work/bashio.sh" <<'EOF'
 bashio::log.info() { echo "INFO: $*"; }
+bashio::log.warning() { echo "WARN: $*"; }
 bashio::exit.nok() { echo "NOK: $*"; exit 1; }
 bashio::config() {
 	local v
@@ -195,7 +198,7 @@ echo mark >"$T/data/sealed"
 run
 [[ $status -ne 0 ]] || fail "sealnokey: run.sh went on without the key"
 grep -q 'NOK: The databases are sealed, but the seal key .* is missing' "$T/out" || fail "sealnokey: no refusal line: $(cat "$T/out")"
-[[ ! -e "$T/config/seal.key" && ! -e "$T/config/seal.key.new" ]] || fail "sealnokey: a key was drawn over sealed stores"
+[[ ! -e "$T/config/seal.key" && ! -e "$T/config/seal.key.new" && ! -e "$T/config/seal.key.draw" ]] || fail "sealnokey: a key was drawn over sealed stores"
 [[ ! -e "$T/daemon.env" ]] || fail "sealnokey: the daemon was started"
 
 # 10. Sealed stores, option turned off: refused, no daemon.
@@ -226,7 +229,7 @@ printf '%064d\n' 0 | tr 0 a >"$T/data/api_token"
 run
 [[ $status -ne 0 ]] || fail "sealnodraw: run.sh went on without a key"
 grep -q 'NOK: Could not draw a seal key' "$T/out" || fail "sealnodraw: no refusal line: $(cat "$T/out")"
-[[ ! -e "$T/config/seal.key" && ! -e "$T/config/seal.key.new" && ! -e "$T/data/sealed" ]] || fail "sealnodraw: a key or a mark was left"
+[[ ! -e "$T/config/seal.key" && ! -e "$T/config/seal.key.new" && ! -e "$T/config/seal.key.draw" && ! -e "$T/data/sealed" ]] || fail "sealnodraw: a key or a mark was left"
 
 # 13. No config folder: sealing refused (nowhere to keep the key).
 new_case sealnoconfig
@@ -254,17 +257,20 @@ grep -qxF "FABRIC_SERVER_SEAL_KEY_FILE=$T/config/seal.key" "$T/daemon.env" || fa
 [[ $(cat "$T/config/seal.key.previous") == "$(printf '%064d' 0 | tr 0 c)" ]] || fail "sealrotate: seal.key.previous changed"
 grep -q 'Rotating the seal key' "$T/out" || fail "sealrotate: the rotation not logged"
 grep -qE 'b{64}|c{64}' "$T/out" && fail "sealrotate: a key is in the log"
+grep -q '^WARN: .*seal.key.previous is still there' "$T/out" || fail "sealrotate: no warning while seal.key.previous is there: $(cat "$T/out")"
 
-# 15. Rotation with seal.key moved away and no new key put: a new key is
-# drawn (the previous key opens the sealed stores), both passed.
+# 15. seal.key moved away beside seal.key.previous (the hand rename of the
+# old steps, or a lost key): refused, no key drawn (the stores rotated
+# already are under the missing key).
 new_case sealrotatedraw
 seal_on
 echo mark >"$T/data/sealed"
 printf '%064d\n' 0 | tr 0 c >"$T/config/seal.key.previous"
 run
-[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealrotatedraw: status $status: $(cat "$T/out")"
-hex64 "$T/config/seal.key" || fail "sealrotatedraw: no new key drawn"
-grep -qxF "FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=$T/config/seal.key.previous" "$T/daemon.env" || fail "sealrotatedraw: the previous key file not passed"
+[[ $status -ne 0 ]] || fail "sealrotatedraw: run.sh went on without seal.key"
+grep -q 'NOK: The seal key .* is missing beside seal.key.previous' "$T/out" || fail "sealrotatedraw: no refusal line: $(cat "$T/out")"
+[[ ! -e "$T/config/seal.key" && ! -e "$T/config/seal.key.new" ]] || fail "sealrotatedraw: a key was drawn"
+[[ ! -e "$T/daemon.env" ]] || fail "sealrotatedraw: the daemon was started"
 
 # 16. The same key in both files: refused (the daemon would refuse it too).
 new_case sealrotatesame
@@ -289,12 +295,127 @@ grep -q 'NOK: The previous seal key .* is not 64 hex digits' "$T/out" || fail "s
 [[ $(cat "$T/config/seal.key.previous") == 'not a key' ]] || fail "sealrotatebad: seal.key.previous replaced"
 [[ ! -e "$T/daemon.env" ]] || fail "sealrotatebad: the daemon was started"
 
-# 18. Without seal.key.previous no previous key is passed (case 8's start).
+# key b, c, d, e: four distinct keys of 64 hex digits.
+key() { printf '%064d\n' 0 | tr 0 "$1"; }
+# files_are <case> <key> <previous> <new>: each file holds that key ('-' absent).
+files_are() {
+	local c=$1 f want
+	shift
+	for f in seal.key seal.key.previous seal.key.new; do
+		want=$1
+		shift
+		if [[ $want == - ]]; then
+			[[ ! -e "$T/config/$f" ]] || fail "$c: $f is there, want absent"
+		else
+			[[ "$(cat "$T/config/$f" 2>/dev/null)" == "$(key "$want")" ]] || fail "$c: $f does not hold key $want"
+		fi
+	done
+}
+
+# 18. Rotation by seal.key.new: the add-on renames seal.key to
+# seal.key.previous and seal.key.new to seal.key (both 0600), passes the
+# previous key and asks for its removal; no warning in the start that
+# rotates.
+new_case sealnew
+seal_on
+echo mark >"$T/data/sealed"
+key b >"$T/config/seal.key"
+key d >"$T/config/seal.key.new"
+chmod 644 "$T/config/seal.key" "$T/config/seal.key.new"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealnew: status $status: $(cat "$T/out")"
+files_are sealnew d b -
+[[ $(mode "$T/config/seal.key") == 600 ]] || fail "sealnew: seal.key mode $(mode "$T/config/seal.key"), want 600"
+[[ $(mode "$T/config/seal.key.previous") == 600 ]] || fail "sealnew: seal.key.previous mode $(mode "$T/config/seal.key.previous"), want 600"
+grep -qxF "FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=$T/config/seal.key.previous" "$T/daemon.env" || fail "sealnew: the previous key file not passed"
+grep -qxF "FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=true" "$T/daemon.env" || fail "sealnew: the daemon not asked to remove the previous key file"
+grep -qxF "FABRIC_SERVER_SEAL_KEY_FILE=$T/config/seal.key" "$T/daemon.env" || fail "sealnew: the key file not passed"
+grep -q 'renamed to seal.key.previous, seal.key.new to seal.key' "$T/out" || fail "sealnew: the renames not logged"
+grep -q '^WARN:' "$T/out" && fail "sealnew: a warning in the rotating start: $(cat "$T/out")"
+grep -qE 'b{64}|d{64}' "$T/out" && fail "sealnew: a key is in the log"
+
+# 19. V1's path (SR-P4-seal-201): the daemon kept seal.key.previous after
+# case 18's rotation (the bridge off); the next start warns, and a second
+# rotation requested then is refused with all three files unchanged.
+run
+[[ $status -eq 0 ]] || fail "sealnew, second start: status $status: $(cat "$T/out")"
+grep -q '^WARN: .*seal.key.previous is still there' "$T/out" || fail "sealnew, second start: no warning: $(cat "$T/out")"
+rm -f "$T/daemon.env"
+key e >"$T/config/seal.key.new"
+run
+[[ $status -ne 0 ]] || fail "sealnew, second rotation: run.sh went on over a kept seal.key.previous"
+grep -q 'NOK: The last rotation has not finished' "$T/out" || fail "sealnew, second rotation: no refusal line: $(cat "$T/out")"
+files_are "sealnew, second rotation" d b e
+[[ ! -e "$T/daemon.env" ]] || fail "sealnew, second rotation: the daemon was started"
+
+# 20. seal.key.new while seal.key.previous is there (put by hand): refused,
+# every file unchanged.
+new_case sealnewprev
+seal_on
+echo mark >"$T/data/sealed"
+key b >"$T/config/seal.key"
+key c >"$T/config/seal.key.previous"
+key d >"$T/config/seal.key.new"
+run
+[[ $status -ne 0 ]] || fail "sealnewprev: run.sh went on"
+grep -q 'NOK: The last rotation has not finished' "$T/out" || fail "sealnewprev: no refusal line: $(cat "$T/out")"
+files_are sealnewprev b c d
+[[ ! -e "$T/daemon.env" ]] || fail "sealnewprev: the daemon was started"
+
+# 21. A malformed seal.key.new: refused, nothing renamed.
+new_case sealnewbad
+seal_on
+echo mark >"$T/data/sealed"
+key b >"$T/config/seal.key"
+echo 'not a key' >"$T/config/seal.key.new"
+run
+[[ $status -ne 0 ]] || fail "sealnewbad: run.sh went on with a malformed new key"
+grep -q 'NOK: The new seal key .* is not 64 hex digits' "$T/out" || fail "sealnewbad: no refusal line: $(cat "$T/out")"
+[[ "$(cat "$T/config/seal.key")" == "$(key b)" && ! -e "$T/config/seal.key.previous" ]] || fail "sealnewbad: seal.key moved"
+[[ $(cat "$T/config/seal.key.new") == 'not a key' ]] || fail "sealnewbad: seal.key.new changed"
+[[ ! -e "$T/daemon.env" ]] || fail "sealnewbad: the daemon was started"
+
+# 22. seal.key.new the same as seal.key: refused, nothing renamed.
+new_case sealnewsame
+seal_on
+echo mark >"$T/data/sealed"
+key b >"$T/config/seal.key"
+key b >"$T/config/seal.key.new"
+run
+[[ $status -ne 0 ]] || fail "sealnewsame: run.sh went on"
+grep -q 'NOK: .*seal.key.new holds the same key as seal.key' "$T/out" || fail "sealnewsame: no refusal line: $(cat "$T/out")"
+files_are sealnewsame b - b
+
+# 23. seal.key.new without seal.key and without seal.key.previous (no
+# current key to rotate from): refused, nothing drawn or renamed.
+new_case sealnewnokey
+seal_on
+key d >"$T/config/seal.key.new"
+run
+[[ $status -ne 0 ]] || fail "sealnewnokey: run.sh went on"
+grep -q 'NOK: .*seal.key.new without seal.key' "$T/out" || fail "sealnewnokey: no refusal line: $(cat "$T/out")"
+files_are sealnewnokey - - d
+
+# 24. A start that stopped between the two renames (seal.key missing,
+# seal.key.previous and seal.key.new there): the second rename finished.
+new_case sealnewresume
+seal_on
+echo mark >"$T/data/sealed"
+key c >"$T/config/seal.key.previous"
+key d >"$T/config/seal.key.new"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealnewresume: status $status: $(cat "$T/out")"
+files_are sealnewresume d c -
+grep -qxF "FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=$T/config/seal.key.previous" "$T/daemon.env" || fail "sealnewresume: the previous key file not passed"
+grep -q 'Finishing an interrupted rotation' "$T/out" || fail "sealnewresume: not logged"
+
+# 25. Without seal.key.previous no previous key is passed (case 8's start).
 grep -q '^FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=' "$work/sealkeep/daemon.env" && fail "sealkeep: a previous key file passed"
 grep -q '^FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=' "$work/sealkeep/daemon.env" && fail "sealkeep: the previous key's removal asked without a previous key"
+grep -q '^WARN:' "$work/sealkeep/out" && fail "sealkeep: a warning without seal.key.previous"
 
 if [[ $failures -ne 0 ]]; then
 	echo "run.sh: $failures failure(s)"
 	exit 1
 fi
-echo "run.sh: token drawn, kept, redrawn and refused; options mapped; seal key drawn, kept, rotated and refused (17 cases)"
+echo "run.sh: token drawn, kept, redrawn and refused; options mapped; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (24 cases)"

@@ -28,6 +28,12 @@ the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-serve
 - The web UI listens on the hassio gateway address only, when the host has
   it; the Bluetooth proxies' keys are no longer on the daemon's command
   line; **enable_test_net_dcl** logs a warning at start.
+- New option **seal_databases** (off): seals the secrets of the databases
+  and settings files at rest with a key the first sealed start creates in
+  `app_configs/<slug>/seal.key`; one-way. To rotate the key, put the new
+  one beside it as `seal.key.new` and restart: the add-on renames the
+  files itself, and refuses a new rotation while `seal.key.previous` from
+  the last one is still there (see the documentation).
 
 ## 0.10.0
 

@@ -39,9 +39,9 @@ configuration:
       einem Schlüssel versiegeln, den der erste Start in
       app_configs/<slug>/seal.key anlegt. Nur in eine Richtung: einmal
       eingeschaltet, lässt es sich nicht ausschalten. Der Schlüssel ist in
-      den Backups des Add-ons; eine Kopie woanders sichern. Eine
-      seal.key.previous daneben wechselt den Schlüssel beim nächsten Start
-      (siehe Dokumentation).
+      den Backups des Add-ons; eine Kopie woanders sichern. Ein neuer
+      Schlüssel daneben als seal.key.new wechselt den Schlüssel beim
+      nächsten Start (siehe Dokumentation).
   bridge:
     name: Bridge-Hälfte
     description: >-
