@@ -75,9 +75,10 @@ func statusSecrets(t *testing.T, h http.Handler, peer string) ([]fabricui.HostSe
 // TestWebHostSecrets: the pages' admin in host mode (--web-admin-source,
 // the add-on) reads the integration URL with the token and the token
 // (go-fabric-ui's fixture node-status.200-secrets, labels and values);
-// each carries a hint. Read-only pages, token mode (--web-admin) and a
-// daemon without a token answer no host_secrets, and the token is in no
-// log line.
+// each carries a hint. Read-only pages and a daemon without a token
+// answer no host_secrets, and the token is in no log line. Token mode
+// with the API token answers them to the request that carries it
+// (TestWebAdminSecret).
 func TestWebHostSecrets(t *testing.T) {
 	const token = "example-token"
 	api := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 5580}
@@ -108,9 +109,8 @@ func TestWebHostSecrets(t *testing.T) {
 	}
 
 	for name, c := range map[string]Config{
-		"read-only":  {Token: token, apiAddr: api},
-		"token mode": {Token: token, apiAddr: api, WebAdmin: true},
-		"no token":   {apiAddr: api, WebAdminSource: "127.0.0.1"},
+		"read-only": {Token: token, apiAddr: api},
+		"no token":  {apiAddr: api, WebAdminSource: "127.0.0.1"},
 	} {
 		h, err := webHandler(c, nil, nil, nil, nil, ops, log, nil)
 		if err != nil {

@@ -23,6 +23,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
@@ -98,6 +99,10 @@ func TestRunRefusesExposure(t *testing.T) {
 		// SR-P1-auth-11): every local process would be their admin.
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdmin: true, StoragePath: t.TempDir()}, "--web-admin on --web 127.0.0.1:0 without a credential"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "localhost:0", WebAdmin: true, StoragePath: t.TempDir()}, "every local process"},
+		// The API token as the pages' admin secret (decisions 52, 58): a
+		// byte go-fabric-ui's header cannot carry stops the start, the
+		// token in no message.
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdmin: true, Token: "secret with spaces inside", StoragePath: t.TempDir()}, "outside visible ASCII"},
 		// The seal key inside the storage directory (seal-58).
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", SealKeyFile: filepath.Join(store, "seal.key"), StoragePath: store}, "inside --storage-path"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", ListenAllowedHosts: "a:1", StoragePath: t.TempDir()}, "--listen-allowed-hosts"},
@@ -106,12 +111,19 @@ func TestRunRefusesExposure(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%+v: %v, want %q", c.cfg, err, c.want)
 		}
+		if c.cfg.Token != "" && strings.Contains(err.Error(), c.cfg.Token) {
+			t.Fatalf("the token in the refusal: %v", err)
+		}
 	}
 	// The override and the admitted proxy pass the rule.
 	for _, c := range []Config{
 		{Web: "0.0.0.0:0", WebAdmin: true, WebAdminUnauthenticated: true},
 		{Web: "127.0.0.1:0", WebAdmin: true, WebAdminUnauthenticated: true},
 		{Web: "[::1]:8080", WebAdmin: true, WebAdminUnauthenticated: true},
+		// With an API token the pages ask for it (decision 52): no
+		// acceptance needed, loopback or not.
+		{Web: "127.0.0.1:0", WebAdmin: true, Token: "t0k3nt0k3nt0k3nt0k3n"},
+		{Web: "0.0.0.0:0", WebAdmin: true, TokenFile: "/run/secrets/api_token"},
 		{Web: "0.0.0.0:0", WebAdminSource: "172.30.32.2"},
 		{Web: "0.0.0.0:0"},
 	} {
@@ -195,7 +207,7 @@ func TestAPIHostCheck(t *testing.T) {
 // public test passcode; the flag overrides it.
 func TestBridgePasscodeDrawn(t *testing.T) {
 	dir := t.TempDir()
-	p, drawn, err := bridgePasscode(Config{StoragePath: dir})
+	p, drawn, _, err := bridgePasscode(Config{StoragePath: dir}, sealfile.Keys{})
 	if err != nil || !drawn || p == 0 || p == publicTestPasscode {
 		t.Fatalf("drawn %d %v %v", p, drawn, err)
 	}
@@ -203,11 +215,11 @@ func TestBridgePasscodeDrawn(t *testing.T) {
 	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("file %v %v", fi, err)
 	}
-	again, drawn, err := bridgePasscode(Config{StoragePath: dir})
+	again, drawn, _, err := bridgePasscode(Config{StoragePath: dir}, sealfile.Keys{})
 	if err != nil || drawn || again != p {
 		t.Fatalf("kept %d %v %v", again, drawn, err)
 	}
-	if over, _, err := bridgePasscode(Config{StoragePath: dir, BridgePasscode: 20202022}); err != nil || over != 20202022 {
+	if over, _, _, err := bridgePasscode(Config{StoragePath: dir, BridgePasscode: 20202022}, sealfile.Keys{}); err != nil || over != 20202022 {
 		t.Fatalf("override %d %v", over, err)
 	}
 	c, err := ParseFlags(nil, io.Discard)
@@ -217,7 +229,7 @@ func TestBridgePasscodeDrawn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, bridgeCredentialsFile), []byte(`{"passcode":0}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := bridgePasscode(Config{StoragePath: dir}); err == nil {
+	if _, _, _, err := bridgePasscode(Config{StoragePath: dir}, sealfile.Keys{}); err == nil {
 		t.Fatal("an invalid kept passcode accepted")
 	}
 }
@@ -482,7 +494,7 @@ func TestGuardErrors(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bad, bridgeCredentialsFile), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := bridgePasscode(Config{StoragePath: bad}); err == nil {
+	if _, _, _, err := bridgePasscode(Config{StoragePath: bad}, sealfile.Keys{}); err == nil {
 		t.Fatal("malformed kept passcode")
 	}
 	if runtime.GOOS != "windows" {
@@ -490,7 +502,7 @@ func TestGuardErrors(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(open, bridgeCredentialsFile), []byte(`{"passcode":20202022}`), 0o644); err != nil { //nolint:gosec // the test's point
 			t.Fatal(err)
 		}
-		if _, _, err := bridgePasscode(Config{StoragePath: open}); err == nil || !strings.Contains(err.Error(), "readable by group or others") {
+		if _, _, _, err := bridgePasscode(Config{StoragePath: open}, sealfile.Keys{}); err == nil || !strings.Contains(err.Error(), "readable by group or others") {
 			t.Fatalf("open kept passcode: %v", err)
 		}
 	}
@@ -506,7 +518,7 @@ func TestGuardErrors(t *testing.T) {
 	if err := writeFileAtomic(filepath.Join(dir, "none"), "x", nil); err == nil {
 		t.Fatal("atomic write into a missing directory")
 	}
-	if _, _, err := bridgePasscode(Config{StoragePath: filepath.Join(dir, "none")}); err == nil {
+	if _, _, _, err := bridgePasscode(Config{StoragePath: filepath.Join(dir, "none")}, sealfile.Keys{}); err == nil {
 		t.Fatal("a drawn passcode without its directory")
 	}
 	// A seal key path that cannot be made absolute is not reachable here;

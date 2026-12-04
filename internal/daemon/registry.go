@@ -228,7 +228,9 @@ func samePort(a, b string) bool {
 // reach it, to delete it — and the daemon runs on: a registry node is
 // state, and a start error of one must not lock the operator out of the
 // pages that fix it.
-func (r *nodeRegistry) startAll() {
+//
+// It returns the keys of the nodes that did not start.
+func (r *nodeRegistry) startAll() (failed []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.entries {
@@ -236,11 +238,13 @@ func (r *nodeRegistry) startAll() {
 		h, err := r.startHalf(registrySpec(r.primary, e))
 		if err != nil {
 			r.log.Error("fabricserver.registry.start_failed", slog.String("node", e.Key), slog.Any("error", err))
+			failed = append(failed, e.Key)
 			continue
 		}
 		r.running[e.Key] = h
 	}
 	r.publish()
+	return failed
 }
 
 // stopAll stops every running registry node, the last first: each

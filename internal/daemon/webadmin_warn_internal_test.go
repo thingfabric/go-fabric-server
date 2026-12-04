@@ -22,6 +22,10 @@ func TestWarnWebAdmin(t *testing.T) {
 	}{
 		{Config{WebAdmin: true}, false},
 		{Config{Web: "127.0.0.1:8080", WebAdmin: true, WebAdminUnauthenticated: true}, true},
+		// With the API token the pages ask for it (decision 52): no
+		// warning, with or without the override.
+		{Config{Web: "127.0.0.1:8080", WebAdmin: true, Token: "t0k3nt0k3nt0k3nt0k3n"}, false},
+		{Config{Web: "127.0.0.1:8080", WebAdmin: true, Token: "t0k3nt0k3nt0k3nt0k3n", WebAdminUnauthenticated: true}, false},
 		{Config{Web: "127.0.0.1:8080"}, false},
 		// A shared --web-admin-source the override accepted (decision 31).
 		{Config{Web: "127.0.0.1:8080", WebAdminSource: "127.0.0.1", WebAdminUnauthenticated: true}, true},

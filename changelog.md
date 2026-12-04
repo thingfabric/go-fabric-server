@@ -29,8 +29,19 @@ All notable changes to this project are documented here. The format follows
   sealed whole under the same key (`{"sealed": "v1", "data": …}`): a file
   in clear is sealed in place once the store beside it opened under the
   key, a rotation moves it to the new key, and one under another key or
-  without the key stops the start naming the file (#85, decision 50).
-  (`docs/operations.md`, Sealing at rest; #76.)
+  without the key stops the start naming the file (#85, decision 50); so
+  is `bridge-credentials.json`, the first node's drawn passcode (decision
+  61). (`docs/operations.md`, Sealing at rest; #76.)
+- `--seal-key-previous-remove` (env `FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE`,
+  needs `--seal-key-previous-file`): the previous key file is removed once
+  every store of the start opened under the new key with no reseal error,
+  before the daemon serves (`fabricserver.seal.previous_removed`); a
+  reseal with an error or a registry node that did not start keeps it
+  (`fabricserver.seal.previous_kept`) (decision 60).
+- The add-on rotates its seal key: a `seal.key.previous` beside `seal.key`
+  in the add-on config folder is the old key, and the next start reseals
+  every store to the new one and then removes `seal.key.previous`
+  (decision 60).
 - Add-on option `seal_databases` (off by default) seals the stores at
   rest with a key the first sealed start creates in
   `addon_configs/<slug>/seal.key`; the key is kept in the add-on's backup.
@@ -69,6 +80,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- go-fabric-ui v0.17.0 → v0.18.0. The pages ask for the API token: with
+  `--web-admin` and an API token (`--token-file`, `--token`) the token is
+  the pages' admin secret (`fabricui.Options.AdminSecret`, #97, decisions
+  52 and 58); an admin request carries it, and with it reads the API URL
+  with the token and the kept onboarding codes; wrong tokens are throttled
+  per source (429). `--web-admin` with an API token no longer needs
+  `--web-admin-unauthenticated`, on loopback or beyond (without a token it
+  still does); a token with a byte outside visible ASCII stops the start
+  with `--web-admin`.
 - The add-on's `bluetooth_proxies` entries are masked in the configuration
   form (they carry the ESPHome API key).
 - **Release integrity.** A release tag whose commit is not on `main` is

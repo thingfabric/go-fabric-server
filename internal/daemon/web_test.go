@@ -6,8 +6,10 @@ package daemon
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -164,5 +166,52 @@ func TestWebStreamEndsAtStop(t *testing.T) {
 	case <-ended:
 	case <-time.After(3 * time.Second):
 		t.Fatal("the stream did not end")
+	}
+}
+
+// TestWebAdminSecret (#97, decisions 52 and 58): in token mode with an
+// API token the pages' admin credential is that token
+// (fabricui.Options.AdminSecret): an admin route answers 403 without it
+// and with a wrong one, and works with it; the status asks for the secret
+// (admin_secret, no drawn csrf_token), and the request that carries it
+// reads the host secrets (the /ws URL with the token).
+func TestWebAdminSecret(t *testing.T) {
+	const token = "t0k3nt0k3nt0k3nt0k3nt0k3nt0k3nt0"
+	ops, log := testOps()
+	h, err := webHandler(Config{Token: token, WebAdmin: true, apiAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 5580}}, nil, nil, nil, nil, ops, log, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const read = "http://127.0.0.1/api/v1/operation/log"
+	with := func(secret string) map[string]string {
+		hdr := map[string]string{fabricui.RequestHeader: "1"}
+		if secret != "" {
+			hdr["X-Fabric-UI-Token"] = secret
+		}
+		return hdr
+	}
+	for name, secret := range map[string]string{"no secret": "", "a wrong secret": "wr0ngwr0ngwr0ngwr0ngwr0ngwr0ngwr"} {
+		if rec := serve(h, http.MethodGet, read, "127.0.0.1:41000", "", with(secret)); rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if rec := serve(h, http.MethodGet, read, "127.0.0.1:41001", "", with(token)); rec.Code != http.StatusOK {
+		t.Fatalf("the API token: %d %s", rec.Code, rec.Body)
+	}
+	rec := serve(h, http.MethodGet, "http://127.0.0.1/api/v1/node/status", "127.0.0.1:41002", "", with(token))
+	var st struct {
+		CSRFToken   string                `json:"csrf_token"`
+		AdminSecret bool                  `json:"admin_secret"`
+		HostSecrets []fabricui.HostSecret `json:"host_secrets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if !st.AdminSecret || st.CSRFToken != "" || len(st.HostSecrets) == 0 || !strings.Contains(st.HostSecrets[0].Value, "token="+token) {
+		t.Fatalf("the status with the secret: %s", rec.Body)
+	}
+	rec = serve(h, http.MethodGet, "http://127.0.0.1/api/v1/node/status", "127.0.0.1:41003", "", with(""))
+	if strings.Contains(rec.Body.String(), token) {
+		t.Fatalf("the status without the secret carries the token: %s", rec.Body)
 	}
 }
