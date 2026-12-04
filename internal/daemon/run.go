@@ -125,8 +125,8 @@ type Config struct {
 	// SealKeyFile's at start (controller.Reseal, node.Reseal).
 	SealKeyPreviousFile string
 	// SealKeyPreviousRemove (--seal-key-previous-remove, decision 60)
-	// removes the SealKeyPreviousFile file once every store of the start
-	// opened under SealKeyFile's key with no reseal error, before the
+	// removes the SealKeyPreviousFile file once everything in StoragePath
+	// is under SealKeyFile's key (sealing.removePrevious), before the
 	// daemon serves; without it the file is never removed.
 	SealKeyPreviousRemove bool
 	ShowVersion           bool
@@ -238,7 +238,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.Var(removedFlag(removedNodeDefault), "node-default", "removed: "+removedNodeDefault)
 	fs.StringVar(&c.SealKeyFile, "seal-key-file", "", "seal the secrets of the controller's database and of every device node's store at rest under the key in this file (64 hex digits; created with a new random key when missing; readable by its owner only); one-way: a sealed store does not open without the key — keep it outside the storage directory's backup")
 	fs.StringVar(&c.SealKeyPreviousFile, "seal-key-previous-file", "", "rotate: reseal every store from the key in this file to --seal-key-file's at start; a store already under the new key is left as it is")
-	fs.BoolVar(&c.SealKeyPreviousRemove, "seal-key-previous-remove", false, "remove the --seal-key-previous-file file once every store of this start opened under --seal-key-file's key with no reseal error, before serving; needs --seal-key-previous-file")
+	fs.BoolVar(&c.SealKeyPreviousRemove, "seal-key-previous-remove", false, "remove the --seal-key-previous-file file once everything in --storage-path is under --seal-key-file's key (every store file opened in this start, every sealed settings file opens under the key), before serving; kept otherwise, with the reasons logged; needs --seal-key-previous-file")
 	fs.BoolVar(&c.ShowVersion, "version", false, "print the version and exit")
 	fs.StringVar(&c.HealthCheck, "health-check", "", "probe this /health URL and exit 0 when healthy, instead of running")
 	fs.BoolVar(&c.EnableTestNetDCL, "enable-test-net-dcl", false, "trust the CSA test roots besides the production DCL (as --trust development)")
@@ -417,6 +417,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	warnTrust(c, log)
 	warnWebAdmin(c, log)
+	warnPlainToken(c, listen, log)
 	// The API listener first, before the stores open and the controller
 	// or a node starts: a second instance on a live socket, or a tokenless
 	// listener bound beyond loopback, refuses before it touches
@@ -498,6 +499,13 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			// (no /ws command, #74).
 			log.Warn("fabricserver.onboarding_codes.unserved", slog.String("reason", "--controller-keep-onboarding-codes without --web: the database keeps the codes and no page shows them"))
 		}
+		// server.json under the keys before the database is touched: one
+		// under a third key is refused before Reseal rewrites
+		// fabric-server.db (SR-P4-seal-199); controllerapi.New opens it
+		// again below.
+		if err := seal.checkFile(filepath.Join(c.StoragePath, controllerapi.SettingsFile)); err != nil {
+			return seal.explain(err)
+		}
 		dbPath := filepath.Join(c.StoragePath, "fabric-server.db")
 		_, statErr := os.Stat(dbPath)
 		db, err := controller.OpenDB(dbPath)
@@ -556,6 +564,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := seal.explain(err); err != nil {
 			return fmt.Errorf("controller: %w", err)
 		}
+		seal.storeOpened(dbPath)
 		topo := topology.New(ctrl, topology.Config{Changes: &changes})
 		var cam *camera.Service
 		defer func() { //nolint:contextcheck // the teardown outlives ctx
@@ -642,8 +651,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		defer stop()
 	}
 
-	// Every store of this start opened under the key: the rotation is
-	// done, and the previous key file goes when asked (decision 60).
+	// The stores of this start opened under the key: the previous key
+	// file goes when asked (decision 60), if nothing else in the storage
+	// directory still needs it (SR-P4-seal-190).
 	seal.removePrevious()
 	handler, err := apiHandler(c, listen, api, routes)
 	if err != nil {
@@ -692,6 +702,26 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 // serveAPI is the API server's Serve on ln; a variable so a test can make
 // the listener fail.
 var serveAPI = func(srv *http.Server, ln net.Listener) error { return srv.Serve(ln) }
+
+// warnPlainToken warns where the API token crosses plain HTTP beyond
+// loopback (decision 63): /ws on a non-loopback TCP listener (ws://), and
+// the pages beyond loopback with the token as their admin secret (the
+// browser sends it in a header over http://). Both are accepted, as the
+// same rule for both; the warning advises a TLS proxy in front. The
+// token is in no line.
+func warnPlainToken(c Config, listen protocol.Listen, log *slog.Logger) {
+	if c.Token == "" {
+		return
+	}
+	if listen.Network == "tcp" && !listen.Loopback() {
+		log.Warn("fabricserver.api.plain_ws", slog.String("listen", listen.String()),
+			slog.String("reason", "the API token crosses this listener in clear (ws://, no TLS): beyond this host, put a TLS proxy or an SSH tunnel in front"))
+	}
+	if c.Web != "" && c.WebAdmin && !(protocol.Listen{Network: "tcp", Address: c.Web}).Loopback() {
+		log.Warn("fabricserver.web.plain_http", slog.String("web", c.Web),
+			slog.String("reason", "the pages take the API token as their admin secret over plain HTTP (no TLS): beyond this host, put a TLS proxy in front"))
+	}
+}
 
 // warnWebAdmin logs the accepted unauthenticated admin of the pages:
 // with --web, where checkWebAdmin made --web-admin-unauthenticated a
@@ -902,6 +932,7 @@ func startBridge(ctx context.Context, c Config, s nodeSpec, radio *nodeRadio, se
 	if err := seal.explain(err); err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", nodeName(s.Key), err)
 	}
+	seal.storeOpened(cfg.Store.Path)
 	if err := n.Start(ctx); err != nil {
 		_ = n.Stop(context.WithoutCancel(ctx))
 		return nil, nil, fmt.Errorf("%s: %w", nodeName(s.Key), err)

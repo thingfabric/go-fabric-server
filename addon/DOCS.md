@@ -177,9 +177,11 @@ To rotate the key (a new key for the same databases):
 Keep a copy of both keys until that start has succeeded: a start that
 fails halfway can leave some files under the old key and some under the
 new, and the next start with both files finishes the rotation. When a
-store could not be rotated cleanly the add-on keeps `seal.key.previous`
-and says why (`fabricserver.seal.previous_kept`); the next start tries
-again.
+store could not be rotated cleanly, or a database was not opened in that
+start (with `bridge` off, the bridge's databases), the add-on keeps
+`seal.key.previous` and says why (`fabricserver.seal.previous_kept`); the
+next start tries again, so turn `bridge` back on once to finish a
+rotation it was off for.
 
 ## Bluetooth through ESPHome proxies
 

@@ -6,6 +6,7 @@ package controllerapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/netip"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
+	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -192,7 +194,7 @@ func (s *Server) commissioned(n *client.Node) (any, *protocol.Error) {
 // through the pairing pipeline of commission_with_code and the pages
 // (controller.Controller.PairDiscovered): the server's attestation policy,
 // the diagnostic trace, pair.failures, and CommissionBackstop. A passcode
-// the setup codes refuse is InvalidArguments ([commissionError]).
+// the setup codes refuse is InvalidArguments ([invalidPasscode]).
 func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		SetupPinCode      *uint32         `json:"setup_pin_code"`
@@ -241,9 +243,25 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	n, err := s.b().PairDiscovered(pctx, *dev, *a.SetupPinCode, s.pairOptions())
 	if err != nil {
+		if invalidPasscode(s, err, *a.SetupPinCode) {
+			return nil, protocol.Errorf(protocol.InvalidArguments, "Commissioning refused: %v", err).WithReason(protocol.ReasonInvalidPayload)
+		}
 		return nil, commissionError(err)
 	}
 	return s.commissioned(n)
+}
+
+// invalidPasscode reports whether PairDiscovered's err is its refusal of
+// the passcode, the caller's argument (SR-P4-adpt-40, -adpt-192): an
+// ErrConfiguration of a server not closing for a passcode go-fabric's
+// setup codes refuse (node.ValidateSetupPIN, the rule PairDiscovered
+// applies, controller/controller.go:1298-1300 at v0.33.0). Its other
+// ErrConfiguration refusals — a closed controller, a device without a
+// usable address — answer as commissionError maps them. go-fabric gives
+// the passcode no error of its own (go-fabric#679); the check stays
+// after the search until then (decision 62).
+func invalidPasscode(s *Server, err error, passcode uint32) bool {
+	return errors.Is(err, controller.ErrConfiguration) && !s.isClosing() && node.ValidateSetupPIN(passcode) != nil
 }
 
 // commissionFilter is the discovery filter of commission_on_network

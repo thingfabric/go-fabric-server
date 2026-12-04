@@ -34,14 +34,19 @@ All notable changes to this project are documented here. The format follows
   61). (`docs/operations.md`, Sealing at rest; #76.)
 - `--seal-key-previous-remove` (env `FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE`,
   needs `--seal-key-previous-file`): the previous key file is removed once
-  every store of the start opened under the new key with no reseal error,
-  before the daemon serves (`fabricserver.seal.previous_removed`); a
-  reseal with an error or a registry node that did not start keeps it
-  (`fabricserver.seal.previous_kept`) (decision 60).
+  everything in `--storage-path` is under the new key, before the daemon
+  serves (`fabricserver.seal.previous_removed`): every store file opened
+  in this start and every sealed settings file opens under the new key. A
+  reseal with an error, a store this start did not open (a half that is
+  off, a registry node that did not start) or a settings file still under
+  the old key keeps it (`fabricserver.seal.previous_kept`, with the
+  reasons); the next start with the file finishes the rotation (decision
+  60, SR-P4-seal-190).
 - The add-on rotates its seal key: a `seal.key.previous` beside `seal.key`
   in the add-on config folder is the old key, and the next start reseals
-  every store to the new one and then removes `seal.key.previous`
-  (decision 60).
+  every store to the new one and then removes `seal.key.previous`; with
+  the bridge off it keeps the file until a start with the bridge has
+  moved the bridge's stores too (decision 60).
 - Add-on option `seal_databases` (off by default) seals the stores at
   rest with a key the first sealed start creates in
   `addon_configs/<slug>/seal.key`; the key is kept in the add-on's backup.
@@ -65,8 +70,9 @@ All notable changes to this project are documented here. The format follows
   (`ws://localhost:5580/ws?token=<token>` for the add-on; the bound
   listener's address and port, a Unix socket's path) and the token, each
   hidden until revealed, with a copy button (go-fabric-ui
-  `Options.HostSecrets`, thingfabric/go-fabric-ui#100). Not in
-  `--web-admin` (token mode), not without a token, never logged. The
+  `Options.HostSecrets`, thingfabric/go-fabric-ui#100); in `--web-admin`
+  with an API token, to a request carrying it (go-fabric-ui v0.18.0's
+  admin secret, see Changed). Not without an API token, never logged. The
   add-on's `api_token` copy in its config folder stays; `addon/DOCS.md`
   names the web UI first.
 - The pages' "open window" on a device node without a fabric replaces
@@ -88,7 +94,11 @@ All notable changes to this project are documented here. The format follows
   per source (429). `--web-admin` with an API token no longer needs
   `--web-admin-unauthenticated`, on loopback or beyond (without a token it
   still does); a token with a byte outside visible ASCII stops the start
-  with `--web-admin`.
+  with `--web-admin`. Where the token crosses plain HTTP beyond loopback
+  the start warns and advises a TLS proxy (decision 63):
+  `fabricserver.api.plain_ws` for `/ws` on a non-loopback TCP listener,
+  `fabricserver.web.plain_http` for `--web` beyond loopback with the
+  token as the pages' admin secret.
 - The add-on's `bluetooth_proxies` entries are masked in the configuration
   form (they carry the ESPHome API key).
 - **Release integrity.** A release tag whose commit is not on `main` is
@@ -257,7 +267,10 @@ All notable changes to this project are documented here. The format follows
   policy, the diagnostic trace and `pair.failures` as for
   `commission_with_code`; a passcode the setup codes refuse is
   `InvalidArguments` (8, `invalid-payload`) instead of a failed handshake
-  (SR-P4-adpt-40, -api-47).
+  (SR-P4-adpt-40, -api-47). go-fabric's other refusals of a pairing (a
+  closed controller, a found device without a usable address, BLE without
+  a network) stay `NodeCommissionFailed` with reason `other`
+  (SR-P4-adpt-192).
 - `--trust` and `--enable-test-net-dcl` build the trust store through
   go-fabric's `controller.Trust` (thingfabric/go-fabric#667; #96); a
   malformed embedded snapshot still refuses the start, in both modes.
@@ -316,7 +329,9 @@ All notable changes to this project are documented here. The format follows
   half's events and hooks (SR-P4-bound-84).
 - `/bridge`: a member given twice under names that differ only in case
   (`"devices"` and `"Devices"`) is refused as a member given twice;
-  before, the last one won (SR-P4-data-82).
+  before, the last one won (SR-P4-data-82). "Differ only in case" is
+  `strings.EqualFold`'s rule, the one the decoder matches by (`İ` is no
+  case of `I`; SR-P4-data-196).
 - `docs/protocol.md` states what reaches the controller for a refused
   `write` or `command`: the host's status and cluster status, TIMEOUT for
   a missed deadline, FAILURE otherwise (SR-P4-doc-86).
@@ -469,16 +484,19 @@ All notable changes to this project are documented here. The format follows
   controller's database or a node's store.
 - Two starts creating the same missing `--token-file` at once: the second
   reads the first one's token instead of failing.
-- `--web-admin` (the pages' token mode, whose token is in an open answer)
-  stops the start on every `--web`, loopback included, unless the new
-  `--web-admin-unauthenticated` accepts that every client reaching the
-  pages is their admin — on loopback every local process (breaking for a
-  stand-alone `--web 127.0.0.1:… --web-admin`: add
-  `--web-admin-unauthenticated`, or use `--web-admin-source` behind an
-  authenticating proxy; the add-on is not affected). The accepted mode
+- `--web-admin` without an API token (the pages' token mode, whose token
+  is in an open answer) stops the start on every `--web`, loopback
+  included, unless the new `--web-admin-unauthenticated` accepts that
+  every client reaching the pages is their admin (with an API token the
+  pages ask for it instead, see Changed) — on loopback every local
+  process (breaking for a stand-alone `--web 127.0.0.1:… --web-admin`
+  without a token: add `--web-admin-unauthenticated`, or use
+  `--web-admin-source` behind an authenticating proxy; the add-on is not
+  affected). The accepted mode
   logs `fabricserver.web.admin_unauthenticated` at start. `--web-admin`
   together with `--web-admin-source` stops the start. The docs say the
-  pages are plain HTTP and not behind `--token`.
+  pages are plain HTTP, and behind the API token only in `--web-admin`
+  with one.
 - The bridge node's passcode is no longer the public test passcode by
   default: without `--bridge-passcode` a random one is drawn on the first
   start (go-fabric `node.NewCommissioningCredentials`) and kept in

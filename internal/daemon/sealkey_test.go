@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,6 +27,7 @@ import (
 	"thingfabric.dev/go-fabric/node"
 
 	fsclient "thingfabric.dev/go-fabric-server/client"
+	"thingfabric.dev/go-fabric-server/controllerapi"
 	"thingfabric.dev/go-fabric-server/internal/sealfile"
 )
 
@@ -142,6 +144,15 @@ func (r *ctrlRig) stored() []byte {
 		}
 	}
 	return out
+}
+
+// writeKeyFile writes the key of byte b to a new file and returns its
+// path.
+func writeKeyFile(t *testing.T, b byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "seal.key")
+	writeKey(t, path, b)
+	return path
 }
 
 func mustSealing(t *testing.T, c Config) *sealing {
@@ -556,19 +567,22 @@ func TestSealKeyPreviousRemove(t *testing.T) {
 	if err := os.WriteFile(store, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	run := func(remove bool, reseal error, failedNode bool) (removed bool, logged string) {
+	run := func(remove bool, reseal error, failedNode bool, unopened ...string) (removed bool, logged string) {
 		t.Helper()
 		keyFile, prevFile := filepath.Join(t.TempDir(), "seal.key"), filepath.Join(t.TempDir(), "seal.key.previous")
 		writeKey(t, keyFile, 1)
 		writeKey(t, prevFile, 2)
 		var b syncBuffer
-		s, err := openSealing(Config{SealKeyFile: keyFile, SealKeyPreviousFile: prevFile, SealKeyPreviousRemove: remove}, slog.New(slog.NewTextHandler(&b, nil)))
+		s, err := openSealing(Config{StoragePath: dir, SealKeyFile: keyFile, SealKeyPreviousFile: prevFile, SealKeyPreviousRemove: remove}, slog.New(slog.NewTextHandler(&b, nil)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		nodeReseal = func(context.Context, *sql.DB, node.Sealer, node.Sealer) error { return reseal }
 		if err := s.resealNode(context.Background(), store); err != nil {
 			t.Fatal(err)
+		}
+		if !slices.Contains(unopened, store) {
+			s.storeOpened(store)
 		}
 		if failedNode {
 			s.keep("the registry node a did not start")
@@ -588,6 +602,23 @@ func TestSealKeyPreviousRemove(t *testing.T) {
 	}
 	if removed, _ := run(false, nil, false); removed {
 		t.Fatal("removed without the flag")
+	}
+	// What this start did not open keeps the file (SR-P4-seal-190): a
+	// store of a half that is off, and a settings file under the
+	// previous key that no half read.
+	if removed, log := run(true, nil, false, store); removed || !strings.Contains(log, "bridge.db did not open") {
+		t.Fatalf("a store this start did not open: removed %v, log %s", removed, log)
+	}
+	prev := mustSealing(t, Config{SealKeyFile: writeKeyFile(t, 2)})
+	creds := filepath.Join(dir, bridgeCredentialsFile)
+	if err := writeBridgeCredentials(dir, 44059849, prev.files()); err != nil {
+		t.Fatal(err)
+	}
+	if removed, log := run(true, nil, false); removed || !strings.Contains(log, bridgeCredentialsFile+" is not under --seal-key-file's key") {
+		t.Fatalf("a settings file under the previous key: removed %v, log %s", removed, log)
+	}
+	if err := os.Remove(creds); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := openSealing(Config{SealKeyFile: filepath.Join(t.TempDir(), "k"), SealKeyPreviousRemove: true}, discard()); err == nil || !strings.Contains(err.Error(), "needs --seal-key-previous-file") {
 		t.Fatalf("the flag without a previous file: %v", err)
@@ -618,49 +649,24 @@ func TestRunSealsBridgeCredentials(t *testing.T) {
 	sock := filepath.Join(sockDir, "fs.sock")
 	keys := t.TempDir()
 	keyFile, nextFile := filepath.Join(keys, "seal.key"), filepath.Join(keys, "next.key")
-	base := Config{
-		Listen: "unix:" + sock, LogLevel: "info", StoragePath: dir, Bridge: true,
-		BridgeListen: "[::1]:0", BridgeDiscriminator: 3840, BridgeVendorID: 0xFFF1, BridgeProductID: 0x8001,
-		BridgeLabel: "test", BridgeResultTimeout: time.Second, NodeLimit: defaultNodeLimit,
-	}
-	// start runs the daemon until /bridge answers, then stops it.
-	start := func(c Config) {
-		t.Helper()
-		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan error, 1)
-		go func() { done <- Run(ctx, c, io.Discard) }()
-		for i := 0; ; i++ {
-			dctx, dcancel := context.WithTimeout(context.Background(), 5*time.Second)
-			b, err := fsclient.DialBridge(dctx, "unix:"+sock, fsclient.Options{})
-			dcancel()
-			if err == nil {
-				_ = b.Close()
-				break
-			}
-			select {
-			case err := <-done:
-				cancel()
-				t.Fatalf("Run: %v", err)
-			default:
-			}
-			if i > 200 {
-				cancel()
-				t.Fatalf("dial: %v", err)
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-		cancel()
-		if err := <-done; err != nil {
-			t.Fatal(err)
-		}
-	}
+	base := bridgeRunConfig(dir, sock)
+	start := func(c Config) { t.Helper(); runUntilServing(t, c, sock) }
 	path := filepath.Join(dir, bridgeCredentialsFile)
+	// A nodes.json in clear is sealed by the first sealed start, once the
+	// default node's store opened (reg.sealAtRest, SR-P4-test-193).
+	registry := filepath.Join(dir, registryFile)
+	if err := os.WriteFile(registry, []byte(`{"nodes":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	c := base
 	c.SealKeyFile = keyFile
 	start(c)
 	b, err := os.ReadFile(path)
 	if err != nil || !sealfile.IsSealed(b) {
 		t.Fatalf("after the first sealed start: %s %v", b, err)
+	}
+	if b, err := os.ReadFile(registry); err != nil || !sealfile.IsSealed(b) {
+		t.Fatalf("nodes.json after the first sealed start: %s %v", b, err)
 	}
 	passcode, _, _, err := bridgePasscode(Config{StoragePath: dir}, mustSealing(t, Config{SealKeyFile: keyFile}).files())
 	if err != nil {
@@ -679,5 +685,139 @@ func TestRunSealsBridgeCredentials(t *testing.T) {
 	got, _, reseal, err := bridgePasscode(Config{StoragePath: dir}, mustSealing(t, Config{SealKeyFile: nextFile}).files())
 	if err != nil || got != passcode || reseal {
 		t.Fatalf("after the rotation: passcode %d (was %d), reseal %v, %v", got, passcode, reseal, err)
+	}
+}
+
+// bridgeRunConfig is a daemon with the bridge half only, its API on the
+// Unix socket sock and its stores under dir.
+func bridgeRunConfig(dir, sock string) Config {
+	return Config{
+		Listen: "unix:" + sock, LogLevel: "info", StoragePath: dir, Bridge: true,
+		BridgeListen: "[::1]:0", BridgeDiscriminator: 3840, BridgeVendorID: 0xFFF1, BridgeProductID: 0x8001,
+		BridgeLabel: "test", BridgeResultTimeout: time.Second, NodeLimit: defaultNodeLimit,
+	}
+}
+
+// runUntilServing runs the daemon until it logs fabricserver.listening
+// (and, with the bridge half, /bridge answers), then stops it; it returns
+// the log.
+func runUntilServing(t *testing.T, c Config, sock string) string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var log syncBuffer
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, c, &log) }()
+	for i := 0; ; i++ {
+		ready := strings.Contains(log.String(), "fabricserver.listening")
+		if ready && c.Bridge {
+			dctx, dcancel := context.WithTimeout(context.Background(), 5*time.Second)
+			b, err := fsclient.DialBridge(dctx, "unix:"+sock, fsclient.Options{})
+			dcancel()
+			if ready = err == nil; ready {
+				_ = b.Close()
+			}
+		}
+		if ready {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("Run: %v\n%s", err, log.String())
+		default:
+		}
+		if i > 400 {
+			t.Fatalf("not serving:\n%s", log.String())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	return log.String()
+}
+
+// TestRunRotationKeepsOffHalfKey is the reader's probe of SR-P4-seal-190,
+// through Run: the bridge half's stores were sealed under the old key; a
+// rotation with --seal-key-previous-remove while the bridge half is off
+// opens none of them, so the previous key file is kept
+// (fabricserver.seal.previous_kept), and the next start with the bridge
+// half and the file finishes the rotation and removes it.
+func TestRunRotationKeepsOffHalfKey(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the daemon's bridge node on the host network: linux only")
+	}
+	dir := t.TempDir()
+	sockDir, err := os.MkdirTemp("", "fss")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sock := filepath.Join(sockDir, "fs.sock")
+	keys := t.TempDir()
+	keyFile, nextFile := filepath.Join(keys, "seal.key"), filepath.Join(keys, "next.key")
+	c := bridgeRunConfig(dir, sock)
+	c.SealKeyFile = keyFile
+	runUntilServing(t, c, sock)
+
+	off := c
+	off.Bridge = false
+	off.SealKeyFile, off.SealKeyPreviousFile, off.SealKeyPreviousRemove = nextFile, keyFile, true
+	log := runUntilServing(t, off, sock)
+	if _, err := os.Stat(keyFile); err != nil {
+		t.Fatalf("the previous key file after a rotation with the bridge half off: %v", err)
+	}
+	if !strings.Contains(log, "fabricserver.seal.previous_kept") || !strings.Contains(log, "bridge.db did not open") ||
+		!strings.Contains(log, bridgeCredentialsFile+" is not under") {
+		t.Fatalf("no previous_kept naming the bridge half's files:\n%s", log)
+	}
+
+	on := c
+	on.SealKeyFile, on.SealKeyPreviousFile, on.SealKeyPreviousRemove = nextFile, keyFile, true
+	log = runUntilServing(t, on, sock)
+	if _, err := os.Stat(keyFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the previous key file after the rotation with the bridge half: %v\n%s", err, log)
+	}
+	on.SealKeyPreviousFile, on.SealKeyPreviousRemove = "", false
+	runUntilServing(t, on, sock)
+}
+
+// TestRunRefusesThirdKeySettings is SR-P4-seal-199, through Run: in a
+// rotation, a server.json sealed under neither key stops the start
+// before controller.Reseal rewrites fabric-server.db.
+func TestRunRefusesThirdKeySettings(t *testing.T) {
+	saved := controllerReseal
+	t.Cleanup(func() { controllerReseal = saved })
+	resealed := false
+	controllerReseal = func(context.Context, *sql.DB, node.Sealer, node.Sealer) error {
+		resealed = true
+		return nil
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "fabric-server.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	third := mustSealing(t, Config{SealKeyFile: writeKeyFile(t, 3)})
+	settings := filepath.Join(dir, controllerapi.SettingsFile)
+	sealed, err := sealfile.Seal(settings, []byte(`{}`), third.sealer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, sealed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{
+		Listen: "127.0.0.1:0", LogLevel: "info", StoragePath: dir, Controller: true, Trust: "production",
+		SealKeyFile: writeKeyFile(t, 1), SealKeyPreviousFile: writeKeyFile(t, 2),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	err = Run(ctx, c, io.Discard)
+	if !errors.Is(err, sealfile.ErrWrongKey) {
+		t.Fatalf("server.json under a third key: %v", err)
+	}
+	if resealed {
+		t.Fatal("fabric-server.db was resealed before server.json was refused")
 	}
 }

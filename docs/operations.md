@@ -69,7 +69,7 @@ daemon into a probe or make it print its version and exit.
 | `--controller-keep-onboarding-codes` | `false` | keep the pairing code of a device paired in its own (Basic) commissioning mode; the code of a window another controller opened (an Enhanced Commissioning Window), of a pairing by address and of a pairing that replaced the passcode is not kept (go-fabric `controller.Config.KeepOnboardingCodes`, `controller/controller.go:147-158`) and show it in the controller pages' onboarding inventory, to an admin by `--web-admin-source`, or in token mode to a request that carries the API token (501 in token mode without one). The database then holds one setup code per paired device, unsealed unless `--seal-key-file` ([Sealing at rest](#sealing-at-rest)); without `--web` the start warns, nothing shows them; without `--seal-key-file` the start warns (`fabricserver.seal.off`); add-on option `keep_onboarding_codes` |
 | `--seal-key-file` | — | seal the secrets of `fabric-server.db` and of every device node's store, and the files `server.json` and `nodes.json`, at rest under the key in this file: 64 hex digits, created with a new random key (mode 0600) when missing; a file readable by group or others stops the start (not checked on Windows, which has no such bits), and so does a file inside `--storage-path` (it would be in the same backup); a file of another user logs `fabricserver.seal.key_foreign_owner`. One-way: the controller's database, a commissioned device node's store and the sealed `server.json` and `nodes.json` do not open again without the same file ([Sealing at rest](#sealing-at-rest)); add-on option `seal_databases` (the add-on passes `/config/seal.key`, its config folder's, through `FABRIC_SERVER_SEAL_KEY_FILE`) |
 | `--seal-key-previous-file` | — | rotate the key: at start each store is resealed from the key in this file to `--seal-key-file`'s; needs `--seal-key-file`; a store already under the new key is left as it is ([Sealing at rest](#sealing-at-rest)) |
-| `--seal-key-previous-remove` | `false` | remove the `--seal-key-previous-file` file once every store of this start (the controller's database, each device node's store, `server.json`, `nodes.json`, `bridge-credentials.json`) opened under `--seal-key-file`'s key with no reseal error, before the daemon serves (`fabricserver.seal.previous_removed`); a reseal that ended with an error (the scrub owed) or a registry node that did not start keeps it (`fabricserver.seal.previous_kept`, with the reason); needs `--seal-key-previous-file`; the add-on sets it when it rotates |
+| `--seal-key-previous-remove` | `false` | remove the `--seal-key-previous-file` file once everything in `--storage-path` is under `--seal-key-file`'s key, before the daemon serves (`fabricserver.seal.previous_removed`): every store file there (`fabric-server.db`, each device node's `*.db`) opened in this start, and every sealed settings file (`server.json`, `nodes.json`, `bridge-credentials.json`) opens under the new key. A reseal that ended with an error (the scrub owed), a store this start did not open (a half that is off, a registry node that did not start) or a settings file still under the old key keeps it (`fabricserver.seal.previous_kept`, with the reasons); a later start with the file and the halves on finishes the rotation. Needs `--seal-key-previous-file`; the add-on sets it when it rotates |
 | `--controller-diagnostics-capacity` | `0` (go-fabric's `256`) | the events the controller's diagnostic trace keeps, the oldest dropped first (the controller pages' Diagnostics tab, [The pages](#the-pages)); `0` is go-fabric's `diag.DefaultDiagnosticsCapacity`; a negative value stops the start. No add-on option |
 | `--bridge-node`, `--node-default` | — | removed: further device nodes are created in the pages; either flag (or its environment variable) stops the start with that message |
 | `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart |
@@ -460,9 +460,12 @@ never sealed (`store/seal.go:122-126` at v0.32.0, `:137-138` at v0.32.0).
 - The listener is plain HTTP: beyond the host, the token and every frame
   (pairing codes, Wi-Fi credentials, Thread datasets) cross the network in
   clear. Put a TLS proxy or an SSH tunnel in front, and prefer the header
-  to `?token=`, which lands in URLs and whatever logs them.
-- `--token` does not cover the pages: `--web` is a server of its own with
-  its own admin modes ([The pages](#the-pages)).
+  to `?token=`, which lands in URLs and whatever logs them. A TCP
+  listener beyond loopback with a token is accepted with a start warning
+  (`fabricserver.api.plain_ws`, decision 63).
+- `--token` does not cover the pages, except as their admin secret in
+  `--web-admin`: `--web` is a server of its own with its own admin modes
+  ([The pages](#the-pages)).
 - Home Assistant's Matter integration takes the token in the URL:
   `ws://localhost:5580/ws?token=<token>` (the add-on's form, [addon.md](addon.md)).
 - The pages' admin in `--web-admin-source` mode reads the API URL with
@@ -666,7 +669,9 @@ controller and log streams) follows the rule a node page's write follows:
   ends, the right one included (behind a proxy every request shares the
   proxy's address). One credential for the API and the pages, so no
   acceptance is needed, on loopback or beyond; the pages are plain HTTP,
-  as `ws://` is — beyond the host, put a TLS proxy in front. The token
+  as `ws://` is — beyond the host, put a TLS proxy in front; a `--web`
+  beyond loopback in this mode logs a start warning
+  (`fabricserver.web.plain_http`, decision 63). The token
   must be visible ASCII (the one `--token-file` creates is hex), else the
   start stops (the token in no message);
 - `--web-admin` without an API token — a random per-process token in
@@ -694,8 +699,8 @@ controller and log streams) follows the rule a node page's write follows:
   the pages use `--web-admin` with the API token instead.
 
 `--web-admin` and `--web-admin-source` together stop the start: one admin
-mode. The pages are plain HTTP and not behind `--token`; beyond the host,
-put a TLS proxy in front.
+mode. The pages are plain HTTP, behind the API token only in `--web-admin`
+with one; beyond the host, put a TLS proxy in front.
 
 An admin request carries `X-Fabric-UI: 1` (the shipped page sends it); a
 writing request's body is `Content-Type: application/json`. Every request

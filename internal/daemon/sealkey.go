@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/node"
 
+	"thingfabric.dev/go-fabric-server/controllerapi"
 	"thingfabric.dev/go-fabric-server/internal/sealfile"
 )
 
@@ -58,6 +60,11 @@ type sealing struct {
 	previousPath string
 	removePrev   bool
 	kept         []string
+	// dir is --storage-path, whose stores and settings files
+	// removePrevious checks; stores are the store files (fabric-server.db,
+	// the device nodes') that opened under the current key in this start.
+	dir    string
+	stores map[string]bool
 }
 
 // openSealing reads the key files; nil without --seal-key-file. A missing
@@ -84,7 +91,10 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 	if err != nil {
 		return nil, fmt.Errorf("--seal-key-file: %w", err)
 	}
-	s := &sealing{path: c.SealKeyFile, log: log, created: created, resealed: map[string]bool{}, previousPath: c.SealKeyPreviousFile, removePrev: c.SealKeyPreviousRemove}
+	s := &sealing{
+		path: c.SealKeyFile, log: log, created: created, resealed: map[string]bool{}, previousPath: c.SealKeyPreviousFile, removePrev: c.SealKeyPreviousRemove,
+		dir: c.StoragePath, stores: map[string]bool{},
+	}
 	if s.current, err = controller.NewAESGCMSealer(key); err != nil {
 		return nil, fmt.Errorf("--seal-key-file: %w", err)
 	}
@@ -252,12 +262,87 @@ func (s *sealing) keep(reason string) {
 	s.mu.Unlock()
 }
 
+// checkFile opens the settings file at path, when there is one, under
+// the start's keys and discards the content: a file sealed under neither
+// key, or sealed without a key, is refused before a store is rewritten
+// (SR-P4-seal-199).
+func (s *sealing) checkFile(path string) error {
+	b, err := os.ReadFile(path) //nolint:gosec // the operator's --storage-path
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	}
+	_, _, err = sealfile.Open(path, b, s.files())
+	return err
+}
+
+// storeOpened records that the store file path opened under the current
+// key (controller.New, node.New with the sealer): removePrevious counts it
+// as rotated.
+func (s *sealing) storeOpened(path string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.stores[filepath.Clean(path)] = true
+	s.mu.Unlock()
+}
+
+// settingsFiles are the sealed settings files of --storage-path
+// (internal/sealfile): the controller half's, the registry's and the
+// default node's passcode.
+var settingsFiles = []string{controllerapi.SettingsFile, registryFile, bridgeCredentialsFile}
+
+// unproven lists what in --storage-path this start did not prove to be
+// under the current key (SR-P4-seal-190): a store file (*.db) that did
+// not open in this start — a half that is off, a node that did not start,
+// a file no half names — and a sealed settings file that does not open
+// under the current key alone. Only an open under the key proves a store:
+// controller.Reseal and node.Reseal answer ErrUnseal alike for a store
+// already under the current key and for one under neither.
+func (s *sealing) unproven() []string {
+	var out []string
+	dbs, err := filepath.Glob(filepath.Join(s.dir, "*.db"))
+	if err != nil {
+		return []string{err.Error()}
+	}
+	s.mu.Lock()
+	for _, db := range dbs {
+		if !s.stores[filepath.Clean(db)] {
+			out = append(out, filepath.Base(db)+" did not open in this start")
+		}
+	}
+	s.mu.Unlock()
+	for _, name := range settingsFiles {
+		path := filepath.Join(s.dir, name)
+		b, err := os.ReadFile(path) //nolint:gosec // the operator's --storage-path
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			out = append(out, name+": "+err.Error())
+			continue
+		}
+		if _, _, err := sealfile.Open(path, b, sealfile.Keys{Current: s.current}); err != nil {
+			out = append(out, name+" is not under --seal-key-file's key")
+		}
+	}
+	return out
+}
+
 // removePrevious removes the --seal-key-previous-file file with
-// --seal-key-previous-remove (decision 60), once every store of this
-// start opened under the current key: Run calls it after the opens and
-// before serving, so a start that ends earlier leaves the file and the
-// next one finishes the rotation. A reseal that ended with an error, or a
-// store that did not open, keeps it (fabricserver.seal.previous_kept).
+// --seal-key-previous-remove (decision 60), once everything in
+// --storage-path is under the current key: Run calls it after the opens
+// and before serving, so a start that ends earlier leaves the file and
+// the next one finishes the rotation. A reseal that ended with an error,
+// a store that did not open in this start (a half that is off, a node
+// that did not start) or a settings file not under the current key keeps
+// it (fabricserver.seal.previous_kept, with the reasons); the next start
+// with the file finishes the rotation. Removing is the one step that
+// cannot be undone, so the check is of the directory, not of this start's
+// halves (SR-P4-seal-190).
 func (s *sealing) removePrevious() {
 	if s == nil || !s.removePrev || s.previousPath == "" {
 		return
@@ -265,6 +350,11 @@ func (s *sealing) removePrevious() {
 	s.mu.Lock()
 	kept := slices.Clone(s.kept)
 	s.mu.Unlock()
+	if s.dir == "" {
+		kept = append(kept, "no --storage-path to check")
+	} else {
+		kept = append(kept, s.unproven()...)
+	}
 	if len(kept) > 0 {
 		s.log.Warn("fabricserver.seal.previous_kept", slog.String("path", s.previousPath), slog.String("reason", strings.Join(kept, "; ")))
 		return

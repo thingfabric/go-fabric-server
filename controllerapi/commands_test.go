@@ -634,3 +634,60 @@ func sameJSON(t *testing.T, a, b []byte) bool {
 	}
 	return reflect.DeepEqual(va, vb)
 }
+
+// configRefuser is a backend whose pairing fails with err, a
+// controller.ErrConfiguration go-fabric gives for what is not the
+// caller's passcode.
+type configRefuser struct {
+	controllerapi.Backend
+	err error
+}
+
+func (r *configRefuser) Pair(context.Context, string, controller.PairOptions) (*client.Node, error) {
+	return nil, r.err
+}
+
+func (r *configRefuser) PairDiscovered(context.Context, client.Device, uint32, controller.PairOptions) (*client.Node, error) {
+	return nil, r.err
+}
+
+// TestCommissionConfigurationErrors is SR-P4-adpt-192: only the invalid
+// passcode is error 8 with invalid-payload; go-fabric's other
+// ErrConfiguration refusals of a pairing — a closed controller, a
+// discovered device without an address or with one without IP or port,
+// BLE without a network — are NodeCommissionFailed with reason other, as
+// matterjs-server's commissionFailureOf answers a failure it does not
+// classify (ControllerCommandHandler.ts:320-346 at 0bd06f22).
+func TestCommissionConfigurationErrors(t *testing.T) {
+	rec := &configRefuser{}
+	e := newEnv(t, envOptions{backend: func(b controllerapi.Backend) controllerapi.Backend {
+		rec.Backend = b
+		return rec
+	}})
+	for _, refusal := range []string{
+		"the controller is closed",
+		"the discovered device has no address",
+		"the discovered device's address [::]:0 has no IP or no port",
+		"pairing over BLE needs PairOptions.WiFi or Thread: a device on BLE has no network yet",
+	} {
+		rec.err = fmt.Errorf("%w: %s", controller.ErrConfiguration, refusal)
+		_, err := e.client.CommissionOnNetwork(e.ctx, e.dev.Passcode(), 2, uint64(e.dev.Discriminator()), "")
+		pe := wantCode(t, err, protocol.NodeCommissionFailed, refusal)
+		if pe.Reason == nil || *pe.Reason != protocol.ReasonOther {
+			t.Errorf("commission_on_network, %s: reason %v", refusal, pe.Reason)
+		}
+		_, err = e.client.CommissionWithCode(e.ctx, "MT:Y.K90Q1212-10648G00", true)
+		pe = wantCode(t, err, protocol.NodeCommissionFailed, refusal)
+		if pe.Reason == nil || *pe.Reason != protocol.ReasonOther {
+			t.Errorf("commission_with_code, %s: reason %v", refusal, pe.Reason)
+		}
+	}
+	// PairDiscovered's refusal of a passcode the setup codes refuse is
+	// the caller's argument.
+	rec.err = fmt.Errorf("%w: invalid passcode", controller.ErrConfiguration)
+	_, err := e.client.CommissionOnNetwork(e.ctx, 11111111, 2, uint64(e.dev.Discriminator()), "")
+	pe := wantCode(t, err, protocol.InvalidArguments, "invalid passcode")
+	if pe.Reason == nil || *pe.Reason != protocol.ReasonInvalidPayload {
+		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)
+	}
+}

@@ -87,6 +87,10 @@ type settingsStore struct {
 	reseal bool
 }
 
+// SettingsFile is the name of the server's settings file under
+// Options.StoragePath (server.json).
+const SettingsFile = "server.json"
+
 // openSettings loads server.json under dir. A stored fabric label beyond
 // commissioner.MaxLabelLength bytes — 0.9.3 cut labels to 32 characters —
 // is cut to the bound on a rune boundary, logged at Warn and saved back,
@@ -101,7 +105,7 @@ func openSettings(dir string, log *slog.Logger, keys sealfile.Keys) (*settingsSt
 	if dir == "" {
 		return s, nil
 	}
-	s.path = filepath.Join(dir, "server.json")
+	s.path = filepath.Join(dir, SettingsFile)
 	b, err := os.ReadFile(s.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):

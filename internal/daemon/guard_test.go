@@ -101,8 +101,10 @@ func TestRunRefusesExposure(t *testing.T) {
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "localhost:0", WebAdmin: true, StoragePath: t.TempDir()}, "every local process"},
 		// The API token as the pages' admin secret (decisions 52, 58): a
 		// byte go-fabric-ui's header cannot carry stops the start, the
-		// token in no message.
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdmin: true, Token: "secret with spaces inside", StoragePath: t.TempDir()}, "outside visible ASCII"},
+		// token in no message — by the daemon's own check, before a store
+		// opens, not by go-fabric-ui's later in serveWeb
+		// (SR-P4-test-195).
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdmin: true, Token: "secret with spaces inside", StoragePath: t.TempDir()}, "--web-admin: the API token has a byte outside visible ASCII at offset 6"},
 		// The seal key inside the storage directory (seal-58).
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", SealKeyFile: filepath.Join(store, "seal.key"), StoragePath: store}, "inside --storage-path"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", ListenAllowedHosts: "a:1", StoragePath: t.TempDir()}, "--listen-allowed-hosts"},

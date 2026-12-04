@@ -405,11 +405,14 @@ func uniqueKeys(raw json.RawMessage, path string) error {
 	return nil
 }
 
-// foldKey is key's case-folded form: each rune the lower case of the
-// smallest rune of its simple case-folding orbit, so two names are equal
-// under strings.EqualFold — the rule encoding/json matches a member to a
-// field by — exactly when their folded forms are equal (the Kelvin sign
-// folds with k, the long s with s). An ASCII name is its lower case.
+// foldKey is key's case-folded form: each rune the smallest rune of its
+// simple case-folding orbit (unicode.SimpleFold), as encoding/json's
+// foldName does, so two names fold equal exactly when strings.EqualFold —
+// the rule encoding/json matches a member to a field by — says they are
+// equal (the Kelvin sign folds with K, the long s with S; İ, whose orbit
+// is itself, with nothing else). TestFoldKeyAgreesWithEqualFold and
+// FuzzFoldKey hold the two together. An ASCII name is its upper case,
+// each letter's orbit minimum.
 func foldKey(key string) string {
 	ascii := true
 	for i := range len(key) {
@@ -419,7 +422,7 @@ func foldKey(key string) string {
 		}
 	}
 	if ascii {
-		return strings.ToLower(key)
+		return strings.ToUpper(key)
 	}
 	var b strings.Builder
 	b.Grow(len(key))
@@ -428,7 +431,7 @@ func foldKey(key string) string {
 		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
 			least = min(least, f)
 		}
-		b.WriteRune(unicode.ToLower(least))
+		b.WriteRune(least)
 	}
 	return b.String()
 }

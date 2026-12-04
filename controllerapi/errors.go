@@ -63,16 +63,16 @@ func nodeError(command string, err error) *protocol.Error {
 // commissionFailureOf (ControllerCommandHandler.ts:305-345 at 0bd06f22):
 // an attestation the policy rejects is attestation-rejected
 // (commissioner.ErrAttestationRejected, go-fabric v0.12.1), a code the
-// decoder refuses InvalidArguments with invalid-payload.
+// decoder refuses InvalidArguments with invalid-payload. Every other
+// failure — go-fabric's controller.ErrConfiguration refusals among them (a
+// closed controller, a discovered device without a usable address, BLE
+// without a network) — is NodeCommissionFailed with reason other, as
+// commissionFailureOf answers what it does not classify (:346); the
+// passcode commission_on_network tells apart (invalidPasscode,
+// SR-P4-adpt-192).
 func commissionError(err error) *protocol.Error {
 	if errors.Is(err, controller.ErrPairingCode) {
 		return protocol.Errorf(protocol.InvalidArguments, "Invalid pairing code: %v", err).WithReason(protocol.ReasonInvalidPayload)
-	}
-	// What the pairing refuses before it reaches the device: for
-	// commission_on_network a passcode the setup codes refuse
-	// (controller.Controller.PairDiscovered); the arguments, not the device.
-	if errors.Is(err, controller.ErrConfiguration) {
-		return protocol.Errorf(protocol.InvalidArguments, "Commissioning refused: %v", err).WithReason(protocol.ReasonInvalidPayload)
 	}
 	reason := protocol.ReasonOther
 	switch {

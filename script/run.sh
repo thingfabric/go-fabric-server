@@ -79,9 +79,11 @@ export FABRIC_SERVER_STORAGE_PATH="/data"
 # --seal-key-previous-file and the daemon reseals every store to
 # seal.key at start. With it, a missing seal.key is drawn (the previous
 # key opens the stores). run.sh exec's the daemon and cannot see the
-# rotation finish, so it does not remove the file; passing it again on a
-# later start is harmless (a store already under seal.key is left as it
-# is), and DOCS.md tells the user to remove it after the start.
+# rotation finish, so it asks the daemon to remove the file
+# (--seal-key-previous-remove, exported below): the daemon removes it once
+# everything in /data is under seal.key and keeps it otherwise (the bridge
+# off, a store that did not open), saying why; passing it again on a later
+# start is harmless (a store already under seal.key is left as it is).
 seal_key=/config/seal.key
 seal_prev=/config/seal.key.previous
 seal_mark=/data/sealed

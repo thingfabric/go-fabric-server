@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -157,4 +158,46 @@ func TestNestingCapped(t *testing.T) {
 	if _, err := k.decodePatch(nested(MaxNesting, 1), "patch"); err == nil || !strings.Contains(err.Error(), "nested deeper") {
 		t.Errorf("a patch of depth %d: %v", MaxNesting+1, err)
 	}
+}
+
+// TestFoldKeyAgreesWithEqualFold is SR-P4-data-196: two names fold to
+// the same key exactly when strings.EqualFold, the rule encoding/json
+// matches a member by, says they are equal — over every rune against its
+// simple-fold orbit and its lower and upper case, and the one pair that
+// diverged (İ, U+0130, is no case of I).
+func TestFoldKeyAgreesWithEqualFold(t *testing.T) {
+	if foldKey("İ") == foldKey("I") || foldKey("İ") == foldKey("i") {
+		t.Errorf("İ folds with I: %q %q", foldKey("İ"), foldKey("I"))
+	}
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if r >= 0xD800 && r <= 0xDFFF {
+			continue
+		}
+		a := string(r)
+		for _, o := range []rune{unicode.SimpleFold(r), unicode.ToLower(r), unicode.ToUpper(r), unicode.ToTitle(r)} {
+			if o == r {
+				continue
+			}
+			b := string(o)
+			if (foldKey(a) == foldKey(b)) != strings.EqualFold(a, b) {
+				t.Errorf("%U %U: foldKey equal %v, EqualFold %v", r, o, foldKey(a) == foldKey(b), strings.EqualFold(a, b))
+			}
+			// The ASCII path and the other one agree on mixed names.
+			if (foldKey("k"+a) == foldKey("K"+b)) != strings.EqualFold("k"+a, "K"+b) {
+				t.Errorf("k%U K%U: foldKey and EqualFold differ", r, o)
+			}
+		}
+	}
+}
+
+// FuzzFoldKey: foldKey's equality is strings.EqualFold's.
+func FuzzFoldKey(f *testing.F) {
+	for _, s := range [][2]string{{"key", "KEY"}, {"Key", "key"}, {"İ", "I"}, {"ſ", "S"}, {"a\xff", "A\xfe"}, {"", ""}} {
+		f.Add(s[0], s[1])
+	}
+	f.Fuzz(func(t *testing.T, a, b string) {
+		if (foldKey(a) == foldKey(b)) != strings.EqualFold(a, b) {
+			t.Fatalf("%q %q: foldKey %q %q, EqualFold %v", a, b, foldKey(a), foldKey(b), strings.EqualFold(a, b))
+		}
+	})
 }
