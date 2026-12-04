@@ -305,7 +305,8 @@ larger) is disconnected (`ws.closed_overflow`); one response always goes.
 The server pings every connection every 30 seconds, so
 proxies and remote access relays do not close an idle one; a client that
 answers neither a ping nor sends a message for three pings in a row is
-disconnected (a ping sent while the connection queues does not count).
+disconnected (a ping sent while the connection queues, or while the server
+does not read from it, does not count).
 Metrics: `ws.connections`, `ws.queued_bytes`, `ws.dropped`,
 `ws.closed_overflow` (expvar, prefix `fabricserver.`).
 
@@ -315,12 +316,19 @@ HTTP 503 before the upgrade, a limit matterjs-server does not have.
 
 Requests are answered concurrently, at most 64 at once per connection, and
 within a budget of 32 MiB of request frames per connection: a request holds
-its bytes until it is answered, and while the requests in flight hold more
-than the budget the server stops reading from that connection until one is
-answered (backpressure; nothing is closed, and one request always runs,
-however large). With the response bound above, and the one frame of up to
-16 MiB the reader holds while it waits, a connection holds at most about
-64 MiB. Both halves, `/ws` and `/bridge`, read this way.
+its bytes until it is answered. A request of at most 64 KiB that finds the
+64 slots or the budget taken runs in a lane of its own, at most 16 such
+requests at once, so a short request (a bridge host's `result`) is answered
+while long ones wait. Only when that lane is full too, or a larger request
+does not fit, does the server stop reading from that connection until one
+is answered (backpressure; requests are read in arrival order, so one
+behind the request that waits waits as well; one request always runs,
+however large). Nothing is closed: while the server is not reading, the
+pings it sends do not count (it reads no pong then); a client that died
+meanwhile is found once it reads again. With the response bound above,
+the lane's 1 MiB and the one frame of up to 16 MiB the reader holds while
+it waits, a connection holds at most about 65 MiB. Both halves, `/ws` and
+`/bridge`, read this way.
 
 ## Extensions
 

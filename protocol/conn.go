@@ -143,7 +143,9 @@ type ConnOptions struct {
 	// MaxUnansweredPings pings in a row without a pong or a message
 	// ([Conn.Received]) is terminated; a ping sent in queued mode resets the
 	// count, because pongs wait behind the backlog
-	// (WebSocketConnection.ts:44-50).
+	// (WebSocketConnection.ts:44-50), and so does one sent while
+	// [Conn.Serve]'s reader is parked, because a pong is read only by the
+	// reader (SR-P4-conc-281, decision 67).
 	Keepalive time.Duration
 	// Meter receives the gauges and counters.
 	Meter *Meter
@@ -208,7 +210,8 @@ type Conn struct {
 	seq                      uint64
 	disposed                 bool
 	capWarned                bool
-	unanswered               int // keepalive pings since the last pong or message
+	unanswered               int  // keepalive pings since the last pong or message
+	parked                   bool // Serve's reader is not reading (setParked)
 	watchdog                 *time.Timer
 	wake                     chan struct{}
 	done                     chan struct{}
@@ -281,6 +284,14 @@ func (c *Conn) OutboxLen() int {
 func (c *Conn) Received() {
 	c.mu.Lock()
 	c.unanswered = 0
+	c.mu.Unlock()
+}
+
+// setParked marks whether Serve's reader is parked: it reads no frame,
+// and so no pong, until a call returns.
+func (c *Conn) setParked(p bool) {
+	c.mu.Lock()
+	c.parked = p
 	c.mu.Unlock()
 }
 
@@ -524,10 +535,12 @@ func (c *Conn) keepaliver() {
 }
 
 // onKeepalive is one tick: in queued mode the count resets (pongs wait
-// behind the backlog); else MaxUnansweredPings unanswered pings terminate
-// the connection, and otherwise the count grows. A ping goes out in every
-// other case; its pong resets the count. The wait for the pong is bounded,
-// so a pong that never comes leaves no goroutine behind.
+// behind the backlog), and so it does while Serve's reader is parked (no
+// pong is read until it reads again; decision 54's "no close"); else
+// MaxUnansweredPings unanswered pings terminate the connection, and
+// otherwise the count grows. A ping goes out in every other case; its pong
+// resets the count. The wait for the pong is bounded, so a pong that never
+// comes leaves no goroutine behind.
 func (c *Conn) onKeepalive(ctx context.Context) {
 	c.mu.Lock()
 	if c.disposed {
@@ -535,7 +548,7 @@ func (c *Conn) onKeepalive(ctx context.Context) {
 		return
 	}
 	switch {
-	case c.queued:
+	case c.queued, c.parked:
 		c.unanswered = 0
 	case c.unanswered >= MaxUnansweredPings:
 		c.terminateLocked("no pong or message for " + strconv.Itoa(MaxUnansweredPings) + " keepalive pings")

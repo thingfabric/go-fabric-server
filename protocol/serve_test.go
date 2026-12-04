@@ -6,10 +6,15 @@ package protocol_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -34,9 +39,11 @@ func (f *frameFeed) next(ctx context.Context) ([]byte, error) {
 // only as many as the budget holds and stops reading — one frame beyond
 // them waits in the reader — until a call returns.
 func TestServeRequestBudget(t *testing.T) {
-	c := protocol.NewConn(newSlowSocket(), protocol.ConnOptions{RequestBudget: 3000})
+	// Frames above the small-frame limit, so the lane takes none of them.
+	size := protocol.SmallFrameLimit + 1
+	c := protocol.NewConn(newSlowSocket(), protocol.ConnOptions{RequestBudget: 3 * size})
 	defer c.Close()
-	feed := &frameFeed{size: 1000, n: 16}
+	feed := &frameFeed{size: size, n: 16}
 	gate := make(chan struct{})
 	var running atomic.Int64
 	ctx, cancel := context.WithCancel(context.Background())
@@ -56,7 +63,7 @@ func TestServeRequestBudget(t *testing.T) {
 	waitFor(t, "three calls", func() bool { return running.Load() == 3 })
 	time.Sleep(50 * time.Millisecond)
 	if r, n := running.Load(), feed.read.Load(); r != 3 || n != 4 {
-		t.Fatalf("with a budget of 3000 bytes and frames of 1000: %d calls running, %d frames read; want 3 and 4 (one waiting in the reader)", r, n)
+		t.Fatalf("with a budget of three frames: %d calls running, %d frames read; want 3 and 4 (one waiting in the reader)", r, n)
 	}
 	close(gate)
 	waitFor(t, "every frame read", func() bool { return feed.read.Load() == 16 && running.Load() == 0 })
@@ -124,5 +131,174 @@ func TestServeEndsWithTheSendPath(t *testing.T) {
 	defer mu.Unlock()
 	if !errors.Is(callErr, context.Canceled) {
 		t.Fatalf("the call's context: %v, want canceled", callErr)
+	}
+}
+
+// scriptedFeed hands out the frames sent on it, one by one.
+type scriptedFeed struct {
+	frames chan []byte
+	read   atomic.Int64
+}
+
+func (f *scriptedFeed) next(ctx context.Context) ([]byte, error) {
+	select {
+	case d := <-f.frames:
+		f.read.Add(1)
+		return d, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// TestServeSmallFrameLane is the guard of SR-P4-conc-280 (decision 67): a
+// small frame is answered while large calls hold every slot or the byte
+// budget — a bridge host's result behind sets that wait for a declare —
+// and the lane is bounded: past its SmallFrameSlots calls a small frame
+// waits as well, until a call returns.
+func TestServeSmallFrameLane(t *testing.T) {
+	large := protocol.SmallFrameLimit + 1
+	for _, tc := range []struct {
+		name          string
+		budget, slots int
+		fill          int64 // large calls that take the main share
+	}{
+		{"slots full", 0, 2, 2},
+		{"budget full", large, 64, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := protocol.NewConn(newSlowSocket(), protocol.ConnOptions{RequestBudget: tc.budget})
+			defer c.Close()
+			feed := &scriptedFeed{frames: make(chan []byte, 64)}
+			gate := make(chan struct{})
+			var largeRunning, smallRunning, answered atomic.Int64
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				c.Serve(ctx, feed.next, tc.slots, func(ctx context.Context, frame []byte, ready func()) {
+					ready()
+					switch {
+					case len(frame) > protocol.SmallFrameLimit:
+						largeRunning.Add(1)
+						defer largeRunning.Add(-1)
+					case frame[0] == 'w':
+						smallRunning.Add(1)
+						defer smallRunning.Add(-1)
+					default:
+						answered.Add(1)
+						return
+					}
+					select {
+					case <-gate:
+					case <-ctx.Done():
+					}
+				})
+			}()
+			for range tc.fill {
+				feed.frames <- make([]byte, large)
+			}
+			waitFor(t, "the main share taken", func() bool { return largeRunning.Load() == tc.fill })
+			feed.frames <- []byte("result")
+			waitFor(t, "a small frame answered behind the full share", func() bool { return answered.Load() == 1 })
+			for range protocol.SmallFrameSlots {
+				feed.frames <- []byte("wait")
+			}
+			waitFor(t, "the lane taken", func() bool { return smallRunning.Load() == protocol.SmallFrameSlots })
+			feed.frames <- []byte("result")
+			time.Sleep(50 * time.Millisecond)
+			if n := answered.Load(); n != 1 {
+				t.Fatalf("%d small frames answered with the lane full; want 1 (the lane is bounded)", n)
+			}
+			close(gate)
+			waitFor(t, "the waiting small frame answered", func() bool { return answered.Load() == 2 })
+			cancel()
+			<-done
+		})
+	}
+}
+
+// TestServeParkedReaderKeepsConnection is the guard of SR-P4-conc-281
+// (decision 67) over a real WebSocket pair: a peer that answers every ping
+// is not terminated while the reader is parked behind calls that do not
+// return — the pongs are not read then — and the connection serves again
+// once they return.
+func TestServeParkedReaderKeepsConnection(t *testing.T) {
+	const keepalive = 100 * time.Millisecond
+	gate := make(chan struct{})
+	var once sync.Once
+	open := func() { once.Do(func() { close(gate) }) }
+	defer open()
+	conns := make(chan *protocol.Conn, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		ws.SetReadLimit(1 << 20)
+		c := protocol.NewConn(protocol.WebSocket(ws), protocol.ConnOptions{Keepalive: keepalive})
+		defer c.Close()
+		conns <- c
+		c.Serve(r.Context(), func(ctx context.Context) ([]byte, error) {
+			_, d, err := ws.Read(ctx)
+			return d, err
+		}, 1, func(ctx context.Context, frame []byte, ready func()) {
+			ready()
+			if len(frame) > protocol.SmallFrameLimit {
+				select {
+				case <-gate:
+				case <-ctx.Done():
+				}
+			}
+			c.SendReliable([]byte("answer"))
+		})
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cl, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.CloseNow()
+	answers := make(chan struct{}, 8)
+	go func() { // the client reads, so it answers every ping
+		for {
+			if _, _, err := cl.Read(ctx); err != nil {
+				return
+			}
+			answers <- struct{}{}
+		}
+	}()
+	c := <-conns
+	big := make([]byte, protocol.SmallFrameLimit+1)
+	for range 2 { // one call holds the only slot, the reader parks on the next
+		if err := cl.Write(ctx, websocket.MessageText, big); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case <-c.Done():
+		t.Fatal("the connection was terminated while the reader was parked and the peer answered every ping")
+	case <-time.After(20 * keepalive):
+	}
+	open()
+	for range 2 {
+		select {
+		case <-answers:
+		case <-ctx.Done():
+			t.Fatal("no answer after the park ended")
+		}
+	}
+	if err := cl.Write(ctx, websocket.MessageText, []byte("small")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-answers:
+	case <-ctx.Done():
+		t.Fatal("the connection does not serve after the park")
 	}
 }

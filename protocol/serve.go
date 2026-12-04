@@ -18,18 +18,38 @@ import (
 // do, never reaches it.
 const DefaultRequestBudget = 32 << 20
 
+// The small-frame lane of [Conn.Serve] (SR-P4-conc-280, decision 67): a
+// frame of at most SmallFrameLimit bytes is admitted into a reserve of
+// SmallFrameSlots calls of its own when the slots and the byte budget are
+// taken, so a short request — a bridge host's result, a server_info —
+// is answered while long calls hold the connection's share. The lane is
+// keyed on the size alone; the reader knows no command. It holds at most
+// SmallFrameSlots × SmallFrameLimit bytes (1 MiB) past the budget.
+const (
+	SmallFrameLimit = 64 << 10
+	SmallFrameSlots = 16
+)
+
 // Serve reads request frames with read until it fails or ctx ends, and
 // answers each with handle on its own goroutine, as matterjs-server answers
 // requests concurrently: at most maxInFlight calls at once, and while the
-// calls running hold more than RequestBudget bytes of frames the reader
-// stops reading until one returns — backpressure on the client, nothing is
-// closed. A single frame is always admitted, so a frame larger than the
-// budget runs alone. The next frame is read once handle called ready (at
-// the latest when it returns): what a frame registers before it runs is in
-// arrival order. Serve ends when the send path does; it returns once every
-// call returned. With the reply ceiling (ConnOptions.ReplyCeiling) a
-// connection holds at most about RequestBudget + ReplyCeiling bytes, plus
-// the one frame the reader holds while it waits.
+// calls running hold more than RequestBudget bytes of frames a frame waits
+// until one returns. A frame of at most SmallFrameLimit bytes that does
+// not fit goes into the small-frame lane instead, while one of its
+// SmallFrameSlots is free; only when that is full too does the reader
+// stop reading (it is parked; a frame behind one the reader holds
+// waits behind it, so frames are admitted in arrival order) — backpressure on the client, nothing is
+// closed: while the reader is parked the keepalive does not count the
+// pings it sends ([Conn.onKeepalive]), because a pong is read only by
+// the reader. A peer that died during a park is found by the first read
+// after it, and a park ends when a call of the server's returns. A single
+// frame is always admitted, so a frame larger than the budget runs alone.
+// The next frame is read once handle called ready (at the latest when it
+// returns): what a frame registers before it runs is in arrival order.
+// Serve ends when the send path does; it returns once every call
+// returned. With the reply ceiling (ConnOptions.ReplyCeiling) a connection
+// holds at most about RequestBudget + the lane's 1 MiB + ReplyCeiling
+// bytes, plus the one frame the reader holds while it waits.
 func (c *Conn) Serve(ctx context.Context, read func(context.Context) ([]byte, error), maxInFlight int, handle func(ctx context.Context, frame []byte, ready func())) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -47,8 +67,7 @@ func (c *Conn) Serve(ctx context.Context, read func(context.Context) ([]byte, er
 	if budget <= 0 {
 		budget = DefaultRequestBudget
 	}
-	b := &byteBudget{limit: budget, freed: make(chan struct{})}
-	sem := make(chan struct{}, maxInFlight)
+	a := &admission{limit: budget, slots: maxInFlight, smallSlots: SmallFrameSlots, freed: make(chan struct{})}
 	var wg sync.WaitGroup
 	for {
 		data, err := read(ctx)
@@ -56,19 +75,24 @@ func (c *Conn) Serve(ctx context.Context, read func(context.Context) ([]byte, er
 			break
 		}
 		c.Received()
-		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
+		n := len(data)
+		small, ok := a.try(n)
+		if !ok {
+			c.setParked(true)
+			small, ok = a.wait(ctx, n)
+			c.setParked(false)
 		}
-		if ctx.Err() != nil || !b.take(ctx, len(data)) {
+		if !ok || ctx.Err() != nil {
+			if ok {
+				a.give(small, n)
+			}
 			break
 		}
 		ready := make(chan struct{})
 		var once sync.Once
 		release := func() { once.Do(func() { close(ready) }) }
-		n := len(data)
 		wg.Go(func() {
-			defer func() { b.give(n); <-sem }()
+			defer a.give(small, n)
 			defer release()
 			handle(ctx, data, release)
 		})
@@ -81,39 +105,62 @@ func (c *Conn) Serve(ctx context.Context, read func(context.Context) ([]byte, er
 	wg.Wait()
 }
 
-// byteBudget is a weighted semaphore over bytes that always admits one
-// holder, however large.
-type byteBudget struct {
-	mu    sync.Mutex
-	held  int
-	limit int
-	freed chan struct{}
+// admission is Serve's gate: the call slots and the byte budget, which
+// always admit one call however large, and the small-frame lane past
+// both.
+type admission struct {
+	mu         sync.Mutex
+	held       int // bytes of the calls in the main share
+	running    int // calls in the main share
+	limit      int
+	slots      int
+	small      int // calls in the small-frame lane
+	smallSlots int
+	freed      chan struct{}
 }
 
-// take waits until n bytes fit (or nothing is held) and takes them; false
-// when ctx ended first.
-func (b *byteBudget) take(ctx context.Context, n int) bool {
+// try admits a frame of n bytes if it fits now; small reports the lane.
+func (a *admission) try(n int) (small, ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case a.running < a.slots && (a.held == 0 || a.held+n <= a.limit):
+		a.running++
+		a.held += n
+		return false, true
+	case n <= SmallFrameLimit && a.small < a.smallSlots:
+		a.small++
+		return true, true
+	}
+	return false, false
+}
+
+// wait admits a frame of n bytes once it fits; false when ctx ended first.
+func (a *admission) wait(ctx context.Context, n int) (small, ok bool) {
 	for {
-		b.mu.Lock()
-		if b.held == 0 || b.held+n <= b.limit {
-			b.held += n
-			b.mu.Unlock()
-			return true
+		a.mu.Lock()
+		freed := a.freed
+		a.mu.Unlock()
+		if small, ok := a.try(n); ok {
+			return small, true
 		}
-		freed := b.freed
-		b.mu.Unlock()
 		select {
 		case <-freed:
 		case <-ctx.Done():
-			return false
+			return false, false
 		}
 	}
 }
 
-func (b *byteBudget) give(n int) {
-	b.mu.Lock()
-	b.held -= n
-	close(b.freed)
-	b.freed = make(chan struct{})
-	b.mu.Unlock()
+func (a *admission) give(small bool, n int) {
+	a.mu.Lock()
+	if small {
+		a.small--
+	} else {
+		a.running--
+		a.held -= n
+	}
+	close(a.freed)
+	a.freed = make(chan struct{})
+	a.mu.Unlock()
 }

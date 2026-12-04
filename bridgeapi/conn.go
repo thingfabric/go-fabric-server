@@ -37,8 +37,10 @@ type bconn struct {
 
 // run sends server_info, then reads requests until the connection ends
 // (protocol.Conn.Serve): each request runs on its own goroutine, at most
-// MaxInFlight at once and within the connection's request budget, so a
-// result is never stuck behind a declare.
+// MaxInFlight at once and within the connection's request budget. A
+// result is small, so when long calls — sets behind a running declare —
+// hold the slots or the budget it goes into Serve's small-frame lane and
+// is answered all the same; only when that lane is full too does it wait.
 func (c *bconn) run(ctx context.Context) {
 	defer close(c.done)
 	c.send.SendReliable(protocol.MustEncode(c.s.serverInfo()))

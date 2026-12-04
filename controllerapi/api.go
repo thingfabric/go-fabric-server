@@ -208,10 +208,11 @@ type Services struct {
 // DefaultMaxConnections is Options.MaxConnections' default: well above
 // the clients a home runs (the Home Assistant integration, an admin page, a
 // tool or two). Each client holds at most its request budget
-// (protocol.DefaultRequestBudget, 32 MiB) plus its reply ceiling
-// (protocol.DefaultReplyCeiling, 16 MiB) and the frame its reader holds
-// (up to 16 MiB), so the cap bounds what /ws clients can hold to about
-// 32 × 64 MiB = 2 GiB; clients that send their requests one by one, as the
+// (protocol.DefaultRequestBudget, 32 MiB), the small-frame lane past it
+// (protocol.SmallFrameSlots × protocol.SmallFrameLimit, 1 MiB), its reply
+// ceiling (protocol.DefaultReplyCeiling, 16 MiB) and the frame its reader
+// holds (up to 16 MiB), so the cap bounds what /ws clients can hold to
+// about 32 × 65 MiB ≈ 2 GiB; clients that send their requests one by one, as the
 // Home Assistant integration does, hold a small part of it.
 const DefaultMaxConnections = 32
 

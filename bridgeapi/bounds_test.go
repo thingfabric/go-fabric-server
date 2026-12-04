@@ -320,3 +320,49 @@ func TestQueuedRequestsWithinBudget(t *testing.T) {
 	}
 	t.Logf("%d set requests of %d MiB waiting: heap %d MiB above the baseline", n, frame>>20, held>>20)
 }
+
+// TestResultAnsweredBehindFullShare is the bridgeapi form of
+// SR-P4-conc-280's guard (decision 67): a host's result is read and
+// answered while sets that wait for a running declare hold every call
+// slot, or the request budget — it goes into the reader's small-frame
+// lane. Before the lane it waited until a set returned, and the
+// controller's command behind it timed out. (A result read after a large
+// frame the reader holds parked waits behind that frame: the lane keeps
+// arrival order.)
+func TestResultAnsweredBehindFullShare(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		opts bridgeapi.Options
+		pad  int
+		sets int
+	}{
+		{"slots full", bridgeapi.Options{MaxInFlight: 2}, 0, 2},
+		{"budget full", bridgeapi.Options{Conn: protocol.ConnOptions{RequestBudget: 600 << 10}}, 600 << 10, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, tc.opts)
+			if _, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"x","type":"OnOffLight"}]}`)); err != nil {
+				t.Fatal(err)
+			}
+			release := sync.OnceFunc(e.br.HoldDeclarations())
+			pad := strings.Repeat("A", tc.pad)
+			ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
+			defer cancel()
+			var wg sync.WaitGroup
+			defer wg.Wait()
+			defer release()
+			for i := range tc.sets {
+				wg.Go(func() {
+					_, _ = e.host.SendRaw(ctx, fmt.Sprintf("p%d", i), fmt.Appendf(nil, `{"message_id":"p%d","command":"set","args":{"device":"x","cluster":"OnOff","patch":{"onOff":true},"pad":"%s"}}`, i, pad))
+				})
+			}
+			time.Sleep(300 * time.Millisecond)
+			rctx, rcancel := context.WithTimeout(ctx, 2*time.Second)
+			defer rcancel()
+			_, err := e.host.SendRaw(rctx, "r", []byte(`{"message_id":"r","command":"result","args":{"correlation":12345,"ok":true}}`))
+			if err == nil || !strings.Contains(err.Error(), "not pending") {
+				t.Fatalf("a result behind waiting sets: %v; want its answer (not pending) at once", err)
+			}
+		})
+	}
+}
