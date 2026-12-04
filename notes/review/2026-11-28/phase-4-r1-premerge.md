@@ -1,8 +1,8 @@
 # Phase 4, run 1: pre-merge read of the fix wave
 
-Diff `fe322ae..7799770` (review/p4's `31683e0` is notes only: decision 63,
+Diff `fe322ae..5aea57b` (review/p4's `8accb1e` is notes only: decision 63,
 used as the rule for the pages beyond loopback). A scratch tree
-at `7799770`. The scratch tree was reset after
+at `5aea57b`. The scratch tree was reset after
 every probe. Nothing in it is committed.
 
 **Counts: 1 blocker, 4 should-fix, 5 nit.**
@@ -64,7 +64,7 @@ every probe. Nothing in it is committed.
 ### SR-P4-doc-197 (nit): `script/run.sh`'s rotation comment is stale
 
 - **Where:** `script/run.sh:81-84`.
-- **Claim:** the comment says run.sh "does not remove the file … DOCS.md tells the user to remove it after the start". Since `7799770` the daemon removes it, which run.sh asks for with the flag it exports a few lines below.
+- **Claim:** the comment says run.sh "does not remove the file … DOCS.md tells the user to remove it after the start". Since `5aea57b` the daemon removes it, which run.sh asks for with the flag it exports a few lines below.
 - **Fix:** reword the comment.
 
 ### SR-P4-doc-198 (nit): two different ceilings for one connection
