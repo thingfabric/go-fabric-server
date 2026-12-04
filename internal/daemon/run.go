@@ -359,10 +359,11 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		return fmt.Errorf("--listen-allowed-hosts: %w", err)
 	}
 	// The default node's passcode: given, or kept in
-	// bridge-credentials.json (drawn on the first start). A file in clear
-	// is read here, before the checks that need it; a sealed one waits for
-	// the key (below, after openSealing; decision 61).
-	var credsSealed bool
+	// bridge-credentials.json, or drawn in memory on the first start and
+	// written once the default node's store opened (below; SR-P4-leak-203).
+	// A file in clear is read here, before the checks that need it; a
+	// sealed one waits for the key (below, after openSealing; decision 61).
+	var credsSealed, passcodeDrawn bool
 	// passcodeKept: no --bridge-passcode, the file holds the passcode.
 	passcodeKept := c.Bridge && c.BridgePasscode == 0
 	if c.Bridge {
@@ -371,11 +372,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			if err != nil {
 				return err
 			}
-			c.BridgePasscode = passcode
-			if drawn {
-				log.Info("fabricserver.bridge.passcode_drawn", slog.String("file", filepath.Join(c.StoragePath, bridgeCredentialsFile)),
-					slog.String("reason", "the bridge node's passcode is a random one, kept there; the pages' admin sees the pairing codes"))
-			}
+			c.BridgePasscode, passcodeDrawn = passcode, drawn
 		}
 		if c.BridgePasscode == publicTestPasscode {
 			log.Warn("fabricserver.bridge.public_passcode", slog.String("reason", "--bridge-passcode is the public test passcode: anyone who reaches the node while it has no fabric can commission it"))
@@ -632,11 +629,21 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := reg.sealAtRest(); err != nil {
 			return err
 		}
-		if resealCredentials && seal.sealer() != nil {
+		// A drawn passcode is written now, the one time: sealed under the
+		// key the store proved, in clear only without a key; a kept one in
+		// clear, or under the previous key, is sealed now.
+		if passcodeDrawn || (resealCredentials && seal.sealer() != nil) {
+			file := filepath.Join(c.StoragePath, bridgeCredentialsFile)
 			if err := writeBridgeCredentials(c.StoragePath, c.BridgePasscode, seal.files()); err != nil {
 				return err
 			}
-			log.Info("fabricserver.seal.sealed", slog.String("file", filepath.Join(c.StoragePath, bridgeCredentialsFile)))
+			if passcodeDrawn {
+				log.Info("fabricserver.bridge.passcode_drawn", slog.String("file", file),
+					slog.String("reason", "the bridge node's passcode is a random one, kept there; the pages' admin sees the pairing codes"))
+			}
+			if seal.sealer() != nil {
+				log.Info("fabricserver.seal.sealed", slog.String("file", file))
+			}
 		}
 		for _, key := range reg.startAll() {
 			seal.keep("the registry node " + key + " did not start")

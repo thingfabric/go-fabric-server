@@ -9,7 +9,9 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -511,10 +513,13 @@ func TestSealedBridgeCredentials(t *testing.T) {
 	next := mustSealing(t, Config{SealKeyFile: nextFile}).files()
 	rotate := mustSealing(t, Config{SealKeyFile: nextFile, SealKeyPreviousFile: keyFile}).files()
 
-	// No key: drawn in clear, kept as it is.
+	// No key: drawn, written in clear (Run writes it), kept as it is.
 	p, drawn, reseal, err := bridgePasscode(Config{StoragePath: dir}, sealfile.Keys{})
 	if err != nil || !drawn || reseal {
 		t.Fatalf("drawn without a key: %d %v %v %v", p, drawn, reseal, err)
+	}
+	if err := writeBridgeCredentials(dir, p, sealfile.Keys{}); err != nil {
+		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(path); sealfile.IsSealed(b) || !strings.Contains(string(b), strconv.FormatUint(uint64(p), 10)) {
 		t.Fatalf("without a key the file is not clear: %s", b)
@@ -543,13 +548,70 @@ func TestSealedBridgeCredentials(t *testing.T) {
 	if got, _, reseal, err := bridgePasscode(Config{StoragePath: dir}, rotate); err != nil || got != p || !reseal {
 		t.Fatalf("rotation: %d reseal %v %v", got, reseal, err)
 	}
-	// Drawn under a key: written sealed at once.
+	// Drawn under a key: held in memory, nothing written (Run writes it
+	// sealed once the default node's store opened; SR-P4-leak-203).
 	fresh := t.TempDir()
 	if _, drawn, _, err := bridgePasscode(Config{StoragePath: fresh}, key); err != nil || !drawn {
 		t.Fatalf("drawn under a key: %v %v", drawn, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(fresh, bridgeCredentialsFile)); !sealfile.IsSealed(b) {
-		t.Fatalf("a passcode drawn under a key is in clear: %s", b)
+	if _, err := os.Stat(filepath.Join(fresh, bridgeCredentialsFile)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a drawn passcode written before the store opened: %v", err)
+	}
+}
+
+// TestDrawnPasscodeWrittenOnceTheStoreOpened is the guard of
+// SR-P4-leak-203 (+ seal-310): a sealed first start that fails after the
+// default node's passcode was drawn — its UDP port taken, or a flag
+// refused — leaves no bridge-credentials.json, and none in clear; a start
+// that serves writes it once, sealed, and in clear without a key.
+func TestDrawnPasscodeWrittenOnceTheStoreOpened(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the daemon's bridge node on the host network: linux only")
+	}
+	sockDir, err := os.MkdirTemp("", "fsd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	pc, err := net.ListenPacket("udp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no IPv6 loopback: %v", err)
+	}
+	defer pc.Close()
+	keyFile := filepath.Join(t.TempDir(), "seal.key")
+	for _, tc := range []struct {
+		name   string
+		config func(c *Config)
+	}{
+		{"the node's port taken", func(c *Config) { c.BridgeListen = pc.LocalAddr().String() }},
+		{"a flag refused", func(c *Config) { c.VendorID = 0x10000 }},
+	} {
+		dir := t.TempDir()
+		c := bridgeRunConfig(dir, filepath.Join(sockDir, "fs.sock"))
+		c.SealKeyFile = keyFile
+		tc.config(&c)
+		if err := Run(context.Background(), c, io.Discard); err == nil {
+			t.Fatalf("%s: the start succeeded", tc.name)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, bridgeCredentialsFile)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s: bridge-credentials.json after a failed sealed start (sealed=%v, %v)", tc.name, sealfile.IsSealed(b), err)
+		}
+	}
+	dir := t.TempDir()
+	sock := filepath.Join(sockDir, "ok.sock")
+	c := bridgeRunConfig(dir, sock)
+	c.SealKeyFile = keyFile
+	runUntilServing(t, c, sock)
+	if b, err := os.ReadFile(filepath.Join(dir, bridgeCredentialsFile)); err != nil || !sealfile.IsSealed(b) {
+		t.Fatalf("after a sealed start that served: sealed=%v %v", sealfile.IsSealed(b), err)
+	}
+	// Without a key the drawn passcode is written in clear, so the next
+	// start keeps it.
+	plain := t.TempDir()
+	sock = filepath.Join(sockDir, "clear.sock")
+	runUntilServing(t, bridgeRunConfig(plain, sock), sock)
+	if b, err := os.ReadFile(filepath.Join(plain, bridgeCredentialsFile)); err != nil || sealfile.IsSealed(b) {
+		t.Fatalf("after a start without a key that served: sealed=%v %v", sealfile.IsSealed(b), err)
 	}
 }
 

@@ -326,8 +326,10 @@ file's name (`internal/sealfile`). A file in clear is read and sealed in
 place once the store it belongs beside opened under the key —
 `server.json` when the controller's database did, `nodes.json` and
 `bridge-credentials.json` when the first device node's store did — and
-logs `fabricserver.seal.sealed`; a passcode drawn under a key is written
-sealed at once; a rotation seals each file under the new key the same
+logs `fabricserver.seal.sealed`; a passcode drawn on the first start is
+held in memory and written once that store opened, sealed under the key
+(in clear only without one), so a start that fails before writes none; a
+rotation seals each file under the new key the same
 way. A sealed file under another key, or without the key, stops the start
 with the messages below, naming the file.
 

@@ -288,15 +288,19 @@ type bridgeCredentials struct {
 }
 
 // bridgePasscode is the default node's passcode: --bridge-passcode when
-// given, else the one drawn on the first start with go-fabric's
-// node.NewCommissioningCredentials and kept in bridgeCredentialsFile
-// (drawn reports a new one). A kept passcode is not drawn again when the
+// given, else the one kept in bridgeCredentialsFile, else one drawn with
+// go-fabric's node.NewCommissioningCredentials (drawn reports it). A drawn
+// passcode is held in memory, not written here: Run writes it
+// (writeBridgeCredentials) once, after the default node's store opened —
+// sealed under the key when one is set, in clear only without one — so a
+// start that fails before leaves no passcode behind, and none in clear
+// under a key (SR-P4-leak-203). A kept passcode is not drawn again when the
 // node refuses it (node.Config.Validate names it at the start): the
 // node's pairing codes would change silently.
 //
 // The file is sealed with keys as server.json and nodes.json are
-// (internal/sealfile, decision 61): a drawn passcode is written under the
-// current key; a kept file in clear, or under the previous key, opens and
+// (internal/sealfile, decision 61): a kept file in clear, or under the
+// previous key, opens and
 // reports reseal — Run writes it again under the current key
 // (sealBridgeCredentials) once the default node's store opened under it.
 // A sealed file without the key, or under another, is refused.
@@ -324,9 +328,6 @@ func bridgePasscode(c Config, keys sealfile.Keys) (passcode uint, drawn, reseal 
 	}
 	creds, err := node.NewCommissioningCredentials()
 	if err != nil {
-		return 0, false, false, err
-	}
-	if err := writeBridgeCredentials(c.StoragePath, uint(creds.Passcode), keys); err != nil {
 		return 0, false, false, err
 	}
 	return uint(creds.Passcode), true, false, nil
