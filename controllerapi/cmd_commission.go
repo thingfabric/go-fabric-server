@@ -64,7 +64,7 @@ func parseCode(code string) (controller.PairingCode, *protocol.Error) {
 // (WebSocketControllerHandler.ts:1313, :1351, :1404 at 0bd06f22), and the
 // commissioning of a device that was found keeps go-fabric's own budgets
 // and the fail-safe, as matter.js's commissionNode sets no overall
-// deadline (controller.PairOptions.CommissionTimeout, go-fabric#666).
+// deadline (controller.PairOptions.CommissionTimeout, go-fabric#554).
 func (s *Server) commissionContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	dctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	stop := context.AfterFunc(s.life, cancel)
@@ -287,7 +287,7 @@ func announces(d *client.Device, ip netip.Addr) bool {
 // searchTimeout bounds a commissioning's search for the device: the
 // caller's discovery_timeout_s, else Options.PairTimeout — three minutes
 // unless the daemon sets another, matter.js's default search
-// (docs/websockets_api.md:1584; controller.DefaultPairTimeout). It is
+// (docs/websockets_api.md:338; controller.DefaultPairTimeout). It is
 // controller.PairOptions.SearchTimeout for commission_with_code and the
 // window of commission_on_network's discovery; neither bounds the
 // commissioning of the device found (go-fabric#666).
