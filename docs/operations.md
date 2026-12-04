@@ -394,8 +394,16 @@ new key then seals. A never-sealed store without a secret in clear (an
 uncommissioned node's) is moved to the new key and logs
 `fabricserver.seal.rotated` (measured, `TestResealNeverSealed`). A
 start that ends between two files is safe: start again with the same
-flags. Once every store logged one of the two, drop
-`--seal-key-previous-file` and retire the old key.
+flags. **The old key is retired on the daemon's proof only**: add
+`--seal-key-previous-remove`, and the rotation is done when a start logs
+`fabricserver.seal.previous_removed` — every store file and every sealed
+settings file in `--storage-path` was then under the new key, and the
+daemon removed the old key file itself. A start that logs
+`fabricserver.seal.previous_kept` names what still needs the old key (a
+half that is off, a node that did not start, a settings file under the
+old key) and keeps the file: start again with every half on and the same
+flags. The per-store lines above are no retire criterion — a store of a
+half that is off logs neither.
 
 Sealing gives confidentiality, not integrity: it does not detect a store
 replaced by an older copy, and deleting its seal mark makes it count as

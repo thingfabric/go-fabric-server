@@ -618,7 +618,8 @@ func TestDrawnPasscodeWrittenOnceTheStoreOpened(t *testing.T) {
 // TestSealKeyPreviousRemove (decision 60): --seal-key-previous-remove
 // removes the previous key file once the stores of the start rotated
 // without an error; a reseal that ended with one (the scrub owed) or a
-// store that did not open keeps it; without the flag it is never
+// store that did not open keeps it, also under a --storage-path with a
+// glob metacharacter (SR-P4-seal-200); without the flag it is never
 // removed; the flag needs --seal-key-previous-file, and the environment
 // supplies it.
 func TestSealKeyPreviousRemove(t *testing.T) {
@@ -681,6 +682,25 @@ func TestSealKeyPreviousRemove(t *testing.T) {
 	}
 	if err := os.Remove(creds); err != nil {
 		t.Fatal(err)
+	}
+	// A --storage-path with a glob metacharacter (SR-P4-seal-200): its
+	// store that did not open keeps the file all the same.
+	bracket := filepath.Join(t.TempDir(), "fabric[prod]")
+	if err := os.Mkdir(bracket, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bracket, "bridge.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keyFile, prevFile := writeKeyFile(t, 1), writeKeyFile(t, 2)
+	var b syncBuffer
+	s, err := openSealing(Config{StoragePath: bracket, SealKeyFile: keyFile, SealKeyPreviousFile: prevFile, SealKeyPreviousRemove: true}, slog.New(slog.NewTextHandler(&b, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.removePrevious()
+	if _, err := os.Stat(prevFile); err != nil || !strings.Contains(b.String(), "bridge.db did not open") {
+		t.Fatalf("a store under %s that did not open: previous file %v, log %s", bracket, err, b.String())
 	}
 	if _, err := openSealing(Config{SealKeyFile: filepath.Join(t.TempDir(), "k"), SealKeyPreviousRemove: true}, discard()); err == nil || !strings.Contains(err.Error(), "needs --seal-key-previous-file") {
 		t.Fatalf("the flag without a previous file: %v", err)
