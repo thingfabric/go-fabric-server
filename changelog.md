@@ -31,7 +31,9 @@ All notable changes to this project are documented here. The format follows
   key, a rotation moves it to the new key, and one under another key or
   without the key stops the start naming the file (#85, decision 50); so
   is `bridge-credentials.json`, the first node's drawn passcode (decision
-  61). (`docs/operations.md`, Sealing at rest; #76.)
+  61), written once that node's store opened, so a start that fails
+  before leaves none, and none in clear under a key (SR-P4-leak-203).
+  (`docs/operations.md`, Sealing at rest; #76.)
 - `--seal-key-previous-remove` (env `FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE`,
   needs `--seal-key-previous-file`): the previous key file is removed once
   everything in `--storage-path` is under the new key, before the daemon
@@ -41,12 +43,18 @@ All notable changes to this project are documented here. The format follows
   off, a registry node that did not start) or a settings file still under
   the old key keeps it (`fabricserver.seal.previous_kept`, with the
   reasons); the next start with the file finishes the rotation (decision
-  60, SR-P4-seal-190).
-- The add-on rotates its seal key: a `seal.key.previous` beside `seal.key`
-  in the add-on config folder is the old key, and the next start reseals
-  every store to the new one and then removes `seal.key.previous`; with
-  the bridge off it keeps the file until a start with the bridge has
-  moved the bridge's stores too (decision 60).
+  60, SR-P4-seal-190). The check lists `--storage-path` itself, so a path
+  with a glob metacharacter (`fabric[prod]`) is checked as well
+  (SR-P4-seal-200).
+- The add-on rotates its seal key: put the new key as `seal.key.new`
+  beside `seal.key` in the add-on config folder; the next start renames
+  `seal.key` to `seal.key.previous` and `seal.key.new` to `seal.key`
+  itself, reseals every store to the new key and then removes
+  `seal.key.previous`. With the bridge off it keeps the file until a start
+  with the bridge has moved the bridge's stores too; every start warns
+  while it is there, and a new rotation is refused until then (decisions
+  60 and 68, SR-P4-seal-201). A missing `seal.key` beside
+  `seal.key.previous` stops the add-on instead of drawing a new key.
 - Add-on option `seal_databases` (off by default) seals the stores at
   rest with a key the first sealed start creates in
   `addon_configs/<slug>/seal.key`; the key is kept in the add-on's backup.
@@ -86,6 +94,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `/ws` `commission_on_network`: `ip_addr` is a preference — the device
+  of the filter that announces it if one answers within the search
+  window, else the filter's device found — and an IPv6 link-local
+  `ip_addr` is ignored, as matterjs-server does; before, an address the
+  device did not announce failed after the whole window (SR-P4-wire-340).
+- The systemd unit has a second state directory, `fabric-server-seal`, for
+  the seal key (`FABRIC_SERVER_SEAL_KEY_FILE=/var/lib/fabric-server-seal/seal.key`,
+  commented out) (SR-P4-cfg-205).
 - go-fabric-ui v0.17.0 → v0.18.0. The pages ask for the API token: with
   `--web-admin` and an API token (`--token-file`, `--token`) the token is
   the pages' admin secret (`fabricui.Options.AdminSecret`, #97, decisions
@@ -98,7 +114,8 @@ All notable changes to this project are documented here. The format follows
   the start warns and advises a TLS proxy (decision 63):
   `fabricserver.api.plain_ws` for `/ws` on a non-loopback TCP listener,
   `fabricserver.web.plain_http` for `--web` beyond loopback with the
-  token as the pages' admin secret.
+  token as the pages' admin secret, or with `--web-admin-source`, where
+  the pages hand the token to the proxy's requests (SR-P4-leak-206).
 - The add-on's `bluetooth_proxies` entries are masked in the configuration
   form (they carry the ESPHome API key).
 - **Release integrity.** A release tag whose commit is not on `main` is
@@ -287,9 +304,15 @@ All notable changes to this project are documented here. The format follows
   of request frames while they are answered; beyond it the server stops
   reading from the connection until one is answered (backpressure, nothing
   is closed; one request always runs). Before, a client could hold 64
-  frames of up to 16 MiB each (SR-P4-bound-83). New
-  `protocol.ConnOptions.RequestBudget` and `protocol.Conn.Serve`, the read
-  loop both halves share.
+  frames of up to 16 MiB each (SR-P4-bound-83). A request of at most 64
+  KiB that finds the 64 slots or the budget taken runs in a lane of its
+  own (16 at once), so a bridge host's `result` is answered while its
+  `set`s wait for a `declare` (SR-P4-conc-280); while the server does not
+  read, its keepalive pings do not count, so a waiting connection is not
+  closed (SR-P4-conc-281, decision 67). New
+  `protocol.ConnOptions.RequestBudget`, `protocol.Conn.Serve`, the read
+  loop both halves share, and `protocol.SmallFrameLimit` and
+  `SmallFrameSlots`.
 - `/bridge` `result`: the `response` may be left out only when the
   command's response has no mandatory member (or the command answers with
   a status only); a result without it is read as `{}` and refused where
@@ -302,6 +325,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The pages' Create and Delete of a registry node are refused once the
+  daemon's stop began; before, one that arrived during the stop started a
+  node the stop did not end, or reset one (SR-P4-conc-313).
+- Go API: a `controllerapi.Server.Start` that fails sealing `server.json`
+  leaves the server startable, and `Shutdown` returns within its context
+  (SR-P4-conc-240).
+- `check-protection.sh` reads a job key with a trailing comment and fails
+  closed on a job line it cannot read (SR-P4-test-312).
 - The `:latest` image tags (add-on and daemon) move only on the highest
   release tag; rebuilding or patching an older release no longer moves them
   back.
