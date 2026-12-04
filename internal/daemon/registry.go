@@ -441,6 +441,40 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+// removeOrphanStores removes the store files of registry nodes nodes.json
+// does not name (SR-P4-seal-365): a bridge-<key>.db is made by the
+// registry only, and it outlives its entry only where the registry
+// dropped the node and the removal failed or did not run — a Delete
+// whose removeStore failed after nodes.json was saved (the node was
+// reset first), a Create rolled back, or a Create whose node could not
+// stop (stranded until the daemon's stop). Each is a removal the registry
+// started; finishing it at the next start keeps such a file from holding
+// a rotation's previous key for good (the add-on cannot reach /data). Run
+// calls it once nodes.json was read, before any registry node starts; a
+// file that
+// cannot be removed stays and is named by the reasons that keep the key.
+func (r *nodeRegistry) removeOrphanStores() {
+	entries, err := os.ReadDir(r.dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		key, ok := strings.CutPrefix(e.Name(), "bridge-")
+		if !ok || e.IsDir() {
+			continue
+		}
+		if key, ok = strings.CutSuffix(key, ".db"); !ok || key == "" || r.index(key) >= 0 {
+			continue
+		}
+		if err := r.removeStore(key); err != nil {
+			r.log.Warn("fabricserver.registry.orphan_kept", slog.String("file", e.Name()), slog.Any("error", err))
+			continue
+		}
+		r.log.Info("fabricserver.registry.orphan_removed", slog.String("file", e.Name()),
+			slog.String("reason", "a registry node's store nodes.json does not name: the removal of a deleted or rolled-back node finished"))
+	}
+}
+
 func (r *nodeRegistry) index(key string) int {
 	return slices.IndexFunc(r.entries, func(e registryEntry) bool { return e.Key == key })
 }

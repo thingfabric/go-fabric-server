@@ -241,3 +241,64 @@ func TestRunMarksTheLifecycleStopping(t *testing.T) {
 		t.Fatal("Run's stop after a failed listener left the nodes' lifecycle running")
 	}
 }
+
+// TestOrphanStoresRemovedAtStart (SR-P4-seal-365): a registry node's
+// store nodes.json does not name — a Delete whose file removal failed —
+// is removed at the next start, before any registry node starts, so it
+// cannot keep a rotation's previous key for good; a named node's store,
+// the default node's and other files stay.
+func TestOrphanStoresRemovedAtStart(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the daemon's bridge node on the host network: linux only")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"bridge-ghost.db", "bridge-ghost.db-wal", "other.db"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sockDir, err := os.MkdirTemp("", "fso")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sock := filepath.Join(sockDir, "fs.sock")
+	log := runUntilServing(t, bridgeRunConfig(dir, sock), sock)
+	for _, name := range []string{"bridge-ghost.db", "bridge-ghost.db-wal"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s after a start: %v; want removed (log: %s)", name, err, log)
+		}
+	}
+	if !strings.Contains(log, "fabricserver.registry.orphan_removed file=bridge-ghost.db") {
+		t.Fatalf("no orphan_removed line naming the file: %s", log)
+	}
+	for _, name := range []string{"other.db", "bridge.db"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatalf("%s removed: %v", name, err)
+		}
+	}
+}
+
+// TestOrphanStoresKeepNamedNodes: removeOrphanStores removes only what
+// nodes.json does not name; a registry node's store stays.
+func TestOrphanStoresKeepNamedNodes(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	e, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.stopAll(ctx)
+	named, orphan := filepath.Join(r.dir, registryStore(e.Key)), filepath.Join(r.dir, registryStore("ghost"))
+	for _, p := range []string{named, orphan} {
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.removeOrphanStores()
+	if _, err := os.Stat(named); err != nil {
+		t.Fatalf("the store of %s, named in nodes.json: %v", e.Key, err)
+	}
+	if _, err := os.Stat(orphan); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the orphan store: %v; want removed", err)
+	}
+}

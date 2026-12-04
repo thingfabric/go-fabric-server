@@ -625,6 +625,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		defer func() { def.stop(td.context(), log) }() //nolint:contextcheck // the teardown outlives ctx
 		reg.nodeLifecycle = life
+		reg.removeOrphanStores()
 		// The default node's store opened under the key: a nodes.json in
 		// clear, or under the previous key, is sealed now.
 		if err := reg.sealAtRest(); err != nil {

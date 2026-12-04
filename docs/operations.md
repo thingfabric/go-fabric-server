@@ -163,7 +163,11 @@ registry's label and is logged (`fabricserver.registry.rename_label`). **Deletin
 receives `server_shutdown`, `/bridge/<key>` answers 404, the node removes
 every fabric it holds (go-fabric's `node.FactoryReset`: each controller
 that paired it loses it) and stops, and its store files and its entry are
-deleted.
+deleted. A store file whose removal failed then — or any `bridge-<key>.db`
+`nodes.json` does not name, which only a removal the registry started
+leaves — is removed at the next start, before the registry nodes start
+(`fabricserver.registry.orphan_removed`; `orphan_kept` when it cannot
+be), so it does not keep a rotation's previous key for good.
 
 #### Erasing a node
 
