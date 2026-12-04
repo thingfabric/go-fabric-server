@@ -194,7 +194,8 @@ func (s *Server) commissioned(n *client.Node) (any, *protocol.Error) {
 // through the pairing pipeline of commission_with_code and the pages
 // (controller.Controller.PairDiscovered): the server's attestation policy,
 // the diagnostic trace, pair.failures, and CommissionBackstop. A passcode
-// the setup codes refuse is InvalidArguments ([invalidPasscode]).
+// the setup codes refuse is InvalidArguments, before the search
+// (decision 64).
 func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		SetupPinCode      *uint32         `json:"setup_pin_code"`
@@ -208,6 +209,13 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	if a.SetupPinCode == nil {
 		return nil, invalidArgs(c.req.Command, "setup_pin_code is required")
+	}
+	// A passcode the setup codes refuse is the caller's argument, refused
+	// before the search as an undecodable pairing code is (decision 64):
+	// go-fabric's rule through its facade (node.ValidateSetupPIN, the
+	// rule PairDiscovered applies). The value stays out of the answer.
+	if err := node.ValidateSetupPIN(*a.SetupPinCode); err != nil {
+		return nil, protocol.Errorf(protocol.InvalidArguments, "Invalid passcode: %v", err).WithReason(protocol.ReasonInvalidPayload)
 	}
 	id, perr := commissionFilter(c.req.Command, a.FilterType, a.Filter)
 	if perr != nil {
@@ -257,9 +265,11 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 // setup codes refuse (node.ValidateSetupPIN, the rule PairDiscovered
 // applies, controller/controller.go:1298-1300 at v0.33.0). Its other
 // ErrConfiguration refusals — a closed controller, a device without a
-// usable address — answer as commissionError maps them. go-fabric gives
-// the passcode no error of its own (go-fabric#679); the check stays
-// after the search until then (decision 62).
+// usable address — answer as commissionError maps them. Since the check
+// before the search (decision 64) it is reached only where go-fabric's
+// rule and node.ValidateSetupPIN part. go-fabric gives the passcode no
+// error of its own yet: this heuristic goes at the lift that brings the
+// typed controller.ErrInvalidPasscode (go-fabric#679, re-scoped).
 func invalidPasscode(s *Server, err error, passcode uint32) bool {
 	return errors.Is(err, controller.ErrConfiguration) && !s.isClosing() && node.ValidateSetupPIN(passcode) != nil
 }

@@ -266,7 +266,9 @@ All notable changes to this project are documented here. The format follows
   (`Controller.PairDiscovered`) instead of the registry: the attestation
   policy, the diagnostic trace and `pair.failures` as for
   `commission_with_code`; a passcode the setup codes refuse is
-  `InvalidArguments` (8, `invalid-payload`) instead of a failed handshake
+  `InvalidArguments` (8, `invalid-payload`, `Invalid passcode: …`),
+  refused before the search (go-fabric's `node.ValidateSetupPIN`,
+  decision 64, #107), instead of a failed handshake
   (SR-P4-adpt-40, -api-47). go-fabric's other refusals of a pairing (a
   closed controller, a found device without a usable address, BLE without
   a network) stay `NodeCommissionFailed` with reason `other`

@@ -13,6 +13,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"thingfabric.dev/go-fabric/client/discovery"
 	onoffdef "thingfabric.dev/go-fabric/cluster/spec/onoff"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
@@ -424,7 +426,7 @@ func TestCommissionFailures(t *testing.T) {
 	// A passcode the setup codes refuse (all digits the same) is the
 	// caller's argument, not a failed handshake (SR-P4-adpt-40).
 	_, err = e.client.CommissionOnNetwork(e.ctx, 11111111, 2, uint64(e.dev.Discriminator()), "")
-	pe = wantCode(t, err, protocol.InvalidArguments, "invalid passcode")
+	pe = wantCode(t, err, protocol.InvalidArguments, "Invalid passcode")
 	if pe.Reason == nil || *pe.Reason != protocol.ReasonInvalidPayload {
 		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)
 	}
@@ -682,12 +684,61 @@ func TestCommissionConfigurationErrors(t *testing.T) {
 			t.Errorf("commission_with_code, %s: reason %v", refusal, pe.Reason)
 		}
 	}
-	// PairDiscovered's refusal of a passcode the setup codes refuse is
-	// the caller's argument.
+	// A passcode the setup codes refuse is the caller's argument
+	// (decision 64: before the search, TestCommissionOnNetworkPasscodeFirst).
 	rec.err = fmt.Errorf("%w: invalid passcode", controller.ErrConfiguration)
 	_, err := e.client.CommissionOnNetwork(e.ctx, 11111111, 2, uint64(e.dev.Discriminator()), "")
-	pe := wantCode(t, err, protocol.InvalidArguments, "invalid passcode")
+	pe := wantCode(t, err, protocol.InvalidArguments, "Invalid passcode")
 	if pe.Reason == nil || *pe.Reason != protocol.ReasonInvalidPayload {
 		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)
+	}
+}
+
+// searchRecorder counts the searches and pairings of found devices a
+// commission_on_network reaches the backend with.
+type searchRecorder struct {
+	controllerapi.Backend
+	mu                   sync.Mutex
+	discover, discovered int
+}
+
+func (r *searchRecorder) Discover(ctx context.Context, id discovery.Identifier, timeout time.Duration) ([]client.Device, error) {
+	r.mu.Lock()
+	r.discover++
+	r.mu.Unlock()
+	return r.Backend.Discover(ctx, id, timeout)
+}
+
+func (r *searchRecorder) PairDiscovered(ctx context.Context, dev client.Device, passcode uint32, opts controller.PairOptions) (*client.Node, error) {
+	r.mu.Lock()
+	r.discovered++
+	r.mu.Unlock()
+	return r.Backend.PairDiscovered(ctx, dev, passcode, opts)
+}
+
+// TestCommissionOnNetworkPasscodeFirst is decision 64: a passcode the
+// setup codes refuse (node.ValidateSetupPIN) is InvalidArguments with
+// invalid-payload, as an undecodable pairing code, before the search —
+// no Discover and no PairDiscovered reach the backend.
+func TestCommissionOnNetworkPasscodeFirst(t *testing.T) {
+	rec := &searchRecorder{}
+	e := newEnv(t, envOptions{backend: func(b controllerapi.Backend) controllerapi.Backend {
+		rec.Backend = b
+		return rec
+	}})
+	for _, pin := range []uint32{0, 11111111, 12345678, 99999999} {
+		_, err := e.client.CommissionOnNetwork(e.ctx, pin, 2, uint64(e.dev.Discriminator()), "")
+		pe := wantCode(t, err, protocol.InvalidArguments, "Invalid passcode")
+		if pe.Reason == nil || *pe.Reason != protocol.ReasonInvalidPayload {
+			t.Fatalf("passcode %d: reason %v (%s)", pin, pe.Reason, pe.Details)
+		}
+		if strings.Contains(pe.Details, strconv.FormatUint(uint64(pin), 10)) && pin != 0 {
+			t.Fatalf("passcode %d in the answer: %s", pin, pe.Details)
+		}
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.discover != 0 || rec.discovered != 0 {
+		t.Fatalf("an invalid passcode reached the backend: %d searches, %d pairings", rec.discover, rec.discovered)
 	}
 }
