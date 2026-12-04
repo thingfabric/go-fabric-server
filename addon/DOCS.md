@@ -183,11 +183,19 @@ bridge's databases) or a store could not be rotated cleanly, the add-on
 keeps `seal.key.previous` and says why (`fabricserver.seal.previous_kept`):
 it is then the only key of those databases. Every start warns while it is
 there and tries again, so turn `bridge` back on once to finish a rotation
-it was off for. A new rotation is refused while `seal.key.previous` is
-there (the add-on stops, `seal.key`, `seal.key.previous` and
-`seal.key.new` unchanged): renaming `seal.key` over it would lose those
-databases. Never rename or remove the key files by hand; a `seal.key.new`
-that is not 64 hex digits, or the same as `seal.key`, is refused too.
+it was off for; `previous_kept`'s reason names each file that still needs
+the key. The store of a bridge node deleted in the pages whose file could
+not be removed then is removed at the next start
+(`fabricserver.registry.orphan_removed`), so it does not keep the key. A
+new rotation is refused while `seal.key.previous` is there (the add-on
+stops, `seal.key`, `seal.key.previous` and `seal.key.new` unchanged):
+renaming `seal.key` over it would lose those databases. Never rename or
+remove the key files by hand except as a refusal of the add-on says (its
+log line names the step: move `seal.key.new` away, rename
+`seal.key.previous` back, remove a `seal.key.new` or `seal.key.previous`
+it names as invalid or as the same key); a
+`seal.key.new` that is not 64 hex digits, or the same as `seal.key`, is
+refused too.
 
 ## Bluetooth through ESPHome proxies
 
