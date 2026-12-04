@@ -82,9 +82,10 @@ join fails at commissioning time otherwise, far from its cause.
 
 **B16 — `commission_on_network`'s `ip_addr` prefers, it does not dial.**
 The server searches DNS-SD for the device of the filter that announces the
-address and, when none does within the search window, commissions the
-filter's device it found; an IPv6 link-local address is ignored, as
-matterjs-server ignores one starting with `fe80`
+address and, when the filter's device answers without it, commissions
+that device after one more 2-second round; an IPv6 link-local address
+(fe80::/10) is ignored, as matterjs-server ignores one whose string starts
+with `fe80`
 (`WebSocketControllerHandler.ts:1405-1406` at `0bd06f22`). matterjs-server
 commissions at the address first and falls back to discovery (clone
 `ControllerCommandHandler.ts:2058-2101`): go-fabric's registry commissions

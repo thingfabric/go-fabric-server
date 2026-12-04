@@ -190,8 +190,8 @@ func (s *Server) commissioned(n *client.Node) (any, *protocol.Error) {
 // cmdCommissionOnNetwork finds the device on the network by filter
 // (0 none, 1 short discriminator, 2 long discriminator, 3 vendor id, 4
 // device type; docs/websockets_api.md:359-364) — with ip_addr, the one
-// announcing that address if one answers within the search window, else
-// the filter's device (SR-P4-wire-340) — then commissions it with setup_pin_code
+// announcing that address, else, one search round after the filter's
+// device answered without it, that device (SR-P4-wire-340, -wire-362) — then commissions it with setup_pin_code
 // through the pairing pipeline of commission_with_code and the pages
 // (controller.Controller.PairDiscovered): the server's attestation policy,
 // the diagnostic trace, pair.failures, and CommissionBackstop. A passcode
@@ -514,8 +514,11 @@ const discoverRound = 2 * time.Second
 
 // discoverUntil searches for the device id selects in rounds until one
 // answers or window passes; when want is valid, until one that announces
-// want answers, and at the window's end it answers the devices of id the
-// last round found (ip_addr is a preference, SR-P4-wire-340):
+// want answers — ip_addr is a preference (SR-P4-wire-340): once a round
+// found devices of id without want, one more round is searched, and then
+// the devices that round (or the one before) found are answered, so the
+// fallback costs one round, not the window, which may be a commissioning
+// window that closes meanwhile (SR-P4-wire-362):
 // controller.Controller.Discover returns what a whole search
 // found, while matter.js's search for one device ends with the first
 // answer (CommissioningController.commissionNode,
@@ -539,6 +542,9 @@ func (s *Server) discoverUntil(ctx context.Context, id discovery.Identifier, wan
 			}
 		}
 		if len(found) > 0 {
+			if seen != nil {
+				return found, nil
+			}
 			seen = found
 		}
 		if ctx.Err() != nil {

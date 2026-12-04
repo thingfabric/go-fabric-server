@@ -95,10 +95,11 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - `/ws` `commission_on_network`: `ip_addr` is a preference — the device
-  of the filter that announces it if one answers within the search
-  window, else the filter's device found — and an IPv6 link-local
-  `ip_addr` is ignored, as matterjs-server does; before, an address the
-  device did not announce failed after the whole window (SR-P4-wire-340).
+  of the filter that announces it, else, one 2-second search round after
+  the filter's device answered without it, that device — and an IPv6
+  link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores
+  one starting with `fe80`; before, an address the device did not announce
+  failed after the whole window (SR-P4-wire-340, -wire-362).
 - The systemd unit has a second state directory, `fabric-server-seal`, for
   the seal key (`FABRIC_SERVER_SEAL_KEY_FILE=/var/lib/fabric-server-seal/seal.key`,
   commented out) (SR-P4-cfg-205).
