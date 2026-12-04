@@ -233,6 +233,18 @@ All notable changes to this project are documented here. The format follows
   #100). Before, only `forget` by key freed them after a restart. A number
   `remove` kept therefore lasts only until the next `declare`, which gives
   it back when it names the key (SR-P2-bound-41).
+- `/ws` and `/bridge`: the requests of one connection hold at most 32 MiB
+  of request frames while they are answered; beyond it the server stops
+  reading from the connection until one is answered (backpressure, nothing
+  is closed; one request always runs). Before, a client could hold 64
+  frames of up to 16 MiB each (SR-P4-bound-83). New
+  `protocol.ConnOptions.RequestBudget` and `protocol.Conn.Serve`, the read
+  loop both halves share.
+- `/bridge` `result`: the `response` may be left out only when the
+  command's response has no mandatory member (or the command answers with
+  a status only); a result without it is read as `{}` and refused where
+  `{}` is (before: a zero response reached the controller,
+  SR-P4-brdg-81).
 - Go API: `protocol.ConnOptions.Nodes` is an `*atomic.Int64` the caller
   keeps, no longer a callback; `protocol.Request`, `Result` and `Error`
   carry `protocol.MessageID` instead of a string; new
@@ -240,6 +252,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `/bridge` `result`: a refused response leaves no members behind for the
+  next result of the same event (SR-P4-brdg-80); the response is decoded
+  once, outside the half's lock, so a large one no longer stalls the
+  half's events and hooks (SR-P4-bound-84).
+- `/bridge`: a member given twice under names that differ only in case
+  (`"devices"` and `"Devices"`) is refused as a member given twice;
+  before, the last one won (SR-P4-data-82).
+- `docs/protocol.md` states what reaches the controller for a refused
+  `write` or `command`: the host's status and cluster status, TIMEOUT for
+  a missed deadline, FAILURE otherwise (SR-P4-doc-86).
 - `FABRIC_SERVER_VERSION` and `FABRIC_SERVER_HEALTH_CHECK` are no longer
   read from the environment: `--version` and `--health-check` are actions,
   and such a variable stopped the start or turned the daemon into a probe.

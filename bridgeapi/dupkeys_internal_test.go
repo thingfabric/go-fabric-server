@@ -22,6 +22,12 @@ func TestDuplicateKeysRefused(t *testing.T) {
 		`{"devices":[{"key":"k","type":"OnOffLight","clusters":{"OnOff":{},"OnOff":{}}}]}`:                            `devices[0].clusters`,
 		`{"devices":[{"key":"k","key":"j","type":"OnOffLight"}]}`:                                                     `devices[0]`,
 		`{"devices":[{"key":"k","type":"OnOffLight","clusters":{"OnOff":{"initial":{"onOff":true,"onOff":false}}}}]}`: `initial`,
+		// Names that differ only in case are one member (SR-P4-data-82):
+		// encoding/json took the last, so the second document removed
+		// every device.
+		`{"devices":[{"key":"a","KEY":"b","type":"OnOffLight"}]}`:                    `devices[0]`,
+		`{"devices":[{"key":"a","type":"OnOffLight"}],"Devices":[]}`:                 `declare`,
+		"{\"devices\":[{\"key\":\"a\",\"type\":\"OnOffLight\",\"\u212aey\":\"b\"}]}": `devices[0]`,
 	} {
 		_, err := s.decodeDeclaration(context.Background(), json.RawMessage(in))
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "twice") {

@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"thingfabric.dev/go-fabric/cluster/spec"
-	aldef "thingfabric.dev/go-fabric/cluster/spec/accountlogin"
 	dldef "thingfabric.dev/go-fabric/cluster/spec/doorlock"
 	epmdef "thingfabric.dev/go-fabric/cluster/spec/electricalpowermeasurement"
 	lcdef "thingfabric.dev/go-fabric/cluster/spec/levelcontrol"
@@ -68,7 +67,8 @@ func TestDecodePatch(t *testing.T) {
 		{`{"nope": 1}`, `initial.nope: the PowerSource cluster has no attribute "nope"`},
 		{`{"order": null}`, "initial.order: the attribute is not nullable"},
 		{`{"order": 300}`, "initial.order: JSON value does not fit its type: value: 300 is not a uint8"},
-		{`{"order": 1, "Order": 2}`, `the attribute is also given as`},
+		// Two spellings of one name are one member (SR-P4-data-82).
+		{`{"order": 1, "Order": 2}`, `member "Order" is given twice`},
 		{`{"null": [1]}`, `has no attribute "null"`},
 		{`[1]`, "a patch is an object"},
 	} {
@@ -178,18 +178,6 @@ func TestWireFieldsRefusesAForeignValue(t *testing.T) {
 	if v, err := wireFields(nil, struct{ X float32 }{X: float32(math.Inf(1))}); err == nil || v != nil {
 		t.Fatalf("a foreign value: %v %v", v, err)
 	}
-}
-
-// getSetupPinResponse is the codec's field of AccountLogin's
-// GetSetupPINResponse.
-func getSetupPinResponse(t *testing.T) *spec.Field {
-	t.Helper()
-	k := kits[aldef.ClusterID].(*kit[aldef.Patch, aldef.State, aldef.Declare, *aldef.Server])
-	_, resp := k.commandFields(aldef.CmdGetSetupPin)
-	if resp == nil {
-		t.Fatal("GetSetupPIN has no response field")
-	}
-	return resp
 }
 
 func TestHookWithoutHost(t *testing.T) {

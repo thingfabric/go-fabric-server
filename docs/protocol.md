@@ -784,7 +784,12 @@ command from its state; the host sees `changed`. With
 `ok` stores it, with `error` refuses it. With `handle_commands` the host
 answers the named commands in place of the kit (`Handle<Command>`): the
 `command` event carries the request fields by name, `result` answers with
-an optional `response` (the response fields by name). A command the host
+a `response` (the response fields by name). The `response` may be left out
+only when the command's response has no mandatory member, or the command
+is answered with a status only: a result without one is read as `{}`, so
+it is refused (`InvalidArguments`, the event stays pending) where `{}`
+would be. Each `result` is read on its own: a refused one leaves nothing
+behind for the next. A command the host
 answers changes no state by itself: the host `set`s what the command
 changed.
 
@@ -796,11 +801,13 @@ gets `result_timeout`; the endpoint stays. Without a listening client a
 `write` or `command` is refused at once, and a client that disconnects
 answers its pending events.
 
-**The status of a refusal.** go-fabric's facade has no error that carries
-an IM status, so every refusal — the host's `error` with any `status`, a
-missed deadline, no host — reaches the controller as FAILURE (report S2,
-Questions Q15). The `status` and `cluster_status` the host gives are
-logged.
+**The status of a refusal.** A refusal reaches the controller with the
+status the host names: the host's `error` with a `status` (0–255) is
+answered with that status, and with its `cluster_status` when given
+(go-fabric `contract.StatusError`, v0.12.1, report S2 Q15 closed); a
+missed deadline is TIMEOUT. A refusal without a status (`ok: false`, an
+`error` without `status`) and a `write` or `command` without a listening
+host are FAILURE.
 
 **Identify.** The kit refuses a host's Identify declaration on a bridged
 device, whose Identify the endpoint assembler mounts itself (report S2,

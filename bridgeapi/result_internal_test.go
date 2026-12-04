@@ -6,9 +6,11 @@ package bridgeapi
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	accountlogindef "thingfabric.dev/go-fabric/cluster/spec/accountlogin"
+	doorlockdef "thingfabric.dev/go-fabric/cluster/spec/doorlock"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -45,14 +47,12 @@ func TestResultStatusOutOfRange(t *testing.T) {
 // TestResultWithResponse: a command's result carries the host's
 // response, checked against go-fabric's response type when it arrives: a
 // member the type has no field for is refused and the event stays
-// pending; a valid one answers it (SR-P1-test-82 a).
+// pending; a valid one answers it with the value decoded then, which the
+// hook hands on without decoding again (SR-P1-test-82 a, SR-P4-bound-84).
 func TestResultWithResponse(t *testing.T) {
 	s := New(Options{})
-	var got accountlogindef.GetSetupPinResponse
-	p := &pending{
-		correlation: 2, what: "command", done: make(chan outcome, 1),
-		decode: func(raw json.RawMessage) error { return decodeResponse(getSetupPinResponse(t), raw, &got) },
-	}
+	k := kits[accountlogindef.ClusterID]
+	p := &pending{correlation: 2, what: "command", done: make(chan outcome, 1), decode: k.responseDecoder(accountlogindef.CmdGetSetupPin)}
 	s.pending[2] = p
 	res := func(args string) *protocol.Error {
 		_, err := cmdResult(context.Background(), s, &call{req: protocol.Request{Command: "result", Args: json.RawMessage(args)}})
@@ -65,8 +65,111 @@ func TestResultWithResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := <-p.done
-	if o.err != nil || string(o.response) != `{"setupPin":"20202021"}` || got.SetupPin != "20202021" {
-		t.Fatalf("outcome %+v, decoded %+v", o, got)
+	got, ok := o.response.(*accountlogindef.GetSetupPinResponse)
+	if o.err != nil || !ok || got.SetupPin != "20202021" {
+		t.Fatalf("outcome %+v", o)
+	}
+}
+
+// result answers correlation id with the arguments args.
+func result(s *Server, args string) *protocol.Error {
+	_, err := cmdResult(context.Background(), s, &call{req: protocol.Request{Command: "result", Args: json.RawMessage(args)}})
+	return err
+}
+
+// TestResultResponseFreshPerAttempt (SR-P4-brdg-80): a refused response
+// leaves nothing behind: the accepted one carries only its own members.
+// Before, every attempt decoded into the invocation's one value, so a
+// DaysMask of the refused first answer reached the controller.
+func TestResultResponseFreshPerAttempt(t *testing.T) {
+	s := New(Options{})
+	p := &pending{correlation: 4, what: "command", done: make(chan outcome, 1), decode: kits[doorlockdef.ClusterID].responseDecoder(doorlockdef.CmdGetWeekDaySchedule)}
+	s.pending[4] = p
+	if err := result(s, `{"correlation":4,"ok":true,"response":{"weekDayIndex":1,"userIndex":1,"status":0,"daysMask":1,"startHour":99}}`); err == nil || !strings.Contains(err.Details, "StartHour") {
+		t.Fatalf("startHour 99: %+v", err)
+	}
+	if err := result(s, `{"correlation":4,"ok":true,"response":{"weekDayIndex":1,"userIndex":1,"status":139}}`); err != nil {
+		t.Fatal(err)
+	}
+	o := <-p.done
+	got, ok := o.response.(*doorlockdef.GetWeekDayScheduleResponse)
+	if !ok {
+		t.Fatalf("outcome %+v", o)
+	}
+	if got.DaysMask != nil || got.StartHour != nil {
+		t.Fatalf("members of the refused response kept: DaysMask %v, StartHour %v", got.DaysMask, got.StartHour)
+	}
+}
+
+// TestResultAbsentResponse (SR-P4-brdg-81) over every handled command:
+// a result without a response is read as the empty response — refused
+// when a member is mandatory, as "response": {} is, never a zero value
+// the controller would send; a command answered with a status only takes
+// none. Through cmdResult the refusal keeps the event pending.
+func TestResultAbsentResponse(t *testing.T) {
+	commands, mandatory := 0, 0
+	for _, k := range kits {
+		if k.err() != nil {
+			continue
+		}
+		for _, c := range k.cluster().Commands {
+			if !c.Request || !k.handles(c.ID) {
+				continue
+			}
+			commands++
+			decode := k.responseDecoder(c.ID)
+			_, absent := decode(nil)
+			_, null := decode(json.RawMessage(`null`))
+			_, empty := decode(json.RawMessage(`{}`))
+			if (absent == nil) != (empty == nil) || (null == nil) != (empty == nil) {
+				t.Errorf("%s.%s: absent %v, null %v, {} %v", k.cluster().Name, c.Name, absent, null, empty)
+			}
+			if empty != nil {
+				mandatory++
+			}
+		}
+	}
+	if commands == 0 || mandatory == 0 {
+		t.Fatalf("%d handled commands, %d with a mandatory response member: the table is empty", commands, mandatory)
+	}
+	s := New(Options{})
+	p := &pending{correlation: 7, what: "command", done: make(chan outcome, 1), decode: kits[doorlockdef.ClusterID].responseDecoder(doorlockdef.CmdGetWeekDaySchedule)}
+	s.pending[7] = p
+	if err := result(s, `{"correlation":7,"ok":true}`); err == nil || err.ErrorCode != protocol.InvalidArguments || !strings.Contains(err.Details, "required") {
+		t.Fatalf("ok without a response: %+v", err)
+	}
+	if s.pending[7] != p {
+		t.Fatal("the refused result answered the event")
+	}
+}
+
+// TestResultDecodedOutsideTheLock (SR-P4-bound-84): the response is
+// decoded without the server's lock, which every event, every hook and
+// Health take; a 15 MiB response held it for seconds.
+func TestResultDecodedOutsideTheLock(t *testing.T) {
+	s := New(Options{})
+	prev := decodeResult
+	t.Cleanup(func() { decodeResult = prev })
+	decodes, locked := 0, 0
+	decodeResult = func(p *pending, raw json.RawMessage) (any, error) {
+		decodes++
+		if s.mu.TryLock() {
+			s.mu.Unlock()
+		} else {
+			locked++
+		}
+		return prev(p, raw)
+	}
+	p := &pending{correlation: 5, what: "command", done: make(chan outcome, 1), decode: kits[accountlogindef.ClusterID].responseDecoder(accountlogindef.CmdGetSetupPin)}
+	s.pending[5] = p
+	if err := result(s, `{"correlation":5,"ok":true,"response":{"setupPin":"20202021"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if decodes != 1 || locked != 0 {
+		t.Fatalf("%d decodes, %d of them under the server's lock; want 1 and 0", decodes, locked)
+	}
+	if o := <-p.done; o.response == nil {
+		t.Fatalf("outcome %+v", o)
 	}
 }
 

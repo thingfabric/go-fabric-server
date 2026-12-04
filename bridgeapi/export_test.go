@@ -4,6 +4,8 @@
 package bridgeapi
 
 import (
+	"context"
+
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/node"
 )
@@ -45,4 +47,20 @@ func SetBatchForget(f func(bt *node.Batch, key device.SourceKey) error) (restore
 func (s *Server) HoldDeclarations() (release func()) {
 	s.declMu.Lock()
 	return s.declMu.Unlock
+}
+
+// SetAggregatorRetained replaces node.Aggregator.Retained as declare's
+// forgetting of retained keys calls it; the returned function restores it.
+func SetAggregatorRetained(f func(ctx context.Context, a *node.Aggregator) ([]node.RetainedEndpoint, error)) (restore func()) {
+	prev := aggregatorRetained
+	aggregatorRetained = f
+	return func() { aggregatorRetained = prev }
+}
+
+// SetAggregatorForget replaces node.Aggregator.Forget as declare's
+// forgetting of retained keys calls it; the returned function restores it.
+func SetAggregatorForget(f func(ctx context.Context, a *node.Aggregator, key device.SourceKey) error) (restore func()) {
+	prev := aggregatorForget
+	aggregatorForget = f
+	return func() { aggregatorForget = prev }
 }

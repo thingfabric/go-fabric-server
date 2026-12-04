@@ -4,8 +4,10 @@
 package bridgeapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -22,11 +24,18 @@ func FuzzDecodeDeclaration(f *testing.F) {
 		`[]`,
 		`{"devices":[],"x":` + string(nested(MaxNesting, 1)) + `}`,
 		`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"initial":{"onOff":true,"onOff":false}}}}]}`,
+		`{"devices":[{"key":"a","KEY":"b","type":"OnOffLight"}]}`,
+		`{"devices":[{"key":"a","type":"OnOffLight"}],"Devices":[]}`,
 	} {
 		f.Add([]byte(seed))
 	}
 	s := New(Options{})
 	f.Fuzz(func(t *testing.T, data []byte) {
+		if uniqueKeys(json.RawMessage(data), "declare") == nil {
+			if a, b, ok := foldedTwice(data); ok {
+				t.Fatalf("uniqueKeys accepted %s: members %q and %q of one object are equal without regard to case", data, a, b)
+			}
+		}
 		devs, err := s.decodeDeclaration(context.Background(), json.RawMessage(data))
 		if err != nil {
 			return
@@ -87,4 +96,54 @@ func depth(data []byte) int {
 		}
 	}
 	return deepest
+}
+
+// foldedTwice finds two members of one object of the JSON document data
+// whose names are equal under strings.EqualFold (SR-P4-data-82's
+// property); the walk ends at the first token error.
+func foldedTwice(data []byte) (first, second string, found bool) {
+	type frame struct {
+		object, wantKey bool
+		names           []string
+	}
+	var stack []*frame
+	// valueDone marks the end of a member's value: its object wants the
+	// next name.
+	valueDone := func() {
+		if n := len(stack); n > 0 && stack[n-1].object {
+			stack[n-1].wantKey = true
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	for tok, err := dec.Token(); err == nil; tok, err = dec.Token() {
+		if n := len(stack); n > 0 && stack[n-1].object && stack[n-1].wantKey {
+			top := stack[n-1]
+			if tok == json.Delim('}') {
+				stack = stack[:n-1]
+				valueDone()
+				continue
+			}
+			key, _ := tok.(string)
+			for _, k := range top.names {
+				if strings.EqualFold(k, key) {
+					return k, key, true
+				}
+			}
+			top.names = append(top.names, key)
+			top.wantKey = false
+			continue
+		}
+		switch tok {
+		case json.Delim('{'):
+			stack = append(stack, &frame{object: true, wantKey: true})
+		case json.Delim('['):
+			stack = append(stack, &frame{})
+		case json.Delim(']'):
+			stack = stack[:len(stack)-1]
+			valueDone()
+		default:
+			valueDone()
+		}
+	}
+	return "", "", false
 }

@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/surface"
@@ -318,6 +320,9 @@ const pathKeyBytes = 64
 // uniqueKeys refuses a JSON document in which an object gives a member
 // twice, naming the object's path under path: encoding/json takes the
 // last one silently, while a declaration and a patch are read strictly.
+// Two names that differ only in case are the same member (foldKey): every
+// reader of the half matches names without regard to case, encoding/json
+// as well (SR-P4-data-82).
 // It also refuses a document nested deeper than MaxNesting. A document
 // that is not JSON passes; its decoder reports that.
 //
@@ -363,10 +368,11 @@ func uniqueKeys(raw json.RawMessage, path string) error {
 					break
 				}
 				key, _ := tok.(string)
-				if _, dup := top.seen[key]; dup {
+				folded := foldKey(key)
+				if _, dup := top.seen[folded]; dup {
 					return fmt.Errorf("%s: member %q is given twice", at(n-1), protocol.Clip(key, pathKeyBytes))
 				}
-				top.seen[key] = struct{}{}
+				top.seen[folded] = struct{}{}
 				top.key, top.wantKey = key, false
 				continue
 			case !top.object && tok == json.Delim(']'):
@@ -397,4 +403,32 @@ func uniqueKeys(raw json.RawMessage, path string) error {
 		}
 	}
 	return nil
+}
+
+// foldKey is key's case-folded form: each rune the lower case of the
+// smallest rune of its simple case-folding orbit, so two names are equal
+// under strings.EqualFold — the rule encoding/json matches a member to a
+// field by — exactly when their folded forms are equal (the Kelvin sign
+// folds with k, the long s with s). An ASCII name is its lower case.
+func foldKey(key string) string {
+	ascii := true
+	for i := range len(key) {
+		if key[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return strings.ToLower(key)
+	}
+	var b strings.Builder
+	b.Grow(len(key))
+	for _, r := range key {
+		least := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			least = min(least, f)
+		}
+		b.WriteRune(unicode.ToLower(least))
+	}
+	return b.String()
 }
