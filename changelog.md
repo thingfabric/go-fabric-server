@@ -114,8 +114,10 @@ All notable changes to this project are documented here. The format follows
   the start warns and advises a TLS proxy (decision 63):
   `fabricserver.api.plain_ws` for `/ws` on a non-loopback TCP listener,
   `fabricserver.web.plain_http` for `--web` beyond loopback with the
-  token as the pages' admin secret, or with `--web-admin-source`, where
-  the pages hand the token to the proxy's requests (SR-P4-leak-206).
+  token as the pages' admin secret. With `--web-admin-source` instead,
+  where the pages hand the token to the named source's requests only,
+  the start logs one info line naming the source
+  (`fabricserver.web.token_to_source`; SR-P4-leak-206, decision 70).
 - The add-on's `bluetooth_proxies` entries are masked in the configuration
   form (they carry the ESPHome API key).
 - **Release integrity.** A release tag whose commit is not on `main` is

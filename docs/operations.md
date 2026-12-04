@@ -708,9 +708,10 @@ controller and log streams) follows the rule a node page's write follows:
   pages from another address (a container's, as the add-on's Ingress), or
   the pages use `--web-admin` with the API token instead. With an API
   token the pages hand it to the source's requests (the status page's
-  host secrets), over plain HTTP: a `--web` beyond loopback in this mode
-  logs the same start warning (`fabricserver.web.plain_http`), as the
-  proxy should stay on this host or reach the pages over TLS.
+  host secrets) over plain HTTP, and to no other peer: a `--web` beyond
+  loopback in this mode logs one info line naming the source
+  (`fabricserver.web.token_to_source`, decision 70), not the warning of
+  token mode — the operator named the only peer the token goes to.
 
 `--web-admin` and `--web-admin-source` together stop the start: one admin
 mode. The pages are plain HTTP, behind the API token only in `--web-admin`

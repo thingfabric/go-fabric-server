@@ -54,43 +54,49 @@ func TestWarnWebAdmin(t *testing.T) {
 // TestWarnPlainToken is decision 63's "the start warns" (SR-P4-auth-191):
 // the API token crossing plain HTTP beyond loopback — the /ws listener on
 // a non-loopback TCP address, the pages beyond loopback with the token as
-// their admin secret or handing it to --web-admin-source (SR-P4-leak-206)
-// — is a warning advising a TLS proxy; loopback, a
+// their admin secret — is a warning advising a TLS proxy; loopback, a
 // Unix socket, no token or no token mode is none, and the token is in no
-// line.
+// line. In source mode the pages hand the token to the named source
+// only: one info line naming it, never the warning (SR-P4-leak-206,
+// decision 70).
 func TestWarnPlainToken(t *testing.T) {
 	const token = "t0k3nt0k3nt0k3nt0k3n"
 	tcp := func(a string) protocol.Listen { return protocol.Listen{Network: "tcp", Address: a} }
 	for _, c := range []struct {
-		cfg       Config
-		listen    protocol.Listen
-		api, page bool
+		cfg             Config
+		listen          protocol.Listen
+		api, page, info bool
 	}{
-		{Config{Token: token}, tcp("0.0.0.0:5580"), true, false},
-		{Config{Token: token}, tcp("192.0.2.7:5580"), true, false},
-		{Config{Token: token}, tcp("127.0.0.1:5580"), false, false},
-		{Config{Token: token}, protocol.Listen{Network: "unix", Address: "/run/fs.sock"}, false, false},
-		{Config{}, tcp("127.0.0.1:5580"), false, false},
-		{Config{Token: token, Web: "0.0.0.0:8080", WebAdmin: true}, tcp("127.0.0.1:5580"), false, true},
-		{Config{Token: token, Web: "[::]:8080", WebAdmin: true}, tcp("0.0.0.0:5580"), true, true},
-		{Config{Token: token, Web: "127.0.0.1:8080", WebAdmin: true}, tcp("127.0.0.1:5580"), false, false},
+		{Config{Token: token}, tcp("0.0.0.0:5580"), true, false, false},
+		{Config{Token: token}, tcp("192.0.2.7:5580"), true, false, false},
+		{Config{Token: token}, tcp("127.0.0.1:5580"), false, false, false},
+		{Config{Token: token}, protocol.Listen{Network: "unix", Address: "/run/fs.sock"}, false, false, false},
+		{Config{}, tcp("127.0.0.1:5580"), false, false, false},
+		{Config{Token: token, Web: "0.0.0.0:8080", WebAdmin: true}, tcp("127.0.0.1:5580"), false, true, false},
+		{Config{Token: token, Web: "[::]:8080", WebAdmin: true}, tcp("0.0.0.0:5580"), true, true, false},
+		{Config{Token: token, Web: "127.0.0.1:8080", WebAdmin: true}, tcp("127.0.0.1:5580"), false, false, false},
 		// Not the token mode: the pages do not carry the token.
-		{Config{Token: token, Web: "0.0.0.0:8080"}, tcp("127.0.0.1:5580"), false, false},
-		// The admin source: the pages hand it the token.
-		{Config{Token: token, Web: "0.0.0.0:8080", WebAdminSource: "172.30.32.2"}, tcp("127.0.0.1:5580"), false, true},
-		{Config{Token: token, Web: "127.0.0.1:8080", WebAdminSource: "127.0.0.1", WebAdminUnauthenticated: true}, tcp("127.0.0.1:5580"), false, false},
-		{Config{Web: "0.0.0.0:8080", WebAdminSource: "172.30.32.2"}, tcp("127.0.0.1:5580"), false, false},
+		{Config{Token: token, Web: "0.0.0.0:8080"}, tcp("127.0.0.1:5580"), false, false, false},
+		// Source mode: the info line naming the source, not the warning.
+		{Config{Token: token, Web: "0.0.0.0:8080", WebAdminSource: "172.30.32.2"}, tcp("127.0.0.1:5580"), false, false, true},
+		{Config{Token: token, Web: "172.30.32.1:8099", WebAdminSource: "172.30.32.2"}, tcp("127.0.0.1:5580"), false, false, true},
+		{Config{Token: token, Web: "127.0.0.1:8080", WebAdminSource: "127.0.0.1", WebAdminUnauthenticated: true}, tcp("127.0.0.1:5580"), false, false, false},
+		{Config{Web: "0.0.0.0:8080", WebAdminSource: "172.30.32.2"}, tcp("127.0.0.1:5580"), false, false, false},
 	} {
 		var b bytes.Buffer
 		warnPlainToken(c.cfg, c.listen, slog.New(slog.NewTextHandler(&b, nil)))
 		out := b.String()
 		api := strings.Contains(out, "level=WARN msg=fabricserver.api.plain_ws ")
 		page := strings.Contains(out, "level=WARN msg=fabricserver.web.plain_http ")
-		if api != c.api || page != c.page {
-			t.Errorf("listen %s web %q admin %v: api %v page %v, want %v %v", c.listen, c.cfg.Web, c.cfg.WebAdmin, api, page, c.api, c.page)
+		info := strings.Contains(out, "level=INFO msg=fabricserver.web.token_to_source ")
+		if api != c.api || page != c.page || info != c.info {
+			t.Errorf("listen %s web %q admin %v source %q: api %v page %v info %v, want %v %v %v", c.listen, c.cfg.Web, c.cfg.WebAdmin, c.cfg.WebAdminSource, api, page, info, c.api, c.page, c.info)
 		}
 		if (api || page) && !strings.Contains(out, "TLS") {
 			t.Errorf("listen %s web %q: no TLS proxy advised: %s", c.listen, c.cfg.Web, out)
+		}
+		if info && !strings.Contains(out, "admin_source="+c.cfg.WebAdminSource) {
+			t.Errorf("web %q: the info line does not name the source: %s", c.cfg.Web, out)
 		}
 		if strings.Contains(out, token) {
 			t.Errorf("the token in the warning: %s", out)
