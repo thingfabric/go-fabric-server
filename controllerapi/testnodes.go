@@ -291,6 +291,14 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 	},
 	"remove_node": func(s *Server, _ *call, n *testNode) (any, *protocol.Error) {
 		s.mu.Lock()
+		// The node is looked up again under the lock: a concurrent
+		// remove_node took it meanwhile, and one node_removed is all a
+		// client hears (SR-P4-conc-45). An interview may have stored a
+		// copy in its place; that is the same node.
+		if _, ok := s.testNodes[n.NodeID]; !ok {
+			s.mu.Unlock()
+			return nil, protocol.Errorf(protocol.NodeNotExists, "Node %d does not exist", n.NodeID)
+		}
 		defer s.topologyNodesChanged() // after the unlock below
 		defer s.mu.Unlock()
 		delete(s.testNodes, n.NodeID)
@@ -367,5 +375,10 @@ func (s *Server) testNodeFor(c *call) (*testNode, bool, *protocol.Error) {
 	if n == nil {
 		return nil, true, protocol.Errorf(protocol.NodeNotExists, "Node %d does not exist", id)
 	}
+	testNodeFound(c.req.Command)
 	return n, true, nil
 }
+
+// testNodeFound runs between a test node's lookup and its command (a
+// seam: a test holds two removals there, so both found the node).
+var testNodeFound = func(command string) {}

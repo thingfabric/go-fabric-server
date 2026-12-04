@@ -16,3 +16,22 @@ func (s *Server) Primed(nodeID uint64) bool {
 	st := s.stateByNodeID(nodeID)
 	return st != nil && st.primed
 }
+
+// SetLabelStored sets the seam between a label change's store and its
+// fabric; the returned function restores it.
+func SetLabelStored(f func()) (restore func()) {
+	prev := labelStored
+	labelStored = f
+	return func() { labelStored = prev }
+}
+
+// StoredLabel is the label server.json holds.
+func (s *Server) StoredLabel() string { return s.cfg.label() }
+
+// SetTestNodeFound sets the seam between a test node's lookup and its
+// command; the returned function restores it.
+func SetTestNodeFound(f func(command string)) (restore func()) {
+	prev := testNodeFound
+	testNodeFound = f
+	return func() { testNodeFound = prev }
+}

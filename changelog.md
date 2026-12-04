@@ -252,6 +252,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `/ws` `set_default_fabric_label` and the pages' label change run one at
+  a time: two at once could leave `server.json` on one label and the
+  fabric and the nodes on the other (SR-P4-conc-44). Two `remove_node`
+  calls for one test node at once send one `node_removed`; the other
+  answers `NodeNotExists` (SR-P4-conc-45).
 - `/bridge` `result`: a refused response leaves no members behind for the
   next result of the same event (SR-P4-brdg-80); the response is decoded
   once, outside the half's lock, so a large one no longer stalls the

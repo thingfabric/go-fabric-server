@@ -144,6 +144,10 @@ type Server struct {
 	// active counts the /ws clients served, against MaxConnections.
 	active  atomic.Int64
 	labelMu sync.Mutex
+	// applyMu serialises label changes (applyLabel): the store, the
+	// fabric and the last push carry the label of the last change
+	// (SR-P4-conc-44).
+	applyMu sync.Mutex
 	// labelOwner is the connection whose set_default_fabric_label owns
 	// the label (docs/websockets_api.md:275-281).
 	labelOwner *wsConn
