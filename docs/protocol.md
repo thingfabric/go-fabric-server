@@ -453,9 +453,10 @@ payload decoder in `packages/ws-controller/src` and
   matterjs-server checks the hex only.
 - `commission_on_network` with `ip_addr` searches by DNS-SD for the device
   of the filter that announces the address and, when the filter's device
-  answers without it, commissions that device after one more 2-second
-  round; matterjs-server commissions at the address first and falls back
-  to discovery once that attempt failed. An IPv6 link-local address is
+  answers without it, commissions that device once a later 2-second
+  round finds it again (a round that finds nothing searches on; at the
+  window's end the first answer is taken); matterjs-server commissions at
+  the address first and falls back to discovery once that attempt failed. An IPv6 link-local address is
   ignored here (fe80::/10), as matterjs-server ignores one whose string
   starts with `fe80`.
 - `discover` answers the keys a device announced; matterjs-server fills
