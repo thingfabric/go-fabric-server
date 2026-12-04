@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 
 	accountlogindef "thingfabric.dev/go-fabric/cluster/spec/accountlogin"
@@ -192,5 +193,41 @@ func TestPendingAnsweredWhenTheClientGoes(t *testing.T) {
 	}
 	if len(s.pending) != 0 {
 		t.Fatal("still pending")
+	}
+}
+
+// TestResultAnsweredOnce (SR-P4-test-282, the re-check of
+// SR-P4-bound-84): two results for one event decoded at once — both past
+// the first lookup before either takes the lock again — answer it once;
+// the other is refused as not pending.
+func TestResultAnsweredOnce(t *testing.T) {
+	s := New(Options{})
+	prev := decodeResult
+	t.Cleanup(func() { decodeResult = prev })
+	var arrived sync.WaitGroup
+	arrived.Add(2)
+	decodeResult = func(p *pending, raw json.RawMessage) (any, error) {
+		arrived.Done()
+		arrived.Wait()
+		return prev(p, raw)
+	}
+	p := &pending{correlation: 9, what: "command", done: make(chan outcome, 2), decode: kits[accountlogindef.ClusterID].responseDecoder(accountlogindef.CmdGetSetupPin)}
+	s.pending[9] = p
+	var wg sync.WaitGroup
+	accepted := make([]bool, 2)
+	for i := range accepted {
+		wg.Go(func() {
+			accepted[i] = result(s, `{"correlation":9,"ok":true,"response":{"setupPin":"20202021"}}`) == nil
+		})
+	}
+	wg.Wait()
+	n := 0
+	for _, ok := range accepted {
+		if ok {
+			n++
+		}
+	}
+	if n != 1 || len(p.done) != 1 {
+		t.Fatalf("two results for one event: %d accepted, %d outcomes sent; want 1 and 1", n, len(p.done))
 	}
 }

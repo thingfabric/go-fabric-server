@@ -227,8 +227,12 @@ func newNodeLifecycle(ctx context.Context, start startFunc, routes *bridgeRoutes
 }
 
 // stopping marks the daemon's stop: an erase or a Delete in flight is
-// cancelled, and none starts any more.
+// cancelled, and no erase, Delete or Create starts any more (stopped).
 func (l *nodeLifecycle) stopping() { l.halt() }
+
+// stopped reports whether the daemon's stop began; a nil lifecycle (a
+// registry without nodes) never stops.
+func (l *nodeLifecycle) stopped() bool { return l != nil && l.done.Err() != nil }
 
 // bounded is ctx without its cancellation (a page that goes away does
 // not leave a node half erased or deleted), ending after timeout or when
@@ -336,7 +340,7 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 	if h.ended {
 		return fmt.Errorf("%s is ended", nodeName(key))
 	}
-	if err := l.done.Err(); err != nil {
+	if l.stopped() {
 		return fmt.Errorf("%s: the daemon is stopping", nodeName(key))
 	}
 	log := l.log.With(slog.String("node", key))

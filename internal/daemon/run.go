@@ -618,6 +618,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		defer radio.close()
 		life = newNodeLifecycle(ctx, nodeStarter(c, radio, seal, log), routes, log)
+		lifecycleCreated(life)
 		def, err = life.startHalf(spec)
 		if err != nil {
 			return err
@@ -709,6 +710,10 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 // serveAPI is the API server's Serve on ln; a variable so a test can make
 // the listener fail.
 var serveAPI = func(srv *http.Server, ln net.Listener) error { return srv.Serve(ln) }
+
+// lifecycleCreated sees the device nodes' lifecycle Run made (a seam: a
+// test checks Run's stop marks it stopping on every path).
+var lifecycleCreated = func(*nodeLifecycle) {}
 
 // warnPlainToken warns where the API token crosses plain HTTP beyond
 // loopback (decision 63): /ws on a non-loopback TCP listener (ws://), and

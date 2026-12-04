@@ -317,6 +317,11 @@ func (r *nodeRegistry) config(e *registryEntry) *fabricui.NodeConfigView {
 func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabricui.NodeEntry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A page's Create after the daemon's stop began would start a node
+	// the stop does not end (SR-P4-conc-313).
+	if r.stopped() {
+		return fabricui.NodeEntry{}, errors.New("node registry: the daemon is stopping")
+	}
 	if len(r.entries) >= r.limit {
 		return fabricui.NodeEntry{}, fmt.Errorf("%w: %d nodes beside the default node (--node-limit)", fabricui.ErrNodeLimit, r.limit)
 	}
@@ -400,6 +405,9 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 	defer cancel()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.stopped() {
+		return fmt.Errorf("%s: the daemon is stopping", nodeName(key))
+	}
 	i := r.index(key)
 	if i < 0 {
 		return fmt.Errorf("node registry: no node %q", key)

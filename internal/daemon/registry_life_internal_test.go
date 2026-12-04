@@ -6,9 +6,14 @@ package daemon
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -130,5 +135,109 @@ func TestStopAllStopsAnUnresetNode(t *testing.T) {
 	r.stopAll(ctx)
 	if stops.count(n) <= before {
 		t.Fatal("stopAll left the unreset node running")
+	}
+}
+
+// TestRegistryRefusesAfterStopping (SR-P4-conc-313): once the daemon's
+// stop began, a page's Delete or Create is refused — the stop would not
+// end a node they start, and a Delete would reset a node under it.
+func TestRegistryRefusesAfterStopping(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	e, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := resetNode
+	t.Cleanup(func() { resetNode = saved })
+	resets := 0
+	resetNode = func(n *node.Node, ctx context.Context) error { resets++; return saved(n, ctx) }
+	r.stopping()
+	if err := r.Delete(context.Background(), e.Key); err == nil || !strings.Contains(err.Error(), "stopping") || resets != 0 {
+		t.Fatalf("Delete after the stop began: %v, %d resets; want refused, none", err, resets)
+	}
+	if e2, err := r.Create(context.Background(), fabricui.NodeSpec{Label: "hall"}); err == nil || !strings.Contains(err.Error(), "stopping") {
+		t.Fatalf("Create after the stop began: %q %v; want refused", e2.Key, err)
+	}
+	r.stopAll(ctx)
+}
+
+// TestStopBoundedWhileADeleteRuns (SR-P4-test-311, the Delete half of
+// SR-P4-conc-110): a Delete in flight runs under the daemon's stop
+// (bounded), so the stop cancels a reset that honours its context; and
+// stopAll waits for a Delete that does not end only within its budget
+// (lockWithin).
+func TestStopBoundedWhileADeleteRuns(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		honours bool
+	}{
+		{"a reset that honours its context", true},
+		{"a reset that hangs", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r, ctx := lifeRegistry(t)
+			e, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			savedR, savedS := resetNode, stopNode
+			t.Cleanup(func() { resetNode, stopNode = savedR, savedS })
+			entered := make(chan struct{})
+			resetNode = func(_ *node.Node, ctx context.Context) error {
+				close(entered)
+				if !c.honours {
+					time.Sleep(3 * time.Second)
+					return nil
+				}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(3 * time.Second):
+					return nil
+				}
+			}
+			stopNode = func(*node.Node, context.Context) error { return nil }
+			deleted := make(chan error, 1)
+			go func() { deleted <- r.Delete(context.Background(), e.Key) }()
+			<-entered
+			r.stopping()
+			td := newTeardown(context.Background(), 200*time.Millisecond, slog.New(slog.DiscardHandler))
+			begin := time.Now()
+			r.stopAll(td.context())
+			if took := time.Since(begin); took > time.Second {
+				t.Fatalf("stopAll under a 200ms teardown budget took %v", took.Round(10*time.Millisecond))
+			}
+			if err := <-deleted; c.honours && err == nil {
+				t.Fatal("the Delete the daemon's stop cancelled reset the node to its end")
+			}
+		})
+	}
+}
+
+// TestRunMarksTheLifecycleStopping (SR-P4-test-311, Run's part of
+// SR-P4-conc-110): Run's stop marks the device nodes' lifecycle stopping
+// also when the listener failed and the context did not end
+// (SR-P4-err-111), so an erase or a Delete in flight is cancelled.
+func TestRunMarksTheLifecycleStopping(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the daemon's bridge node on the host network: linux only")
+	}
+	sockDir, err := os.MkdirTemp("", "fsm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	failed := errors.New("accept: the listener failed")
+	savedServe, savedLife := serveAPI, lifecycleCreated
+	t.Cleanup(func() { serveAPI, lifecycleCreated = savedServe, savedLife })
+	var life *nodeLifecycle
+	lifecycleCreated = func(l *nodeLifecycle) { life = l }
+	serveAPI = func(*http.Server, net.Listener) error { return failed }
+	err = Run(context.Background(), bridgeRunConfig(t.TempDir(), filepath.Join(sockDir, "fs.sock")), io.Discard)
+	if !errors.Is(err, failed) {
+		t.Fatalf("Run: %v, want the listener's error", err)
+	}
+	if life == nil || !life.stopped() {
+		t.Fatal("Run's stop after a failed listener left the nodes' lifecycle running")
 	}
 }
