@@ -31,12 +31,20 @@ Environment=FABRIC_SERVER_LISTEN=127.0.0.1:5580
 Environment=FABRIC_SERVER_STORAGE_PATH=/var/lib/fabric-server
 # A dual-homed host: the device nodes advertise on the LAN interface alone.
 #Environment=FABRIC_SERVER_BRIDGE_MDNS_INTERFACES=enp1s0
-# Sealing the stores at rest: docs/operations.md, "Sealing at rest".
+# Sealing the stores at rest (docs/operations.md, "Sealing at rest"): the
+# key in a state directory of its own, outside --storage-path (where the
+# daemon refuses it) and writable by the dynamic user, who creates it
+# there 0600 on the first sealed start. Back it up from
+# /var/lib/fabric-server-seal/seal.key as root; sealing is one-way, so it
+# is off until set here (SR-P4-cfg-205, decision 69). A LoadCredential=
+# file is refused: systemd grants the dynamic user an ACL on it, which
+# the daemon's mode check reads as group-readable.
+#Environment=FABRIC_SERVER_SEAL_KEY_FILE=/var/lib/fabric-server-seal/seal.key
 Restart=on-failure
 RestartSec=5s
 
 DynamicUser=yes
-StateDirectory=fabric-server
+StateDirectory=fabric-server fabric-server-seal
 StateDirectoryMode=0700
 RuntimeDirectory=fabric-server
 UMask=0077
