@@ -528,6 +528,11 @@ func TestRunLeavesTheNextSocket(t *testing.T) {
 // halves' clients get server_shutdown — and Run returns the error after
 // it. Before, Run returned at once, under live connections.
 func TestRunServeFailureShutsDown(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// The controller half opens go-fabric's mDNS discovery, which does
+		// not join multicast groups on windows (not implemented there).
+		t.Skip("the daemon's controller half needs mDNS: not on windows")
+	}
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "s.sock")
 	failed := errors.New("accept: the listener failed")
