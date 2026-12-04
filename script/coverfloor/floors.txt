@@ -17,5 +17,5 @@ internal/gen      89
 internal/version  68
 protocol          94
 protocol/schema   85
-script/citecheck  62
-script/coverfloor 65
+script/citecheck  69
+script/coverfloor 66
