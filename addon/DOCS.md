@@ -114,6 +114,12 @@ the pages answer under the name your browser uses. A reverse proxy in
 front of Home Assistant must forward the `Host` header unchanged, or the
 web UI refuses changes (`origin_not_allowed`).
 
+When the add-on stops, its log may show `sh: invalid number '--'` once.
+It is harmless: the base image's init (s6-overlay) forwards the stop
+signal to the server with `kill -s TERM -- <pid>`, and the BusyBox shell
+of the image rejects the `--` with that message but sends the signal all
+the same; the server's `fabricserver.teardown.done` line follows.
+
 Back up the add-on before updating from 0.9.3: the first start upgrades
 the database one way, with no way back to 0.9.3. A fabric label of more
 than 32 bytes set under 0.9.3 (32 characters admitted then; umlauts and
