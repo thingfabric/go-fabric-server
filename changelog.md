@@ -103,7 +103,9 @@ All notable changes to this project are documented here. The format follows
   failed after the whole window (SR-P4-wire-340, -wire-362, -wire-382).
 - The systemd unit has a second state directory, `fabric-server-seal`, for
   the seal key (`FABRIC_SERVER_SEAL_KEY_FILE=/var/lib/fabric-server-seal/seal.key`,
-  commented out) (SR-P4-cfg-205).
+  commented out); `docs/operations.md` (systemd) says how to turn sealing
+  on, where to back the key up and why not `LoadCredential=`, verified on
+  systemd 259 (SR-P4-cfg-205).
 - go-fabric-ui v0.17.0 → v0.18.0. The pages ask for the API token: with
   `--web-admin` and an API token (`--token-file`, `--token`) the token is
   the pages' admin secret (`fabricui.Options.AdminSecret`, #97, decisions

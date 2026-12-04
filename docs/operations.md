@@ -599,6 +599,23 @@ group or others may read it). The first start creates it with a random
 token; root reads it there for the integration URL. The unit gives a stop
 `TimeoutStopSec=60` (Stopping, above).
 
+Sealing the stores ([Sealing at rest](#sealing-at-rest)) is off in the
+unit; turn it on with `systemctl edit fabric-server` and
+`Environment=FABRIC_SERVER_SEAL_KEY_FILE=/var/lib/fabric-server-seal/seal.key`,
+the unit's second `StateDirectory`: outside `--storage-path` (where the
+key is refused) and writable by the dynamic user. The first sealed start
+creates the key there, mode 0600, owned by the dynamic user
+(`fabricserver.seal.key_created`), and seals the stores under it; later
+starts open them with it. Back the key up as root, from
+`/var/lib/private/fabric-server-seal/seal.key` (with `DynamicUser=` the
+state directories live under `/var/lib/private`, `/var/lib/fabric-server-seal`
+links there): without it the sealed stores cannot be opened. Sealing is
+one-way — there is no way back to stores in clear. A key handed in with
+`LoadCredential=` is refused: systemd grants the dynamic user an ACL on the
+credential file, which the daemon's mode check reads as group bits.
+Verified on systemd 259 with the unit's hardening unchanged (SR-P4-cfg-205,
+decisions 69 and 71).
+
 ## Logs
 
 slog text lines on stderr (journald, `docker logs`); the message keys follow

@@ -34,11 +34,12 @@ Environment=FABRIC_SERVER_STORAGE_PATH=/var/lib/fabric-server
 # Sealing the stores at rest (docs/operations.md, "Sealing at rest"): the
 # key in a state directory of its own, outside --storage-path (where the
 # daemon refuses it) and writable by the dynamic user, who creates it
-# there 0600 on the first sealed start. Back it up from
-# /var/lib/fabric-server-seal/seal.key as root; sealing is one-way, so it
-# is off until set here (SR-P4-cfg-205, decision 69). A LoadCredential=
-# file is refused: systemd grants the dynamic user an ACL on it, which
-# the daemon's mode check reads as group-readable.
+# there 0600 on the first sealed start. Back it up as root from
+# /var/lib/private/fabric-server-seal/seal.key (DynamicUser's real path;
+# /var/lib/fabric-server-seal links there); sealing is one-way, so it is
+# off until set here (SR-P4-cfg-205, decisions 69 and 71). A
+# LoadCredential= file is refused: systemd grants the dynamic user an ACL
+# on it, which the daemon's mode check reads as group bits.
 #Environment=FABRIC_SERVER_SEAL_KEY_FILE=/var/lib/fabric-server-seal/seal.key
 Restart=on-failure
 RestartSec=5s
