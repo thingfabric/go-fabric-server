@@ -122,3 +122,16 @@ and #85 and chose the second option for #97.
 | 50 | `server.json` and `nodes.json` in clear (#85, SR-P0-seal-55) | **Sealed with the `--seal-key-file` key** as the databases are: rotated by `--seal-rotate`, clear files migrated at start; without a key nothing changes. One key for everything at rest |
 | 51 | The add-on's sealing (#84, SR-P0-seal-56) | **An add-on option `seal_databases` (off by default)**: the key generated under `/data` and excluded from the add-on's backup (`backup_exclude`, the Supervisor facts re-read at their pin first); `addon/DOCS.md` says plainly that a restore without the separately saved key loses the fabric |
 | 52 | The pages' admin credential in token mode (#97, SR-P1-auth-11, decision 26) | **go-fabric-ui #102 implemented now** in its own bundle (brief `go-fabric-ui/notes/briefs/2026-12-04-admin-secret-102.md`, release `v0.18.0`); the phase-4 fix wave lifts it, passes the API token as the pages' admin secret and drops the need for `--web-admin-unauthenticated` on loopback |
+
+## 2026-12-04, the phase-4 run-1 wizards
+
+Put after the run-1 verifier (`phase-4-r1-verify.md`), the recommendation
+first; the owner took every recommendation except decision 57.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 53 | Scope of the run-1 fix wave | **Every confirmed row with a fix**, lows and notes included (as decisions 20, 29, 37, 38), the verifier's guard table, and decisions 50–52; upstream rows become issues; then convergence run 2 |
+| 54 | Request bytes held in flight (SR-P4-bound-83) | **A byte budget per connection** (about 32 MiB, one frame always admitted) in the read loop both halves share: a call holds its bytes until its handler returns, over budget the reader stops reading (no close); with decision 33's reply cap a connection holds at most budget + reply cap; a `docs/protocol.md` difference line for `/ws`, the `DefaultMaxConnections` comment corrected |
+| 55 | The topology gate (SR-P4-conc-42, cause of SR-P3-conc-144; SR-P4-adpt-43) | **A go-fabric issue** for a facade call that builds the snapshot, moves the gate and tells the observers under `emitMu` (adpt-43 with it); a server follow-up issue (V10 the red test); no workaround here (boundary rule). The row stays upstream |
+| 56 | `commission_on_network`'s bound (SR-P4-adpt-40; amends decision 49) | **Through `Controller.PairDiscovered`** with `PairOptions.CommissionTimeout`; the backstop moves into `pairOptions()` (also the pages', SR-P4-api-47); the passcode checked up front with `InvalidArguments`, `ErrConfiguration` mapped; go-fabric#675 closed with a comment (the facade exists) |
+| 57 | Where the add-on's seal key lives (corrects decision 51 after the Supervisor read: every restore runs `rm -rf` on `/data` and the config folder before copying the backup in, `apps/app.py:2018-2035` at supervisor `2026.12.0`) | **`addon_configs/<slug>/seal.key`, kept in the backup** (owner's choice; the recommendation was to exclude it with `backup_exclude: seal.key`). On record: a backup then carries the key beside the sealed databases, so sealing protects the files on the running host but not a leaked backup; in exchange a restore cannot lose the fabric. `addon/DOCS.md` says both |
