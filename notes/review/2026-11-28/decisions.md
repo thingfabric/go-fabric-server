@@ -110,3 +110,15 @@ first; the owner took every recommendation.
 | 47 | A cap on keys `remove` holds (SR-P2-bound-41, left open by decision 35) | **Every `declare` forgets the retained keys its document does not name** (option D of four: no cap, a hard cap on `remove`, a cap with eviction, a sweep on every declaration): one rule for a run and a restart, no new knob or error; a number `remove` kept lasts until the next `declare`, which gives it back when it names the key |
 | 48 | `bridgeapi` imports `cluster/spec` for `specjson`'s fields (the lift's facade gap) | **An interim `internal/arch` exception** naming thingfabric/go-fabric#674 (a field lookup by id for `specjson`) |
 | 49 | A bound on a commissioning the device can stretch (the lift's Fable read of #104: with the whole-commissioning deadline gone, only the device's `MaxCumulativeFailsafeSeconds` bounds it) | **A generous backstop of 15 minutes** for `commission_with_code` (`controllerapi.CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not set; `commission_on_network` follows with thingfabric/go-fabric#675 |
+
+## 2026-12-04, the phase-4 wizard on the open issues
+
+The owner asked that phase 4 also close the open issues (reopens decision
+11 for #84 and #85); the recommendation first, the owner took it for #84
+and #85 and chose the second option for #97.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 50 | `server.json` and `nodes.json` in clear (#85, SR-P0-seal-55) | **Sealed with the `--seal-key-file` key** as the databases are: rotated by `--seal-rotate`, clear files migrated at start; without a key nothing changes. One key for everything at rest |
+| 51 | The add-on's sealing (#84, SR-P0-seal-56) | **An add-on option `seal_databases` (off by default)**: the key generated under `/data` and excluded from the add-on's backup (`backup_exclude`, the Supervisor facts re-read at their pin first); `addon/DOCS.md` says plainly that a restore without the separately saved key loses the fabric |
+| 52 | The pages' admin credential in token mode (#97, SR-P1-auth-11, decision 26) | **go-fabric-ui #102 implemented now** in its own bundle (brief `go-fabric-ui/notes/briefs/2026-12-04-admin-secret-102.md`, release `v0.18.0`); the phase-4 fix wave lifts it, passes the API token as the pages' admin secret and drops the need for `--web-admin-unauthenticated` on loopback |
