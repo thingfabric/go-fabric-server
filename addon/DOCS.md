@@ -142,7 +142,10 @@ logs that it did.
 
 What it protects: the files on the running host. A copy of `/data` alone —
 a disk image, another add-on or process that reads the data folder, a
-stray copy of the database — shows no secret.
+stray copy of the database — shows none of the secrets above. Two files
+there stay in clear: `api_token`, the token of the API (its copy is in the
+config folder), and the Supervisor's `options.json` with the add-on's
+options, the keys of the Bluetooth proxies among them.
 
 What it does not protect: a backup of the add-on. The key is kept in the
 backup beside the sealed databases, so a restore always brings the key
