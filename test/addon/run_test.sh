@@ -248,6 +248,7 @@ chmod 644 "$T/config/seal.key.previous"
 run
 [[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealrotate: status $status: $(cat "$T/out")"
 grep -qxF "FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=$T/config/seal.key.previous" "$T/daemon.env" || fail "sealrotate: the previous key file not passed"
+grep -qxF "FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=true" "$T/daemon.env" || fail "sealrotate: the daemon not asked to remove the previous key file"
 grep -qxF "FABRIC_SERVER_SEAL_KEY_FILE=$T/config/seal.key" "$T/daemon.env" || fail "sealrotate: the key file not passed"
 [[ $(mode "$T/config/seal.key.previous") == 600 ]] || fail "sealrotate: seal.key.previous mode $(mode "$T/config/seal.key.previous"), want 600"
 [[ $(cat "$T/config/seal.key.previous") == "$(printf '%064d' 0 | tr 0 c)" ]] || fail "sealrotate: seal.key.previous changed"
@@ -290,6 +291,7 @@ grep -q 'NOK: The previous seal key .* is not 64 hex digits' "$T/out" || fail "s
 
 # 18. Without seal.key.previous no previous key is passed (case 8's start).
 grep -q '^FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=' "$work/sealkeep/daemon.env" && fail "sealkeep: a previous key file passed"
+grep -q '^FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=' "$work/sealkeep/daemon.env" && fail "sealkeep: the previous key's removal asked without a previous key"
 
 if [[ $failures -ne 0 ]]; then
 	echo "run.sh: $failures failure(s)"

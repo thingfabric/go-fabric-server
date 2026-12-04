@@ -170,14 +170,16 @@ To rotate the key (a new key for the same databases):
    start draws one.
 4. Start the add-on. Its log says it rotates; every database and settings
    file is resealed from the previous key to the new one.
-5. Once the add-on runs, save the new `seal.key` and remove
-   `seal.key.previous`.
+5. Once every database and file opened under the new key, the add-on
+   removes `seal.key.previous` itself (its log says
+   `fabricserver.seal.previous_removed`); save the new `seal.key`.
 
 Keep a copy of both keys until that start has succeeded: a start that
 fails halfway can leave some files under the old key and some under the
-new, and the next start with both files finishes the rotation. Leaving
-`seal.key.previous` in place does no harm to later starts, but the old
-key stays on the host and in the backups.
+new, and the next start with both files finishes the rotation. When a
+store could not be rotated cleanly the add-on keeps `seal.key.previous`
+and says why (`fabricserver.seal.previous_kept`); the next start tries
+again.
 
 ## Bluetooth through ESPHome proxies
 

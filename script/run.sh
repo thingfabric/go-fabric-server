@@ -112,7 +112,8 @@ if [ "$(bashio::config 'seal_databases')" = true ]; then
             bashio::exit.nok "app_configs/<slug>/seal.key.previous holds the same key as seal.key: nothing to rotate; remove seal.key.previous."
         fi
         export FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE="${seal_prev}"
-        bashio::log.info "Rotating the seal key: the databases are resealed from app_configs/<slug>/seal.key.previous to seal.key. Once this start has succeeded, save seal.key and remove seal.key.previous."
+        export FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=true
+        bashio::log.info "Rotating the seal key: the databases are resealed from app_configs/<slug>/seal.key.previous to seal.key, and seal.key.previous is removed once every store opened under seal.key. Save seal.key."
     fi
     [ -e "${seal_mark}" ] || echo "sealed with app_configs/<slug>/seal.key: seal_databases cannot be turned off" >"${seal_mark}"
     export FABRIC_SERVER_SEAL_KEY_FILE="${seal_key}"
