@@ -40,7 +40,11 @@ type bconn struct {
 // MaxInFlight at once and within the connection's request budget. A
 // result is small, so when long calls — sets behind a running declare —
 // hold the slots or the budget it goes into Serve's small-frame lane and
-// is answered all the same; only when that lane is full too does it wait.
+// is answered all the same. The lane is keyed on size, so small sets fill
+// it too: behind a running declare, at the default 64 slots, a host that
+// pipelines 79 or more sets (63 slots + 16 lane) parks the reader, and a
+// result behind them waits for the declaration (SR-P4-conc-360). How long
+// that is, is go-fabric's batch cost (SR-P4-bound-341, go-fabric#694).
 func (c *bconn) run(ctx context.Context) {
 	defer close(c.done)
 	c.send.SendReliable(protocol.MustEncode(c.s.serverInfo()))

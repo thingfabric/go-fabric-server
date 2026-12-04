@@ -309,7 +309,10 @@ All notable changes to this project are documented here. The format follows
   frames of up to 16 MiB each (SR-P4-bound-83). A request of at most 64
   KiB that finds the 64 slots or the budget taken runs in a lane of its
   own (16 at once), so a bridge host's `result` is answered while its
-  `set`s wait for a `declare` (SR-P4-conc-280); while the server does not
+  `set`s wait for a `declare`, as long as fewer than 16 small requests
+  wait past the slots — at the defaults up to 78 pipelined `set`s; past
+  that the `result` waits for the declaration (SR-P4-conc-280, -conc-360;
+  the declaration's duration is go-fabric#694); while the server does not
   read, its keepalive pings do not count, so a waiting connection is not
   closed (SR-P4-conc-281, decision 67). New
   `protocol.ConnOptions.RequestBudget`, `protocol.Conn.Serve`, the read

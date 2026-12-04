@@ -23,7 +23,9 @@ const DefaultRequestBudget = 32 << 20
 // SmallFrameSlots calls of its own when the slots and the byte budget are
 // taken, so a short request — a bridge host's result, a server_info —
 // is answered while long calls hold the connection's share. The lane is
-// keyed on the size alone; the reader knows no command. It holds at most
+// keyed on the size alone; the reader knows no command, so short requests
+// that wait fill the lane as well, and past SmallFrameSlots of them a
+// short request waits too (SR-P4-conc-360). It holds at most
 // SmallFrameSlots × SmallFrameLimit bytes (1 MiB) past the budget.
 const (
 	SmallFrameLimit = 64 << 10

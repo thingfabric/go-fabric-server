@@ -319,7 +319,12 @@ within a budget of 32 MiB of request frames per connection: a request holds
 its bytes until it is answered. A request of at most 64 KiB that finds the
 64 slots or the budget taken runs in a lane of its own, at most 16 such
 requests at once, so a short request (a bridge host's `result`) is answered
-while long ones wait. Only when that lane is full too, or a larger request
+while long ones wait — as long as fewer than 16 short requests wait in
+that lane: the lane is keyed on size, not on the command, so a bridge host
+that pipelines 79 or more `set`s behind a running `declare` (63 slots + 16)
+fills it, and a `result` behind them waits for the declaration, whose
+duration is go-fabric's batch cost (go-fabric#694). Only when that lane is
+full too, or a larger request
 does not fit, does the server stop reading from that connection until one
 is answered (backpressure; requests are read in arrival order, so one
 behind the request that waits waits as well; one request always runs,
