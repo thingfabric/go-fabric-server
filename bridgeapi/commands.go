@@ -268,7 +268,8 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 			// for good, so its endpoint number is freed (go-fabric v0.13.0
 			// removed Batch.MarkComplete; a stored number is kept until
 			// Forget erases it, as matter.js keeps it until its store is
-			// erased, ServerEndpointInitializer.ts:59-65 eraseDescendant).
+			// erased, ServerEndpointInitializer.ts:59-65 eraseDescendant at
+			// matter.js v0.18.0).
 			if err := batchForget(bt, device.StringKey(key)); err != nil {
 				forgetErrs = append(forgetErrs, fmt.Errorf("forget %s: %w", key, err))
 				continue

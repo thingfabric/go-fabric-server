@@ -56,8 +56,9 @@ const (
 )
 
 // Commissioning failure reasons — the reason field of a
-// NodeCommissionFailed error (docs/websockets_api.md:82-90 of
-// matterjs-server; CommissionFailureReason, ws-client model.ts:1757).
+// NodeCommissionFailed error (docs/websockets_api.md:66-74 of
+// matterjs-server; CommissionFailureReason,
+// packages/ws-client/src/models/model.ts:1757).
 const (
 	ReasonNotDiscovered       = "not-discovered"
 	ReasonPasscodeMismatch    = "passcode-mismatch" //nolint:gosec // a reason name, not a credential
@@ -118,7 +119,7 @@ func (id *MessageID) UnmarshalJSON(b []byte) error {
 }
 
 // Request is a client's command. Args is never nil after [DecodeRequest]:
-// an absent or null args is the empty object (docs/websockets_api.md:50-54).
+// an absent or null args is the empty object (docs/websockets_api.md:34-38).
 type Request struct {
 	MessageID MessageID       `json:"message_id"`
 	Command   string          `json:"command"`
@@ -134,7 +135,7 @@ type Result struct {
 
 // Error is a failure response; it is also the error a handler returns.
 // Status and ClusterStatus carry a Matter status the device answered with,
-// Reason why commissioning failed (docs/websockets_api.md:73-90).
+// Reason why commissioning failed (docs/websockets_api.md:57-74).
 type Error struct {
 	MessageID     MessageID `json:"message_id"`
 	ErrorCode     ErrorCode `json:"error_code"`

@@ -17,7 +17,9 @@ LDFLAGS    := -s -w -X $(PKG_VER).Version=$(VERSION) -X $(PKG_VER).Commit=$(COMM
 # and the changelog section happen in one commit.
 RELEASE_TARGETS ?= linux/amd64 linux/arm64
 RELEASE_VERSION ?= $(shell awk -F'"' '/^[[:space:]]*Version = /{print $$2; exit}' internal/version/version.go)
-RELEASE_PAYLOAD := README.md LICENSE changelog.md THIRD-PARTY-NOTICES.md deploy/systemd/fabric-server.service
+# licenses/ and THIRD-PARTY-NOTICES.md: the texts the binary redistributes
+# (script/licenses.sh check holds this line and both Dockerfiles to it).
+RELEASE_PAYLOAD := README.md LICENSE changelog.md THIRD-PARTY-NOTICES.md licenses deploy/systemd/fabric-server.service
 
 DOCKER       ?= docker
 DOCKER_IMAGE ?= go-fabric-server
@@ -64,11 +66,31 @@ fmt: ## gofumpt -w .
 fmt-check: ## fail when a file is not gofumpt-clean
 	@diff=$$(gofumpt -l .); if [ -n "$$diff" ]; then echo "gofumpt would rewrite:"; echo "$$diff"; exit 1; fi
 
-lint: fmt-check ## gofumpt check + golangci-lint + go mod tidy -diff + go mod verify
+lint: fmt-check action-pins shellcheck ## gofumpt check + golangci-lint + go mod tidy -diff + go mod verify + action pins + shellcheck
 	golangci-lint config verify
 	golangci-lint run --timeout=5m ./...
 	$(GO) mod tidy -diff
 	$(GO) mod verify
+
+action-pins: ## fail on a workflow action not pinned by commit SHA with its tag as a comment (decision 41)
+	script/check-action-pins.sh
+
+# The shell scripts: the add-on entrypoint, the compat job, the checks.
+# The lint job installs the pinned shellcheck (ci.yml); locally a missing
+# shellcheck is reported and skipped.
+SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh
+
+shellcheck: ## shellcheck the shell scripts (the add-on's run.sh, the compat job, the checks)
+	@if command -v shellcheck >/dev/null; then shellcheck $(SHELL_SCRIPTS) && echo "shellcheck: clean"; \
+	else echo "shellcheck not installed: skipped here (the lint job runs it)"; fi
+
+# Run by make ci when bash is present (not on a plain Windows shell).
+test-addon: ## the add-on's run.sh under a stub bashio: token drawn, kept, redrawn, refused; options mapped
+	@if command -v bash >/dev/null; then bash test/addon/run_test.sh; \
+	else echo "bash not found: test-addon skipped"; fi
+
+protection-check: ## fail when a ci.yml job is not a required check of main (needs gh with Administration: read)
+	script/check-protection.sh
 
 tidy-check: ## verify go.mod/go.sum are tidy and the module checksums verify
 	$(GO) mod tidy -diff
@@ -99,6 +121,7 @@ fuzz-smoke: ## every fuzz target: the decoders, the token and listener rules, th
 	$(GO) test -run '^$$' -fuzz '^FuzzOpenRegistry$$' -fuzztime $(FUZZTIME) ./internal/daemon/
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodeDeclaration$$' -fuzztime $(FUZZTIME) ./bridgeapi/
 	$(GO) test -run '^$$' -fuzz '^FuzzDecodePatch$$' -fuzztime $(FUZZTIME) ./bridgeapi/
+	$(GO) test -run '^$$' -fuzz '^FuzzDecodeResponse$$' -fuzztime $(FUZZTIME) ./bridgeapi/
 
 compat-python: ## the python-client compatibility job (PYTHON: a venv with test/compat/requirements.txt; COMPAT_BRIDGE=1 commissions a reference bridge)
 	test/compat/run.sh
@@ -109,10 +132,17 @@ vuln: ## govulncheck ./...
 # GOROOT explicit: go-licenses tells the standard library by its GOROOT,
 # and a toolchain installed elsewhere than go-licenses was built for (a
 # snap, GOTOOLCHAIN) leaves every std package "without module info".
-# modernc.org/mathutil's LICENSE is BSD-3-Clause; the classifier does not
-# recognise its wording and logs it, without failing the check.
-licenses: ## fail on a forbidden, restricted or reciprocal dependency licence (go-licenses)
-	GOROOT=$$($(GO) env GOROOT) go-licenses check ./... --disallowed_types=forbidden,restricted,reciprocal
+# An unknown licence fails too; the one named exception is
+# modernc.org/mathutil, whose LICENSE is the BSD-3-Clause text in a wording
+# the classifier does not match (THIRD-PARTY-NOTICES.md). Then
+# script/licenses.sh: every linked module named, its texts current under
+# licenses/, and the archives and both images carrying them.
+licenses: ## fail on a forbidden, restricted, reciprocal or unknown licence, or a licence text not shipped
+	GOROOT=$$($(GO) env GOROOT) go-licenses check ./... --disallowed_types=forbidden,restricted,reciprocal,unknown --ignore modernc.org/mathutil
+	script/licenses.sh check
+
+licenses-update: ## rewrite licenses/ from the module cache (after a dependency change or a family lift)
+	script/licenses.sh update
 
 # Git mode: the tracked history, not just the working tree. The server
 # stores Wi-Fi passwords and Thread datasets and guards its API with a
@@ -126,13 +156,20 @@ secrets: ## scan the tracked git history for committed secrets (gitleaks)
 ADDON_BASE ?= ghcr.io/home-assistant/amd64-base:latest@sha256:d4d8bc2b0b4b6158a2c8c863f2a4d20e84d98f829724bf34c3b165f8e3cee33f
 
 addon-image: ## build the add-on image for amd64 (addon/Dockerfile on ADDON_BASE)
-	$(DOCKER) build --build-arg BUILD_FROM=$(ADDON_BASE) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -f addon/Dockerfile -t $(DOCKER_IMAGE)-addon:$(VERSION) .
+	$(DOCKER) build --build-arg BUILD_FROM=$(ADDON_BASE) --build-arg VERSION=$(VERSION) --build-arg BUILD_VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -f addon/Dockerfile -t $(DOCKER_IMAGE)-addon:$(VERSION) .
 
-version-check: ## fail when internal/version, addon/config.yaml and changelog.md disagree
+# The README's status line names the release and the go.mod pins of
+# go-fabric and go-fabric-ui (SR-P3-doc-46).
+version-check: ## fail when internal/version, addon/config.yaml, changelog.md and the README status line disagree
 	@v=$(RELEASE_VERSION); a=$$(awk -F'"' '/^version:/{print $$2; exit}' addon/config.yaml); \
 	test "$$v" = "$$a" || { echo "internal/version $$v, addon/config.yaml $$a"; exit 1; }; \
 	grep -q "^## \[$$v\]" changelog.md || { echo "changelog.md has no ## [$$v] section"; exit 1; }; \
-	echo "version $$v: internal/version, addon/config.yaml and changelog.md agree"
+	gf=$$($(GO) list -m -f '{{.Version}}' thingfabric.dev/go-fabric); ui=$$($(GO) list -m -f '{{.Version}}' thingfabric.dev/go-fabric-ui); \
+	st=$$(grep -m1 '^> \*\*Status:' README.md); \
+	case "$$st" in *"Status: v$$v "*) ;; *) echo "README status line does not name v$$v: $$st"; exit 1;; esac; \
+	case "$$st" in *"go-fabric $$gf "*) ;; *) echo "README status line does not name go-fabric $$gf (go.mod)"; exit 1;; esac; \
+	case "$$st" in *"go-fabric-ui $$ui "*) ;; *) echo "README status line does not name go-fabric-ui $$ui (go.mod)"; exit 1;; esac; \
+	echo "version $$v: internal/version, addon/config.yaml, changelog.md and the README status line agree"
 
 docker: ## build the container image (deploy/Dockerfile)
 	$(DOCKER) build -f deploy/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -t $(DOCKER_IMAGE):$(VERSION) .
@@ -147,14 +184,14 @@ release: version-check ## stage the cross-compiled release archives and notes in
 	  name="go-fabric-server-$$version-$$goos-$$goarch$${goarm:+v$$goarm}"; stage="$(DIST_DIR)/$$name"; \
 	  mkdir -p "$$stage"; echo "==> $$tgt -> $$stage"; \
 	  GOOS=$$goos GOARCH=$$goarch GOARM=$$goarm $(GO) build -trimpath -ldflags="$$ldflags" -o "$$stage/fabric-server" ./cmd/fabric-server || exit 1; \
-	  cp $(RELEASE_PAYLOAD) "$$stage/"; \
+	  cp -R $(RELEASE_PAYLOAD) "$$stage/"; \
 	  ( cd $(DIST_DIR) && tar -czf "$$name.tar.gz" "$$name" ); rm -rf "$$stage"; \
 	done
 	@cd $(DIST_DIR) && sha256sum *.tar.gz > SHA256SUMS
 	@script/extract-release-notes.sh $(RELEASE_VERSION) > $(DIST_DIR)/RELEASE_NOTES.md
 	@ls -lh $(DIST_DIR)
 
-ci: build vet test lint ## everything the pipeline's main jobs run
+ci: build vet test lint test-addon ## everything the pipeline's main jobs run
 
 clean: ## remove build artefacts
 	rm -rf $(BIN_DIR) $(DIST_DIR) coverage.out
@@ -164,4 +201,4 @@ version: ## print the resolved build metadata
 	@echo "COMMIT     = $(COMMIT)"
 	@echo "BUILD_DATE = $(BUILD_DATE)"
 
-.PHONY: help setup build vet test race test-386 fmt fmt-check lint tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses secrets docker addon-image version-check release ci clean version
+.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins shellcheck test-addon protection-check tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version

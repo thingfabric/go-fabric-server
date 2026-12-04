@@ -86,9 +86,27 @@ every recommendation.
 | 36 | A fresh window keeps the stale discriminator in discovery (SR-P2-adpt-82, the lift's Q1) | **A go-fabric issue** (renew a cached device on a changed discriminator or TXT record), a server follow-up issue, a workaround line in `docs/operations.md`; no workaround in code (boundary rule) |
 | 37 | Scope of the phase-2 fix wave | **Every confirmed row with a fix**, lows and notes included (as decisions 20 and 29); upstream rows become issues |
 
+## 2026-12-03, the phase-3 wizards
+
+Put after the phase-3 verifier (`phase-3-verify.md`), the recommendation
+first; the owner took every recommendation.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 38 | Scope of the phase-3 fix wave | **Every confirmed row with a fix**, lows and notes included (as decisions 20, 29, 37), the verifier's new rows 140–142, and **one standing guard per defect class** (the verifier's guard table); owner-only repository settings as a separate list |
+| 39 | The add-on's stop (SR-P3-cfg-40) | **`S6_CMD_RECEIVE_SIGNALS=1`** in the add-on image so TERM reaches the daemon at once, **`S6_KILL_GRACETIME=45000`** as the backstop under `timeout: 60`; `init: false` stays; the `run.sh` and manifest comments corrected; a CI job stops the built image and asserts the teardown's end line. The owner's live stop stays the release gate (decision 13) |
+| 40 | Compat coverage (SR-P3-test-02) | **Home Assistant 2026.11.0's whole path**: every command and event core sends or awaits through python client `1.5.5`, held by `test/compat/ha-commands.txt` and a check in the job; the other `/ws` commands listed with the Go fixture test that covers their shape |
+| 41 | Actions and Dependabot (SR-P3-sup-42, -sup-49) | **Every action pinned by commit SHA** (Dependabot moves them), a lint check refusing a tag-pinned `uses:`, and `thingfabric.dev/*` taken out of Dependabot's auto-merge (a 0.x minor is a breaking family lift with its own reviewed pull request); `sha_pinning_required` set on the repository |
+| 42 | Provenance and release tags (SR-P3-sup-52) | **`actions/attest-build-provenance`** for the archives, `SHA256SUMS` and both images; `release.yml` refuses a tag whose commit is not on `main`; a tag ruleset for `v*` (create, update, delete by admins only) |
+| 43 | Owner-only settings (SR-P3-sup-41, -sup-42, -sup-53; decision 21) | **The session sets them with `gh api` after the fix pull request merges**, reading the current state first: required checks extended by `test (386)`, `coverage`, `fuzz-smoke`; `sha_pinning_required`; secret scanning with push protection; the `v*` tag ruleset |
+| 44 | 32-bit after #98 (SR-P3-doc-45) | **#98 recorded as a decision**: the 32-bit release archives and image (`linux/386`, `linux/arm/v7`) are no longer built; this supersedes the second half of decision 24. The `GOARCH=386` build and test job of decision 21 stays. `changelog.md` Unreleased corrected |
+| 45 | The protection check's token (SR-P3-sup-41) | **The owner provides `PROTECTION_READ_TOKEN`** (a fine-grained token on this repository, Administration: read) for the nightly `protection` job; without the secret the job skips with a warning instead of failing |
+| 46 | s6's kill grace in the add-on (corrects decision 39, measured in CI on #102) | **`S6_KILL_GRACETIME` stays at s6's 3 s default**: with `S6_CMD_RECEIVE_SIGNALS=1`, s6 starts its final stage only after the daemon exited (teardown done ~1 s after TERM) and then waits the whole grace, so 45 s made every add-on stop last ~46 s; the CI stop step refuses the variable and wants a stop under 15 s |
+
 ## 2026-12-03, the go-fabric v0.33.0 lift
 
 | # | Subject | Decision |
 | --- | --- | --- |
-| 38 | A cap on keys `remove` holds (SR-P2-bound-41, left open by decision 35) | **Every `declare` forgets the retained keys its document does not name** (option D of four: no cap, a hard cap on `remove`, a cap with eviction, a sweep on every declaration): one rule for a run and a restart, no new knob or error; a number `remove` kept lasts until the next `declare`, which gives it back when it names the key |
-| 39 | `bridgeapi` imports `cluster/spec` for `specjson`'s fields (the lift's facade gap) | **An interim `internal/arch` exception** naming thingfabric/go-fabric#674 (a field lookup by id for `specjson`) |
+| 47 | A cap on keys `remove` holds (SR-P2-bound-41, left open by decision 35) | **Every `declare` forgets the retained keys its document does not name** (option D of four: no cap, a hard cap on `remove`, a cap with eviction, a sweep on every declaration): one rule for a run and a restart, no new knob or error; a number `remove` kept lasts until the next `declare`, which gives it back when it names the key |
+| 48 | `bridgeapi` imports `cluster/spec` for `specjson`'s fields (the lift's facade gap) | **An interim `internal/arch` exception** naming thingfabric/go-fabric#674 (a field lookup by id for `specjson`) |
+| 49 | A bound on a commissioning the device can stretch (the lift's Fable read of #104: with the whole-commissioning deadline gone, only the device's `MaxCumulativeFailsafeSeconds` bounds it) | **A generous backstop of 15 minutes** for `commission_with_code` (`controllerapi.CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not set; `commission_on_network` follows with thingfabric/go-fabric#675 |

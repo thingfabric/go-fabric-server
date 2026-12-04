@@ -22,48 +22,65 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
-// Mux is the server's HTTP surface with the controller half only; see
-// [MuxWith].
-func Mux(api *controllerapi.Server, token, version string) http.Handler {
-	return MuxWith(api, nil, token, version)
-}
-
-// MuxWith is [MuxNodes] with one bridge half, the default node's; a nil
-// br serves none.
-func MuxWith(api *controllerapi.Server, br *bridgeapi.Server, token, version string) http.Handler {
-	if br == nil {
-		return MuxNodes(api, nil, token, version)
+// Mux is a test seam (SR-P3-api-11): the API listener's handler as Run
+// composes it ([apiHandler] on a loopback TCP listener, so the Host check
+// runs on a tokenless one), with the controller half api and the default
+// node's bridge half br (nil serves none). It is exported because the
+// halves' integration tests are external test packages
+// (controllerapi_test, bridgeapi_test) that drive the daemon's surface,
+// and a Go test cannot reach another package's unexported names; an
+// internal helper package would still need this package to export the
+// composition. No production code calls it (internal/arch's testLayers
+// admit the upward test import).
+func Mux(api *controllerapi.Server, br *bridgeapi.Server, token string) http.Handler {
+	routes := newBridgeRoutes()
+	if br != nil {
+		routes = newBridgeRoutes(routeHalf{Key: fabricui.DefaultNodeKey, Server: br})
 	}
-	return MuxNodes(api, []BridgeHalf{{Key: fabricui.DefaultNodeKey, Server: br}}, token, version)
+	h, err := apiHandler(Config{Token: token}, protocol.Listen{Network: "tcp", Address: "127.0.0.1:0"}, api, routes)
+	if err != nil {
+		panic(err) // the loopback list without --listen-allowed-hosts parses
+	}
+	return h
 }
 
-// MuxNodes is the server's HTTP surface over a fixed set of bridge
-// halves, the default node's first; see [muxRoutes].
-func MuxNodes(api *controllerapi.Server, bridges []BridgeHalf, token, version string) http.Handler {
-	return muxRoutes(api, newBridgeRoutes(bridges...), token, version)
+// muxRoutes is the server's HTTP surface: the routes of [apiRoutes],
+// every one behind the token when one is set.
+func muxRoutes(api *controllerapi.Server, bridges *bridgeRoutes, token, version string) http.Handler {
+	mux := http.NewServeMux()
+	for _, r := range apiRoutes(api, bridges, version) {
+		mux.Handle(r.pattern, r.handler)
+	}
+	return protocol.RequireToken(token, mux)
 }
 
-// muxRoutes is the server's HTTP surface: /ws (the controller half),
+// route is one pattern of the API surface and its handler.
+type route struct {
+	pattern string
+	handler http.Handler
+}
+
+// apiRoutes are the server's HTTP routes: /ws (the controller half),
 // /bridge (the default node's bridge half, the first of bridges) and
 // /bridge/<key> (each node's, the default's too, looked up per request:
 // a registry node's appears when it is created and is gone, 404, once it
 // is deleted), GET /health, GET /metrics (the daemon's expvar variables,
 // metricsHandler), GET /schema (the
 // generated JSON Schema of the values), GET /schema/declaration (the
-// bridge half's declaration); every route behind the token when one is
-// set. A nil api is not served, nor /bridge without a default half; /health
-// is healthy when every half served is, and its device_count sums the
+// bridge half's declaration). muxRoutes puts every one behind the
+// token, and TestEveryRouteBehindTheToken asks each without it. A nil
+// api is not served, nor /bridge without a default half; /health is
+// healthy when every half served is, and its device_count sums the
 // nodes'.
-func muxRoutes(api *controllerapi.Server, bridges *bridgeRoutes, token, version string) http.Handler {
-	mux := http.NewServeMux()
+func apiRoutes(api *controllerapi.Server, bridges *bridgeRoutes, version string) []route {
+	var routes []route
 	if api != nil {
-		mux.Handle("/ws", api)
+		routes = append(routes, route{"/ws", api})
 	}
 	if bridges.get("") != nil {
-		mux.HandleFunc("/bridge", func(w http.ResponseWriter, r *http.Request) {
+		routes = append(routes, route{"/bridge", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			bridges.get("").ServeHTTP(w, r)
-		})
-		mux.HandleFunc("/bridge/{key}", func(w http.ResponseWriter, r *http.Request) {
+		})}, route{"/bridge/{key}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			key := r.PathValue("key")
 			if key == "" {
 				http.NotFound(w, r)
@@ -75,9 +92,9 @@ func muxRoutes(api *controllerapi.Server, bridges *bridgeRoutes, token, version 
 				return
 			}
 			srv.ServeHTTP(w, r)
-		})
+		})})
 	}
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+	health := func(w http.ResponseWriter, _ *http.Request) {
 		halves := bridges.all()
 		healthy, nodes := api != nil || len(halves) > 0, 0
 		body := map[string]any{"version": version}
@@ -102,19 +119,21 @@ func muxRoutes(api *controllerapi.Server, bridges *bridgeRoutes, token, version 
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
 		_ = json.NewEncoder(w).Encode(body)
-	})
-	mux.HandleFunc("GET /metrics", metricsHandler)
-	mux.HandleFunc("GET /schema", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/schema+json")
-		w.Header().Set("X-Go-Fabric-Version", schema.GoFabricVersion)
-		_, _ = w.Write(schema.JSONSchema())
-	})
-	mux.HandleFunc("GET /schema/declaration", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/schema+json")
-		w.Header().Set("X-Go-Fabric-Version", schema.GoFabricVersion)
-		_, _ = w.Write(schema.DeclarationSchema())
-	})
-	return protocol.RequireToken(token, mux)
+	}
+	return append(routes,
+		route{"GET /health", http.HandlerFunc(health)},
+		route{"GET /metrics", http.HandlerFunc(metricsHandler)},
+		route{"GET /schema", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/schema+json")
+			w.Header().Set("X-Go-Fabric-Version", schema.GoFabricVersion)
+			_, _ = w.Write(schema.JSONSchema())
+		})},
+		route{"GET /schema/declaration", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/schema+json")
+			w.Header().Set("X-Go-Fabric-Version", schema.GoFabricVersion)
+			_, _ = w.Write(schema.DeclarationSchema())
+		})},
+	)
 }
 
 // metricsPrefix is the prefix of the daemon's own expvar variables (the

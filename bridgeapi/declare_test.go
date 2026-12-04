@@ -30,7 +30,7 @@ func (e *env) restartHalf(t *testing.T) *fsclient.Bridge {
 	if err := br.Start(e.ctx, e.dev.Node()); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(daemon.MuxWith(e.api, br, "", "test"))
+	srv := httptest.NewServer(daemon.Mux(e.api, br, ""))
 	t.Cleanup(func() { br.Shutdown(e.ctx); srv.Close() })
 	b, err := fsclient.DialBridge(e.ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/bridge", fsclient.Options{})
 	if err != nil {

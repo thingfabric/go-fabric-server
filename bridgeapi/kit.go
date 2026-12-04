@@ -417,10 +417,16 @@ func (k *kit[P, S, D, T]) commandFields(cmd uint32) (req, resp *spec.Field) {
 // response command's field f): members by camelCase or model name without
 // regard to case, null a nullable member's null, an unknown member
 // refused. A command answered with a status only (f nil, dst a
-// *struct{}) takes an empty object.
+// *struct{}) takes an empty object. A response is untrusted /bridge input
+// like a declaration or a patch, read by the same rules first
+// (uniqueKeys): a member given twice and a document nested deeper than
+// MaxNesting are refused (SR-P3-brdg-05).
 func decodeResponse(f *spec.Field, raw json.RawMessage, dst any) error {
 	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
 		return nil
+	}
+	if err := uniqueKeys(raw, "response"); err != nil {
+		return err
 	}
 	if d, ok := dst.(specjson.Decodable); ok && f != nil {
 		if err := specjson.Unmarshal(f, raw, d); err != nil {

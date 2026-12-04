@@ -22,7 +22,10 @@ arch:
 # host.
 image: "ghcr.io/thingfabric/go-fabric-server-addon-{arch}"
 
-# The HA base image ships s6-overlay as its init.
+# The HA base image ships s6-overlay as its init, which must be PID 1
+# (s6-overlay v3); `init: true` would put Docker's init in front of it.
+# run.sh is the CMD under it, and the daemon gets the TERM of a stop at once
+# through S6_CMD_RECEIVE_SIGNALS=1 (addon/Dockerfile).
 init: false
 
 # Matter needs the host's network: the controller finds devices over mDNS
@@ -43,21 +46,27 @@ backup: cold
 
 # The stop timeout the Supervisor gives `docker stop` (seconds; its
 # default 10, its range 10-300: supervisor apps/validate.py ATTR_TIMEOUT).
-# The daemon shuts the API halves down within 5 s each, at once, then
-# stops the camera, the controller and the device nodes within a 30 s
-# budget (docs/operations.md, Stopping): 60 leaves room for both, where 10
-# killed the teardown midway.
+# It bounds Docker's wait for s6's /init, not the daemon's: the daemon gets
+# the TERM at once because addon/Dockerfile sets S6_CMD_RECEIVE_SIGNALS=1
+# (without it s6 sent TERM to the CMD last and KILL 3 s later). The daemon
+# shuts the API halves down within 5 s each, at once, then stops the
+# camera, the controller and the device nodes within a 30 s budget
+# (docs/operations.md, Stopping); s6's own kill grace keeps its 3 s default
+# after the daemon's exit (decision 46), and 60 is the outer bound. CI stops the built image and checks
+# the daemon's end line (ci.yml, build).
 timeout: 60
 
 # No `discovery` key: Home Assistant's Matter config flow selects an add-on
-# by the official slug only (config_flow.py:259-260 at 2026.10.3), so a
+# by the official slug only (config_flow.py:272-273 at 2026.11.0), so a
 # discovery message of this add-on is never acted on. DOCS.md says how the
 # integration is pointed at the server.
 
 # The add-on's public config folder at /config (app_configs/<slug>/ in
-# the File editor or Samba, addon_configs/ before Supervisor 2026.07;
-# app_config is the current map type, addon_config its legacy name): run.sh puts a copy of the API token there,
-# the place an admin can read it until the pages show it (decision 22).
+# the File editor or Samba, addon_configs/ before Supervisor 2026.06;
+# app_config is the current map type, addon_config its legacy name, and
+# needs Supervisor 2026.06.0 or later): run.sh puts a copy of the API
+# token there, where an admin reads it besides the pages' status page
+# (decision 22).
 map:
   - type: app_config
     read_only: false

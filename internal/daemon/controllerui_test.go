@@ -117,7 +117,7 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 	if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo}); err != nil {
 		t.Fatal(err)
 	}
-	ws := httptest.NewServer(Mux(api, "", "test"))
+	ws := httptest.NewServer(Mux(api, nil, ""))
 	src := controllerSource(ctrl, topo, api, hooks, c.ControllerKeepOnboardingCodes, log)
 	h, err := webHandler(c, nil, nil, nil, src, operations{ring: ring, started: time.Now()}, log, nil)
 	if err != nil {

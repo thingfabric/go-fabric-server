@@ -5,6 +5,13 @@ name: "Release: Create from Tag"
 # to a GitHub release whose notes are the changelog.md section, and pushes
 # the multi-arch image to ghcr.io. The template is the sibling
 # repositories' release-on-tag.yml (go-zendure2mqtt).
+#
+# Integrity (decision 42): a tag whose commit is not on main is refused;
+# the archives, SHA256SUMS and the image get a build provenance
+# attestation (Sigstore, verifiable with `gh attestation verify`,
+# docs/operations.md). The workflow token is read-only; each job holds only
+# the writes it needs, and only the attesting jobs hold id-token and
+# attestations.
 # yamllint disable-line rule:truthy
 on:
   push:
@@ -12,8 +19,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -27,17 +33,28 @@ jobs:
     if: github.repository_owner == 'thingfabric'
     name: Create GitHub Release (${{ github.ref_name }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # A release is made from main only: a tag on a branch's commit (one
+      # CI never ran on as main) is refused before anything is built.
+      - name: The tag's commit is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "tag ${GITHUB_REF_NAME} (${GITHUB_SHA}) is not on origin/main"; exit 1; }
       - name: Determine version from tag
         run: |
           TAG_NAME="${GITHUB_REF_NAME}"
           VERSION="${TAG_NAME#v}"
           echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
           echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -54,8 +71,14 @@ jobs:
           set -euo pipefail
           { cat .github/SPONSORING.md; cat dist/RELEASE_NOTES.md; } > notes.tmp
           mv notes.tmp dist/RELEASE_NOTES.md
+      - name: Attest the archives and SHA256SUMS
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3  # v3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ env.TAG_NAME }}
           name: ${{ env.TAG_NAME }}
@@ -73,11 +96,16 @@ jobs:
     name: Image (${{ github.ref_name }})
     runs-on: ubuntu-latest
     needs: create_release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -87,7 +115,8 @@ jobs:
           echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
           echo "COMMIT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
-      - uses: docker/build-push-action@v7
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/Dockerfile
@@ -100,3 +129,9 @@ jobs:
           tags: |
             ghcr.io/thingfabric/go-fabric-server:${{ env.VERSION }}
             ghcr.io/thingfabric/go-fabric-server:latest
+      # Stored in GitHub's attestation store, not pushed beside the image.
+      - name: Attest the image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/thingfabric/go-fabric-server
+          subject-digest: ${{ steps.push.outputs.digest }}

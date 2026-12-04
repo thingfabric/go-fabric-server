@@ -1,6 +1,7 @@
 version: 2
 updates:
-  # Go modules (root)
+  # Go modules (root). No `reviewers`: the owner is the sole maintainer and
+  # dependabot-auto-merge.yml decides (SR-P3-sup-142).
   - package-ecosystem: gomod
     directory: "/"
     schedule:
@@ -8,29 +9,33 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 10
-    reviewers:
-      - "SukramJ"
     labels:
       - "dependencies"
       - "go"
     commit-message:
       prefix: "chore(deps)"
     groups:
-      # Bundle minor/patch bumps into one PR; majors stay individual so
-      # they get a focused review.
+      # The family (go-fabric, its nested modules, go-fabric-ui) in its own
+      # pull request, which dependabot-auto-merge.yml never merges: a 0.x
+      # "minor" is a breaking family lift with its own review, `make
+      # generate` run and changelog entry (decision 41).
+      thingfabric:
+        patterns: ["thingfabric.dev/*"]
+      # Bundle the other minor/patch bumps into one PR; majors stay
+      # individual so they get a focused review.
       go-minor-patch:
         update-types: ["minor", "patch"]
+        exclude-patterns: ["thingfabric.dev/*"]
 
-  # GitHub Actions (pinned by commit SHA; Dependabot bumps the SHA and
-  # keeps the `# vX` version comment in sync).
+  # GitHub Actions, pinned by commit SHA with the tag as a comment
+  # (decision 41; script/check-action-pins.sh refuses anything else):
+  # Dependabot bumps the SHA and keeps the `# vX.Y.Z` comment in sync.
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
-    reviewers:
-      - "SukramJ"
     labels:
       - "dependencies"
       - "github-actions"
@@ -38,4 +43,25 @@ updates:
       prefix: "chore(ci)"
     groups:
       github-actions:
+        patterns: ["*"]
+
+  # The images' bases and builders, pinned by tag and digest (SR-P3-sup-51):
+  # the stand-alone image (deploy/Dockerfile: golang builder, distroless
+  # runtime) and the add-on's builder (addon/Dockerfile). The add-on's
+  # runtime base is the ARG BUILD_FROM, which Dependabot does not follow;
+  # it moves by hand with the Makefile's ADDON_BASE and addon-image.yml's
+  # matrix.
+  - package-ecosystem: docker
+    directories: ["/deploy", "/addon"]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "chore(docker)"
+    groups:
+      images:
         patterns: ["*"]

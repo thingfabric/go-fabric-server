@@ -23,7 +23,7 @@ import (
 )
 
 // defaultCredentialID is the reserved entry pre-schema-12 callers use
-// (docs/websockets_api.md:1452-1465).
+// (docs/websockets_api.md:208-210).
 const defaultCredentialID = "default"
 
 // defaultFabricLabel is matterjs-server's default label
@@ -302,7 +302,7 @@ func (s *settingsStore) defaults() (*wifiCredential, *threadCredential) {
 }
 
 // setWifi stores an entry. A blank password keeps the stored one for an
-// unchanged SSID only (docs/websockets_api.md:1460-1465).
+// unchanged SSID only (docs/websockets_api.md:214-219).
 // credentials returns the stored Wi-Fi and Thread entries of the ids
 // given (nil or empty: the default entries, absent ones nil); missing
 // names an id given that is not stored.
@@ -393,7 +393,7 @@ func (s *settingsStore) removeThread(id string) error {
 }
 
 // summaries are get_all_credentials' lists, the default entry always
-// first and present (docs/websockets_api.md:1502-1506).
+// first and present (docs/websockets_api.md:256-260).
 func (s *settingsStore) summaries() (wifi, threads []map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

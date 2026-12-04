@@ -9,7 +9,8 @@
 # because GitHub's hosted macOS arm64 pool is capacity-constrained: a
 # queued job that no runner acquires is cancelled after 15 minutes, and as
 # a required check it blocked pull requests (go-fabric-ui #40). A red
-# night is a signal, not a gate; it is read by hand.
+# night is a signal, not a gate; it is read by hand. The second job checks
+# that branch protection requires every ci.yml job (SR-P3-sup-41).
 name: nightly
 
 on:
@@ -29,8 +30,8 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: true
@@ -38,3 +39,25 @@ jobs:
         env:
           CGO_ENABLED: "1"
         run: go test -race -count=1 -timeout=600s ./...
+
+  # The required checks of main cover every ci.yml job (SR-P3-sup-41):
+  # reading branch protection needs a token with "Administration: read",
+  # which the workflow token cannot have. The owner provides it as the
+  # secret PROTECTION_READ_TOKEN (a fine-grained token on this repository,
+  # read only); without it the job skips with a warning (decision 45). A red
+  # night is read by hand, as the macOS leg.
+  protection:
+    name: required checks cover ci.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: make protection-check
+        env:
+          GH_TOKEN: ${{ secrets.PROTECTION_READ_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::protection-check skipped: the secret PROTECTION_READ_TOKEN is not set (a fine-grained token with Administration: read on this repository)"
+            exit 0
+          fi
+          make protection-check

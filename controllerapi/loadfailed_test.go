@@ -84,7 +84,7 @@ func (r *lifeRig) start() *lifeRun {
 	if err := api.Start(r.ctx, ctrl, controllerapi.Services{Topology: topo}); err != nil {
 		r.t.Fatal(err)
 	}
-	srv := httptest.NewServer(daemon.Mux(api, "", "test"))
+	srv := httptest.NewServer(daemon.Mux(api, nil, ""))
 	c, err := fsclient.Dial(r.ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws", fsclient.Options{})
 	if err != nil {
 		r.t.Fatal(err)

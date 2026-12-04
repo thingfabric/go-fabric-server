@@ -8,6 +8,14 @@ import (
 	"thingfabric.dev/go-fabric/node"
 )
 
+// HasClient reports whether a bridge client holds the half: a test that
+// closes its client waits on it instead of sleeping (SR-P3-test-08).
+func (s *Server) HasClient() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.conn != nil
+}
+
 // SetBatchAdd replaces node.Batch.Add for one test; the returned function
 // restores it.
 func SetBatchAdd(f func(bt *node.Batch, ep node.Endpoint) error) (restore func()) {

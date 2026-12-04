@@ -144,7 +144,7 @@ type Server struct {
 	active  atomic.Int64
 	labelMu sync.Mutex
 	// labelOwner is the connection whose set_default_fabric_label owns
-	// the label (docs/websockets_api.md:1521-1527).
+	// the label (docs/websockets_api.md:275-281).
 	labelOwner *wsConn
 	// labelCancel cancels the label push running (pushLabel).
 	labelCancel context.CancelFunc

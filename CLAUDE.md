@@ -34,7 +34,11 @@ make vuln licenses secrets   # the security job
   `internal/gen`; never hand-edit `tables_gen.go` or `schema.json`, and
   never write a table of ids.
 - **matterjs-server is the wire contract** of `/ws` (the read map in
-  `notes/reads/`); cite the matterjs-server file and line a shape comes from.
+  `notes/reads/`); cite the matterjs-server file and line a shape comes from,
+  with the pin right after a go-fabric or go-fabric-ui citation
+  (`file:a-b at v0.32.0`); a new or moved citation needs
+  `go run ./script/citecheck -update` where the pinned sources are present
+  (`make ci` refuses one missing from its table).
   A deliberate difference goes into `docs/protocol.md`.
 - **Naming.** "Matter" is a trademark of the CSA and not part of this
   project's name, packages, binaries or images.

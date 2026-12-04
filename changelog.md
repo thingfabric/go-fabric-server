@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `fabricserver.teardown.done`, the daemon's last log line, after the last
+  stop of the teardown; with `fabricserver.stopped` before it the shutdown
+  finished cleanly (`docs/operations.md`, Stopping). The CI stop check of
+  the add-on image reads both.
 - `--seal-key-file` seals the secrets of `fabric-server.db` (the CA, the
   fabric's keys, the resumption records, the group keys, the kept
   onboarding codes, the ICD keys) and of every device node's store at rest
@@ -27,9 +31,9 @@ All notable changes to this project are documented here. The format follows
 - A cap on concurrent `/ws` clients (`controllerapi.Options.MaxConnections`,
   default 32, the new flag `--max-connections`); a client beyond it gets
   HTTP 503 before the upgrade.
-- CI job `test (386)` and `make test-386`, which vet and test on 32 bit
-  (the release ships linux/arm/v7); the controller tests now build on
-  32 bit.
+- CI job `test (386)` and `make test-386`, which vet and test on 32 bit,
+  keeping the code 32-bit clean although no 32-bit build ships (#98); the
+  controller tests now build on 32 bit.
 - `--token-file`, `--listen-allowed-hosts` and
   `--web-admin-unauthenticated` (see Security).
 - The pages' status shows the pages' admin in `--web-admin-source` mode
@@ -52,6 +56,32 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Release integrity.** A release tag whose commit is not on `main` is
+  refused; the release archives, `SHA256SUMS`, the container image and the
+  add-on images carry a build provenance attestation, verifiable with
+  `gh attestation verify` (`docs/operations.md`, Verifying a release). A
+  manual add-on image build runs only from a release tag.
+- The release archives and both images carry the licence texts of every
+  linked module (`licenses/`, `THIRD-PARTY-NOTICES.md`; in the images under
+  `/usr/share/doc/fabric-server/`), go-fabric's and go-fabric-ui's own
+  notices included; `make licenses` refuses an unknown licence and a
+  linked module without its text.
+- The images' builder and runtime bases are pinned by digest and moved by
+  Dependabot; a family lift (`thingfabric.dev/*`) is never auto-merged.
+- **The add-on's stop reaches the daemon at once.** The add-on image hands
+  the stop signal to the daemon (`S6_CMD_RECEIVE_SIGNALS=1`), which then
+  finishes its shutdown within the 60 s the Supervisor waits; before, s6
+  signalled it last and killed it 3 s later, which cut the teardown
+  (s6's own kill grace stays at its 3 s default: s6 waits for the daemon's
+  exit before its final stage, so a stop ends about a second after the
+  daemon's teardown, decision 46).
+- The add-on needs Supervisor 2026.06.0 or later (its `app_config` folder
+  map); before 2026.06 that folder is named `addon_configs`, not before
+  2026.07 as the docs said.
+- `--bridge-extensions`' help lists go-fabric's register IDs from go-fabric
+  itself: the six that select a feature as known, the retired
+  `BD-chip-Thermostat-Schedules` apart as accepted and selecting nothing;
+  `docs/operations.md` names the same IDs.
 - `/bridge` `declare` refuses more than 8192 devices per declaration and a
   device key longer than 256 bytes (`InvalidArguments` naming the cap).
 - The add-on image's Home Assistant base images are pinned by digest
@@ -120,10 +150,13 @@ All notable changes to this project are documented here. The format follows
   4294967295) is refused instead of cut to the field's width.
 - `/ws` `get_matter_fabrics` answers `SDKStackError` when the read brought
   no Fabrics list, as matterjs-server, instead of `[]`.
-- `/ws` `check_node_update`, `update_node` and `initiate_ota_upload` say
-  that OTA is not implemented in this server yet (go-fabric's controller
-  has the OTA push; wiring it here is a bundle of its own), no longer
-  naming a go-fabric milestone; `docs/protocol.md` says the same.
+- `/ws` `check_node_update` answers `UpdateCheckError` (10) and
+  `update_node` `UpdateError` (11), "OTA is not available in this
+  server", as matterjs-server does with OTA disabled, instead of
+  `InvalidCommand`: Home Assistant's update entity handles that class.
+  `initiate_ota_upload` stays `InvalidCommand`; wiring go-fabric's OTA
+  push here is a bundle of its own, and `docs/protocol.md` no longer names
+  a go-fabric milestone.
 - `/ws` `discovery_timeout_s`: the refusal takes matterjs-server's text
   (`… a number of seconds above 0 and at most 172800, got <value>`).
 - `GET /schema/declaration` states the declaration's caps: `devices`
@@ -200,6 +233,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `FABRIC_SERVER_VERSION` and `FABRIC_SERVER_HEALTH_CHECK` are no longer
+  read from the environment: `--version` and `--health-check` are actions,
+  and such a variable stopped the start or turned the daemon into a probe.
+- The README's quickstart installs `@main` until 0.11.0 is released
+  (v0.10.0 has no `--token-file`).
+- `docs/protocol.md` no longer says a removed withheld `/bridge` key stays
+  in the surface report until a restart (go-fabric drops it since
+  v0.15.4).
 - A second `/bridge` client's refusal no longer names the holder's
   connection id, address or connect time; those are logged server side
   (`fabricserver.bridge.refused`).
@@ -307,8 +348,8 @@ All notable changes to this project are documented here. The format follows
 ### Removed
 
 - The add-on no longer builds for armv7 (no Home Assistant armv7 base
-  after 2025.11.1); the stand-alone `linux/arm/v7` archives and container
-  image stay.
+  after 2025.11.1), and since #98 no 32-bit release archive or image is
+  built at all (`linux/386`, `linux/arm/v7`; see Changed).
 
 - `protocol/schema` (Go): `Cluster.ResponseByName` (no caller).
 

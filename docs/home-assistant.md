@@ -21,7 +21,7 @@ its URL; it never selects the server on its own.
    to use the official Matter Server add-on: answer **No** (submit with
    the checkbox cleared).
 4. Enter the URL `ws://localhost:5580/ws?token=<token>` — the flow's
-   default (`config_flow.py:38`, `DEFAULT_URL`) with the token appended —
+   default (`config_flow.py:41`, `DEFAULT_URL`, at `2026.11.0`) with the token appended —
    or `ws://<host>:<port>/ws?token=<token>` when the server runs
    elsewhere (plain HTTP: [operations.md](operations.md#authentication)).
    Without a token (a loopback listener without `--token`) the plain URL
@@ -35,24 +35,36 @@ mDNS.
 
 The integration acts on a Supervisor discovery only from the official
 add-on: `async_step_hassio` aborts with `not_matter_addon` unless the
-discovery's slug is `core_matter_server` (`config_flow.py:259-260`,
-`ADDON_SLUG` in `const.py:8`, at `2026.10.3`), and `async_step_on_supervisor`
+discovery's slug is `core_matter_server` (`config_flow.py:272-273`,
+`ADDON_SLUG` in `const.py:8`, at `2026.11.0`), and `async_step_on_supervisor`
 installs and starts that add-on when the answer is yes. This server's
 add-on therefore sends no discovery, and the URL step above is the way in.
 
 ## What the integration calls
 
-After `connect` the integration calls `start_listening`, `get_nodes`,
-`get_node`, `commission_with_code`, `commission_on_network`,
-`set_wifi_credentials`, `set_thread_operational_dataset`
-(`set_thread_dataset`), `open_commissioning_window`, `remove_node`,
-`remove_matter_fabric`, `interview_node`, `ping_node`, `node_diagnostics`,
-`get_network_topology`, `set_default_fabric_label` and `subscribe_events`.
-`node_diagnostics` is computed in the client from `get_node_ip_addresses`,
-`get_matter_fabrics`, `get_vendor_names` and the node data. Every one of
-these is answered ([protocol.md](protocol.md#commands)); the CI job
-`compat-python` runs them with the pinned client against the daemon and a
-commissioned device ([compat.md](compat.md)).
+After `connect` the integration calls `start_listening`,
+`set_default_fabric_label`, `commission_with_code`,
+`commission_on_network`, `set_wifi_credentials`,
+`set_thread_operational_dataset` (`set_thread_dataset`),
+`open_commissioning_window`, `remove_node`, `remove_matter_fabric` (a
+`device_command`), `interview_node`, `ping_node`, `node_diagnostics`,
+`get_network_topology`, `send_device_command` and `write_attribute` (the
+entities' control), `get_diagnostics`, `check_node_update` and
+`update_node` (the update entity), and the camera's `camera_snapshot`,
+`camera_start_stream`, `camera_provide_ice_candidates` and
+`camera_stop_stream`; it reads `get_nodes` and `get_node` from the client's
+copy and subscribes to `attribute_updated`, `node_added`, `node_updated`,
+`node_removed`, `endpoint_added`, `endpoint_removed`, `node_event`,
+`network_topology_updated`, `webrtc_callback` and `camera_session_ended`.
+`node_diagnostics` is computed in the client from `get_node_ip_addresses`
+and the node data. `test/compat/ha-commands.txt` holds the list with the
+call sites at core `2026.11.0`, and the CI job `compat-python` runs every
+entry with the pinned client against the daemon and a commissioned device,
+failing when one is not exercised ([compat.md](compat.md)). Every call is
+answered ([protocol.md](protocol.md#commands)); `check_node_update` and
+`update_node` with `UpdateCheckError` and `UpdateError`, as
+matterjs-server answers with OTA disabled: OTA is not wired in this server
+yet, and the update entity handles those errors.
 
 Devices on BLE need a BLE backend and a stored Wi-Fi or Thread credential:
 `--bluetooth-proxy` (ESPHome Bluetooth proxies, the add-on's

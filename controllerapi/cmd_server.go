@@ -27,7 +27,7 @@ func cmdDiagnostics(_ context.Context, s *Server, _ *call) (any, *protocol.Error
 	return map[string]any{"info": info, "nodes": s.nodeListLocked(false), "events": events}, nil
 }
 
-// The log level names of get_loglevel/set_loglevel (model.ts:1276-1292).
+// The log level names of get_loglevel/set_loglevel (packages/ws-client/src/models/model.ts:1457-1473).
 var levelNames = []struct {
 	name  string
 	level slog.Level
@@ -226,7 +226,7 @@ func isHex(s string) bool {
 
 // cmdSetDefaultFabricLabel stores the label (null or empty resets it to
 // "HomeAssistant"; the argument itself is required,
-// docs/websockets_api.md:2483-2486). The first connection that sets it
+// docs/websockets_api.md:2517). The first connection that sets it
 // owns it until it disconnects; a pinned --default-fabric-label ignores
 // every request. The label is stored for the next start, set on our
 // fabric, and pushed to every connected node in the background

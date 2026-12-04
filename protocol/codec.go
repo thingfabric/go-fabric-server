@@ -41,7 +41,7 @@ func MustEncode(v any) []byte {
 // object, or whose message_id or command has the wrong type, fails with
 // InvalidArguments; an absent or null args becomes {}, and an args that is
 // not an object fails with InvalidArguments naming the command
-// (docs/websockets_api.md:50-54). The failure carries the message id when
+// (docs/websockets_api.md:34-38). The failure carries the message id when
 // the frame stated one.
 func DecodeRequest(frame []byte) (Request, *Error) {
 	var raw struct {
@@ -108,7 +108,7 @@ func isNumberLiteral(b []byte) bool {
 // DecodeArgs decodes a request's args into dst with numbers kept exact
 // (json.Number for an interface field). Unknown keys are ignored, as
 // python-matter-server ignores them (parse_arguments with strict=False,
-// docs/websockets_api.md:2491-2497). A failure is InvalidArguments naming
+// docs/websockets_api.md:2523-2527). A failure is InvalidArguments naming
 // the command.
 func DecodeArgs(command string, args json.RawMessage, dst any) *Error {
 	if len(args) == 0 {

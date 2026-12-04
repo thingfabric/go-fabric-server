@@ -50,10 +50,14 @@ func (t *teardown) context() context.Context {
 }
 
 // close releases the budget's timer; Run defers it first, so it runs
-// after every stop.
+// after every stop, and its log line fabricserver.teardown.done is the
+// daemon's last: an operator or a supervisor's stop check (the add-on
+// image's CI stop step) reads it as "every stop has returned", where
+// fabricserver.stopped is logged before the deferred stops run.
 func (t *teardown) close() {
 	t.once.Do(func() {}) // a teardown nobody asked for has nothing to release
 	if t.cancel != nil {
 		t.cancel()
 	}
+	t.log.Info("fabricserver.teardown.done")
 }

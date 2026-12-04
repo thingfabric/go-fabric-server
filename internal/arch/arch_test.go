@@ -2,9 +2,11 @@
 // Copyright (C) 2026 SukramJ.
 
 // Package arch holds the architecture guard of the module: go-fabric is
-// used through its facades only, and the layers of the server keep their
-// order (concept v8 B.1, E.3). It is the counterpart of go-fabric's
-// script/archcheck, as a test.
+// used through its facades only, go-fabric-ui by the daemon only, and the
+// layers of the server keep their order (concept v8 B.1, E.3); every
+// package of the module is ruled. It is the counterpart of go-fabric's
+// script/archcheck, as a test. Beside it, guards on the tests themselves
+// (tests_test.go).
 package arch
 
 import (
@@ -13,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,6 +24,10 @@ import (
 const (
 	module   = "thingfabric.dev/go-fabric-server"
 	goFabric = "thingfabric.dev/go-fabric/"
+	// goFabricRoot is go-fabric's root package (doc.go only), which the
+	// goFabric prefix with its slash does not match.
+	goFabricRoot = "thingfabric.dev/go-fabric"
+	goFabricUI   = "thingfabric.dev/go-fabric-ui"
 )
 
 // facade are the go-fabric packages the server may import: the roles'
@@ -121,22 +128,36 @@ var testOnly = map[string]bool{
 }
 
 // layers are the module's own import rules: a package may import only the
-// module packages its entry lists ("" is any).
+// module packages its entry lists. Every package of the module has an
+// entry (TestImports fails on one without, and on an entry without a
+// package), so a new package is ruled when it is added.
 var layers = map[string][]string{
-	"protocol":        {},
-	"protocol/schema": {},
-	"internal/gen":    {},
-	"internal/arch":   {},
-	"client":          {"protocol"},
-	"controllerapi":   {"protocol", "protocol/schema"},
-	"bridgeapi":       {"protocol", "protocol/schema"},
+	"protocol":          {},
+	"protocol/schema":   {},
+	"internal/gen":      {},
+	"internal/arch":     {},
+	"internal/version":  {},
+	"client":            {"protocol"},
+	"controllerapi":     {"protocol", "protocol/schema"},
+	"bridgeapi":         {"protocol", "protocol/schema"},
+	"internal/daemon":   {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version"},
+	"cmd/fabric-server": {"internal/daemon"},
+	"script/coverfloor": {},
+	"script/citecheck":  {},
 }
 
-// testLayers widen layers for a package's tests.
+// testLayers widen layers for a package's tests. The halves' tests drive
+// the daemon's surface through its one test seam, daemon.Mux
+// (SR-P3-api-11).
 var testLayers = map[string][]string{
-	"controllerapi": {"client", "internal/daemon"},
-	"bridgeapi":     {"client", "internal/daemon", "controllerapi"},
+	"controllerapi":   {"client", "internal/daemon"},
+	"bridgeapi":       {"client", "internal/daemon", "controllerapi"},
+	"internal/daemon": {"client"},
 }
+
+// uiUsers are the packages that may import go-fabric-ui: the daemon,
+// which serves its pages; the halves and the wire stay free of it.
+var uiUsers = map[string]bool{"internal/daemon": true}
 
 func isDef(rel string) bool {
 	return strings.HasPrefix(rel, "cluster/spec/") && !strings.Contains(strings.TrimPrefix(rel, "cluster/spec/"), "/")
@@ -147,8 +168,12 @@ func TestImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := goModModule(t, root); got != module {
+		t.Fatalf("go.mod names module %q, the guard %q", got, module)
+	}
 	fset := token.NewFileSet()
-	files, judged := 0, 0
+	files, judged, judgedLayers, judgedUI := 0, 0, 0, 0
+	seen := map[string]bool{}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -165,6 +190,7 @@ func TestImports(t *testing.T) {
 		files++
 		rel, _ := filepath.Rel(root, filepath.Dir(path))
 		pkg := filepath.ToSlash(rel)
+		seen[pkg] = true
 		isTest := strings.HasSuffix(path, "_test.go")
 		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
 		if err != nil {
@@ -174,24 +200,20 @@ func TestImports(t *testing.T) {
 			p, _ := strconv.Unquote(imp.Path.Value)
 			where := filepath.ToSlash(strings.TrimPrefix(path, root+string(os.PathSeparator)))
 			switch {
-			case strings.HasPrefix(p, goFabric):
+			case p == goFabricRoot || strings.HasPrefix(p, goFabric):
 				judged++
-				if !facadeImport(pkg, strings.TrimPrefix(p, goFabric), isTest) {
+				if !facadeImport(pkg, strings.TrimPrefix(strings.TrimPrefix(p, goFabricRoot), "/"), isTest) {
 					t.Errorf("%s imports %s: below go-fabric's facade", where, p)
 				}
+			case p == goFabricUI || strings.HasPrefix(p, goFabricUI+"/"):
+				judgedUI++
+				if !uiUsers[pkg] {
+					t.Errorf("%s imports %s: only %v may import go-fabric-ui", where, p, keys(uiUsers))
+				}
 			case p == module || strings.HasPrefix(p, module+"/"):
+				judgedLayers++
 				dep := strings.TrimPrefix(strings.TrimPrefix(p, module), "/")
-				allowed, ruled := layers[pkg]
-				if !ruled {
-					continue
-				}
-				ok := dep == pkg // an external test package imports its own
-				for _, a := range append(allowed, testLayersFor(pkg, isTest)...) {
-					if dep == a {
-						ok = true
-					}
-				}
-				if !ok {
+				if !layerImport(pkg, dep, isTest) {
 					t.Errorf("%s imports %s: outside the layers of %s", where, p, pkg)
 				}
 			}
@@ -210,6 +232,62 @@ func TestImports(t *testing.T) {
 	if judged == 0 {
 		t.Fatalf("judged no import of %s: the module path is wrong", goFabric)
 	}
+	// The same for the layers and go-fabric-ui: the daemon imports both.
+	if judgedLayers == 0 {
+		t.Fatalf("judged no import of %s: the module path is wrong", module)
+	}
+	if judgedUI == 0 {
+		t.Fatalf("judged no import of %s: the module path is wrong", goFabricUI)
+	}
+	for pkg := range seen {
+		if _, ok := layers[pkg]; !ok {
+			t.Errorf("package %s has no entry in layers: rule it", pkg)
+		}
+	}
+	for pkg := range layers {
+		if !seen[pkg] {
+			t.Errorf("layers rule %s, which has no Go file", pkg)
+		}
+	}
+}
+
+// goModModule is the module path go.mod at root declares.
+func goModModule(t *testing.T, root string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if m, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.TrimSpace(m)
+		}
+	}
+	t.Fatal("go.mod names no module")
+	return ""
+}
+
+// layerImport reports whether the module package pkg may import the
+// module package dep. A package without an entry in layers may import
+// none.
+func layerImport(pkg, dep string, isTest bool) bool {
+	allowed, ruled := layers[pkg]
+	if !ruled {
+		return false
+	}
+	if dep == pkg { // an external test package imports its own
+		return true
+	}
+	return slices.Contains(allowed, dep) || slices.Contains(testLayersFor(pkg, isTest), dep)
+}
+
+func keys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // facadeImport reports whether package pkg may import go-fabric's dep.
@@ -238,9 +316,8 @@ func TestGuardRefuses(t *testing.T) {
 		{"bridgeapi", "endpoint", false},
 		{"bridgeapi", "bridge", false},
 		{"bridgeapi", "im", false},
-		// The Q1 exception is gone (S3): no package reads TLV.
-		{"controllerapi", "tlv", false},
-		{"internal/wire", "tlv", false},
+		// go-fabric's root package is no facade.
+		{"controllerapi", "", false},
 		// Test-only since S14: no production file builds the registry.
 		{"controllerapi", "thread/brdiscovery", false},
 	} {
@@ -271,6 +348,57 @@ func TestGuardRefuses(t *testing.T) {
 	}
 }
 
+// TestLayersRefuse holds the layer rule itself (SR-P3-test-04): what it
+// must refuse, it does, and what it must allow, it does.
+func TestLayersRefuse(t *testing.T) {
+	for _, c := range []struct {
+		pkg, dep string
+		test     bool
+	}{
+		{"protocol", "controllerapi", false},
+		{"protocol", "protocol/schema", false},
+		{"protocol/schema", "protocol", false},
+		{"client", "controllerapi", false},
+		{"controllerapi", "bridgeapi", false},
+		{"controllerapi", "internal/daemon", false},
+		{"controllerapi", "client", false},
+		{"bridgeapi", "controllerapi", false},
+		{"bridgeapi", "internal/daemon", false},
+		{"internal/daemon", "client", false},
+		{"cmd/fabric-server", "controllerapi", false},
+		{"protocol", "internal/daemon", true},
+		// A package without an entry is refused everything.
+		{"protocol/wire", "protocol", false},
+		{"protocol/wire", "controllerapi", false},
+	} {
+		if layerImport(c.pkg, c.dep, c.test) {
+			t.Errorf("%s may not import %s (test %v)", c.pkg, c.dep, c.test)
+		}
+	}
+	for _, c := range []struct {
+		pkg, dep string
+		test     bool
+	}{
+		{"client", "protocol", false},
+		{"controllerapi", "protocol/schema", false},
+		{"controllerapi", "controllerapi", true},
+		{"controllerapi", "internal/daemon", true},
+		{"bridgeapi", "controllerapi", true},
+		{"internal/daemon", "bridgeapi", false},
+		{"internal/daemon", "client", true},
+		{"cmd/fabric-server", "internal/daemon", false},
+	} {
+		if !layerImport(c.pkg, c.dep, c.test) {
+			t.Errorf("%s may import %s (test %v)", c.pkg, c.dep, c.test)
+		}
+	}
+	for _, pkg := range []string{"controllerapi", "bridgeapi", "protocol", "client"} {
+		if uiUsers[pkg] {
+			t.Errorf("%s may not import go-fabric-ui", pkg)
+		}
+	}
+}
+
 func testLayersFor(pkg string, isTest bool) []string {
 	if !isTest {
 		return nil
@@ -278,27 +406,37 @@ func testLayersFor(pkg string, isTest bool) []string {
 	return testLayers[pkg]
 }
 
-// TestProtocolKnowsNoGoFabric: protocol and its schema tables import no
-// go-fabric package at all (concept v8 E.3: "protocol kennt kein Matter").
+// TestProtocolKnowsNoGoFabric: protocol and every package under it
+// import no go-fabric or go-fabric-ui package at all (concept v8 E.3:
+// "protocol kennt kein Matter").
 func TestProtocolKnowsNoGoFabric(t *testing.T) {
-	for _, dir := range []string{"protocol", "protocol/schema"} {
-		entries, err := os.ReadDir(filepath.Join("..", "..", dir))
+	read := 0
+	err := filepath.WalkDir(filepath.Join("..", "..", "protocol"), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
-		for _, e := range entries {
-			if !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
-				continue
-			}
-			f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "..", dir, e.Name()), nil, parser.ImportsOnly)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, imp := range f.Imports {
-				if strings.Contains(imp.Path.Value, goFabric) {
-					t.Errorf("%s/%s imports %s", dir, e.Name(), imp.Path.Value)
-				}
+		if d.IsDir() && d.Name() == "testdata" {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		read++
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			if p, _ := strconv.Unquote(imp.Path.Value); p == goFabricRoot || strings.HasPrefix(p, goFabricRoot+"/") || strings.HasPrefix(p, goFabricUI) {
+				t.Errorf("%s imports %s", filepath.ToSlash(path), p)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read == 0 {
+		t.Fatal("read no file of protocol")
 	}
 }

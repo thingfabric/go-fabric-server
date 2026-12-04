@@ -24,7 +24,7 @@ import (
 // (video hints), :203-208 (audio hints), :212-220 (snapshot), :222-235
 // (start), :237-268 (capabilities, stop, answer, ICE candidates, release),
 // :271-279 (CAMERA_ARG_KEYS); send_webrtc_provider_command's
-// handler.ts:174-179.
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:174-179.
 var (
 	capabilitiesKeys  = []string{"node_id", "endpoint_id"}
 	stopStreamKeys    = []string{"node_id", "endpoint_id", "webrtc_session_id", "client_session_key"}
@@ -86,7 +86,8 @@ func (a *cameraArgs) sessionRef() (sessionRef, *protocol.Error) {
 
 // clientSessionKey reads a stated client_session_key: a string of at
 // least one character (docs/websockets_api.md:1410); the ceiling is
-// go-fabric's (session.go:400-401).
+// go-fabric's (controller/camera/session.go:22-26 at v0.32.0,
+// clientSessionKeyMaxLength).
 func (a *cameraArgs) clientSessionKey() (string, *protocol.Error) {
 	k, perr := a.str("client_session_key", "client_session_key")
 	if perr != nil || k == nil || *k == "" {
@@ -557,7 +558,7 @@ func cmdCameraProvideICECandidates(ctx context.Context, s *Server, c *call) (any
 // (docs/websockets_api.md:1868-1905; WebSocketControllerHandler.ts:1902-1942):
 // go-fabric matches the payload's keys, checks it against the model,
 // fills the originating endpoint and registers an offer's session with
-// the requestor (provider_route.go:46-60).
+// the requestor (controller/camera/provider_route.go:46-60 at go-fabric v0.32.0).
 func cmdSendWebRTCProviderCommand(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, perr := decodeCameraArgs(c.req.Command, c.req.Args, sendProviderKeys...)
 	if perr != nil {

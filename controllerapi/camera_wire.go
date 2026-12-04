@@ -359,7 +359,9 @@ type cameraStopResult struct {
 // The events (docs/websockets_api.md:2255-2269, :2290-2305, :2326;
 // packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:16-25,
 // :55-66, :81-88, :94-107, :114-121; model.ts:836-846, :857-862). An owned
-// session's key goes last, as handler.ts:786 spreads it after the data.
+// session's key goes last, as
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:786
+// spreads it after the data.
 
 type webrtcCallbackData struct {
 	EventType        string           `json:"event_type"`

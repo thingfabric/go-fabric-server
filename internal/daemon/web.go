@@ -41,7 +41,7 @@ import (
 // addresses pass, a DNS name only when --web-allowed-hosts lists it
 // (Options.AllowedHosts) — or, with --web-proxy-source, when the request
 // comes from that address (Options.AllowHost). go-fabric-ui hands its
-// host check to such a proxy (fabricui/options.go:320-329: it must answer
+// host check to such a proxy (fabricui/options.go:333-343 at go-fabric-ui v0.17.0: it must answer
 // from what only the proxy can produce; the proxy's authentication of the
 // user and its server names are the check then), so the flag names an
 // authenticating proxy that forwards the browser's Host, never an address

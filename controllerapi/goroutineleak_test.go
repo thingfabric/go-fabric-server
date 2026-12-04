@@ -27,7 +27,8 @@ import (
 // life cycle — an establishment the server cancels mid-subscribe is
 // abandoned by go-fabric, which awaits the device's report for up to the
 // exchange's MaxPeerResponseTime (client/interaction/subscribe.go:270-279,
-// :325-345 at v0.32.0, matter.js ClientInteraction.ts:1084-1097), about
+// :325-345 at v0.32.0, matter.js ClientInteraction.ts:1084-1097 at
+// v0.18.0), about
 // 11 s here, beyond this test's wait — and the tests parked in
 // t.Parallel change with the package's other tests.
 func serverGoroutines() int {

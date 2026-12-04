@@ -33,8 +33,10 @@ it, each hidden until revealed, with a copy button. The same token is in
 the add-on's config folder: `app_configs/<slug>/api_token`
 (the slug ends in `_go_fabric_server`), with the **File editor** or
 **Studio Code Server** add-on, or the `app_configs` share of the **Samba
-share** add-on. Before Supervisor 2026.07 the folder is named
-`addon_configs`; the Supervisor moves it on its update, and older File
+share** add-on. Before Supervisor 2026.06 the folder is named
+`addon_configs`, and the add-on's folder map needs Supervisor 2026.06.0
+or later (on an older Supervisor the update is not offered); the
+Supervisor moves the folder on its update, and older File
 editor or Samba versions may still show the old name. The add-on writes that copy at every start when it
 is missing or differs.
 Fallback without those add-ons, from the host's root shell:

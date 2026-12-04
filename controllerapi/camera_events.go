@@ -29,7 +29,7 @@ import (
 //
 // A session's own signals are its Session.Signals channel, buffered by
 // go-fabric from the camera's first signal and closed at the end
-// (session.go:151-176): the handler hands the session to a drain once the
+// (controller/camera/session.go:163-201 at go-fabric v0.32.0): the handler hands the session to a drain once the
 // response is sent (call.after), so the response that names the session
 // reaches its connection before the first webrtc_callback of it, and no
 // other connection sees them (docs/websockets_api.md:1408, :2255-2259).
@@ -110,7 +110,8 @@ type ownedSession struct {
 // as camera.Config.Observer to camera.New, before Start binds the service
 // (as Hooks goes into the controller's configuration before the
 // controller exists). Its callbacks queue frames and never block
-// (service.go:69-70); none takes the server's lock.
+// (controller/camera/service.go:111-118 at go-fabric
+// v0.32.0); none takes the server's lock.
 func (s *Server) CameraObserver() camera.Observer {
 	return camera.Observer{
 		SessionEnded:  s.cameraSessionEnded,
@@ -153,7 +154,8 @@ func (s *Server) cameraConns(want func(*wsConn) bool) []*wsConn {
 }
 
 // cameraReleased drops a closing connection from the camera's events and
-// ends the sessions it owns (handler.ts:810-812; service.go:316-323),
+// ends the sessions it owns (packages/ws-controller/src/server/WebSocketControllerHandler.ts:810-812;
+// go-fabric controller/camera/service.go:481-490 at v0.32.0),
 // within ctx and at most releaseTimeout: no event reaches it.
 func (s *Server) cameraReleased(ctx context.Context, conn *wsConn) {
 	s.camMu.Lock()
@@ -287,7 +289,8 @@ func (c *wsConn) beginStart(node uint64, endpoint uint16, key string) *pendingSt
 // follows its signals, the other held ends are dropped (no id of them was
 // handed out), then the queued candidates go to the camera, in order, in
 // one Session.ProvideICECandidates (startingSessionSignalling.ts:106-112,
-// :178-227; go-fabric splits them per message, session.go:186-258).
+// :178-227; go-fabric splits them per message, controller/camera/session.go:215-230
+// with the budget :262-267, at v0.32.0).
 func (c *wsConn) startAnswered(ctx context.Context, st *pendingStart, sess *camera.Session) {
 	c.cam.mu.Lock()
 	st.answered = true

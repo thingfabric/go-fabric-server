@@ -12,8 +12,12 @@
 # integration connects to on the same host (ws://localhost:5580/ws). A
 # listener beyond loopback needs FABRIC_SERVER_TOKEN; see docs/operations.md.
 
+# Builder and runtime pinned by tag and digest (read on 2026-12-03 with
+# docker buildx imagetools inspect), so the image is reproducible from its
+# commit; Dependabot's docker entry moves both.
+
 # ---------- build ----------
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -32,8 +36,11 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} go build -trimpat
     mkdir -p /out/data
 
 # ---------- runtime ----------
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=builder /out/fabric-server /usr/local/bin/fabric-server
+# The licence texts the binary redistributes (THIRD-PARTY-NOTICES.md).
+COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/doc/fabric-server/
+COPY licenses /usr/share/doc/fabric-server/licenses
 COPY --from=builder --chown=nonroot:nonroot /out/data /data
 USER nonroot:nonroot
 VOLUME ["/data"]
