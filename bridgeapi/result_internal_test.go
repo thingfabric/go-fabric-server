@@ -51,7 +51,7 @@ func TestResultWithResponse(t *testing.T) {
 	var got accountlogindef.GetSetupPinResponse
 	p := &pending{
 		correlation: 2, what: "command", done: make(chan outcome, 1),
-		decode: func(raw json.RawMessage) error { return decodeResponse(raw, &got) },
+		decode: func(raw json.RawMessage) error { return decodeResponse(getSetupPinResponse(t), raw, &got) },
 	}
 	s.pending[2] = p
 	res := func(args string) *protocol.Error {

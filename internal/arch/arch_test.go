@@ -49,11 +49,11 @@ var facade = map[string]bool{
 	"controller/client":       true,
 	"controller/commissioner": true,
 	"controller/attestation":  true,
-	// The embedded DCL snapshot under the development trust store
-	// (--trust development, --enable-test-net-dcl): production is
-	// controller.ProductionTrust since go-fabric v0.12.1 (report S1, Q10
-	// closed), development has no one-call store yet (the go-fabric issue
-	// of SR-P1-adpt-115).
+	// The embedded DCL snapshot's vendor names under get_vendor_names
+	// (controllerapi dclVendors, snapshot.Vendors). The trust stores left
+	// it with go-fabric v0.33.0's controller.Trust (go-fabric#667,
+	// SR-P1-adpt-115); moving get_vendor_names onto dcl's
+	// VendorInfoService, which would let it go, is a change of its own.
 	"controller/dcl/snapshot": true,
 	// The DCL client of get_vendor_names (brief S2 §2): the ledger's
 	// vendor records, as matterjs-server's vendor info service reads them
@@ -95,9 +95,20 @@ var facade = map[string]bool{
 }
 
 // exceptions are imports below the facade one package may make, each a
-// reported facade gap. Empty since S3: go-fabric v0.12.1's JSON route
-// (client.EncodeJSON/DecodeJSON) closed Q1, and internal/wire is gone.
-var exceptions = map[string]map[string]string{}
+// reported facade gap. go-fabric v0.12.1's JSON route
+// (client.EncodeJSON/DecodeJSON) closed Q1 (S3), and internal/wire is gone.
+var exceptions = map[string]map[string]string{
+	"bridgeapi": {
+		// go-fabric's codec of generated values (cluster/spec/specjson,
+		// go-fabric#664, v0.33.0) takes the definition's *spec.Field, and
+		// only cluster/spec builds one (spec.Lookup, spec.AttributeField,
+		// spec.CommandField) and decodes an attribute's node
+		// (spec.DecodeAttribute, spec.Convert). Facade gap: specjson names
+		// no field by cluster and attribute or command id, as
+		// controller/client.AttributeField does (thingfabric/go-fabric#674).
+		"cluster/spec": "specjson's fields",
+	},
+}
 
 // testOnly are the go-fabric packages a test may import besides.
 var testOnly = map[string]bool{
@@ -302,7 +313,6 @@ func TestGuardRefuses(t *testing.T) {
 		{"protocol", "transport/udp", false},
 		{"client", "secure/setup", true},
 		{"controllerapi", "cluster/spec/onoff/internal", false},
-		{"bridgeapi", "cluster/spec", false},
 		{"bridgeapi", "endpoint", false},
 		{"bridgeapi", "bridge", false},
 		{"bridgeapi", "im", false},
@@ -326,6 +336,8 @@ func TestGuardRefuses(t *testing.T) {
 		{"controllerapi", "controller/camera/cameratest", true},
 		{"controllerapi", "thread/brdiscovery", true},
 		{"bridgeapi", "cluster/spec/powersource", false},
+		// The exception above, and only for bridgeapi.
+		{"bridgeapi", "cluster/spec", false},
 		{"bridgeapi", "device", false},
 		{"bridgeapi", "node", false},
 		{"bridgeapi", "surface", false},

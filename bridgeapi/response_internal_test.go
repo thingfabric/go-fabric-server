@@ -19,21 +19,21 @@ func TestDecodeResponseRulesAsPatch(t *testing.T) {
 	var dst struct {
 		Status int `json:"status"`
 	}
-	if err := decodeResponse(json.RawMessage(`{"status":1,"status":2}`), &dst); err == nil || !strings.Contains(err.Error(), `response: member "status" is given twice`) {
+	if err := decodeResponse(nil, json.RawMessage(`{"status":1,"status":2}`), &dst); err == nil || !strings.Contains(err.Error(), `response: member "status" is given twice`) {
 		t.Errorf("a response giving a member twice: %v (status %d)", err, dst.Status)
 	}
 	var raw struct {
 		Status json.RawMessage `json:"status"`
 	}
 	deep := `{"status":` + strings.Repeat("[", 4*MaxNesting) + strings.Repeat("]", 4*MaxNesting) + `}`
-	if err := decodeResponse(json.RawMessage(deep), &raw); err == nil || !strings.Contains(err.Error(), "nested deeper than") {
+	if err := decodeResponse(nil, json.RawMessage(deep), &raw); err == nil || !strings.Contains(err.Error(), "nested deeper than") {
 		t.Errorf("a response nested %d levels: %v", 4*MaxNesting+1, err)
 	}
 	// What stays accepted: a response at the cap, case-insensitive member
 	// names, an empty or null response.
 	atCap := `{"status":` + strings.Repeat("[", MaxNesting-1) + strings.Repeat("]", MaxNesting-1) + `}`
 	for _, ok := range []string{atCap, `{"Status":1}`, ``, ` null `} {
-		if err := decodeResponse(json.RawMessage(ok), &raw); err != nil {
+		if err := decodeResponse(nil, json.RawMessage(ok), &raw); err != nil {
 			t.Errorf("%.40s: %v", ok, err)
 		}
 	}
@@ -66,7 +66,7 @@ func FuzzDecodeResponse(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		var dst fuzzResponse
-		if decodeResponse(json.RawMessage(b), &dst) != nil {
+		if decodeResponse(nil, json.RawMessage(b), &dst) != nil {
 			return
 		}
 		if err := uniqueKeys(json.RawMessage(b), "response"); err != nil {

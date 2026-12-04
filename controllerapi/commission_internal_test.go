@@ -140,6 +140,34 @@ func TestDiscoveryTimeoutBound(t *testing.T) {
 	}
 }
 
+// TestSearchTimeoutBoundsTheSearchOnly (#95, SR-P1-wire-01):
+// discovery_timeout_s, else the daemon's PairTimeout (go-fabric's
+// DefaultPairTimeout unless set), bounds the search; the commissioning's
+// context carries no deadline of its own.
+func TestSearchTimeoutBoundsTheSearchOnly(t *testing.T) {
+	s := &Server{opts: Options{PairTimeout: controller.DefaultPairTimeout}, life: t.Context()}
+	if d := s.searchTimeout(0); d != controller.DefaultPairTimeout {
+		t.Errorf("default search bound %v, want %v", d, controller.DefaultPairTimeout)
+	}
+	if d := s.searchTimeout(2 * time.Second); d != 2*time.Second {
+		t.Errorf("discovery_timeout_s 2: %v", d)
+	}
+	ctx, cancel := s.commissionContext(t.Context())
+	defer cancel()
+	if _, ok := ctx.Deadline(); ok {
+		t.Error("the commissioning's context has a deadline")
+	}
+}
+
+// TestCommissionBackstop pins the owner's bound on a commissioning a
+// device can stretch (go-fabric v0.33.0 lift): generous, above the search
+// and above go-fabric's own handshake budgets.
+func TestCommissionBackstop(t *testing.T) {
+	if CommissionBackstop < 10*time.Minute || CommissionBackstop <= controller.DefaultPairTimeout {
+		t.Errorf("CommissionBackstop %v is not generous", CommissionBackstop)
+	}
+}
+
 // TestCommissionFilter pins commission_on_network's filter (SR-P1-wire-04,
 // SR-P1-data-05): a filter_type outside 1 to 4 commissions without a
 // filter, as matterjs-server (WebSocketControllerHandler.ts:1430-1434); a

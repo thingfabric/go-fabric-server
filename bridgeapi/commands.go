@@ -372,6 +372,13 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		}
 	}
 	s.mu.Unlock()
+	if batchErr == nil && len(forgetErrs) == 0 {
+		forgot, err := forgetRetained(ctx, n, named)
+		removed = append(removed, forgot...)
+		if err != nil {
+			other = append(other, err)
+		}
+	}
 	sort.Strings(removed)
 	// A key refusal is claimed by the devices refused at the commit; a
 	// refused Forget has no device entry to carry it.
@@ -390,6 +397,38 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		out["withheld"] = withheld
 	}
 	return out, nil
+}
+
+// forgetRetained forgets the keys the node retains a stored endpoint
+// number for (node.Aggregator.Retained, go-fabric v0.33.0,
+// thingfabric/go-fabric#668) that the document does not name, compared by
+// Key.String(), and returns them. cmdDeclare runs it after every
+// declaration whose batch committed whole — after the document's Adds, as
+// go-fabric requires: a Forget of a part key still under a reservation
+// frees its parent's whole reserved tree. It frees what an earlier run's
+// declarations kept for keys the document has dropped (SR-P2-brdg-40) and
+// the numbers remove kept for keys the document does not name, so the
+// keys held by remove never outnumber the last document's devices
+// (SR-P2-bound-41, decision D).
+func forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([]string, error) {
+	retained, err := n.Aggregator().Retained(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("the node's retained endpoint numbers: %w", err)
+	}
+	var forgot []string
+	var errs []error
+	for _, r := range retained {
+		key := r.Key.String()
+		if named[key] {
+			continue
+		}
+		if err := n.Aggregator().Forget(ctx, r.Key); err != nil {
+			errs = append(errs, fmt.Errorf("forget %s: %w", key, err))
+			continue
+		}
+		forgot = append(forgot, key)
+	}
+	return forgot, errors.Join(errs...)
 }
 
 // device is the declared device with key.
@@ -650,22 +689,26 @@ func cmdPairingCodes(_ context.Context, s *Server, _ *call) (any, *protocol.Erro
 
 // windowCodes are the pairing codes of window w of node n, with the
 // window's kind and generation: the configured codes (node.SetupPayload)
-// while no window is open and for a window opened on them — the node's
-// own, an administrator's basic window over the node's passcode — when it
-// is advertised under the configured discriminator; null for a window
-// opened with other credentials (a fresh window another surface opened
-// with node.OpenBasicWindow, an administrator's enhanced window), whose
-// codes go-fabric's node does not give.
+// while no window is open; while one is, the codes go-fabric's node gives
+// for it (node.Node.WindowCodes, go-fabric#665) — the configured ones for
+// the node's own window and an administrator's basic window, those of the
+// credentials a fresh window was opened with (node.OpenBasicWindow) —
+// when they describe w (same generation and kind). An administrator's
+// enhanced window has none (the node holds only its verifier), and a
+// window that has moved on since w was taken answers null too: its codes
+// would not pair with w.
 func windowCodes(n *node.Node, w node.WindowSnapshot) (map[string]any, error) {
 	out := map[string]any{"qr_code": nil, "manual_code": nil, "window": w.Kind.String(), "generation": w.Generation}
-	sp, err := n.SetupPayload()
-	if err != nil {
-		return nil, err
-	}
-	configured := !w.Open ||
-		(w.Kind == node.WindowOwn || w.Kind == node.WindowAdministratorBasic) && w.Discriminator == sp.Discriminator
-	if configured {
+	if !w.Open {
+		sp, err := n.SetupPayload()
+		if err != nil {
+			return nil, err
+		}
 		out["qr_code"], out["manual_code"] = sp.QR, sp.Manual
+		return out, nil
+	}
+	if c, ok := n.WindowCodes(); ok && c.Generation == w.Generation && c.Kind == w.Kind {
+		out["qr_code"], out["manual_code"] = c.QR, c.Manual
 	}
 	return out, nil
 }

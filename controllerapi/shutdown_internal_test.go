@@ -186,7 +186,7 @@ func TestShutdownRefusesALateRegistration(t *testing.T) {
 func TestShutdownEndsDetachedWork(t *testing.T) {
 	site := newShutdownSite(t)
 	handlers["test_detached"] = func(ctx context.Context, s *Server, _ *call) (any, *protocol.Error) {
-		pctx, cancel := s.commissionContext(ctx, 5*time.Minute)
+		pctx, cancel := s.commissionContext(ctx)
 		defer cancel()
 		close(site.entered)
 		<-pctx.Done()

@@ -180,17 +180,52 @@ All notable changes to this project are documented here. The format follows
 - `/bridge` `pairing_codes` answers `{qr_code, manual_code, window,
   generation}`, and the `commissioning_window` event carries the same four
   keys beside its others: the codes of the window that is open (its kind
-  and go-fabric generation), the configured ones while none is. While a
-  window opened with other credentials runs, `qr_code` and `manual_code`
-  are `null`: for the pages' fresh window until go-fabric's node gives its
-  codes (thingfabric/go-fabric#665), for an administrator's enhanced
-  window always (the node holds only that administrator's verifier).
-  Before, the configured codes were named, which did not pair then.
-- `docs/protocol.md` states two limits that wait for go-fabric: `/bridge`
-  nullable command fields and struct members are not yet in their
-  documented JSON form (thingfabric/go-fabric#664), and `/ws`
-  `discovery_timeout_s` bounds the whole commissioning, not the search
-  alone (thingfabric/go-fabric#666).
+  and go-fabric generation), the configured ones while none is. While an
+  administrator's enhanced window runs, `qr_code` and `manual_code` are
+  `null` (the node holds only that administrator's verifier); the pages'
+  fresh window has its own codes (below). Before, the configured codes
+  were named, which did not pair then.
+- go-fabric `v0.32.0` → `v0.33.0` (nested modules stay at `v0.30.0`).
+  Through go-fabric: a controller that saw a node's commissionable record
+  finds it under the discriminator of a window the node opens later (its
+  scanner follows a changed TXT record, thingfabric/go-fabric#669), so
+  pairing on the pages' fresh-window code after a `discover` no longer
+  needs a second `discover` (#101); `controller.DefaultPairTimeout` is three
+  minutes (the server always passed its own bound, so nothing here relied
+  on the old minute).
+- `/bridge`: generated values cross in go-fabric's JSON form
+  (`cluster/spec/specjson`, thingfabric/go-fabric#664; #93). A nullable
+  command field or struct member that is null is `null` (before:
+  `{"Null":true,"Value":0}`), an optional member that is absent is left
+  out (before: `null`), a `null` member of a command's `response` is null
+  (before: a zero value), and a patch's struct members take `null`. A
+  value's members are written in name order, and a patch or `response`
+  member that does not fit is refused with the codec's text (e.g.
+  `JSON value does not fit its type: value: 300 is not a uint8`).
+- `/bridge` `pairing_codes` and the `commissioning_window` event name the
+  codes of the pages' fresh window while it runs (go-fabric
+  `node.Node.WindowCodes`, thingfabric/go-fabric#665; #94) instead of
+  `null`; an administrator's enhanced window stays `null`.
+- `/ws` `commission_with_code` and `commission_on_network`:
+  `discovery_timeout_s` (or, without it, three minutes — before, five)
+  bounds only the search for the device, as matterjs-server passes it; the
+  commissioning of a device that was found is no longer cut by it (go-fabric
+  `controller.PairOptions.SearchTimeout`, thingfabric/go-fabric#666; #95).
+  `controllerapi.Options.PairTimeout` is now that search's default bound.
+  `commission_with_code`'s commissioning of the device found is bounded at
+  15 minutes (`controllerapi.CommissionBackstop`, go-fabric
+  `PairOptions.CommissionTimeout`), a backstop against a device that
+  stretches it; `commission_on_network` has none yet.
+- `--trust` and `--enable-test-net-dcl` build the trust store through
+  go-fabric's `controller.Trust` (thingfabric/go-fabric#667; #96); a
+  malformed embedded snapshot still refuses the start, in both modes.
+- `/bridge` `declare`: every declaration forgets the endpoint numbers the
+  node still stores for keys the document does not name — a key of the
+  last run it leaves out, a number `remove` kept — and lists them in
+  `removed` (go-fabric `Aggregator.Retained`, thingfabric/go-fabric#668;
+  #100). Before, only `forget` by key freed them after a restart. A number
+  `remove` kept therefore lasts only until the next `declare`, which gives
+  it back when it names the key (SR-P2-bound-41).
 - Go API: `protocol.ConnOptions.Nodes` is an `*atomic.Int64` the caller
   keeps, no longer a callback; `protocol.Request`, `Result` and `Error`
   carry `protocol.MessageID` instead of a string; new

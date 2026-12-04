@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/controller/attestation"
 	"thingfabric.dev/go-fabric/controller/dcl/snapshot"
 	expvarmetrics "thingfabric.dev/go-fabric/node/metrics/expvar"
 
@@ -390,18 +392,20 @@ func TestRunChecksBeforeTheController(t *testing.T) {
 	}
 }
 
-// TestTrustStoreMalformedSnapshot pins development trust on a snapshot
-// that does not load (SR-P1-adpt-115): refused, as production refuses it,
-// not a partial store.
+// TestTrustStoreMalformedSnapshot pins trust on a snapshot that does not
+// load (SR-P1-adpt-115): refused in both modes, not a partial store.
 func TestTrustStoreMalformedSnapshot(t *testing.T) {
-	saved := embeddedSnapshot
-	t.Cleanup(func() { embeddedSnapshot = saved })
-	embeddedSnapshot = func() (*snapshot.Snapshot, error) {
-		s, _ := saved()
-		return s, snapshot.ErrMalformed
+	saved := buildTrust
+	t.Cleanup(func() { buildTrust = saved })
+	// controller.Trust returns the entries loaded so far beside the error.
+	buildTrust = func(mode attestation.TrustMode) (attestation.PAAStore, error) {
+		s, _ := saved(mode)
+		return s, fmt.Errorf("controller: %w", snapshot.ErrMalformed)
 	}
-	if store, err := trustStore(Config{Trust: "development"}); err == nil || !errors.Is(err, snapshot.ErrMalformed) {
-		t.Fatalf("a malformed snapshot: %v %v", store, err)
+	for _, trust := range []string{"development", "production"} {
+		if store, err := trustStore(Config{Trust: trust}); err == nil || store != nil || !errors.Is(err, snapshot.ErrMalformed) {
+			t.Fatalf("%s on a malformed snapshot: %v %v", trust, store, err)
+		}
 	}
 }
 

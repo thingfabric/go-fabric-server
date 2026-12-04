@@ -102,3 +102,11 @@ first; the owner took every recommendation.
 | 44 | 32-bit after #98 (SR-P3-doc-45) | **#98 recorded as a decision**: the 32-bit release archives and image (`linux/386`, `linux/arm/v7`) are no longer built; this supersedes the second half of decision 24. The `GOARCH=386` build and test job of decision 21 stays. `changelog.md` Unreleased corrected |
 | 45 | The protection check's token (SR-P3-sup-41) | **The owner provides `PROTECTION_READ_TOKEN`** (a fine-grained token on this repository, Administration: read) for the nightly `protection` job; without the secret the job skips with a warning instead of failing |
 | 46 | s6's kill grace in the add-on (corrects decision 39, measured in CI on #102) | **`S6_KILL_GRACETIME` stays at s6's 3 s default**: with `S6_CMD_RECEIVE_SIGNALS=1`, s6 starts its final stage only after the daemon exited (teardown done ~1 s after TERM) and then waits the whole grace, so 45 s made every add-on stop last ~46 s; the CI stop step refuses the variable and wants a stop under 15 s |
+
+## 2026-12-03, the go-fabric v0.33.0 lift
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 47 | A cap on keys `remove` holds (SR-P2-bound-41, left open by decision 35) | **Every `declare` forgets the retained keys its document does not name** (option D of four: no cap, a hard cap on `remove`, a cap with eviction, a sweep on every declaration): one rule for a run and a restart, no new knob or error; a number `remove` kept lasts until the next `declare`, which gives it back when it names the key |
+| 48 | `bridgeapi` imports `cluster/spec` for `specjson`'s fields (the lift's facade gap) | **An interim `internal/arch` exception** naming thingfabric/go-fabric#674 (a field lookup by id for `specjson`) |
+| 49 | A bound on a commissioning the device can stretch (the lift's Fable read of #104: with the whole-commissioning deadline gone, only the device's `MaxCumulativeFailsafeSeconds` bounds it) | **A generous backstop of 15 minutes** for `commission_with_code` (`controllerapi.CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not set; `commission_on_network` follows with thingfabric/go-fabric#675 |

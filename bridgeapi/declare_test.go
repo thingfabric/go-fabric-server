@@ -44,13 +44,10 @@ func (e *env) restartHalf(t *testing.T) *fsclient.Bridge {
 // says the document is the whole topology and a key it no longer names is
 // removed and its endpoint number forgotten. After a restart the half
 // knows no device (s.devices is empty), so the first declaration that
-// leaves a key out forgets nothing: the key keeps its number, and its
-// reservation stays in the node's store for good — no later declaration
-// names it as "old" either. The fix needs a listing of the node's stored
-// reservations from go-fabric (decision 35); skipped until the lift that
-// carries it.
+// leaves a key out found nothing to forget there. The first declaration
+// of a run forgets the keys the node retains that the document does not
+// name (node.Aggregator.Retained, go-fabric#668, decision 35, #100).
 func TestDeclareForgetsAcrossRestart(t *testing.T) {
-	t.Skip("waits for go-fabric: list and forget a node's stored endpoint reservations (thingfabric/go-fabric#668)")
 	e := newEnv(t, bridgeapi.Options{})
 	const ab = `{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`
 	res, err := e.host.Declare(e.ctx, doc(ab))
@@ -77,13 +74,10 @@ func TestDeclareForgetsAcrossRestart(t *testing.T) {
 
 // TestRemoveCyclesHoldNumbers (SR-P2-bound-41): a client that cycles
 // fresh keys through declare and remove leaves one stored reservation per
-// key; nothing lists them, no declaration forgets them (they are not
-// declared), and they survive a restart. The endpoint numbers march on
-// and the node's store grows with every cycle (SR-P0-bound-67's
-// persistence, which its caps per declaration did not cover). Skipped
-// with TestDeclareForgetsAcrossRestart, for the same go-fabric issue.
+// key; every declaration forgets those the document does not name
+// (#100, SR-P2-bound-41 decision D), across a restart too, so a removed
+// key re-declared later gets a fresh number.
 func TestRemoveCyclesHoldNumbers(t *testing.T) {
-	t.Skip("waits for go-fabric: list and forget a node's stored endpoint reservations (thingfabric/go-fabric#668)")
 	e := newEnv(t, bridgeapi.Options{})
 	const cycles = 200
 	var firstEP uint16
@@ -120,6 +114,46 @@ func TestRemoveCyclesHoldNumbers(t *testing.T) {
 	t.Logf("first number %d, a fresh key after %d cycles and a restart %d, k0 re-declared %d", firstEP, cycles, got, k0)
 	if k0 == firstEP {
 		t.Fatalf("%d removed keys still hold their endpoint numbers after a restart and an empty declaration (k0 got %d back; the next fresh key got %d): the reservations accumulate without bound and no command lists or frees them short of forget by a key the client must remember", cycles, k0, got)
+	}
+}
+
+// TestRemoveKeepsNumberOnlyWhileNamed (SR-P2-bound-41, decision D): a
+// number remove kept comes back when the next declaration names the key,
+// and is forgotten when the next declaration does not.
+func TestRemoveKeepsNumberOnlyWhileNamed(t *testing.T) {
+	e := newEnv(t, bridgeapi.Options{})
+	const ab = `{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`
+	res, err := e.host.Declare(e.ctx, doc(ab))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := endpoints(t, res)
+	// Named again: the number comes back.
+	if err := e.host.Remove(e.ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = e.host.Declare(e.ctx, doc(ab)); err != nil {
+		t.Fatal(err)
+	}
+	if got := endpoints(t, res)["b"]; got != first["b"] {
+		t.Fatalf("b, removed and named by the next declaration, got %d, want its number %d", got, first["b"])
+	}
+	// Not named: forgotten, listed in removed, a fresh number later.
+	if err := e.host.Remove(e.ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+	res, err = e.host.Declare(e.ctx, doc(`{"devices":[{"key":"a","type":"OnOffLight"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Removed) != 1 || res.Removed[0] != "b" {
+		t.Fatalf("removed %v, want [b]", res.Removed)
+	}
+	if res, err = e.host.Declare(e.ctx, doc(ab)); err != nil {
+		t.Fatal(err)
+	}
+	if got := endpoints(t, res)["b"]; got == first["b"] {
+		t.Fatalf("b, removed and left out of the next declaration, got its number %d back", got)
 	}
 }
 

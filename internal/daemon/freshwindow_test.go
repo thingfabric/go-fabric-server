@@ -44,12 +44,9 @@ func freshWindowLogger() *slog.Logger {
 // node's own and the controller half pairs with that window's QR code.
 // order is the order the nodes are paired in.
 func TestFreshWindowCodeOnEachNode(t *testing.T) {
-	// Red until go-fabric renews a cached commissionable instance whose
-	// discriminator changed (decision 36): the discover-first case times
-	// out. Run it with FABRIC_SERVER_TEST_FRESH_WINDOW=1.
-	if os.Getenv("FABRIC_SERVER_TEST_FRESH_WINDOW") == "" {
-		t.Skip("SR-P2-adpt-82 waits on thingfabric/go-fabric#669 (a cached commissionable instance keeps its old discriminator after the node opens a new window); FABRIC_SERVER_TEST_FRESH_WINDOW=1 runs it")
-	}
+	// The discover-first case holds go-fabric's scanner to following a
+	// cached commissionable instance's changed TXT record (decision 36;
+	// thingfabric/go-fabric#669, go-fabric v0.33.0).
 	for _, order := range [][]string{{"default", "second"}, {"second", "default"}} {
 		t.Run(strings.Join(order, "-"), func(t *testing.T) { freshWindow(t, order, false) })
 	}
@@ -163,13 +160,6 @@ func freshWindow(t *testing.T, order []string, discoverFirst bool) {
 		}
 		if code := pageWrite(t, http.MethodPost, window, token, `{"duration_seconds":300}`, &fresh); code != http.StatusOK || !strings.HasPrefix(fresh.QRCode, "MT:") {
 			t.Fatalf("%s: a window over the node's own: %d %+v", key, code, fresh)
-		}
-		if discoverFirst && os.Getenv("FABRIC_SERVER_TEST_SECOND_DISCOVER") != "" {
-			found, err := ws.Discover(ctx)
-			for _, f := range found {
-				t.Logf("discover after the window: %v %v", f["instance_name"], f["long_discriminator"])
-			}
-			t.Logf("discover after the window: %d found, %v", len(found), err)
 		}
 		cctx, ccancel := context.WithTimeout(ctx, 30*time.Second)
 		begin := time.Now()

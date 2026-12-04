@@ -10,9 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"thingfabric.dev/go-fabric/cluster/spec"
+	aldef "thingfabric.dev/go-fabric/cluster/spec/accountlogin"
+	dldef "thingfabric.dev/go-fabric/cluster/spec/doorlock"
 	epmdef "thingfabric.dev/go-fabric/cluster/spec/electricalpowermeasurement"
-
-	"thingfabric.dev/go-fabric-server/protocol/schema"
+	lcdef "thingfabric.dev/go-fabric/cluster/spec/levelcontrol"
+	sadef "thingfabric.dev/go-fabric/cluster/spec/servicearea"
 )
 
 // TestEveryKitReads holds the reading of every typed package against the
@@ -64,7 +67,7 @@ func TestDecodePatch(t *testing.T) {
 		{`{"BatTimeRemaining": null}`, ""},
 		{`{"nope": 1}`, `initial.nope: the PowerSource cluster has no attribute "nope"`},
 		{`{"order": null}`, "initial.order: the attribute is not nullable"},
-		{`{"order": 300}`, "initial.order: number 300 is not a valid unsigned 8-bit integer"},
+		{`{"order": 300}`, "initial.order: JSON value does not fit its type: value: 300 is not a uint8"},
 		{`{"order": 1, "Order": 2}`, `the attribute is also given as`},
 		{`{"null": [1]}`, `has no attribute "null"`},
 		{`[1]`, "a patch is an object"},
@@ -79,7 +82,7 @@ func TestDecodePatch(t *testing.T) {
 	}
 	// A struct member the datatype does not have.
 	epm, _ := kitByName("ElectricalPowerMeasurement")
-	if _, err := epm.decodePatch(json.RawMessage(`{"accuracy":[{"measurementType":5,"bogus":1}]}`), "initial"); err == nil || !strings.Contains(err.Error(), `unknown field "bogus"`) {
+	if _, err := epm.decodePatch(json.RawMessage(`{"accuracy":[{"measurementType":5,"measured":true,"minMeasuredValue":0,"maxMeasuredValue":1,"accuracyRanges":[],"bogus":1}]}`), "initial"); err == nil || !strings.Contains(err.Error(), `Unexpected field name: "bogus"`) {
 		t.Errorf("nested unknown member: %v", err)
 	}
 	if _, err := kitByName("AccessControl"); err == nil || !strings.Contains(err.Error(), "no typed package") {
@@ -90,39 +93,103 @@ func TestDecodePatch(t *testing.T) {
 	}
 }
 
-// TestWireNames renames go-fabric's own generated struct, not a stand-in
-// (SR-P1-test-82 d): members by the snapshot's property names, nested
-// lists of structs included. An absent optional member is still null
-// here: absent against null is go-fabric's to give a JSON form
-// (SR-P1-brdg-81, decision 27).
+// TestWireNames renders go-fabric's own generated struct, not a stand-in
+// (SR-P1-test-82 d), through go-fabric's codec: members by the snapshot's
+// property names, nested lists of structs included, and an absent
+// optional member left out (SR-P1-brdg-81, decision 27, #93).
 func TestWireNames(t *testing.T) {
-	cl := schema.ClusterByName("ElectricalPowerMeasurement")
-	a := cl.AttributeByName("accuracy")
+	k := kits[epmdef.ClusterID].(*kit[epmdef.Patch, epmdef.State, epmdef.Declare, *epmdef.Server])
 	pct := uint16(50)
-	got, err := toWire(a.Type, []epmdef.MeasurementAccuracyStruct{{
+	got, err := k.attributeValue(epmdef.State{Accuracy: []epmdef.MeasurementAccuracyStruct{{
 		MeasurementType: 5, Measured: true, MinMeasuredValue: -1, MaxMeasuredValue: 9,
 		AccuracyRanges: []epmdef.MeasurementAccuracyRangeStruct{{RangeMin: 1, RangeMax: 2, PercentMax: &pct}},
-	}})
+	}}}, epmdef.AttrAccuracy)
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(got)
-	want := `[{"accuracyRanges":[{"fixedMax":null,"fixedMin":null,"fixedTypical":null,"percentMax":50,"percentMin":null,"percentTypical":null,"rangeMax":2,"rangeMin":1}],"maxMeasuredValue":9,"measured":true,"measurementType":5,"minMeasuredValue":-1}]`
+	want := `[{"accuracyRanges":[{"percentMax":50,"rangeMax":2,"rangeMin":1}],"maxMeasuredValue":9,"measured":true,"measurementType":5,"minMeasuredValue":-1}]`
 	if string(b) != want {
-		t.Fatalf("toWire %s, want %s", b, want)
+		t.Fatalf("attributeValue %s, want %s", b, want)
 	}
 }
 
-// TestToWireReportsAFailure: a value encoding/json cannot write (a NaN)
-// is an error the caller logs, not a silent null (SR-P1-err-89).
-func TestToWireReportsAFailure(t *testing.T) {
-	v, err := toWire(schema.Type{}, math.NaN())
-	if err == nil || v != nil {
-		t.Fatalf("NaN: %v %v", v, err)
+// TestNullableFieldOut (#93): a nullable command field that is null goes
+// to the host as null, not as {"Null":true,"Value":0}.
+func TestNullableFieldOut(t *testing.T) {
+	k := kits[lcdef.ClusterID].(*kit[lcdef.Patch, lcdef.State, lcdef.Declare, *lcdef.Server])
+	req, _ := k.commandFields(lcdef.CmdMoveToLevel)
+	got, err := wireFields(req, lcdef.MoveToLevelRequest{Level: 7, TransitionTime: spec.Nullable[uint16]{Null: true}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := wireFields(nil, struct{ X float32 }{X: float32(math.Inf(1))}); err == nil {
-		t.Fatal("Inf in a command's fields: no error")
+	b, _ := json.Marshal(got)
+	if want := `{"level":7,"optionsMask":0,"optionsOverride":0,"transitionTime":null}`; string(b) != want {
+		t.Fatalf("fields %s, want %s", b, want)
 	}
+}
+
+// TestNullResponseMemberIn (#93): a null member of the host's response
+// decodes as null, not as a zero value.
+func TestNullResponseMemberIn(t *testing.T) {
+	k := kits[dldef.ClusterID].(*kit[dldef.Patch, dldef.State, dldef.Declare, *dldef.Server])
+	_, resp := k.commandFields(dldef.CmdGetUser)
+	if resp == nil {
+		t.Fatal("GetUser has no response field")
+	}
+	var got dldef.GetUserResponse
+	raw := `{"userIndex":1,"userName":null,"userUniqueId":null,"userStatus":null,"userType":null,"credentialRule":null,"credentials":null,"creatorFabricIndex":null,"lastModifiedFabricIndex":null,"nextUserIndex":2}`
+	if err := decodeResponse(resp, json.RawMessage(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.UserName.Null || got.NextUserIndex.Null || got.NextUserIndex.Value != 2 {
+		t.Fatalf("decoded %+v", got)
+	}
+	if err := decodeResponse(resp, json.RawMessage(`{"userIndex":1,"bogus":1}`), &got); err == nil {
+		t.Fatal("an unknown member: no error")
+	}
+}
+
+// TestPatchWithNull (#93): a schema-valid patch whose struct member is
+// null decodes, the member null; the same value renders back unchanged.
+func TestPatchWithNull(t *testing.T) {
+	k := kits[sadef.ClusterID].(*kit[sadef.Patch, sadef.State, sadef.Declare, *sadef.Server])
+	in := `[{"areaId":1,"areaInfo":{"landmarkInfo":null,"locationInfo":null},"mapId":null}]`
+	p, err := k.decodePatch(json.RawMessage(`{"supportedAreas":`+in+`}`), "initial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	areas := *p.(sadef.Patch).SupportedAreas
+	if len(areas) != 1 || areas[0].AreaId != 1 || !areas[0].MapId.Null || !areas[0].AreaInfo.LocationInfo.Null {
+		t.Fatalf("decoded %+v", areas)
+	}
+	out, err := k.attributeValue(sadef.State{SupportedAreas: areas}, sadef.AttrSupportedAreas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(out); string(b) != in {
+		t.Fatalf("rendered %s, want %s", b, in)
+	}
+}
+
+// TestWireFieldsRefusesAForeignValue: a request that is no generated
+// payload is an error the caller logs, not a silent null (SR-P1-err-89).
+func TestWireFieldsRefusesAForeignValue(t *testing.T) {
+	if v, err := wireFields(nil, struct{ X float32 }{X: float32(math.Inf(1))}); err == nil || v != nil {
+		t.Fatalf("a foreign value: %v %v", v, err)
+	}
+}
+
+// getSetupPinResponse is the codec's field of AccountLogin's
+// GetSetupPINResponse.
+func getSetupPinResponse(t *testing.T) *spec.Field {
+	t.Helper()
+	k := kits[aldef.ClusterID].(*kit[aldef.Patch, aldef.State, aldef.Declare, *aldef.Server])
+	_, resp := k.commandFields(aldef.CmdGetSetupPin)
+	if resp == nil {
+		t.Fatal("GetSetupPIN has no response field")
+	}
+	return resp
 }
 
 func TestHookWithoutHost(t *testing.T) {

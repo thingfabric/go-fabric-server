@@ -314,7 +314,7 @@ func TestBridgeErrors(t *testing.T) {
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Nope":{}}}]}`, `devices[0].clusters.Nope: no cluster "Nope"`},
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"AccessControl":{}}}]}`, "no typed package"},
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"initial":{"nope":1}}}}]}`, `devices[0].clusters.OnOff.initial.nope`},
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"initial":{"onOff":3}}}}]}`, `initial.onOff: number is not a valid boolean`},
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"initial":{"onOff":3}}}}]}`, `initial.onOff: JSON value does not fit its type: value: want a boolean, got 3`},
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"bogus":1}}}]}`, `unknown field "bogus"`},
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{},"onoff":{}}}]}`, "declared twice"},
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"features":["Nope"]}}}]}`, `no feature "Nope"`},
