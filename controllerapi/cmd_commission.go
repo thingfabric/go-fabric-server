@@ -189,8 +189,9 @@ func (s *Server) commissioned(n *client.Node) (any, *protocol.Error) {
 
 // cmdCommissionOnNetwork finds the device on the network by filter
 // (0 none, 1 short discriminator, 2 long discriminator, 3 vendor id, 4
-// device type; docs/websockets_api.md:359-364), and, with ip_addr, the
-// one announcing that address, then commissions it with setup_pin_code
+// device type; docs/websockets_api.md:359-364) — with ip_addr, the one
+// announcing that address if one answers within the search window, else
+// the filter's device (SR-P4-wire-340) — then commissions it with setup_pin_code
 // through the pairing pipeline of commission_with_code and the pages
 // (controller.Controller.PairDiscovered): the server's attestation policy,
 // the diagnostic trace, pair.failures, and CommissionBackstop. A passcode
@@ -228,6 +229,13 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 			return nil, invalidArgs(c.req.Command, "ip_addr %q is not an IP address", *a.IPAddr)
 		}
 		want = ip.WithZone("")
+		// An IPv6 link-local address is ignored, the search is the
+		// filter's alone: matterjs-server ignores an ip_addr starting
+		// with fe80, "could be from mobile devices"
+		// (WebSocketControllerHandler.ts:1405-1406 at 0bd06f22).
+		if want.Is6() && want.IsLinkLocalUnicast() {
+			want = netip.Addr{}
+		}
 	}
 	timeout, perr := discoveryTimeout(c.req.Command, a.DiscoveryTimeoutS)
 	if perr != nil {
@@ -241,10 +249,13 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	var dev *client.Device
 	for i := range found {
-		if !want.IsValid() || announces(&found[i], want) {
+		if want.IsValid() && announces(&found[i], want) {
 			dev = &found[i]
 			break
 		}
+	}
+	if dev == nil && len(found) > 0 {
+		dev = &found[0]
 	}
 	if dev == nil {
 		return nil, commissionError(controller.ErrNoDevice)
@@ -499,19 +510,22 @@ func cmdDiscover(ctx context.Context, s *Server, _ *call) (any, *protocol.Error)
 // discoverRound is one search of discoverUntil.
 const discoverRound = 2 * time.Second
 
-// discoverUntil searches for the device id selects (and, when want is
-// valid, that announces want) in rounds until one answers or window
-// passes: controller.Controller.Discover returns what a whole search
+// discoverUntil searches for the device id selects in rounds until one
+// answers or window passes; when want is valid, until one that announces
+// want answers, and at the window's end it answers the devices of id the
+// last round found (ip_addr is a preference, SR-P4-wire-340):
+// controller.Controller.Discover returns what a whole search
 // found, while matter.js's search for one device ends with the first
 // answer (CommissioningController.commissionNode,
 // CommissioningController.ts:462-500 at 862ad75f), so the server searches
 // in short rounds (report S3, Q21).
 func (s *Server) discoverUntil(ctx context.Context, id discovery.Identifier, want netip.Addr, window time.Duration) ([]client.Device, error) {
 	deadline := time.Now().Add(window)
+	var seen []client.Device
 	for {
 		round := min(discoverRound, time.Until(deadline))
 		if round <= 0 {
-			return nil, nil
+			return seen, nil
 		}
 		found, err := s.b().Discover(ctx, id, round)
 		if err != nil {
@@ -521,6 +535,9 @@ func (s *Server) discoverUntil(ctx context.Context, id discovery.Identifier, wan
 			if !want.IsValid() || announces(&found[i], want) {
 				return found, nil
 			}
+		}
+		if len(found) > 0 {
+			seen = found
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

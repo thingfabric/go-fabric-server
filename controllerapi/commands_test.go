@@ -742,3 +742,43 @@ func TestCommissionOnNetworkPasscodeFirst(t *testing.T) {
 		t.Fatalf("an invalid passcode reached the backend: %d searches, %d pairings", rec.discover, rec.discovered)
 	}
 }
+
+// TestCommissionOnNetworkAddressPreferred (SR-P4-wire-340):
+// commission_on_network's ip_addr is a preference, not a condition — a
+// device of the filter that never announces the address is commissioned
+// once the search window passed, as matterjs-server falls back to
+// discovery; an IPv6 link-local address is ignored at once, as
+// matterjs-server ignores an fe80 one.
+func TestCommissionOnNetworkAddressPreferred(t *testing.T) {
+	for _, c := range []struct {
+		name, ip string
+		window   int // discovery_timeout_s
+		within   time.Duration
+	}{
+		{"an address no device announces", "192.0.2.7", 3, 30 * time.Second},
+		// A window the search would wait out for an address it heeded
+		// (fabrictest hands out fe80::<index>).
+		{"a link-local address no device announces", "fe80::99", 20, 10 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, envOptions{})
+			begin := time.Now()
+			raw, err := e.client.CallRaw(e.ctx, "commission_on_network", map[string]any{
+				"setup_pin_code": e.dev.Passcode(), "filter_type": 2, "filter": e.dev.Discriminator(),
+				"ip_addr": c.ip, "discovery_timeout_s": c.window,
+			})
+			if err != nil {
+				t.Fatalf("ip_addr %s: %v", c.ip, err)
+			}
+			if took := time.Since(begin); took > c.within {
+				t.Fatalf("ip_addr %s: commissioned after %v, want within %v", c.ip, took.Round(time.Millisecond), c.within)
+			}
+			var n struct {
+				NodeID uint64 `json:"node_id"`
+			}
+			if err := json.Unmarshal(raw, &n); err != nil || n.NodeID == 0 {
+				t.Fatalf("ip_addr %s: answer %s %v", c.ip, raw, err)
+			}
+		})
+	}
+}
