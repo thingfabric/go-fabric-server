@@ -422,34 +422,20 @@ async def test_commission_a_device(client, session):
     window = await client.open_commissioning_window(node_id)
     assert window.setup_pin_code > 0
     assert window.setup_qr_code.startswith("MT:")
+    # The topology update the panel follows
+    # (homeassistant/components/matter/api.py:446) on a real node's
+    # removal (server #106): the graph the client was just handed holds
+    # the node, so the removal's rebuild moves it.
+    topology = await client.get_network_topology()
+    assert any(n.node_id == node_id for n in topology.nodes)
+    topology_moved = Waiter(
+        client, EventType.NETWORK_TOPOLOGY_UPDATED, match=lambda t: all(n.node_id != node_id for n in t.nodes)
+    )
     removed = Waiter(client, EventType.NODE_REMOVED, match=lambda d: d == node_id)
     await client.remove_node(node_id)
     await removed.wait()
     with pytest.raises(MatterError):
         await client.send_command("get_node", node_id=node_id)
-
-    # The topology update the panel follows
-    # (homeassistant/components/matter/api.py:446), moved by a test node
-    # joining (import_test_node), which the topology counts as a member.
-    # Not by the removal above: after a real node's removal the update did
-    # not arrive within 30 s in 2 of 5 local runs (round-2 report), so the
-    # removal cannot gate this job until that is settled.
-    test_node = {
-        "data": {
-            "node": {
-                "node_id": 1,
-                "date_commissioned": "2026-12-03T00:00:00.000000",
-                "last_interview": "2026-12-03T00:00:00.000000",
-                "interview_version": 6,
-                "available": False,
-                "is_bridge": False,
-                "attributes": {"0/40/5": "compat"},
-                "attribute_subscriptions": [],
-            }
-        }
-    }
-    topology_moved = Waiter(client, EventType.NETWORK_TOPOLOGY_UPDATED, match=lambda t: len(t.nodes) > 0)
-    await client.send_command("import_test_node", dump=json.dumps(test_node))
     await topology_moved.wait()
 
     # The device, its window still open, commissioned again by the window's

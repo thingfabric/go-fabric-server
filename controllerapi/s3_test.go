@@ -231,6 +231,45 @@ func TestNetworkTopologyCommand(t *testing.T) {
 	}
 }
 
+// TestNetworkTopologyRemovalTold is server #106 (SR-P4-conc-42,
+// go-fabric#676): a node the client was shown by get_network_topology and
+// that is removed before the debounced rebuild of its commissioning ran
+// is told as removed. An imported node first sets the change gate (its
+// own network_topology_updated); the light is then commissioned, shown
+// and removed inside one debounce. get_network_topology answers through
+// Service.Snapshot, which moves the gate to the graph it answers, so the
+// removal's rebuild differs from it. Through the pure read
+// Service.Topology the light never entered the gate, the rebuild equals
+// it and no network_topology_updated followed.
+func TestNetworkTopologyRemovalTold(t *testing.T) {
+	e := newEnv(t, envOptions{topologyDebounce: 5 * time.Second})
+	if err := e.client.Call(e.ctx, "get_network_topology", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	dump := `{"data":{"node":{"node_id":1,"available":true,"attributes":{"0/49/65532":2,"0/53/1":5,"0/53/64":1024}}}}`
+	if err := e.client.Call(e.ctx, "import_test_node", map[string]any{"dump": dump}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.waitEvent(e.client, "network_topology_updated", func(raw json.RawMessage) bool { return strings.Contains(string(raw), `"rloc16":1024`) })
+	light := e.commission()
+	id := `"id":"` + strconv.FormatUint(light.NodeID, 10) + `"`
+	var topo struct {
+		Nodes []map[string]any `json:"nodes"`
+	}
+	if err := e.client.Call(e.ctx, "get_network_topology", nil, &topo); err != nil {
+		t.Fatal(err)
+	}
+	if len(topo.Nodes) != 2 {
+		t.Fatalf("topology %+v", topo)
+	}
+	if err := e.client.RemoveNode(e.ctx, light.NodeID); err != nil {
+		t.Fatal(err)
+	}
+	e.waitEvent(e.client, "network_topology_updated", func(raw json.RawMessage) bool {
+		return strings.Contains(string(raw), `"rloc16":1024`) && !strings.Contains(string(raw), id)
+	})
+}
+
 func TestFabricLabelPushed(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	n := e.commission()

@@ -72,6 +72,9 @@ type envOptions struct {
 	// beforeStart, when set, runs right before the harness's Start, with
 	// what that Start is given.
 	beforeStart func(*controllerapi.Server, controllerapi.Backend, controllerapi.Services)
+	// topologyDebounce is the topology service's debounce; 0 is its
+	// default.
+	topologyDebounce time.Duration
 }
 
 func logger() *slog.Logger {
@@ -143,7 +146,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	topo := topology.New(ctrl, topology.Config{Changes: &changes, Clock: cfg.Clock})
+	topo := topology.New(ctrl, topology.Config{Changes: &changes, Clock: cfg.Clock, Debounce: o.topologyDebounce})
 	observer := api.CameraObserver()
 	if hook, forward := o.onEvicted, observer.StreamEvicted; hook != nil {
 		observer.StreamEvicted = func(ev camera.StreamEvicted) {
