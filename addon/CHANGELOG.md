@@ -3,7 +3,7 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
-## Unreleased
+## 0.11.0
 
 - **The integration's URL changes once**: the API now requires a token,
   which the add-on creates on its first start in `/data/api_token`. After
@@ -34,6 +34,9 @@ the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-serve
   one beside it as `seal.key.new` and restart: the add-on renames the
   files itself, and refuses a new rotation while `seal.key.previous` from
   the last one is still there (see the documentation).
+- Updated libraries (go-fabric 0.34.0, go-fabric-ui 0.18.1). The bridge's
+  store and the database are not upgraded this time; a backup before
+  updating is still a good idea.
 
 ## 0.10.0
 
