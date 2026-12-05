@@ -97,29 +97,9 @@ var facade = map[string]bool{
 // exceptions are imports below the facade one package may make, each a
 // reported facade gap. go-fabric v0.12.1's JSON route
 // (client.EncodeJSON/DecodeJSON) closed Q1 (S3), and internal/wire is gone.
-var exceptions = map[string]map[string]string{
-	"bridgeapi": {
-		// go-fabric's codec of generated values (cluster/spec/specjson,
-		// go-fabric#664, v0.33.0) takes the definition's *spec.Field, and
-		// only cluster/spec builds one. Every symbol bridgeapi uses
-		// (kit.go), by the gap it fills:
-		//   - fields by id: spec.Lookup, the definition walk over
-		//     spec.Cluster (Attribute, Command, Commands, spec.Request,
-		//     spec.Response), spec.AttributeField, spec.CommandField and
-		//     the type spec.Field. thingfabric/go-fabric#674 (specjson
-		//     names no field by cluster and attribute or command id, as
-		//     controller/client.AttributeField does) covers these.
-		//   - attribute values: spec.DecodeAttribute and spec.Convert
-		//     (a patch member's node into the Patch field's type),
-		//     spec.Stored (a State value into the stored form
-		//     node.AttributeValue.JSON renders) and the interface
-		//     spec.Encodable (a generated payload specjson encodes). #674
-		//     as filed does not cover these: they need a by-id value codec
-		//     for hosts (proposed there as a comment, SR-P4-adpt-85).
-		// The exception ends when both are in specjson.
-		"cluster/spec": "specjson's fields and values (go-fabric#674)",
-	},
-}
+// go-fabric v0.34.0's specjson lookup by ids (go-fabric#674) closed
+// bridgeapi's cluster/spec exception (decision 48). None is open.
+var exceptions = map[string]map[string]string{}
 
 // testOnly are the go-fabric packages a test may import besides.
 var testOnly = map[string]bool{
@@ -328,6 +308,8 @@ func TestGuardRefuses(t *testing.T) {
 		{"bridgeapi", "endpoint", false},
 		{"bridgeapi", "bridge", false},
 		{"bridgeapi", "im", false},
+		// Decision 48's exception, closed by go-fabric v0.34.0 (#674).
+		{"bridgeapi", "cluster/spec", false},
 		// go-fabric's root package is no facade.
 		{"controllerapi", "", false},
 		// Test-only since S14: no production file builds the registry.
@@ -348,8 +330,6 @@ func TestGuardRefuses(t *testing.T) {
 		{"controllerapi", "controller/camera/cameratest", true},
 		{"controllerapi", "thread/brdiscovery", true},
 		{"bridgeapi", "cluster/spec/powersource", false},
-		// The exception above, and only for bridgeapi.
-		{"bridgeapi", "cluster/spec", false},
 		{"bridgeapi", "device", false},
 		{"bridgeapi", "node", false},
 		{"bridgeapi", "surface", false},

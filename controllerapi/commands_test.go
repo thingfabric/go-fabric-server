@@ -717,7 +717,7 @@ func (r *searchRecorder) PairDiscovered(ctx context.Context, dev client.Device, 
 }
 
 // TestCommissionOnNetworkPasscodeFirst is decision 64: a passcode the
-// setup codes refuse (node.ValidateSetupPIN) is InvalidArguments with
+// setup codes refuse (controller.ValidatePasscode) is InvalidArguments with
 // invalid-payload, as an undecodable pairing code, before the search —
 // no Discover and no PairDiscovered reach the backend.
 func TestCommissionOnNetworkPasscodeFirst(t *testing.T) {

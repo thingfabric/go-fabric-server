@@ -112,6 +112,12 @@ type networkTopology struct {
 // node first (Service.Refresh); a refresh that fails is logged and the
 // graph as it stands is answered, as matterjs-server's refresh is best
 // effort (NetworkTopologyService.ts:196-205).
+// Without refresh it answers through Service.Snapshot, not the pure read
+// matterjs-server's getTopology is (NetworkTopologyService.ts:179-182 at
+// 0bd06f2): the graph a client is handed is the
+// one the change gate compares the next rebuild against, so a node shown
+// and removed before its commissioning's debounced rebuild ran is told as
+// removed (go-fabric#676, server #106).
 func cmdGetNetworkTopology(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Refresh bool `json:"refresh"`
@@ -131,7 +137,7 @@ func cmdGetNetworkTopology(ctx context.Context, s *Server, c *call) (any, *proto
 		}
 		s.log.Warn("fabricserver.topology.refresh", "err", err)
 	}
-	return wireTopology(svc.Topology()), nil
+	return wireTopology(svc.Snapshot()), nil
 }
 
 // wireTopology is go-fabric's graph in matterjs-server's wire shape:

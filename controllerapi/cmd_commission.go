@@ -6,7 +6,6 @@ package controllerapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/netip"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
-	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -213,9 +211,10 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	// A passcode the setup codes refuse is the caller's argument, refused
 	// before the search as an undecodable pairing code is (decision 64):
-	// go-fabric's rule through its facade (node.ValidateSetupPIN, the
-	// rule PairDiscovered applies). The value stays out of the answer.
-	if err := node.ValidateSetupPIN(*a.SetupPinCode); err != nil {
+	// go-fabric's rule through its facade (controller.ValidatePasscode,
+	// the check PairDiscovered applies, go-fabric#679). The value stays
+	// out of the answer.
+	if err := controller.ValidatePasscode(*a.SetupPinCode); err != nil {
 		return nil, protocol.Errorf(protocol.InvalidArguments, "Invalid passcode: %v", err).WithReason(protocol.ReasonInvalidPayload)
 	}
 	id, perr := commissionFilter(c.req.Command, a.FilterType, a.Filter)
@@ -262,29 +261,9 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	n, err := s.b().PairDiscovered(pctx, *dev, *a.SetupPinCode, s.pairOptions())
 	if err != nil {
-		if invalidPasscode(s, err, *a.SetupPinCode) {
-			return nil, protocol.Errorf(protocol.InvalidArguments, "Commissioning refused: %v", err).WithReason(protocol.ReasonInvalidPayload)
-		}
 		return nil, commissionError(err)
 	}
 	return s.commissioned(n)
-}
-
-// invalidPasscode reports whether PairDiscovered's err is its refusal of
-// the passcode, the caller's argument (SR-P4-adpt-40, -adpt-192): an
-// ErrConfiguration of a server not closing for a passcode go-fabric's
-// setup codes refuse (node.ValidateSetupPIN, the rule PairDiscovered
-// applies, controller/controller.go:1298-1300 at v0.33.0). Its other
-// ErrConfiguration refusals — a closed controller, a device without a
-// usable address — answer as commissionError maps them. Since the check
-// before the search (decision 64) it is dead: PairDiscovered's rule is
-// node.ValidateSetupPIN's (SR-P4-err-241), so a passcode that reaches it
-// passed the check, and the heuristic, which tests the same rule again,
-// never holds. It stays until the lift that brings the typed
-// controller.ErrInvalidPasscode (go-fabric#679, re-scoped), which
-// replaces it.
-func invalidPasscode(s *Server, err error, passcode uint32) bool {
-	return errors.Is(err, controller.ErrConfiguration) && !s.isClosing() && node.ValidateSetupPIN(passcode) != nil
 }
 
 // commissionFilter is the discovery filter of commission_on_network

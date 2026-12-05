@@ -186,7 +186,13 @@ fails answers the graph as it stands. The graph is rebuilt 2 s after the
 last node change (a report, a connection state, a commission, a removal,
 a test node imported or removed) and every 60 s, matterjs-server's
 defaults. The connection then gets `network_topology_updated` whenever a
-rebuild moved the graph (the latest one wins on a slow connection). The
+rebuild moved the graph (the latest one wins on a slow connection). Ahead
+of matterjs-server, whose `getTopology` is a pure read
+(NetworkTopologyService.ts:179-182 at 0bd06f2), the graph
+`get_network_topology` answers is the one the next rebuild is compared
+against (go-fabric's `topology.Service.Snapshot`, go-fabric#676): a node a
+client was shown and that is removed before its commissioning's rebuild
+ran is told as removed. The
 same graph serves the controller pages' `/controller/topology`. What
 matterjs-server adds from route tables is left out, in go-fabric too.
 
@@ -624,7 +630,9 @@ object is refused:
 - `key` is the host's stable key: the device keeps its endpoint number under
   it across restarts; at most 256 bytes. A declaration holds at most 8192
   devices; beyond either cap it is refused with `InvalidArguments` naming
-  the cap. `type` is a device type of the snapshot that
+  the cap. A declaration's cost grows about linearly with its device
+  count (8192 devices about 16 s on a desktop); the host's `set` and host
+  calls wait for it. `type` is a device type of the snapshot that
   go-fabric's kit builds.
 - Per cluster: `initial` (a patch, below), `features` (titles or codes of
   the cluster's features), `handle_writes`, `handle_commands`. A cluster the
