@@ -122,14 +122,36 @@ func TestOTAEndToEnd(t *testing.T) {
 	if pushed != found {
 		t.Fatalf("update_node = %+v, want %+v", pushed, found)
 	}
-	deadline := time.Now().Add(90 * time.Second)
+	// The device applies and restarts into version 3. The server learns
+	// the new SoftwareVersion when go-fabric's default subscription is
+	// established again: the restart's CloseSession ends it at once
+	// (fabrictest/device.go:459-465 at v0.34.0), its first re-subscribe
+	// may find the device still building its node — longer than a second
+	// under -race on a loaded runner (fabrictest/device.go:211-217) — and the
+	// following attempts wait on the sustained schedule: 15 s, doubling,
+	// a quarter of jitter (client/interaction/sustained.go:44-56), so
+	// after the loss at most 18.75 s, then 56.25 s, then 131.25 s. A
+	// bound under that schedule makes the test depend on the runner's
+	// speed (CI run 47557478270, windows, 90 s); the bound covers three
+	// retries after the device is back. Nothing of the server is on this
+	// path: its node cache follows the controller's.
+	upBy := time.Now().Add(60 * time.Second)
+	for applier.applied.Load() != 3 || !e.dev.Running() {
+		if time.Now().After(upBy) {
+			t.Fatalf("the device did not restart into version 3 (applied %d, running %v)", applier.applied.Load(), e.dev.Running())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	up := time.Now()
+	deadline := up.Add(150 * time.Second)
 	for {
 		got, err := e.client.GetNode(e.ctx, n.NodeID)
 		if err == nil && fmt.Sprint(got.Attributes["0/40/9"]) == "3" {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the node does not report SoftwareVersion 3 (applied %d): %v", applier.applied.Load(), got.Attributes["0/40/9"])
+			t.Fatalf("the node does not report SoftwareVersion 3 %v after the device's restart (available %v): %v",
+				time.Since(up).Round(time.Second), got.Available, got.Attributes["0/40/9"])
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
