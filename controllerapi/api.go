@@ -162,8 +162,10 @@ type Server struct {
 	// labelOwner is the connection whose set_default_fabric_label owns
 	// the label (docs/websockets_api.md:275-281).
 	labelOwner *wsConn
-	// labelCancel cancels the label push running (pushLabel).
+	// labelCancel cancels the label push running (pushLabel); labelDone
+	// is closed when it ended. Both guarded by labelMu.
 	labelCancel context.CancelFunc
+	labelDone   chan struct{}
 	// labelPushes counts the pushes started (a test seam, export_test.go).
 	labelPushes atomic.Int64
 	// bg are the background pushes Shutdown waits for.
@@ -318,9 +320,11 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 	s.topoStop = []func(){topo.OnChanged(s.topologyChanged), topo.AddSource(testNodeSource{s})}
 	s.mu.Unlock()
 	go s.loop()
+	s.applyMu.Lock()
 	if f := b.Fabric(); f != nil && f.CurrentLabel() != s.FabricLabel() {
 		_ = s.pushLabel(context.WithoutCancel(ctx), s.FabricLabel())
 	}
+	s.applyMu.Unlock()
 	return nil
 }
 

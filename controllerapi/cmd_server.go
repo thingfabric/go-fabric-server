@@ -276,7 +276,11 @@ func cmdSetDefaultFabricLabel(ctx context.Context, s *Server, c *call) (any, *pr
 // to the connected nodes in the background. Changes run one at a time
 // (applyMu): two concurrent ones, from the label owner and a page, could
 // otherwise leave the store on one label and the fabric and the nodes on
-// the other (SR-P4-conc-44).
+// the other (SR-P4-conc-44). A change first ends the push still running
+// and waits for it: go-fabric's Registry.SetFabricLabel sets the fabric's
+// label before it reaches the nodes (go-fabric
+// controller/client/label.go:128-133 at v0.34.0), so a push of the earlier
+// label could otherwise land after this change's f.SetLabel (#113).
 func (s *Server) applyLabel(ctx context.Context, label string) error {
 	want := normalizeLabel(label)
 	s.applyMu.Lock()
@@ -288,6 +292,7 @@ func (s *Server) applyLabel(ctx context.Context, label string) error {
 	if s.isClosing() {
 		return ErrServerClosed
 	}
+	s.endLabelPush()
 	if err := s.cfg.setLabel(want); err != nil {
 		return err
 	}
@@ -327,11 +332,25 @@ func (s *Server) fabricHolds(label string) bool {
 // labelPushTimeout bounds one background label push.
 const labelPushTimeout = 2 * time.Minute
 
+// endLabelPush cancels the label push running, if any, and waits until
+// it ended: no write of its label follows. The caller holds applyMu, so
+// no push starts meanwhile.
+func (s *Server) endLabelPush() {
+	s.labelMu.Lock()
+	cancel, done := s.labelCancel, s.labelDone
+	s.labelMu.Unlock()
+	if cancel == nil {
+		return
+	}
+	cancel()
+	<-done
+}
+
 // pushLabel sets our fabric's label and reconciles it to the connected
-// nodes in the background, cancelling a push still running. Once
-// Shutdown began it starts none and returns [ErrServerClosed]: the push
-// is registered with Shutdown's wait under the lock Shutdown sets closing
-// under.
+// nodes in the background, ending a push still running first
+// ([Server.endLabelPush]); the caller holds applyMu. Once Shutdown began
+// it starts none and returns [ErrServerClosed]: the push is registered
+// with Shutdown's wait under the lock Shutdown sets closing under.
 func (s *Server) pushLabel(parent context.Context, label string) error {
 	b := s.b()
 	if b == nil {
@@ -344,16 +363,16 @@ func (s *Server) pushLabel(parent context.Context, label string) error {
 	}
 	s.bg.Add(1)
 	s.mu.Unlock()
+	s.endLabelPush()
 	s.labelPushes.Add(1)
 	ctx, cancel := context.WithTimeout(parent, labelPushTimeout)
+	done := make(chan struct{})
 	s.labelMu.Lock()
-	if s.labelCancel != nil {
-		s.labelCancel()
-	}
-	s.labelCancel = cancel
+	s.labelCancel, s.labelDone = cancel, done
 	s.labelMu.Unlock()
 	go func() {
 		defer s.bg.Done()
+		defer close(done)
 		defer cancel()
 		if err := b.Registry().SetFabricLabel(ctx, label); err != nil {
 			s.log.Warn("fabricserver.label.push", slog.String("label", label), slog.Any("error", err))
