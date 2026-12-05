@@ -67,8 +67,9 @@ func nodeError(command string, err error) *protocol.Error {
 // failure — go-fabric's controller.ErrConfiguration refusals among them (a
 // closed controller, a discovered device without a usable address, BLE
 // without a network) — is NodeCommissionFailed with reason other, as
-// commissionFailureOf answers what it does not classify (:346); the
-// passcode commission_on_network tells apart (invalidPasscode,
+// commissionFailureOf answers what it does not classify (:346). A
+// passcode the setup codes refuse never gets here: commission_on_network
+// refuses it before the search (controller.ValidatePasscode, decision 64,
 // SR-P4-adpt-192).
 func commissionError(err error) *protocol.Error {
 	if errors.Is(err, controller.ErrPairingCode) {
