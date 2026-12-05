@@ -161,7 +161,7 @@ func TestOTAUploadWhileShuttingDown(t *testing.T) {
 // and the unknown node (decision D2).
 func TestOTACommandArguments(t *testing.T) {
 	e := newEnv(t, envOptions{ota: true})
-	for _, v := range []any{nil, "", "1.2.3", "v2", "-1", 0, -1, 1.5, 1 << 33, "99999999999", true} {
+	for _, v := range []any{nil, "", "1.2.3", "v2", "-1", 0, -1, 1.5, int64(1 << 33), "99999999999", true} {
 		wantCode(t, e.client.Call(e.ctx, "update_node", map[string]any{"node_id": 1, "software_version": v}, nil), protocol.InvalidArguments, "software_version")
 	}
 	wantCode(t, e.client.Call(e.ctx, "update_node", map[string]any{"node_id": 4242, "software_version": 2}, nil), protocol.NodeNotExists, "4242")
