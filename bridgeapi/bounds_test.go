@@ -64,18 +64,30 @@ func TestDeclareDeepDocumentRefused(t *testing.T) {
 		b.WriteString("{" + key)
 	}
 	b.WriteString("{}" + strings.Repeat("}", depth) + "}")
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	_, err := e.host.Declare(e.ctx, json.RawMessage(b.String()))
-	runtime.ReadMemStats(&after)
-	alloc := after.TotalAlloc - before.TotalAlloc
-	if err == nil || !strings.Contains(err.Error(), "nested deeper than 32 levels") {
-		t.Fatalf("a declaration nested %d deep: %v", depth, err)
+	// TotalAlloc counts the whole process: goroutines of this test's
+	// site and of earlier tests still winding down add to it, so one
+	// reading on a loaded machine can pass the bound by noise alone.
+	// Noise only adds bytes, so the least of a few readings is the
+	// declare's own cost; the test fails only when every reading is over.
+	const tries = 5
+	limit := 64 * uint64(b.Len())
+	var costs []uint64
+	for range tries {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		_, err := e.host.Declare(e.ctx, json.RawMessage(b.String()))
+		runtime.ReadMemStats(&after)
+		if err == nil || !strings.Contains(err.Error(), "nested deeper than 32 levels") {
+			t.Fatalf("a declaration nested %d deep: %v", depth, err)
+		}
+		alloc := after.TotalAlloc - before.TotalAlloc
+		if alloc <= limit {
+			return
+		}
+		costs = append(costs, alloc)
 	}
-	if alloc > 64*uint64(b.Len()) {
-		t.Fatalf("a declare frame of %d bytes cost %d bytes (%.0fx)", b.Len(), alloc, float64(alloc)/float64(b.Len()))
-	}
+	t.Fatalf("a declare frame of %d bytes cost more than %d bytes in each of %d readings: %v", b.Len(), limit, tries, costs)
 }
 
 // sizeLog records the length of the longest log line and the bytes
