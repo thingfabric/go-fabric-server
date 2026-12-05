@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"thingfabric.dev/go-fabric/cluster/spec"
 	dldef "thingfabric.dev/go-fabric/cluster/spec/doorlock"
 	epmdef "thingfabric.dev/go-fabric/cluster/spec/electricalpowermeasurement"
 	lcdef "thingfabric.dev/go-fabric/cluster/spec/levelcontrol"
@@ -119,7 +118,9 @@ func TestWireNames(t *testing.T) {
 func TestNullableFieldOut(t *testing.T) {
 	k := kits[lcdef.ClusterID].(*kit[lcdef.Patch, lcdef.State, lcdef.Declare, *lcdef.Server])
 	req, _ := k.commandFields(lcdef.CmdMoveToLevel)
-	got, err := wireFields(req, lcdef.MoveToLevelRequest{Level: 7, TransitionTime: spec.Nullable[uint16]{Null: true}})
+	r := lcdef.MoveToLevelRequest{Level: 7}
+	r.TransitionTime.Null = true
+	got, err := wireFields(req, r)
 	if err != nil {
 		t.Fatal(err)
 	}
