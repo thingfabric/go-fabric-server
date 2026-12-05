@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
+package controllerapi
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"time"
+
+	"thingfabric.dev/go-fabric/controller/softwareupdate"
+)
+
+// OTA is the controller's OTA push the update commands answer from
+// (brief S17): go-fabric's update manager (controller.Controller.SoftwareUpdates,
+// built with controller.Config.OTA), its image store, and the uploads'
+// staging directory and bounds. A backend started without one does not
+// offer OTA: check_node_update, update_node and initiate_ota_upload
+// answer as matterjs-server with OTA disabled (UpdateCheckError,
+// UpdateError, OtaUploadError).
+type OTA struct {
+	// Manager is the update manager (required).
+	Manager *softwareupdate.Manager
+	// Images is the manager's image store: an upload is stored into it
+	// (required).
+	Images *softwareupdate.Images
+	// UploadDir is the uploads' staging directory (required for
+	// initiate_ota_upload; empty refuses every upload).
+	UploadDir string
+	// MaxUploadsInFlight bounds the upload ids issued and not yet released;
+	// 0 is DefaultOTAUploadsInFlight.
+	MaxUploadsInFlight int
+	// MaxUploadSize bounds an upload's body in bytes; 0 is
+	// DefaultOTAUploadSize.
+	MaxUploadSize int64
+}
+
+// The upload bounds' defaults, matterjs-server's --ota-upload-max-in-flight
+// and --ota-upload-max-size-mb (packages/ws-controller/src/controller/OtaUploadRegistry.ts:24,
+// :37).
+const (
+	DefaultOTAUploadsInFlight = 5
+	DefaultOTAUploadSize      = 64 << 20
+)
+
+// otaService is the server's side of the OTA push: the updates the manager
+// found per node (the cache check_node_update answers from first) and the
+// upload reservations.
+type otaService struct {
+	cfg OTA
+	log *slog.Logger
+
+	mu sync.Mutex
+	// available is the update found for a node, by node id: filled from
+	// the manager's UpdateAvailable and by a check, dropped on UpdateDone
+	// and by an upload of the same product.
+	available map[uint64]softwareupdate.SoftwareUpdateInfo
+	// uploads are the reservations of initiate_ota_upload (ota_upload.go).
+	uploads map[string]*otaReservation
+	closed  bool
+	stop    func()
+	// now is the reservations' clock; time.Now unless a test sets it.
+	now func() time.Time
+}
+
+func newOTAService(cfg OTA, log *slog.Logger) *otaService {
+	if cfg.MaxUploadsInFlight <= 0 {
+		cfg.MaxUploadsInFlight = DefaultOTAUploadsInFlight
+	}
+	if cfg.MaxUploadSize <= 0 {
+		cfg.MaxUploadSize = DefaultOTAUploadSize
+	}
+	o := &otaService{cfg: cfg, log: log, now: time.Now, available: map[uint64]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{}}
+	o.stop = cfg.Manager.Observe(o.observe)
+	return o
+}
+
+// observe follows the manager: the cache as matterjs-server keeps it
+// (filled on updateAvailable, cleared on updateDone,
+// packages/ws-controller/src/controller/ControllerCommandHandler.ts:701-713),
+// and one log line per state change of an update (decision D4: progress
+// reaches clients as the requestor's attributes, not as an event).
+func (o *otaService) observe(ev softwareupdate.UpdateEvent) {
+	switch ev.Kind {
+	case softwareupdate.UpdateAvailable:
+		o.mu.Lock()
+		o.available[ev.Peer.NodeID] = ev.Info
+		o.mu.Unlock()
+	case softwareupdate.UpdateDone:
+		o.mu.Lock()
+		delete(o.available, ev.Peer.NodeID)
+		o.mu.Unlock()
+	default:
+	}
+	attrs := []slog.Attr{slog.String("kind", ev.Kind.String())}
+	if ev.Peer.NodeID != 0 {
+		attrs = append(attrs, slog.Uint64("node_id", ev.Peer.NodeID))
+	}
+	if ev.Target.TargetSoftwareVersion != 0 {
+		attrs = append(attrs, slog.Uint64("vendor_id", uint64(ev.Target.VendorID)), slog.Uint64("product_id", uint64(ev.Target.ProductID)),
+			slog.Uint64("version", uint64(ev.Target.TargetSoftwareVersion)))
+	}
+	switch ev.Kind {
+	case softwareupdate.UpdateConsentChanged:
+		attrs = append(attrs, slog.Bool("consented", ev.Consented))
+	case softwareupdate.UpdateCheckFinished:
+		attrs = append(attrs, slog.Int("updates", len(ev.Updates)))
+	default:
+	}
+	level := slog.LevelInfo
+	if ev.Err != nil {
+		attrs = append(attrs, slog.Any("error", ev.Err))
+		if ev.Kind == softwareupdate.UpdateFailed {
+			level = slog.LevelWarn
+		}
+	}
+	o.log.LogAttrs(context.Background(), level, "fabricserver.ota.update", attrs...)
+}
+
+// cached is the update the cache holds for the node.
+func (o *otaService) cached(nodeID uint64) (softwareupdate.SoftwareUpdateInfo, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	info, ok := o.available[nodeID]
+	return info, ok
+}
+
+func (o *otaService) remember(nodeID uint64, info softwareupdate.SoftwareUpdateInfo) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.closed {
+		o.available[nodeID] = info
+	}
+}
+
+// invalidate drops the cached updates of a product, so a newly stored
+// image is seen by the next check — invalidateAvailableUpdates
+// (ControllerCommandHandler.ts:2817-2823).
+func (o *otaService) invalidate(vid, pid uint16) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for id, info := range o.available {
+		if info.VendorID == vid && info.ProductID == pid {
+			delete(o.available, id)
+		}
+	}
+}
+
+// close stops following the manager and releases every upload
+// reservation, its staged file removed.
+func (o *otaService) close() {
+	o.mu.Lock()
+	if o.closed {
+		o.mu.Unlock()
+		return
+	}
+	o.closed = true
+	ids := make([]string, 0, len(o.uploads))
+	for id := range o.uploads {
+		ids = append(ids, id)
+	}
+	o.mu.Unlock()
+	o.stop()
+	for _, id := range ids {
+		o.release(id)
+	}
+}
+
+// otaService is the OTA push Start bound; nil before, and for a backend
+// without one.
+func (s *Server) otaService() *otaService {
+	if r := s.backend.Load(); r != nil {
+		return r.ota
+	}
+	return nil
+}
+
+// softwareVersion is matterjs-server's MatterSoftwareVersion
+// (packages/ws-client/src/models/model.ts:1791-1801): firmware_information
+// is never sent, release_notes_url only when known.
+type softwareVersion struct {
+	VID                          uint16 `json:"vid"`
+	PID                          uint16 `json:"pid"`
+	SoftwareVersion              uint32 `json:"software_version"`
+	SoftwareVersionString        string `json:"software_version_string"`
+	MinApplicableSoftwareVersion uint32 `json:"min_applicable_software_version"`
+	MaxApplicableSoftwareVersion uint32 `json:"max_applicable_software_version"`
+	ReleaseNotesURL              string `json:"release_notes_url,omitempty"`
+	UpdateSource                 string `json:"update_source"`
+}
+
+// wireUpdate is #convertToMatterSoftwareVersion
+// (ControllerCommandHandler.ts:2828-2844): the minimum applicable version
+// 0, the maximum the version below the update's, the source main-net-dcl,
+// test-net-dcl or local.
+func wireUpdate(info softwareupdate.SoftwareUpdateInfo) softwareVersion {
+	return softwareVersion{
+		VID: info.VendorID, PID: info.ProductID, SoftwareVersion: info.SoftwareVersion,
+		SoftwareVersionString: info.SoftwareVersionString, MaxApplicableSoftwareVersion: info.SoftwareVersion - 1,
+		ReleaseNotesURL: info.ReleaseNotesURL, UpdateSource: updateSource(info.Source),
+	}
+}
+
+// updateSource is UpdateSource (packages/ws-client/src/models/model.ts:1785-1789)
+// of a go-fabric source.
+func updateSource(source string) string {
+	switch source {
+	case softwareupdate.SourceProd:
+		return "main-net-dcl"
+	case softwareupdate.SourceTest:
+		return "test-net-dcl"
+	}
+	return "local"
+}

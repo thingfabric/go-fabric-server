@@ -154,7 +154,7 @@ func TestShutdownRefusesALateRegistration(t *testing.T) {
 			return
 		}
 		s.Shutdown(context.Background()) // between the check and the registration
-		c := s.newConn(ws)
+		c := s.newConn(ws, "")
 		s.mu.Lock()
 		registered.Store(len(s.conns) > 0)
 		s.mu.Unlock()

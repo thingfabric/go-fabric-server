@@ -16,10 +16,13 @@ import (
 
 // wsConn is one client connection.
 type wsConn struct {
-	s    *Server
-	id   string
-	ws   *websocket.Conn
-	send *protocol.Conn
+	s  *Server
+	id string
+	ws *websocket.Conn
+	// remote is the client's address (http.Request.RemoteAddr), which an
+	// OTA upload id is bound to.
+	remote string
+	send   *protocol.Conn
 
 	// listening is set once start_listening has answered; the server's
 	// lock guards its reads and writes, so an event is emitted either

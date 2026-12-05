@@ -186,11 +186,11 @@ type backendRef struct {
 	b    Backend
 	topo *topology.Service
 	cam  *camera.Service
+	ota  *otaService
 }
 
 // Services are the controller's services the server answers from, each
-// built over the same controller as the backend; the next one (OTA)
-// joins the struct.
+// built over the same controller as the backend.
 type Services struct {
 	// Topology is the network graph of the controller's nodes (go-fabric
 	// controller/topology, built with topology.New, its Changes installed
@@ -205,6 +205,13 @@ type Services struct {
 	// backend without one does not offer those commands: they are left out
 	// of capabilities and answered InvalidCommand naming the service.
 	Camera *camera.Service
+	// OTA is the controller's OTA push (brief S17): check_node_update,
+	// update_node and initiate_ota_upload map onto it, and the upload
+	// route (OTAUploadHandler) stores into its image store. Nil is OTA
+	// off (--disable-ota): the commands answer as matterjs-server with OTA
+	// disabled. The server follows its manager (Manager.Observe) until
+	// Shutdown.
+	OTA *OTA
 }
 
 // DefaultMaxConnections is Options.MaxConnections' default: well above
@@ -298,6 +305,9 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 	if topo == nil {
 		return errors.New("controllerapi: Start needs a topology service")
 	}
+	if svc.OTA != nil && (svc.OTA.Manager == nil || svc.OTA.Images == nil) {
+		return errors.New("controllerapi: Services.OTA needs Manager and Images")
+	}
 	if !s.started.CompareAndSwap(false, true) {
 		return errors.New("controllerapi: already started")
 	}
@@ -309,7 +319,11 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 		s.started.Store(false)
 		return err
 	}
-	s.backend.Store(&backendRef{b: b, topo: topo, cam: svc.Camera})
+	ref := &backendRef{b: b, topo: topo, cam: svc.Camera}
+	if svc.OTA != nil {
+		ref.ota = newOTAService(*svc.OTA, s.log)
+	}
+	s.backend.Store(ref)
 	s.mu.Lock()
 	for _, n := range b.Registry().Commissioned() {
 		if st := s.snapshot(n, &nodeState{restored: true}); st != nil {
@@ -414,6 +428,11 @@ func (s *Server) Shutdown(ctx context.Context) {
 		})
 	}
 	closing.Wait()
+	// The OTA push: no event followed and no upload reservation after
+	// the sockets closed; the manager is the controller's to close.
+	if o := s.otaService(); o != nil {
+		o.close()
+	}
 	s.labelMu.Lock()
 	if s.labelCancel != nil {
 		s.labelCancel()
@@ -452,7 +471,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.SetReadLimit(16 << 20)
-	c := s.newConn(ws)
+	c := s.newConn(ws, r.RemoteAddr)
 	if c == nil {
 		// Shutdown began after the check above: no connection is served
 		// after it.
@@ -468,7 +487,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // newConn registers a connection over ws; nil once Shutdown began, which
 // closes only the connections registered before it.
-func (s *Server) newConn(ws *websocket.Conn) *wsConn {
+func (s *Server) newConn(ws *websocket.Conn, remote string) *wsConn {
 	id := "ws" + strconv.FormatUint(s.connSeq.Add(1), 10)
 	opts := s.opts.Conn
 	opts.ID, opts.Meter, opts.Logger, opts.Nodes = id, s.meter, s.log, &s.nodeCount
@@ -478,7 +497,7 @@ func (s *Server) newConn(ws *websocket.Conn) *wsConn {
 		return nil
 	}
 	c := &wsConn{
-		s: s, id: id, ws: ws, send: protocol.NewConn(protocol.WebSocket(ws), opts),
+		s: s, id: id, ws: ws, remote: remote, send: protocol.NewConn(protocol.WebSocket(ws), opts),
 		subs: map[subKey]*ownedSub{}, done: make(chan struct{}),
 	}
 	s.conns[c] = struct{}{}
