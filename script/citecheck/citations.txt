@@ -77,6 +77,7 @@ file go-fabric@v0.32.0:store/seal.go 1084
 file go-fabric@v0.33.0:contract/status.go 70
 file go-fabric@v0.33.0:node/commissioning.go 800
 file go-fabric@v0.34.0:controller/client/label.go 144
+file go-fabric@v0.34.0:controller/softwareupdate/images.go 1330
 file matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts 1044
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
 file matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
@@ -276,6 +277,9 @@ cite go-fabric@v0.32.0:store/seal.go:151-152 d623cd7e3803249a
 cite go-fabric@v0.33.0:contract/status.go:21-22 8a1915daef4b5846
 cite go-fabric@v0.33.0:node/commissioning.go:399-400 3547b99ca7c3239e
 cite go-fabric@v0.34.0:controller/client/label.go:128-133 5225a2a918637b98
+cite go-fabric@v0.34.0:controller/softwareupdate/images.go:121-164 5635cb500d77bdc7
+cite go-fabric@v0.34.0:controller/softwareupdate/images.go:142-153 8779983d28ec443c
+cite go-fabric@v0.34.0:controller/softwareupdate/images.go:263-318 fa45c141ffec83b3
 cite matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts:462-500 c448dd09404786bf
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:1024-1032 7d2ffd8790f4742e
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:987-992 19c52a13fe5fc03e
