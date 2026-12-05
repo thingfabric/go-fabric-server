@@ -16,9 +16,10 @@ python-matter-server / matterjs-server contract, schema 14), and a
 > uses, the ICD commands, the network topology (with Thread border routers),
 > test nodes and the camera
 > commands (schema 14's `camera_*`, `send_webrtc_provider_command` and their
-> events, on go-fabric's `controller/camera`); the OTA commands and the two
-> Thread border router commands answer `InvalidCommand` naming what they
-> wait for. The bridge half (`/bridge`,
+> events, on go-fabric's `controller/camera`) and the OTA commands
+> (`check_node_update`, `update_node`, `initiate_ota_upload` with
+> `POST /ota-upload/<id>`, on go-fabric's OTA push); the two Thread border
+> router commands answer `InvalidCommand` naming what they wait for. The bridge half (`/bridge`,
 > `--bridge`) lets a host declare devices by name;
 > [`examples/bridge-python/`](examples/bridge-python/) is a host in 71 lines
 > of Python, and `--web` serves the controller's and the bridge nodes' pages, where
@@ -38,7 +39,7 @@ python-matter-server / matterjs-server contract, schema 14), and a
 | Interaction | `read_attribute`, `read`, `write_attribute`, `device_command`, `batched_device_commands`, `subscribe`, `unsubscribe`, `enable_auto_subscription`, `disable_auto_subscription` | implemented |
 | Credentials, fabric | `set_/remove_wifi_credentials`, `set_/remove_thread_dataset`, `get_all_credentials`, `set_default_fabric_label`, `get_fabric_label`, `get_matter_fabrics`, `remove_matter_fabric`, `set_acl_entry`, `set_node_binding`, `get_vendor_names` | implemented |
 | ICD, topology | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd`, `get_network_topology` | implemented |
-| OTA | `check_node_update`, `update_node`, `initiate_ota_upload` | not wired in this server yet (go-fabric has the OTA push; its own bundle after the review) |
+| OTA | `check_node_update`, `update_node`, `initiate_ota_upload` | implemented (go-fabric's OTA push; images from the DCL and uploads via `POST /ota-upload/<id>`; `--disable-ota` turns it off) |
 | Thread | `get_thread_border_routers`, `get_thread_diagnostics` | waits for go-fabric (milestone 6) |
 | Camera | `camera_get_capabilities`, `camera_start_stream`, `camera_stop_stream`, `camera_snapshot`, `camera_release_stream`, `camera_provide_answer`, `camera_provide_ice_candidates`, `send_webrtc_provider_command` | implemented (go-fabric `controller/camera`; the daemon serves a Camera Controller endpoint and opens outgoing TCP) |
 

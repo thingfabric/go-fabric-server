@@ -151,6 +151,8 @@ var typed = map[string]func(*testing.T, []byte) []byte{
 	"webrtc_callback.event.json":       roundTrip[event[webrtcCallbackData]],
 	"camera_session_ended.event.json":  roundTrip[event[cameraSessionEnded]],
 	"camera_stream_evicted.event.json": roundTrip[event[cameraStreamEvicted]],
+	// S17.
+	"initiate_ota_upload.value.json": roundTrip[otaTicket],
 }
 
 // pythonDir holds the S3 fixtures in the python client's shape
@@ -186,7 +188,7 @@ var typedPython = map[string]func(*testing.T, []byte) []byte{
 // implement (InvalidCommand or not emitted); they stay as fixtures for the
 // bundle that brings them.
 var notInS1 = []string{
-	"initiate_ota_upload.value", "thread_diagnostics_updated.event",
+	"thread_diagnostics_updated.event",
 }
 
 // TestCompatPythonFixtures holds the S3 fixtures of python/: every

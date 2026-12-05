@@ -213,8 +213,12 @@ type VendorSource func(ctx context.Context) (map[uint16]string, error)
 // static vendors), with the production ledger's live records over them,
 // fetched once and kept for a day. Without the ledger the snapshot
 // answers alone.
-func dclVendors() VendorSource {
-	ledger := dcl.NewClient("")
+func dclVendors() VendorSource { return DCLVendors(dcl.NewClient("")) }
+
+// DCLVendors is the default VendorSource over the ledger client ledger,
+// which the daemon shares with the OTA push's ledger lookups; nil asks no
+// ledger (--dcl-offline): the snapshot answers alone.
+func DCLVendors(ledger *dcl.Client) VendorSource {
 	base := map[uint16]string{}
 	if snap, err := snapshot.Embedded(); err == nil && snap != nil {
 		for _, v := range snap.Vendors() {
@@ -222,6 +226,9 @@ func dclVendors() VendorSource {
 		}
 	}
 	return cachedVendors(base, func(ctx context.Context) (map[uint16]string, error) {
+		if ledger == nil {
+			return nil, nil
+		}
 		vendors, err := ledger.Vendors(ctx)
 		if err != nil {
 			return nil, err

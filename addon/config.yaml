@@ -41,12 +41,21 @@ init: false
 host_network: true
 
 # The controller's database and the server's settings are SQLite and JSON
-# files under /data; a cold backup stops the add-on first. No
-# backup_exclude: with seal_databases the key in the config folder is kept
-# in the backup, so a restore (which empties /data and the config folder
-# first) cannot lose the fabric (decision 57; DOCS.md says what that
-# leaves unprotected).
+# files under /data; a cold backup stops the add-on first. With
+# seal_databases the key in the config folder is kept in the backup, so a
+# restore (which empties /data and the config folder first) cannot lose
+# the fabric (decision 57; DOCS.md says what that leaves unprotected).
 backup: cold
+
+# The OTA image store, /data/ota (brief S17, D6), is left out: a ledger
+# image is fetched again, an uploaded one uploaded again. The patterns are
+# matched from the right against the Supervisor's path of each item, `*`
+# within one component (supervisor apps/app.py:1791-1807 at 2026.12.0,
+# notes/review/2026-11-28/phase-4-r1-verify.md): the store's files and
+# the staged uploads.
+backup_exclude:
+  - ota/*
+  - ota/uploads/*
 
 # The stop timeout the Supervisor gives `docker stop` (seconds; its
 # default 10, its range 10-300: supervisor apps/validate.py ATTR_TIMEOUT).
@@ -84,6 +93,8 @@ options:
   port: 5580
   log_level: info
   enable_test_net_dcl: false
+  disable_ota: false
+  dcl_offline: false
   keep_onboarding_codes: false
   seal_databases: false
   bridge: false
@@ -96,6 +107,9 @@ schema:
   port: port
   log_level: list(critical|error|warning|notice|info|debug)
   enable_test_net_dcl: bool
+  # --disable-ota and --dcl-offline, passed by run.sh (decision 75).
+  disable_ota: bool
+  dcl_offline: bool
   # --controller-keep-onboarding-codes, passed by run.sh.
   keep_onboarding_codes: bool
   # --seal-key-file /config/seal.key, the key drawn by run.sh on the first

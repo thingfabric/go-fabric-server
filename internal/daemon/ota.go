@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
+package daemon
+
+import (
+	"fmt"
+	"log/slog"
+	"path/filepath"
+
+	"thingfabric.dev/go-fabric/controller"
+	"thingfabric.dev/go-fabric/controller/softwareupdate"
+	"thingfabric.dev/go-fabric/dcl"
+
+	"thingfabric.dev/go-fabric-server/controllerapi"
+	"thingfabric.dev/go-fabric-server/internal/otastore"
+)
+
+// otaDir is the image store's directory under --storage-path.
+const otaDir = "ota"
+
+// dclClient is the production ledger's client the daemon shares between
+// get_vendor_names and the OTA push's ledger lookups; nil with
+// --dcl-offline, which asks no ledger.
+func dclClient(c Config, log *slog.Logger) *dcl.Client {
+	if c.DCLOffline {
+		return nil
+	}
+	l := dcl.NewClient(dcl.ProductionURL)
+	l.Logger = log
+	return l
+}
+
+// checkOTAFlags refuses negative upload bounds; 0 is the default.
+func checkOTAFlags(c Config) error {
+	if c.OTAUploadMaxInFlight < 0 {
+		return fmt.Errorf("--ota-upload-max-in-flight %d is negative", c.OTAUploadMaxInFlight)
+	}
+	if c.OTAUploadMaxSizeMB < 0 {
+		return fmt.Errorf("--ota-upload-max-size-mb %d is negative", c.OTAUploadMaxSizeMB)
+	}
+	return nil
+}
+
+// otaWiring is the OTA push the daemon composes (brief S17): the image
+// store under --storage-path/ota (decision 74), go-fabric's store over it
+// with the ledgers, and the controller's OTA configuration.
+type otaWiring struct {
+	config *controller.OTAConfig
+	store  *otastore.Store
+	images *softwareupdate.Images
+	c      Config
+}
+
+// openOTA opens the image store and builds the controller's OTA
+// configuration; nil with --disable-ota (decision 75). The ledgers are
+// the production one through ledger and, with --enable-test-net-dcl, the
+// test net, whose images, and the uploaded ones, are then offered
+// (AllowTestImages); none with --dcl-offline.
+func openOTA(c Config, ledger *dcl.Client, log *slog.Logger) (*otaWiring, error) {
+	if c.DisableOTA {
+		return nil, nil
+	}
+	store, err := otastore.Open(filepath.Join(c.StoragePath, otaDir))
+	if err != nil {
+		return nil, fmt.Errorf("OTA image store: %w", err)
+	}
+	icfg := softwareupdate.ImagesConfig{Blobs: store, Logger: log}
+	if !c.DCLOffline {
+		v := &dcl.OTAVersions{Client: ledger, Logger: log}
+		if c.EnableTestNetDCL {
+			test := dcl.NewClient(dcl.TestNetURL)
+			test.Logger = log
+			v.TestClient = test
+		}
+		icfg.Ledger = v
+	}
+	images := softwareupdate.NewImages(icfg)
+	return &otaWiring{
+		config: &controller.OTAConfig{Images: images, AllowTestImages: c.EnableTestNetDCL},
+		store:  store, images: images, c: c,
+	}, nil
+}
+
+// services is the OTA push the controller half answers from; nil without
+// one.
+func (w *otaWiring) services(ctrl *controller.Controller) *controllerapi.OTA {
+	if w == nil {
+		return nil
+	}
+	return &controllerapi.OTA{
+		Manager: ctrl.SoftwareUpdates(), Images: w.images, UploadDir: w.store.UploadDir(),
+		MaxUploadsInFlight: w.c.OTAUploadMaxInFlight, MaxUploadSize: int64(w.c.OTAUploadMaxSizeMB) << 20,
+	}
+}

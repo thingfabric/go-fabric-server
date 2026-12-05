@@ -66,6 +66,17 @@ var facade = map[string]bool{
 	// The type of controller.Config.Diagnostics (brief S11 §3, go-fabric
 	// #483): the diagnostic trace's capacity, --controller-diagnostics-capacity.
 	"diag": true,
+	// The controller's OTA push (brief S17, decision 28): the type of
+	// controller.OTAConfig.Images and of Controller.SoftwareUpdates, the
+	// update manager check_node_update and update_node map onto, and the
+	// image store the server's file-backed store (internal/otastore)
+	// serves (softwareupdate.Blobs, BlobStreamer).
+	"controller/softwareupdate": true,
+	// The type softwareupdate.BlobStreamer.OpenBlob hands out (bdx.Blob,
+	// go-fabric controller/softwareupdate/images.go:142-153 at v0.34.0):
+	// internal/otastore implements the interface, and a Go method set
+	// must name the type.
+	"bdx": true,
 	// The controller side of cameras (brief S8, go-fabric #410): the
 	// service camera_* and send_webrtc_provider_command map onto; #410
 	// expects the server to import this package only.
@@ -116,6 +127,10 @@ var testOnly = map[string]bool{
 	// go-fabric's test camera for a host's in-process tests (brief S9 §3,
 	// go-fabric #460 (d)): the camera of the controllerapi env.
 	"controller/camera/cameratest": true,
+	// The OTA image builder (brief S17): the tests build the images they
+	// store and upload; production code reads a header through
+	// softwareupdate.UpdateInfoFromImage only.
+	"bdx/otaimage": true,
 }
 
 // layers are the module's own import rules: a package may import only the
@@ -129,10 +144,11 @@ var layers = map[string][]string{
 	"internal/arch":     {},
 	"internal/version":  {},
 	"internal/sealfile": {},
+	"internal/otastore": {},
 	"client":            {"protocol"},
-	"controllerapi":     {"protocol", "protocol/schema", "internal/sealfile"},
+	"controllerapi":     {"protocol", "protocol/schema", "internal/sealfile", "internal/otastore"},
 	"bridgeapi":         {"protocol", "protocol/schema"},
-	"internal/daemon":   {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile"},
+	"internal/daemon":   {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile", "internal/otastore"},
 	"cmd/fabric-server": {"internal/daemon"},
 	"script/coverfloor": {},
 	"script/citecheck":  {},

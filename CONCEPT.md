@@ -97,9 +97,11 @@ controller's `fabric-server.db`, the bridge node's `bridge.db`).
   as a facade fix — never a workaround here.
 - **S2:** `set_acl_entry`, `set_node_binding`, `get_vendor_names` (no new
   facade needed). **With go-fabric's M5 (v0.12.0):** the four ICD commands.
-  **With go-fabric's phase 25:** `check_node_update`, `update_node`,
-  `initiate_ota_upload` with `POST /ota-upload`. `import_test_node` is not a
-  pure cache operation and moves to S3.
+  **With go-fabric's phase 25, delivered in S17 (go-fabric v0.34.0):**
+  `check_node_update`, `update_node`, `initiate_ota_upload` with
+  `POST /ota-upload/<id>`, over a file-backed image store under the storage
+  path (docs/reports/S17.md). `import_test_node` is not a pure cache
+  operation and moves to S3.
 - **With M6 (S3):** the Thread commands (`get_thread_border_routers`,
   `get_thread_diagnostics`, `get_network_topology`).
 - **With go-fabric v0.18.0 (S8):** the camera commands (`camera_get_capabilities`,

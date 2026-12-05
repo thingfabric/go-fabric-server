@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Firmware updates (OTA).** `check_node_update`, `update_node` and
+  `initiate_ota_upload` with `POST /ota-upload/<upload_id>` now work, on
+  go-fabric's OTA push: Home Assistant's update entity offers the updates
+  of the CSA's ledger and installs them. On by default; `--disable-ota`
+  turns it off (the commands then answer "OTA is disabled", as
+  matterjs-server with OTA disabled). The images are kept under
+  `<storage-path>/ota/`, written whole or not at all and served from the
+  file. `--enable-test-net-dcl` also asks the test-net ledger and offers
+  test and uploaded images; `--dcl-offline` asks no ledger (also for
+  `get_vendor_names`); `--ota-upload-max-in-flight` (5) and
+  `--ota-upload-max-size-mb` (64) bound the uploads. Only `update_node`
+  consents to an update; the consent is kept in memory. Differences from
+  matterjs-server: a `software_version` string must be decimal digits, an
+  unknown node's check is `NodeNotExists`, the update manager's refusal is
+  `UpdateError`, and there is no `--ota-provider-dir`
+  ([protocol.md](docs/protocol.md#ota)).
+- Add-on: the options `disable_ota` and `dcl_offline`; `/data/ota` is left
+  out of the add-on's backups.
+
 ### Changed
 
 - go-fabric-ui `v0.18.2`: the page's Origin check refuses an `Origin`

@@ -30,6 +30,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/commissioner"
 	"thingfabric.dev/go-fabric/controller/topology"
+	"thingfabric.dev/go-fabric/dcl"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/diag"
 	"thingfabric.dev/go-fabric/node"
@@ -135,8 +136,21 @@ type Config struct {
 	// shell or curl).
 	HealthCheck string
 	// EnableTestNetDCL trusts the CSA test roots as well (matterjs-server's
-	// --enable-test-net-dcl): --trust development.
+	// --enable-test-net-dcl): --trust development; and the OTA push asks
+	// the test-net ledger too and offers test and local images
+	// (controller.OTAConfig.AllowTestImages).
 	EnableTestNetDCL bool
+	// DisableOTA turns the OTA push off (--disable-ota): no update manager,
+	// no provider, no upload route; the OTA commands answer as
+	// matterjs-server with OTA disabled.
+	DisableOTA bool
+	// DCLOffline asks no ledger (--dcl-offline): the OTA push offers the
+	// stored images only, get_vendor_names answers from the snapshot.
+	DCLOffline bool
+	// OTAUploadMaxInFlight and OTAUploadMaxSizeMB bound the uploads
+	// (--ota-upload-max-in-flight, --ota-upload-max-size-mb).
+	OTAUploadMaxInFlight int
+	OTAUploadMaxSizeMB   int
 	// BluetoothAdapter is the HCI id of the BLE adapter commission_with_code
 	// may commission over (matterjs-server's --bluetooth-adapter); empty
 	// is no BLE.
@@ -241,7 +255,11 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.BoolVar(&c.SealKeyPreviousRemove, "seal-key-previous-remove", false, "remove the --seal-key-previous-file file once everything in --storage-path is under --seal-key-file's key (every store file opened in this start, every sealed settings file opens under the key), before serving; kept otherwise, with the reasons logged; needs --seal-key-previous-file")
 	fs.BoolVar(&c.ShowVersion, "version", false, "print the version and exit")
 	fs.StringVar(&c.HealthCheck, "health-check", "", "probe this /health URL and exit 0 when healthy, instead of running")
-	fs.BoolVar(&c.EnableTestNetDCL, "enable-test-net-dcl", false, "trust the CSA test roots besides the production DCL (as --trust development)")
+	fs.BoolVar(&c.EnableTestNetDCL, "enable-test-net-dcl", false, "trust the CSA test roots besides the production DCL (as --trust development); OTA also asks the test-net DCL and offers test and uploaded (local) images")
+	fs.BoolVar(&c.DisableOTA, "disable-ota", false, "turn the OTA push off: no update manager, no OTA provider, no /ota-upload route; check_node_update, update_node and initiate_ota_upload answer \"OTA is disabled\"")
+	fs.BoolVar(&c.DCLOffline, "dcl-offline", false, "ask no DCL ledger: OTA offers the stored images only, get_vendor_names answers from the embedded snapshot")
+	fs.IntVar(&c.OTAUploadMaxInFlight, "ota-upload-max-in-flight", controllerapi.DefaultOTAUploadsInFlight, "the OTA upload ids issued and not yet finished at once; 0 is the default")
+	fs.IntVar(&c.OTAUploadMaxSizeMB, "ota-upload-max-size-mb", controllerapi.DefaultOTAUploadSize>>20, "the largest OTA image an upload accepts, in MiB; 0 is the default")
 	fs.StringVar(&c.BluetoothAdapter, "bluetooth-adapter", "", "the BLE adapter commission_with_code may commission over: an HCI id (0 for hci0) or an adapter name (hci1); empty is no BLE (Linux, BlueZ)")
 	fs.Var((*proxyList)(&c.BluetoothProxies), "bluetooth-proxy", "an ESPHome Bluetooth proxy commission_with_code may commission through: host[:port][,key] (port 6053, key the base64 API encryption key); repeatable; not with --bluetooth-adapter")
 	fs.StringVar(&c.Web, "web", "", "serve the pages (go-fabric-ui) on this address — the bridge node's with --bridge, the controller's with --controller; the status only unless --web-admin or --web-admin-source; a DNS name in the Host only with --web-allowed-hosts")
@@ -472,6 +490,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if c.ControllerDiagnosticsCapacity < 0 {
 			return fmt.Errorf("--controller-diagnostics-capacity %d is negative", c.ControllerDiagnosticsCapacity)
 		}
+		if err := checkOTAFlags(c); err != nil {
+			return err
+		}
 		trust, err := trustStore(c)
 		if err != nil {
 			return err
@@ -515,7 +536,8 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		// server.json opens under the key (decision 50); a success marks
 		// nothing as opened, since a clear file proves no key.
-		api, err = controllerapi.New(controllerOptions(c, log, lvl, central, seal))
+		ledger := dclClient(c, log)
+		api, err = controllerapi.New(controllerOptions(c, log, lvl, central, seal, ledger))
 		if err != nil {
 			return seal.explain(err)
 		}
@@ -529,6 +551,16 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			Sealer:              seal.sealer(),
 		}
 		controllerTelemetry(&cfg, c)
+		// The OTA push (brief S17): the update manager and the provider
+		// on the controller's own identity, over the file-backed image
+		// store and the ledger client get_vendor_names shares.
+		ota, err := openOTA(c, ledger, log)
+		if err != nil {
+			return err
+		}
+		if ota != nil {
+			cfg.OTA = ota.config
+		}
 		// The controller pages' stream: go-fabric-ui's hooks chained
 		// after the half's (Hooks.Wrap: each of api.Hooks(id) runs, then
 		// the stream's; Event stays the half's), never instead of them.
@@ -590,7 +622,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("camera: %w", err)
 		}
-		if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo, Camera: cam}); err != nil {
+		if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo, Camera: cam, OTA: ota.services(ctrl)}); err != nil {
 			return err
 		}
 		if pageHooks != nil {
@@ -1182,9 +1214,10 @@ func adapterCentral(adapter string) (ble.Central, error) {
 // controllerOptions are the controller half's options; BLE is the central
 // of --bluetooth-proxy or --bluetooth-adapter, which commission_with_code
 // commissions over.
-func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, central ble.Central, seal *sealing) controllerapi.Options {
+func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, central ble.Central, seal *sealing, ledger *dcl.Client) controllerapi.Options {
 	return controllerapi.Options{
-		Sealer: seal.sealer(), PreviousSealer: seal.previousSealer(),
+		Vendors: controllerapi.DCLVendors(ledger),
+		Sealer:  seal.sealer(), PreviousSealer: seal.previousSealer(),
 		Version: version.Version, GoFabricVersion: version.GoFabric(), StoragePath: c.StoragePath,
 		DisableAutoSubscription: c.DisableAutoSubscription, DefaultFabricLabel: c.DefaultFabricLabel,
 		Logger: log, LogLevel: lvl, Metrics: expvarmetrics.New("fabricserver."), BLE: central,

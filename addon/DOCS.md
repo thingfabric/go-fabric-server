@@ -66,7 +66,13 @@ although the devices stay paired in the add-on.
 - **log_level** (info): critical, error, warning, notice, info or debug.
 - **enable_test_net_dcl** (false): also trust the CSA test roots, for
   devices with test certificates. Their keys are public, so attestation no
-  longer tells a counterfeit device apart; the start logs a warning.
+  longer tells a counterfeit device apart; the start logs a warning. With
+  it, firmware updates also come from the CSA test ledger, and test and
+  uploaded images are offered (see [Firmware updates](#firmware-updates)).
+- **disable_ota** (false): turn firmware updates off; the Matter
+  integration's update entities then show no update.
+- **dcl_offline** (false): ask no CSA ledger: firmware updates offer the
+  stored images only, and vendor names come from the built-in list.
 - **keep_onboarding_codes** (false): keep the pairing code of each
   device the add-on pairs in its own commissioning mode (not one shared
   from another controller) and show it in the web UI's onboarding inventory
@@ -116,6 +122,30 @@ answers the Ingress proxy only: the proxy's address is the admission, so
 the pages answer under the name your browser uses. A reverse proxy in
 front of Home Assistant must forward the `Host` header unchanged, or the
 web UI refuses changes (`origin_not_allowed`).
+
+## Firmware updates
+
+The add-on updates Matter devices over the air (OTA). Home Assistant's
+Matter integration shows an update entity per device; installing an update
+there pushes the image to the device, which downloads it from the add-on.
+The images come from the CSA's production ledger (the DCL) and are kept
+under `/data/ota`; an image that is no longer needed by any device is
+removed again. Only the install in Home Assistant starts an update, never
+the add-on on its own. That approval is kept in memory: after a restart of
+the add-on during an update, install it again.
+
+An image of your own can be uploaded with any HTTP client that sends the
+API token (`?token=<token>` or `Authorization: Bearer <token>`): the
+WebSocket command `initiate_ota_upload` reserves an id, the image is
+`POST`ed to `/ota-upload/<id>`. The Python Matter client's
+`upload_ota_file` (1.5.5) does not pass the token on and is refused
+(401). Uploaded images are offered only
+with **enable_test_net_dcl** on, and Home Assistant marks them as not
+from the main ledger.
+
+`/data/ota` is left out of the add-on's backups: after a restore the
+ledger's images are fetched again, and uploaded images have to be
+uploaded again.
 
 When the add-on stops, its log may show `sh: invalid number '--'` once.
 It is harmless: the base image's init (s6-overlay) forwards the stop

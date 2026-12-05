@@ -14,6 +14,7 @@ cmd/fabric-server  0
 controllerapi     83
 internal/daemon   88
 internal/gen      89
+internal/otastore 79
 internal/sealfile 87
 internal/version  68
 protocol          94

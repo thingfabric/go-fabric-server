@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
+package controllerapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"thingfabric.dev/go-fabric/controller/softwareupdate"
+	"thingfabric.dev/go-fabric/fabrictest"
+	"thingfabric.dev/go-fabric/node"
+
+	"thingfabric.dev/go-fabric-server/controllerapi"
+	"thingfabric.dev/go-fabric-server/internal/otastore"
+	"thingfabric.dev/go-fabric-server/protocol"
+)
+
+// restartApplier applies an update as a product does: it restarts the
+// device into the new version (go-fabric cluster/core OtaApplier: "A
+// product restarts into the new version, after which Start reports it
+// applied").
+type restartApplier struct {
+	version *atomic.Uint32
+	dev     atomic.Pointer[fabrictest.Device]
+	ctx     context.Context
+	applied atomic.Uint32
+}
+
+func (a *restartApplier) RequestUserConsent(context.Context, uint32, string) (bool, error) {
+	return true, nil
+}
+
+func (a *restartApplier) ApplyUpdate(_ context.Context, version uint32, _ string) error {
+	a.applied.Store(version)
+	a.version.Store(version)
+	go func() { _ = a.dev.Load().Restart(a.ctx) }()
+	return nil
+}
+
+// TestOTAEndToEnd (brief S17 §7): a commissioned device with an OTA
+// requestor; a local image uploaded through initiate_ota_upload and POST
+// /ota-upload/<id> is found by check_node_update (a second upload of the
+// product drops the cached answer), update_node pushes it,
+// the device restarts into it and reports the new SoftwareVersion; the
+// image store keeps the image for a second start.
+func TestOTAEndToEnd(t *testing.T) {
+	var version atomic.Uint32
+	version.Store(1)
+	applier := &restartApplier{version: &version}
+	devDir := t.TempDir()
+	otaDir := filepath.Join(t.TempDir(), "ota")
+	e := newEnv(t, envOptions{ota: true, otaDir: otaDir, device: func(cfg *node.Config) {
+		v := version.Load()
+		cfg.BasicInformation.SoftwareVersion = v
+		cfg.BasicInformation.SoftwareVersionString = "v" + strconv.FormatUint(uint64(v), 10) + ".0"
+		delay := 10 * time.Millisecond
+		cfg.OTA = &node.OTAConfig{Dir: devDir, Applier: applier, AnnouncedUpdateQueryDelay: &delay}
+	}})
+	applier.dev.Store(e.dev)
+	applier.ctx = e.ctx
+	if !slices.Contains(e.client.ServerInfo().Capabilities, "update_node") {
+		t.Fatal("the OTA commands are not in capabilities with the OTA push")
+	}
+	n := e.commission()
+	args := map[string]any{"node_id": n.NodeID}
+
+	// Nothing stored yet: no update, and none to push.
+	var none json.RawMessage
+	if err := e.client.Call(e.ctx, "check_node_update", args, &none); err != nil || string(none) != "null" {
+		t.Fatalf("check_node_update before the upload = %s, %v; want null", none, err)
+	}
+	wantCode(t, e.client.Call(e.ctx, "update_node", map[string]any{"node_id": n.NodeID, "software_version": 2}, nil), protocol.UpdateError, "No update available for this node")
+
+	tk := e.initiateUpload()
+	if len(tk.UploadID) != 32 || tk.ExpiresIn != 60 || tk.MaxSize != controllerapi.DefaultOTAUploadSize {
+		t.Fatalf("ticket %+v", tk)
+	}
+	status, body := e.post(http.MethodPost, "/ota-upload/"+tk.UploadID, otaImage(t, 2), map[string]string{"Content-Type": "application/octet-stream"})
+	if status != http.StatusOK || body["update_source"] != "local" || body["software_version"] != float64(2) ||
+		body["min_applicable_software_version"] != float64(0) || body["max_applicable_software_version"] != float64(1) {
+		t.Fatalf("upload: %d %v", status, body)
+	}
+	// The id is spent.
+	if status, body := e.post(http.MethodPost, "/ota-upload/"+tk.UploadID, otaImage(t, 2), nil); status != http.StatusBadRequest || body["error_code"] != float64(protocol.OtaUploadError) {
+		t.Fatalf("a spent id: %d %v", status, body)
+	}
+
+	var found softwareVersion
+	if err := e.client.Call(e.ctx, "check_node_update", args, &found); err != nil {
+		t.Fatalf("check_node_update: %v", err)
+	}
+	if found.SoftwareVersion != 2 || found.SoftwareVersionString != "v2.0" || found.UpdateSource != "local" ||
+		found.VID != 0xFFF1 || found.PID != 0x8001 || found.MaxApplicableSoftwareVersion != 1 || found.ReleaseNotesURL != nil {
+		t.Fatalf("check_node_update = %+v", found)
+	}
+	// An upload of the product drops the cached update: the next check
+	// finds the newer image (invalidateAvailableUpdates).
+	tk = e.initiateUpload()
+	if status, body := e.post(http.MethodPost, "/ota-upload/"+tk.UploadID, otaImage(t, 3), nil); status != http.StatusOK {
+		t.Fatalf("second upload: %d %v", status, body)
+	}
+	if err := e.client.Call(e.ctx, "check_node_update", args, &found); err != nil || found.SoftwareVersion != 3 || found.MaxApplicableSoftwareVersion != 2 {
+		t.Fatalf("check_node_update after the second upload = %+v, %v", found, err)
+	}
+
+	// The version as a string of digits, as Home Assistant may send it;
+	// another string is refused (decision D1).
+	wantCode(t, e.client.Call(e.ctx, "update_node", map[string]any{"node_id": n.NodeID, "software_version": "2.0"}, nil), protocol.InvalidArguments, `"2.0"`)
+	var pushed softwareVersion
+	if err := e.client.Call(e.ctx, "update_node", map[string]any{"node_id": n.NodeID, "software_version": "3"}, &pushed); err != nil {
+		t.Fatalf("update_node: %v", err)
+	}
+	if pushed != found {
+		t.Fatalf("update_node = %+v, want %+v", pushed, found)
+	}
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		got, err := e.client.GetNode(e.ctx, n.NodeID)
+		if err == nil && fmt.Sprint(got.Attributes["0/40/9"]) == "3" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the node does not report SoftwareVersion 3 (applied %d): %v", applier.applied.Load(), got.Attributes["0/40/9"])
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if applier.applied.Load() != 3 {
+		t.Fatalf("applied %d, want 3", applier.applied.Load())
+	}
+
+	// A second start keeps the image.
+	store, err := otastore.Open(otaDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	images := softwareupdate.NewImages(softwareupdate.ImagesConfig{Blobs: store})
+	if got := images.Find(e.ctx, softwareupdate.FindOptions{}); len(got) != 2 || got[0].Mode != softwareupdate.ModeLocal {
+		t.Fatalf("the store after a restart holds %+v", got)
+	}
+}
+
+// TestOTAUploadNeedsTestImages: without test images (the daemon without
+// --enable-test-net-dcl) an uploaded image is stored but not offered:
+// go-fabric's manager offers local images only with AllowTestImages.
+func TestOTAUploadNeedsTestImages(t *testing.T) {
+	devDir := t.TempDir()
+	e := newEnv(t, envOptions{ota: true, otaProductionOnly: true, device: func(cfg *node.Config) {
+		cfg.OTA = &node.OTAConfig{Dir: devDir}
+	}})
+	n := e.commission()
+	tk := e.initiateUpload()
+	if status, body := e.post(http.MethodPost, "/ota-upload/"+tk.UploadID, otaImage(t, 2), nil); status != http.StatusOK {
+		t.Fatalf("upload: %d %v", status, body)
+	}
+	var none json.RawMessage
+	if err := e.client.Call(e.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &none); err != nil || string(none) != "null" {
+		t.Fatalf("check_node_update = %s, %v; want null", none, err)
+	}
+}

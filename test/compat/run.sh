@@ -53,9 +53,11 @@ port=$(free_port)
 # The reference bridge carries the CSA test attestation chain:
 # --enable-test-net-dcl trusts its roots. The token as the add-on has it:
 # a --token-file the daemon creates, the client sending ?token=.
+# --dcl-offline: the OTA check asks no ledger, so the update check of the
+# test vendor's device answers null whatever the test net lists.
 token_file="$work/api_token"
 "$work/fabric-server" --listen "127.0.0.1:$port" --storage-path "$work/store" --token-file "$token_file" \
-	--enable-test-net-dcl --log-level info >"$work/server.log" 2>&1 &
+	--enable-test-net-dcl --dcl-offline --log-level info >"$work/server.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 1 100); do
 	if "$work/fabric-server" --token-file "$token_file" --health-check "http://127.0.0.1:$port/health" 2>/dev/null; then break; fi

@@ -75,6 +75,8 @@ new_case() {
 port=5580
 log_level=info
 enable_test_net_dcl=false
+disable_ota=false
+dcl_offline=true
 keep_onboarding_codes=false
 seal_databases=false
 bridge=false
@@ -111,6 +113,8 @@ tok=$(cat "$T/data/api_token")
 grep -qF "$tok" "$T/out" && fail "first start: the token is in the log"
 grep -qxF "FABRIC_SERVER_TOKEN_FILE=$T/data/api_token" "$T/daemon.env" || fail "first start: FABRIC_SERVER_TOKEN_FILE not passed"
 grep -qxF 'FABRIC_SERVER_LISTEN=127.0.0.1:5580' "$T/daemon.env" || fail "first start: FABRIC_SERVER_LISTEN"
+grep -qxF 'FABRIC_SERVER_DISABLE_OTA=false' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DISABLE_OTA"
+grep -qxF 'FABRIC_SERVER_DCL_OFFLINE=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DCL_OFFLINE"
 grep -qxF 'FABRIC_SERVER_BRIDGE_EXTENSIONS=BD-chip-Thermostat-Events,BD-chip-Valve-RulesInServer' "$T/daemon.env" ||
 	fail "first start: the last list entry is lost (#45): $(grep EXTENSIONS "$T/daemon.env")"
 grep -qxF 'FABRIC_SERVER_WEB=0.0.0.0:8099' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB without the hassio gateway"

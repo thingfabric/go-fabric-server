@@ -23,6 +23,18 @@ configuration:
       Also trust the CSA test roots, for devices with test certificates
       (development kits, uncertified devices). Their keys are public:
       attestation then no longer tells a counterfeit apart; the start warns.
+      Firmware updates then also come from the test ledger, and test and
+      uploaded images are offered.
+  disable_ota:
+    name: Turn firmware updates off
+    description: >-
+      No over-the-air updates: Home Assistant's update entities of the
+      Matter devices then show no update.
+  dcl_offline:
+    name: Ask no CSA ledger
+    description: >-
+      Firmware updates offer the stored images only, and vendor names come
+      from the built-in list; nothing is fetched from the CSA's DCL.
   keep_onboarding_codes:
     name: Keep the pairing codes
     description: >-

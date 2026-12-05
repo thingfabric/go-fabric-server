@@ -87,7 +87,7 @@ func TestBluetoothProxyWired(t *testing.T) {
 	if len(*asked) != 1 || len((*asked)[0]) != 2 || (*asked)[0][0] != proxies[0] || len(*adapters) != 0 {
 		t.Fatalf("asked %v, adapters %v", *asked, *adapters)
 	}
-	opts := controllerOptions(Config{StoragePath: t.TempDir()}, log, new(slog.LevelVar), c, nil)
+	opts := controllerOptions(Config{StoragePath: t.TempDir()}, log, new(slog.LevelVar), c, nil, nil)
 	if opts.BLE != fake {
 		t.Fatalf("Options.BLE = %v, want the proxies' central", opts.BLE)
 	}

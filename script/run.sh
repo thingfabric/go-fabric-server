@@ -162,6 +162,12 @@ FABRIC_SERVER_LOG_LEVEL="$(bashio::config 'log_level')"
 export FABRIC_SERVER_LOG_LEVEL
 FABRIC_SERVER_ENABLE_TEST_NET_DCL="$(bashio::config 'enable_test_net_dcl')"
 export FABRIC_SERVER_ENABLE_TEST_NET_DCL
+# The OTA push (decision 75): on unless disable_ota; dcl_offline asks no
+# ledger.
+FABRIC_SERVER_DISABLE_OTA="$(bashio::config 'disable_ota')"
+export FABRIC_SERVER_DISABLE_OTA
+FABRIC_SERVER_DCL_OFFLINE="$(bashio::config 'dcl_offline')"
+export FABRIC_SERVER_DCL_OFFLINE
 FABRIC_SERVER_CONTROLLER_KEEP_ONBOARDING_CODES="$(bashio::config 'keep_onboarding_codes')"
 export FABRIC_SERVER_CONTROLLER_KEEP_ONBOARDING_CODES
 

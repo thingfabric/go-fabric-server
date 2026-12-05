@@ -504,23 +504,16 @@ func TestErrors(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	ctx := e.ctx
 	wantCode(t, e.client.Call(ctx, "no_such_command", nil, nil), protocol.InvalidCommand, "Unknown command: no_such_command")
-	// OTA waits for this server's wiring, not for go-fabric, whose
-	// controller has the OTA push (decision 28, SR-P1-adpt-110). Meanwhile
-	// check_node_update and update_node answer as matterjs-server with OTA
-	// disabled (UpdateCheckError, UpdateError; SR-P3-api-143), with or
-	// without arguments.
-	for cmd, code := range map[string]protocol.ErrorCode{"check_node_update": protocol.UpdateCheckError, "update_node": protocol.UpdateError} {
+	// Without the OTA push (Services.OTA nil, --disable-ota) the OTA
+	// commands answer as matterjs-server with OTA disabled
+	// (UpdateCheckError, UpdateError, OtaUploadError; SR-P3-api-143),
+	// with or without arguments, and are not in capabilities.
+	for cmd, code := range map[string]protocol.ErrorCode{"check_node_update": protocol.UpdateCheckError, "update_node": protocol.UpdateError, "initiate_ota_upload": protocol.OtaUploadError} {
 		for _, args := range []any{nil, map[string]any{"node_id": 1, "software_version": 2}} {
-			wantCode(t, e.client.Call(ctx, cmd, args, nil), code, "OTA is not available in this server")
+			wantCode(t, e.client.Call(ctx, cmd, args, nil), code, "OTA is disabled")
 		}
 		if slices.Contains(e.client.ServerInfo().Capabilities, cmd) {
 			t.Errorf("%s is in capabilities", cmd)
-		}
-	}
-	for _, cmd := range []string{"initiate_ota_upload"} {
-		pe := wantCode(t, e.client.Call(ctx, cmd, nil, nil), protocol.InvalidCommand, "OTA updates are not wired in this server yet")
-		if strings.Contains(pe.Details, "milestone") || strings.Contains(pe.Details, "go-fabric's controller") {
-			t.Fatalf("%s: a stale go-fabric route in %q", cmd, pe.Details)
 		}
 	}
 	for _, cmd := range []string{"get_thread_border_routers", "get_thread_diagnostics"} {
