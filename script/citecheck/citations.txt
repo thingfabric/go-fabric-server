@@ -87,6 +87,7 @@ file matter.js@v0.18.0:packages/protocol/src/action/client/ClientInteraction.ts 
 file matterjs-server@0bd06f22:CHANGELOG.md 790
 file matterjs-server@0bd06f22:docs/websockets_api.md 2546
 file matterjs-server@0bd06f22:packages/matter-server/src/MatterServer.ts 332
+file matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts 240
 file matterjs-server@0bd06f22:packages/ws-client/src/json-utils.ts 158
 file matterjs-server@0bd06f22:packages/ws-client/src/logging-redaction.ts 213
 file matterjs-server@0bd06f22:packages/ws-client/src/models/model.ts 1909
@@ -346,6 +347,11 @@ cite matterjs-server@0bd06f22:docs/websockets_api.md:854-858 91031b594d34df3b
 cite matterjs-server@0bd06f22:docs/websockets_api.md:864-914 403100b36a041245
 cite matterjs-server@0bd06f22:packages/matter-server/src/MatterServer.ts:178-182 b8ca521a3d8c48d4
 cite matterjs-server@0bd06f22:packages/matter-server/src/MatterServer.ts:88-91 481ad0e379314836
+cite matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts:110-111 f7f38a6973e404f0
+cite matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts:15-15 dcf6c4262d1a53fa
+cite matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts:156-156 28d18fb8c9071116
+cite matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts:47-239 c4da1c827a8dc2f8
+cite matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts:88-96 760313e6074a16af
 cite matterjs-server@0bd06f22:packages/ws-client/src/json-utils.ts:21-52 f03848e4ecdd6aa6
 cite matterjs-server@0bd06f22:packages/ws-client/src/logging-redaction.ts:120-123 29a9af3072c1d87a
 cite matterjs-server@0bd06f22:packages/ws-client/src/logging-redaction.ts:143-148 4f60d8bb8db9c18c

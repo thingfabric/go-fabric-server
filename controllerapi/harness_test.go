@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/camera/cameratest"
+	"thingfabric.dev/go-fabric/controller/softwareupdate"
 	"thingfabric.dev/go-fabric/controller/topology"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/fabrictest"
@@ -26,20 +28,25 @@ import (
 	fsclient "thingfabric.dev/go-fabric-server/client"
 	"thingfabric.dev/go-fabric-server/controllerapi"
 	"thingfabric.dev/go-fabric-server/internal/daemon"
+	"thingfabric.dev/go-fabric-server/internal/otastore"
 )
 
 // env is one test's site, server and client.
 type env struct {
-	t      *testing.T
-	site   *fabrictest.Site
-	light  *device.OnOffLight
-	dev    *fabrictest.Device
-	api    *controllerapi.Server
-	url    string
-	ctx    context.Context
-	client *fsclient.Client
-	ctrl   *controller.Controller
-	cam    *camera.Service
+	t     *testing.T
+	site  *fabrictest.Site
+	light *device.OnOffLight
+	dev   *fabrictest.Device
+	api   *controllerapi.Server
+	url   string
+	// httpURL is the API listener's (daemon.Mux).
+	httpURL string
+	ctx     context.Context
+	// otaImages is the OTA push's image store, with envOptions.ota.
+	otaImages *softwareupdate.Images
+	client    *fsclient.Client
+	ctrl      *controller.Controller
+	cam       *camera.Service
 	// camera is the site's camera and port, with envOptions.camera:
 	// go-fabric's test camera (controller/camera/cameratest).
 	camera *cameratest.Camera
@@ -75,6 +82,15 @@ type envOptions struct {
 	// topologyDebounce is the topology service's debounce; 0 is its
 	// default.
 	topologyDebounce time.Duration
+	// ota starts the server with the OTA push (brief S17): the
+	// controller's update manager over a file-backed image store under
+	// otaDir (t.TempDir() when empty), test and local images allowed, no
+	// ledger; ota configures it further.
+	ota       bool
+	otaDir    string
+	otaConfig func(*controllerapi.OTA)
+	// device edits the device's node configuration (an OTA requestor).
+	device func(*node.Config)
 }
 
 func logger() *slog.Logger {
@@ -106,6 +122,15 @@ func newEnv(t *testing.T, o envOptions) *env {
 		port = cam.Port()
 		top.Bridged = append(top.Bridged, cam.Device())
 		top.Configure = func(cfg *node.Config) { cfg.Network.TCP = node.TCPConfig{Incoming: true} }
+	}
+	if edit := o.device; edit != nil {
+		prev := top.Configure
+		top.Configure = func(cfg *node.Config) {
+			if prev != nil {
+				prev(cfg)
+			}
+			edit(cfg)
+		}
 	}
 	dev := site.AddDevice(top)
 	if o.server.Version == "" {
@@ -142,6 +167,20 @@ func newEnv(t *testing.T, o envOptions) *env {
 	cfg.TCP = controller.TCPConfig{Outgoing: true}
 	var reports camera.Reports
 	reports.Install(&cfg)
+	var (
+		otaStore  *otastore.Store
+		otaImages *softwareupdate.Images
+	)
+	if o.ota {
+		if o.otaDir == "" {
+			o.otaDir = filepath.Join(t.TempDir(), "ota")
+		}
+		if otaStore, err = otastore.Open(o.otaDir); err != nil {
+			t.Fatal(err)
+		}
+		otaImages = softwareupdate.NewImages(softwareupdate.ImagesConfig{Blobs: otaStore, Logger: logger()})
+		cfg.OTA = &controller.OTAConfig{Images: otaImages, AllowTestImages: true}
+	}
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +208,12 @@ func newEnv(t *testing.T, o envOptions) *env {
 	if o.noCameraService {
 		services.Camera = nil
 	}
+	if o.ota {
+		services.OTA = &controllerapi.OTA{Manager: ctrl.SoftwareUpdates(), Images: otaImages, UploadDir: otaStore.UploadDir()}
+		if o.otaConfig != nil {
+			o.otaConfig(services.OTA)
+		}
+	}
 	var backend controllerapi.Backend = ctrl
 	if o.backend != nil {
 		backend = o.backend(ctrl)
@@ -186,7 +231,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 		api.Shutdown(sctx)
 		srv.Close()
 	})
-	e := &env{t: t, site: site, light: light, dev: dev, api: api, ctrl: ctrl, cam: svc, camera: cam, port: port, url: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", ctx: ctx, subscribed: !o.server.DisableAutoSubscription}
+	e := &env{t: t, site: site, light: light, dev: dev, api: api, ctrl: ctrl, cam: svc, camera: cam, port: port, url: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", httpURL: srv.URL, ctx: ctx, subscribed: !o.server.DisableAutoSubscription, otaImages: otaImages}
 	if !o.noDial {
 		e.client = e.dial(fsclient.Options{Token: o.token})
 	}

@@ -354,7 +354,7 @@ func TestEveryRouteBehindTheToken(t *testing.T) {
 	}
 	// The bite line: with both halves served the table holds them, so a
 	// table that lost a half is not asked by the loop above.
-	for _, p := range []string{"/ws", "/bridge", "/bridge/{key}", "/health", "/metrics", "/schema", "/schema/declaration"} {
+	for _, p := range []string{"/ws", "/ota-upload", "/ota-upload/", "/bridge", "/bridge/{key}", "/health", "/metrics", "/schema", "/schema/declaration"} {
 		if !patterns[p] {
 			t.Errorf("apiRoutes has no %s with both halves served", p)
 		}

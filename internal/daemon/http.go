@@ -64,7 +64,8 @@ type route struct {
 // /bridge (the default node's bridge half, the first of bridges) and
 // /bridge/<key> (each node's, the default's too, looked up per request:
 // a registry node's appears when it is created and is gone, 404, once it
-// is deleted), GET /health, GET /metrics (the daemon's expvar variables,
+// is deleted), /ota-upload/<upload_id> (the controller half's OTA upload),
+// GET /health, GET /metrics (the daemon's expvar variables,
 // metricsHandler), GET /schema (the
 // generated JSON Schema of the values), GET /schema/declaration (the
 // bridge half's declaration). muxRoutes puts every one behind the
@@ -75,7 +76,11 @@ type route struct {
 func apiRoutes(api *controllerapi.Server, bridges *bridgeRoutes, version string) []route {
 	var routes []route
 	if api != nil {
-		routes = append(routes, route{"/ws", api})
+		// The OTA upload (decision 76): POST /ota-upload/<upload_id>; the
+		// handler answers a bare /ota-upload 404 and every other method
+		// 405, and is not served (404) with --disable-ota.
+		upload := api.OTAUploadHandler()
+		routes = append(routes, route{"/ws", api}, route{"/ota-upload", upload}, route{"/ota-upload/", upload})
 	}
 	if bridges.get("") != nil {
 		routes = append(routes, route{"/bridge", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
