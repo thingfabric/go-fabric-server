@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-05
+
+The release after the project's review (phases 0 to 4, notes/review/2026-11-28),
+on go-fabric `v0.34.0` and go-fabric-ui `v0.18.1`. **The add-on's API needs
+a token from now on** (see *Security*): Home Assistant's Matter integration
+is pointed at its new URL once after the update. No 32-bit archive or image
+is built any more (see *Removed*). The stores need no upgrade from 0.10.0:
+go-fabric `v0.26.0` to `v0.34.0` add no migration. Sealing the stores with
+`--seal-key-file` is opt-in and one way; back up `--storage-path` before
+turning it on.
+
 ### Added
 
 - `fabricserver.teardown.done`, the daemon's last log line, after the last
