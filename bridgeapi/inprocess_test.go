@@ -489,3 +489,41 @@ func TestSetRightAfterCommissioning(t *testing.T) {
 		}
 	}
 }
+
+// TestDeclarationScales is server #109 (SR-P4-bound-341, go-fabric#694):
+// a declaration's cost grows about linearly with its device count. Four
+// times the devices take well under sixteen times as long, the quadratic
+// growth of go-fabric v0.33.0's Aggregator.Batch; the ratio, not a wall
+// clock, keeps the test independent of the runner's speed.
+func TestDeclarationScales(t *testing.T) {
+	if testing.Short() {
+		t.Skip("declares 2560 devices")
+	}
+	declareN := func(n int) time.Duration {
+		e := newEnv(t, bridgeapi.Options{})
+		var b strings.Builder
+		b.WriteString(`{"devices":[`)
+		for i := range n {
+			if i > 0 {
+				b.WriteString(",")
+			}
+			fmt.Fprintf(&b, `{"key":"k%d","type":"OnOffLight"}`, i)
+		}
+		b.WriteString(`]}`)
+		start := time.Now()
+		res, err := e.host.Declare(e.ctx, doc(b.String()))
+		took := time.Since(start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(endpoints(t, res)); got != n {
+			t.Fatalf("%d of %d devices declared", got, n)
+		}
+		return took
+	}
+	small, large := declareN(512), declareN(2048)
+	t.Logf("512 devices %v, 2048 devices %v", small, large)
+	if large > 10*small {
+		t.Fatalf("2048 devices took %v, more than ten times 512's %v: the batch grows quadratically", large, small)
+	}
+}
