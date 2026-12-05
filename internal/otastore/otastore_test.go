@@ -127,7 +127,9 @@ func TestStoreCrashLeftovers(t *testing.T) {
 	if _, err := w.Write([]byte("half an image")); err != nil {
 		t.Fatal(err)
 	}
-	// The crash: neither Commit nor Abort.
+	// The crash: neither Commit nor Abort; a crashed process holds no
+	// handle (Windows cannot remove an open file).
+	defer func() { _ = w.(*writer).f.Close() }()
 	if _, err := s.Get(ctx, "fff1.8001.local.2"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("an uncommitted write is visible: %v", err)
 	}
@@ -144,6 +146,7 @@ func TestStoreCrashLeftovers(t *testing.T) {
 	if err := s.Put(ctx, "fff1.8001.local.1", []byte("whole")); err != nil {
 		t.Fatal(err)
 	}
+	_ = w.(*writer).f.Close()
 	s = open(t, dir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -201,9 +204,10 @@ func TestStoreAbort(t *testing.T) {
 	}
 }
 
-// TestStoreConcurrentWriters: writers of one name, unserialised, each
-// commit whole; the file is one of their contents, never a mix, and no
-// temporary file is left. The store needs no lock of its own.
+// TestStoreConcurrentWriters: writers of one name, not serialised by the
+// caller, each commit whole; the file is one of their contents, never a
+// mix, and no temporary file is left. The store serialises the renames
+// (two at once onto one name fail on Windows).
 func TestStoreConcurrentWriters(t *testing.T) {
 	ctx := context.Background()
 	s := open(t, filepath.Join(t.TempDir(), "ota"))
@@ -405,6 +409,50 @@ func TestIsStagedUpload(t *testing.T) {
 	} {
 		if got := IsStagedUpload(name); got != want {
 			t.Errorf("IsStagedUpload(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// TestStoreReplaceWhileRead: a name stored again while a reader has it
+// open (a BDX transfer). Unix: the commit succeeds and the reader keeps
+// reading the old bytes. Windows: the file cannot be replaced while open;
+// the commit fails, the reader's file is left as it was and no temporary
+// file stays (the semantics Store's doc names).
+func TestStoreReplaceWhileRead(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "ota"))
+	if err := s.Put(ctx, "a.b.local.1", []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.OpenBlob(ctx, "a.b.local.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.(io.Closer).Close() }()
+	err = s.Put(ctx, "a.b.local.1", []byte("new"))
+	buf := make([]byte, 3)
+	if _, rerr := b.ReadAt(buf, 0); rerr != nil && !errors.Is(rerr, io.EOF) {
+		t.Fatal(rerr)
+	}
+	if string(buf) != "old" {
+		t.Errorf("the reader reads %q, want old", buf)
+	}
+	want := "new"
+	if runtime.GOOS == "windows" {
+		if err == nil {
+			t.Fatal("replaced a file open for reading on Windows")
+		}
+		want = "old"
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(ctx, "a.b.local.1"); string(got) != want {
+		t.Errorf("after the commit %q, want %q", got, want)
+	}
+	entries, _ := os.ReadDir(s.Dir())
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), tempPrefix) {
+			t.Errorf("left %s", e.Name())
 		}
 	}
 }

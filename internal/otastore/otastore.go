@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"thingfabric.dev/go-fabric/bdx"
 	"thingfabric.dev/go-fabric/controller/softwareupdate"
@@ -40,11 +41,24 @@ const tempPrefix = ".tmp-"
 // Store is the image files under one directory. Safe for concurrent use:
 // every write goes to a temporary file of its own and replaces the file
 // by a rename, so two writers of one name never mix their bytes and a
-// reader sees the old file or the new one, whole. go-fabric's store
-// serialises the writers of one name besides (controller/softwareupdate/images.go:263-318 at v0.34.0);
-// the store does not rely on it.
+// reader sees the old file or the new one, whole. The store serialises
+// the renames of its commits itself (two renames onto one name at once
+// fail on Windows); go-fabric's store serialises the writers of one name
+// besides (controller/softwareupdate/images.go:263-318 at v0.34.0).
+//
+// An open file on Windows: a file being read (OpenBlob, a BDX transfer;
+// Get, while it reads) cannot be replaced or removed there, where Unix
+// lets the reader keep the old file. Commit onto such a name then fails
+// with the rename's error, the temporary file removed and the file being
+// read left as it was (an upload of an image under the name being served
+// — its vendor, product, mode and version — is answered "Failed to store
+// OTA image" and can be repeated once the transfer ended); Delete fails
+// the same way. No retry loop here: the reader may hold the file for the
+// whole transfer.
 type Store struct {
 	dir string
+	// commitMu serialises the commits' renames (Commit).
+	commitMu sync.Mutex
 }
 
 var (
@@ -226,7 +240,7 @@ func (s *Store) CreateBlob(_ context.Context, name string) (softwareupdate.BlobW
 	if err != nil {
 		return nil, fmt.Errorf("otastore: %w", err)
 	}
-	return &writer{f: f, tmp: tmp, dst: p, dir: s.dir}, nil
+	return &writer{f: f, tmp: tmp, dst: p, s: s}, nil
 }
 
 // OpenBlob implements softwareupdate.BlobStreamer: the file, read in place;
@@ -260,7 +274,7 @@ func (b *blob) Size() int64 { return b.size }
 type writer struct {
 	f        *os.File
 	tmp, dst string
-	dir      string
+	s        *Store
 	done     bool
 }
 
@@ -291,11 +305,13 @@ func (w *writer) Commit() error {
 		_ = os.Remove(w.tmp)
 		return fmt.Errorf("otastore: %w", err)
 	}
+	w.s.commitMu.Lock()
+	defer w.s.commitMu.Unlock()
 	if err := os.Rename(w.tmp, w.dst); err != nil {
 		_ = os.Remove(w.tmp)
 		return fmt.Errorf("otastore: %w", err)
 	}
-	if err := syncDir(w.dir); err != nil {
+	if err := syncDir(w.s.dir); err != nil {
 		// The rename is not known durable: the image is taken back, so a
 		// failed Commit always leaves no file under the name.
 		_ = os.Remove(w.dst)
