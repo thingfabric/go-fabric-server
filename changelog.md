@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- go-fabric-ui `v0.18.2`: the page's Origin check refuses an `Origin`
+  that carries `?`, `#`, `%` or a byte outside printable ASCII
+  (go-fabric-ui#105). No browser sends one; no route or setting changes.
+
 ## [0.11.0] - 2026-12-05
 
 The release after the project's review (phases 0 to 4, notes/review/2026-11-28),
