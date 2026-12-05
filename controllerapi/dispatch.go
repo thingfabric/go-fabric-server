@@ -94,46 +94,28 @@ func init() {
 		"camera_start_stream":           cmdCameraStartStream,
 		"camera_provide_ice_candidates": cmdCameraProvideICECandidates,
 		"send_webrtc_provider_command":  cmdSendWebRTCProviderCommand,
+		"check_node_update":             cmdCheckNodeUpdate,
+		"update_node":                   cmdUpdateNode,
+		"initiate_ota_upload":           cmdInitiateOTAUpload,
 	}
 }
 
 // planned names why a command of matterjs-server's dispatch is not
 // answered (concept v8 C.2): the work it waits for, in go-fabric or here.
 var planned = map[string]string{
-	"initiate_ota_upload":       otaRoute,
 	"get_thread_border_routers": borderRouterRoute,
 	"get_thread_diagnostics":    threadRoute,
 }
 
-// What the stubs wait for. OTA waits for this server: go-fabric's
-// controller has the OTA push (controller.Config.OTA and its update
-// manager), and wiring it — the three commands, an upload endpoint, a
-// consent and image storage design — is a bundle of its own (decision 28).
-// The Thread routes wait for go-fabric (brief S3 §3; brief S9 §2 for the
+// What the stubs wait for. The Thread routes wait for go-fabric (brief S3 §3; brief S9 §2 for the
 // border routers: go-fabric's registry, thread/brdiscovery.Entry at
 // v0.19.1, carries no addresses, sources, ports or the rest of matter.js's
 // BorderRouterEntry, packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54
 // at db021da0, which get_thread_border_routers answers).
 const (
-	otaRoute          = "OTA updates are not wired in this server yet"
 	threadRoute       = "needs a Thread border router route in go-fabric (milestone 6, ADR 0027: the OTBR client and ThreadNetworkDiagnostics)"
 	borderRouterRoute = "needs go-fabric's border-router registry carrying the whole entry (milestone 6, ADR 0027: addresses, sources, the meshcop and TREL ports, the TXT tv, sv, rv, dd/ai, sb, at, pt and dn)"
 )
-
-// otaRefused are the OTA commands answered as matterjs-server answers
-// them with OTA disabled: check_node_update with UpdateCheckError
-// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2710-2711
-// at 0bd06f22) and update_node with UpdateError (:2762-2763), not
-// InvalidCommand — Home Assistant's update entity catches the update
-// errors only (SR-P3-api-143). They are not in capabilities: no update is
-// offered.
-var otaRefused = map[string]protocol.ErrorCode{
-	"check_node_update": protocol.UpdateCheckError,
-	"update_node":       protocol.UpdateError,
-}
-
-// otaUnavailable is the refusal's message.
-const otaUnavailable = "OTA is not available in this server"
 
 // gap is the answer of a command whose route the backend does not offer:
 // InvalidCommand naming what is missing. Such a command is not in
@@ -156,6 +138,9 @@ func (s *Server) gapOf(command string) *gap {
 func (s *Server) Capabilities() []string {
 	out := []string{"start_listening"}
 	for name := range handlers {
+		if otaCommands[name] && s.otaService() == nil {
+			continue
+		}
 		if s.gapOf(name) == nil {
 			out = append(out, name)
 		}
@@ -215,13 +200,13 @@ func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protoc
 	}()
 	h, ok := handlers[c.req.Command]
 	if !ok {
-		if code, ok := otaRefused[c.req.Command]; ok {
-			return nil, protocol.Errorf(code, otaUnavailable)
-		}
 		if why, ok := planned[c.req.Command]; ok {
 			return nil, protocol.Errorf(protocol.InvalidCommand, "not implemented in go-fabric-server %s; %s", s.opts.Version, why)
 		}
 		return nil, protocol.Errorf(protocol.InvalidCommand, "Unknown command: %s", c.req.Command)
+	}
+	if otaCommands[c.req.Command] && s.otaService() == nil {
+		return nil, protocol.Errorf(otaRefused[c.req.Command], otaDisabled)
 	}
 	if g := s.gapOf(c.req.Command); g != nil {
 		return nil, protocol.Errorf(protocol.InvalidCommand, "not implemented in go-fabric-server %s; needs %s", s.opts.Version, g.needs)

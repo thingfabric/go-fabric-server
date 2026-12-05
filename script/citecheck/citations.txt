@@ -425,7 +425,11 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2661-2673 514a2b6c046361f5
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2680-2703 5ffa0898b9f53490
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2696-2702 59004141a6f71181
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2709-2754 ba6cb5df2725d1bf
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2709-2811 afeb64dd92e06116
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2710-2711 8f39e3d47dad4bf7
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2711-2711 2f594fa092d43109
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2761-2811 f15c1d79bbbda10b
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2762-2763 d5a8eac1c1be5d15
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2817-2823 cdac84cd73a51741
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2828-2844 56e15d370dcfec93
@@ -457,6 +461,7 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/Nodes.ts:122
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/Nodes.ts:127-129 28e267f171468c8e
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/Nodes.ts:135-137 5ac867472c995a62
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/OtaUploadRegistry.ts:138-168 c4ae5cb80714851b
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/OtaUploadRegistry.ts:139-141 c833b83ebce5f910
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/OtaUploadRegistry.ts:175-192 16927cc9359d8682
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/OtaUploadRegistry.ts:198-230 dfe91dfb0edc2829
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/OtaUploadRegistry.ts:22-22 fa8cb04b177620f6
@@ -550,6 +555,7 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControl
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2250-2302 9607e7758e65c3c4
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2316-2330 04923b8ad94b8167
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:238-250 c8c048eaa3c8702f
+cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2429-2433 6615697c1f86153c
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:253-255 967f8db83295ea76
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:257-267 1b763ed8d742a243
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:331-333 8ba4a87e670211fe
