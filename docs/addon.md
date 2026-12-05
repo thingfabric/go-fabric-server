@@ -27,7 +27,9 @@ HA base image + bashio + the static binary).
 | --- | --- | --- |
 | `port` | `5580` | the API port on loopback (`ws://localhost:<port>/ws?token=<token>`); 5580 is the official add-on's, so only one of the two runs |
 | `log_level` | `info` | `critical`, `error`, `warning`, `notice`, `info`, `debug` |
-| `enable_test_net_dcl` | `false` | trust the CSA test roots (devices with test certificates) |
+| `enable_test_net_dcl` | `false` | trust the CSA test roots (devices with test certificates); OTA also asks the test-net ledger and offers test and uploaded images |
+| `disable_ota` | `false` | turn the OTA push off, `--disable-ota` |
+| `dcl_offline` | `false` | ask no ledger, `--dcl-offline`: OTA offers the stored images only, `get_vendor_names` answers from the snapshot |
 | `keep_onboarding_codes` | `false` | keep the pairing code of each device paired in the add-on's own commissioning mode and show it in the pages' onboarding inventory, `--controller-keep-onboarding-codes`; the database then holds one setup code per device (`DOCS.md`) |
 | `bridge` | `false` | also run the bridge half (`/bridge`) and its bridge node |
 | `bridge_port` | `5540` | the bridge node's Matter port |
@@ -43,8 +45,9 @@ daemon's ([operations.md](operations.md#a-node-without-a-network-bluetooth-and-w
 
 The controller's database and the server's settings live under `/data`
 (`fabric-server.db`, `server.json`, `bridge.db`, `api_token`, with
-**bridge** `bridge-credentials.json`); a cold backup stops the add-on
-first.
+**bridge** `bridge-credentials.json`, the OTA image store `ota/`); a cold
+backup stops the add-on first. `ota/` is `backup_exclude` (D6 of brief
+S17): ledger images are fetched again, uploaded ones uploaded again.
 
 ## Network and Ingress
 

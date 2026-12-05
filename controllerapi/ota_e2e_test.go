@@ -147,3 +147,22 @@ func TestOTAEndToEnd(t *testing.T) {
 		t.Fatalf("the store after a restart holds %+v", got)
 	}
 }
+
+// TestOTAUploadNeedsTestImages: without test images (the daemon without
+// --enable-test-net-dcl) an uploaded image is stored but not offered:
+// go-fabric's manager offers local images only with AllowTestImages.
+func TestOTAUploadNeedsTestImages(t *testing.T) {
+	devDir := t.TempDir()
+	e := newEnv(t, envOptions{ota: true, otaProductionOnly: true, device: func(cfg *node.Config) {
+		cfg.OTA = &node.OTAConfig{Dir: devDir}
+	}})
+	n := e.commission()
+	tk := e.initiateUpload()
+	if status, body := e.post(http.MethodPost, "/ota-upload/"+tk.UploadID, otaImage(t, 2), nil); status != http.StatusOK {
+		t.Fatalf("upload: %d %v", status, body)
+	}
+	var none json.RawMessage
+	if err := e.client.Call(e.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &none); err != nil || string(none) != "null" {
+		t.Fatalf("check_node_update = %s, %v; want null", none, err)
+	}
+}

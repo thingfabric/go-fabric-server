@@ -202,7 +202,7 @@ jobs:
           if grep -q '"S6_KILL_GRACETIME=' "$RUNNER_TEMP/env.json"; then echo "S6_KILL_GRACETIME is set: s6 waits the whole grace after the daemon's exit (decision 46)"; exit 1; fi
           data="$RUNNER_TEMP/addon-data"
           mkdir -p "$data"
-          options='{"port":5580,"log_level":"info","enable_test_net_dcl":false,"keep_onboarding_codes":false,"bridge":false,"bridge_port":5540,"bluetooth_proxies":[],"surface_extensions":[],"surface_profiles":[]}'
+          options='{"port":5580,"log_level":"info","enable_test_net_dcl":false,"disable_ota":false,"dcl_offline":false,"keep_onboarding_codes":false,"bridge":false,"bridge_port":5540,"bluetooth_proxies":[],"surface_extensions":[],"surface_profiles":[]}'
           echo "$options" >"$data/options.json"
           # bashio::config reads the options from the Supervisor API
           # (GET http://supervisor/addons/self/options/config), not from

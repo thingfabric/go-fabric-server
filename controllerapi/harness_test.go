@@ -89,6 +89,9 @@ type envOptions struct {
 	ota       bool
 	otaDir    string
 	otaConfig func(*controllerapi.OTA)
+	// otaProductionOnly runs the OTA push without test images
+	// (AllowTestImages off: the daemon without --enable-test-net-dcl).
+	otaProductionOnly bool
 	// device edits the device's node configuration (an OTA requestor).
 	device func(*node.Config)
 }
@@ -179,7 +182,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 			t.Fatal(err)
 		}
 		otaImages = softwareupdate.NewImages(softwareupdate.ImagesConfig{Blobs: otaStore, Logger: logger()})
-		cfg.OTA = &controller.OTAConfig{Images: otaImages, AllowTestImages: true}
+		cfg.OTA = &controller.OTAConfig{Images: otaImages, AllowTestImages: !o.otaProductionOnly}
 	}
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {

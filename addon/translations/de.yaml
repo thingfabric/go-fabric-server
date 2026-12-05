@@ -21,7 +21,20 @@ configuration:
       Zusätzlich den CSA-Testwurzeln vertrauen, für Geräte mit
       Testzertifikaten (Entwicklungskits, nicht zertifizierte Geräte). Deren
       Schlüssel sind öffentlich: die Attestierung erkennt dann keine
-      Fälschung mehr; der Start warnt.
+      Fälschung mehr; der Start warnt. Firmware-Updates kommen dann auch
+      aus dem Test-Ledger, und Test- und hochgeladene Images werden
+      angeboten.
+  disable_ota:
+    name: Firmware-Updates ausschalten
+    description: >-
+      Keine Updates over the air: die Update-Entitäten der Matter-Geräte in
+      Home Assistant zeigen dann kein Update.
+  dcl_offline:
+    name: Kein CSA-Ledger abfragen
+    description: >-
+      Firmware-Updates bieten nur die gespeicherten Images an, Herstellernamen
+      kommen aus der eingebauten Liste; nichts wird aus der DCL der CSA
+      geholt.
   keep_onboarding_codes:
     name: Kopplungscodes aufbewahren
     description: >-
