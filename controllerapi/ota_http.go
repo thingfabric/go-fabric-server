@@ -106,7 +106,7 @@ func (s *Server) receiveUpload(w http.ResponseWriter, r *http.Request, o *otaSer
 	rc := http.NewResponseController(w)
 	idle := o.cfg.UploadIdleTimeout
 	_ = rc.SetReadDeadline(time.Now().Add(idle))
-	stopLife := context.AfterFunc(s.life, func() { _ = rc.SetReadDeadline(time.Now()) })
+	stopLife := context.AfterFunc(s.life, func() { _ = rc.SetReadDeadline(time.Now()) }) //nolint:contextcheck // the server's life, not the request's, ends the read
 	_, err = io.CopyBuffer(writerOnly{f}, &lifeReader{r: http.MaxBytesReader(w, r.Body, maxSize), s: s, rc: rc, idle: idle}, make([]byte, 64<<10))
 	stopLife()
 	if cerr := f.Close(); err == nil {
