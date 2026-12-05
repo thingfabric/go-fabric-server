@@ -98,10 +98,11 @@ func (o *otaService) check(ctx context.Context, n *client.Node, nodeID uint64) (
 	if !ok {
 		return softwareupdate.SoftwareUpdateInfo{}, false
 	}
+	gen := o.generation()
 	updates, err := o.cfg.Manager.QueryUpdates(ctx, n, true)
 	for _, u := range updates {
 		if u.Peer == p {
-			o.remember(nodeID, u.Info)
+			o.remember(nodeID, u.Info, gen)
 			return u.Info, true
 		}
 	}

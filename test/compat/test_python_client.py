@@ -307,6 +307,17 @@ async def test_thread_dataset(client):
 
 
 @pytest.mark.asyncio
+async def test_ota_upload_without_the_token(client):
+    """upload_ota_file reserves an id over the WebSocket, but its POST
+    (matter_server/client/connection.py:147-154, :164-169 in 1.5.5) drops
+    the URL's ?token= and sends no Authorization header: the server's token
+    refuses it (401). The image is never read."""
+    with pytest.raises(MatterError) as err:
+        await client.upload_ota_file(b"not read")
+    assert "401" in str(err.value)
+
+
+@pytest.mark.asyncio
 async def test_server_diagnostics(client):
     """get_diagnostics, as the integration's diagnostics download: the
     client parses ServerDiagnostics whole."""

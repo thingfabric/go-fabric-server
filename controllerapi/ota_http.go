@@ -4,6 +4,7 @@
 package controllerapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"time"
 )
 
 // uploadPath is the upload route's path with its id — UPLOAD_PATH
@@ -27,7 +29,8 @@ var uploadPath = regexp.MustCompile(`^/ota-upload/([0-9a-f]{32})$`)
 // expired or another client's and for an image that does not store, 413
 // over the size bound (by Content-Length or as it streams; the connection
 // is closed), 500 when the staging file cannot be written, 200 with the
-// image's MatterSoftwareVersion. Without an OTA push (Services.OTA nil,
+// image's MatterSoftwareVersion. Our own: 408 when the body sends nothing
+// for UploadIdleTimeout, 400 {error} when it ends early. Without an OTA push (Services.OTA nil,
 // --disable-ota) the route is not served: 404. The daemon mounts it at
 // /ota-upload and /ota-upload/ behind the token, as every route.
 func (s *Server) OTAUploadHandler() http.Handler {
@@ -64,9 +67,17 @@ func (s *Server) serveOTAUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The slot is free before the client learns the outcome
-	// (OtaUploadHandler.ts:110-111): the answer is written after release.
+	// (OtaUploadHandler.ts:110-111): the answer is written after release;
+	// the deferred release covers a panic.
+	released := false
+	defer func() {
+		if !released {
+			o.release(id)
+		}
+	}()
 	status, body := s.receiveUpload(w, r, o, id, path)
 	o.release(id)
+	released = true
 	if status != 0 {
 		writeJSON(w, status, body)
 	}
@@ -88,7 +99,16 @@ func (s *Server) receiveUpload(w http.ResponseWriter, r *http.Request, o *otaSer
 		s.log.Warn("fabricserver.ota.upload_staging_failed", slog.String("upload_id", id), slog.Any("error", err))
 		return http.StatusInternalServerError, map[string]any{"error": "Failed to store OTA image"}
 	}
-	_, err = io.CopyBuffer(writerOnly{f}, &lifeReader{r: http.MaxBytesReader(w, r.Body, maxSize), s: s}, make([]byte, 64<<10))
+	// The HTTP server's ReadTimeout bounds the whole request, which a
+	// large image on a slow link outlasts: the body's deadline is an idle
+	// one instead, pushed forward on every read that brings data, and
+	// Shutdown ends a pending read at once.
+	rc := http.NewResponseController(w)
+	idle := o.cfg.UploadIdleTimeout
+	_ = rc.SetReadDeadline(time.Now().Add(idle))
+	stopLife := context.AfterFunc(s.life, func() { _ = rc.SetReadDeadline(time.Now()) })
+	_, err = io.CopyBuffer(writerOnly{f}, &lifeReader{r: http.MaxBytesReader(w, r.Body, maxSize), s: s, rc: rc, idle: idle}, make([]byte, 64<<10))
+	stopLife()
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -96,14 +116,23 @@ func (s *Server) receiveUpload(w http.ResponseWriter, r *http.Request, o *otaSer
 	switch {
 	case errors.As(err, &mbe):
 		return http.StatusRequestEntityTooLarge, tooLarge
-	case errors.Is(err, errShuttingDown):
+	case errors.Is(err, errShuttingDown) || (err != nil && s.life.Err() != nil):
 		return http.StatusServiceUnavailable, map[string]any{"error": "Server is shutting down"}
 	case errors.As(err, new(*writeError)):
 		s.log.Warn("fabricserver.ota.upload_staging_failed", slog.String("upload_id", id), slog.Any("error", err))
 		return http.StatusInternalServerError, map[string]any{"error": "Failed to store OTA image"}
-	case err != nil:
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		w.Header().Set("Connection", "close")
+		s.log.Info("fabricserver.ota.upload_stalled", slog.String("upload_id", id), slog.Duration("idle", idle))
+		return http.StatusRequestTimeout, map[string]any{"error": "Upload stalled: no data for " + idle.String()}
+	case err != nil && r.Context().Err() != nil:
+		// The client is gone: there is no one to answer.
 		s.log.Debug("fabricserver.ota.upload_aborted", slog.String("upload_id", id), slog.Any("error", err))
 		return 0, nil
+	case err != nil:
+		w.Header().Set("Connection", "close")
+		s.log.Info("fabricserver.ota.upload_aborted", slog.String("upload_id", id), slog.Any("error", err))
+		return http.StatusBadRequest, map[string]any{"error": "Upload incomplete: the request body ended early"}
 	}
 	info, perr := o.complete(r.Context(), id)
 	if perr != nil {
@@ -117,16 +146,23 @@ var errShuttingDown = errors.New("controllerapi: server shutting down")
 
 // lifeReader ends a body's read once the server's life ended (Shutdown):
 // an upload does not keep the teardown waiting (OtaUploadHandler.ts:88-96).
+// A read that brings data pushes the idle deadline forward.
 type lifeReader struct {
-	r io.Reader
-	s *Server
+	r    io.Reader
+	s    *Server
+	rc   *http.ResponseController
+	idle time.Duration
 }
 
 func (l *lifeReader) Read(p []byte) (int, error) {
 	if l.s.life.Err() != nil {
 		return 0, errShuttingDown
 	}
-	return l.r.Read(p)
+	n, err := l.r.Read(p)
+	if n > 0 && l.s.life.Err() == nil {
+		_ = l.rc.SetReadDeadline(time.Now().Add(l.idle))
+	}
+	return n, err
 }
 
 // writeError marks a failed write of the staging file, as opposed to a

@@ -34,6 +34,11 @@ type OTA struct {
 	// MaxUploadSize bounds an upload's body in bytes; 0 is
 	// DefaultOTAUploadSize.
 	MaxUploadSize int64
+	// UploadIdleTimeout is how long an upload's body may send nothing
+	// before it is answered 408; it replaces the HTTP server's
+	// ReadTimeout for the body, so a slow but moving upload completes.
+	// 0 is DefaultOTAUploadIdleTimeout.
+	UploadIdleTimeout time.Duration
 }
 
 // The upload bounds' defaults, matterjs-server's --ota-upload-max-in-flight
@@ -42,6 +47,10 @@ type OTA struct {
 const (
 	DefaultOTAUploadsInFlight = 5
 	DefaultOTAUploadSize      = 64 << 20
+	// DefaultOTAUploadIdleTimeout is the daemon's ReadTimeout
+	// (internal/daemon serverTimeouts), applied per stall instead of to
+	// the whole body.
+	DefaultOTAUploadIdleTimeout = 30 * time.Second
 )
 
 // otaService is the server's side of the OTA push: the updates the manager
@@ -58,8 +67,14 @@ type otaService struct {
 	available map[uint64]softwareupdate.SoftwareUpdateInfo
 	// uploads are the reservations of initiate_ota_upload (ota_upload.go).
 	uploads map[string]*otaReservation
-	closed  bool
-	stop    func()
+	// gen counts the invalidations: a check remembers its result only
+	// when no upload invalidated the cache while it ran.
+	gen    uint64
+	closed bool
+	// storeSlot serialises the store of uploads: each holds its image in
+	// memory once (ota_upload.go store), so at most one image is.
+	storeSlot chan struct{}
+	stop      func()
 	// now is the reservations' clock; time.Now unless a test sets it.
 	now func() time.Time
 }
@@ -71,7 +86,13 @@ func newOTAService(cfg OTA, log *slog.Logger) *otaService {
 	if cfg.MaxUploadSize <= 0 {
 		cfg.MaxUploadSize = DefaultOTAUploadSize
 	}
-	o := &otaService{cfg: cfg, log: log, now: time.Now, available: map[uint64]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{}}
+	if cfg.UploadIdleTimeout <= 0 {
+		cfg.UploadIdleTimeout = DefaultOTAUploadIdleTimeout
+	}
+	o := &otaService{
+		cfg: cfg, log: log, now: time.Now, available: map[uint64]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{},
+		storeSlot: make(chan struct{}, 1),
+	}
 	o.stop = cfg.Manager.Observe(o.observe)
 	return o
 }
@@ -85,7 +106,9 @@ func (o *otaService) observe(ev softwareupdate.UpdateEvent) {
 	switch ev.Kind {
 	case softwareupdate.UpdateAvailable:
 		o.mu.Lock()
-		o.available[ev.Peer.NodeID] = ev.Info
+		if !o.closed {
+			o.available[ev.Peer.NodeID] = ev.Info
+		}
 		o.mu.Unlock()
 	case softwareupdate.UpdateDone:
 		o.mu.Lock()
@@ -126,10 +149,21 @@ func (o *otaService) cached(nodeID uint64) (softwareupdate.SoftwareUpdateInfo, b
 	return info, ok
 }
 
-func (o *otaService) remember(nodeID uint64, info softwareupdate.SoftwareUpdateInfo) {
+// generation is the cache's invalidation count; a check reads it before
+// it asks the manager and hands it to remember.
+func (o *otaService) generation() uint64 {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if !o.closed {
+	return o.gen
+}
+
+// remember caches a check's result, unless the cache was invalidated
+// since gen (an upload raced the check: its result may miss the new
+// image) or the service closed.
+func (o *otaService) remember(nodeID uint64, info softwareupdate.SoftwareUpdateInfo, gen uint64) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.closed && o.gen == gen {
 		o.available[nodeID] = info
 	}
 }
@@ -140,6 +174,7 @@ func (o *otaService) remember(nodeID uint64, info softwareupdate.SoftwareUpdateI
 func (o *otaService) invalidate(vid, pid uint16) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.gen++
 	for id, info := range o.available {
 		if info.VendorID == vid && info.ProductID == pid {
 			delete(o.available, id)

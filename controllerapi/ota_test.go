@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -83,6 +85,26 @@ func (e *env) post(method, path string, body []byte, header map[string]string) (
 	return resp.StatusCode, out
 }
 
+// wantStagingEmpty waits until the uploads' staging directory is empty:
+// every upload, answered or cut off, removes its staged file (release).
+func (e *env) wantStagingEmpty(what string) {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		entries, err := os.ReadDir(e.uploadDir)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if len(entries) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("%s: staging holds %v", what, entries)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // TestOTAUploadRoute: the route's answers — method, id, client, size,
 // image — and the reservations' bounds.
 func TestOTAUploadRoute(t *testing.T) {
@@ -112,6 +134,7 @@ func TestOTAUploadRoute(t *testing.T) {
 	if status, body := e.post(http.MethodPost, "/ota-upload/"+tk.UploadID, big, nil); status != http.StatusRequestEntityTooLarge || !strings.Contains(body["error"].(string), "limit") {
 		t.Errorf("too large: %d %v", status, body)
 	}
+	e.wantStagingEmpty("413 by Content-Length")
 	tk = e.initiateUpload()
 	req, _ := http.NewRequestWithContext(e.ctx, http.MethodPost, e.httpURL+"/ota-upload/"+tk.UploadID, io.MultiReader(bytes.NewReader(big)))
 	req.ContentLength = -1
@@ -122,6 +145,28 @@ func TestOTAUploadRoute(t *testing.T) {
 		}
 		_ = resp.Body.Close()
 	}
+	// Answered or cut off (the server closes while the client writes):
+	// the slot is free and nothing is staged.
+	e.wantStagingEmpty("413 as it streams")
+
+	// A client that goes away mid-body: its slot and file go too.
+	tk = e.initiateUpload()
+	pr, pw := io.Pipe()
+	ctx, cancel := context.WithCancel(e.ctx)
+	req, _ = http.NewRequestWithContext(ctx, http.MethodPost, e.httpURL+"/ota-upload/"+tk.UploadID, pr)
+	req.ContentLength = -1
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	_, _ = pw.Write(bytes.Repeat([]byte{2}, 4096))
+	cancel()
+	_ = pw.Close()
+	<-done
+	e.wantStagingEmpty("a client gone")
 
 	// A body that is no image: 400 with OtaUploadError, its slot freed.
 	tk = e.initiateUpload()
@@ -130,6 +175,7 @@ func TestOTAUploadRoute(t *testing.T) {
 		strings.Contains(body["message"].(string), "/") {
 		t.Errorf("no image: %d %v", status, body)
 	}
+	e.wantStagingEmpty("a refused image")
 
 	// The slots: two issued, the third refused until one is spent.
 	a, _ := e.initiateUpload(), e.initiateUpload()
@@ -137,7 +183,101 @@ func TestOTAUploadRoute(t *testing.T) {
 	if status, _ := e.post(http.MethodPost, "/ota-upload/"+a.UploadID, otaImage(t, 3), nil); status != http.StatusOK {
 		t.Fatalf("upload: %d", status)
 	}
-	_ = e.initiateUpload()
+	e.wantStagingEmpty("a stored image")
+	// A slot again; and the id is the client's it was issued to
+	// (loopback here).
+	b := e.initiateUpload()
+	rec := httptest.NewRecorder()
+	other := httptest.NewRequest(http.MethodPost, "/ota-upload/"+b.UploadID, bytes.NewReader(otaImage(t, 4)))
+	other.RemoteAddr = "192.0.2.1:4242"
+	e.api.OTAUploadHandler().ServeHTTP(rec, other)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "issued to a different client") {
+		t.Errorf("another client: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// slowBody sends chunks of data with a pause before each, then, with
+// stall, pauses before the last one.
+func slowBody(data []byte, chunk int, pause, stall time.Duration) io.Reader {
+	pr, pw := io.Pipe()
+	go func() {
+		for len(data) > 0 {
+			n := min(chunk, len(data))
+			if n == len(data) && stall > 0 {
+				time.Sleep(stall)
+			} else {
+				time.Sleep(pause)
+			}
+			if _, err := pw.Write(data[:n]); err != nil {
+				return
+			}
+			data = data[n:]
+		}
+		_ = pw.Close()
+	}()
+	return pr
+}
+
+// TestOTAUploadSlowLink: under the daemon's server timeouts (shortened,
+// as internal/daemon's TestServerTimeouts does) an upload that keeps
+// moving outlasts ReadTimeout and stores; one that stalls past the idle
+// bound is answered 408; Shutdown ends a pending read with 503.
+func TestOTAUploadSlowLink(t *testing.T) {
+	e := newEnv(t, envOptions{
+		ota:       true,
+		otaConfig: func(o *controllerapi.OTA) { o.UploadIdleTimeout = 400 * time.Millisecond },
+		httpServer: func(s *http.Server) {
+			s.ReadHeaderTimeout, s.ReadTimeout, s.IdleTimeout = time.Second, 200*time.Millisecond, 300*time.Millisecond
+		},
+	})
+	upload := func(body io.Reader) (int, map[string]any, error) {
+		tk := e.initiateUpload()
+		req, _ := http.NewRequestWithContext(e.ctx, http.MethodPost, e.httpURL+"/ota-upload/"+tk.UploadID, body)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out, nil
+	}
+	img := otaImage(t, 2)
+	if status, body, err := upload(slowBody(img, len(img)/8+1, 100*time.Millisecond, 0)); err != nil || status != http.StatusOK {
+		t.Errorf("a slow, moving upload: %d %v %v", status, body, err)
+	}
+	if status, body, err := upload(slowBody(img, len(img)/2+1, 10*time.Millisecond, 1500*time.Millisecond)); err != nil ||
+		status != http.StatusRequestTimeout || !strings.Contains(body["error"].(string), "stalled") {
+		t.Errorf("a stalled upload: %d %v %v", status, body, err)
+	}
+	e.wantStagingEmpty("a stalled upload")
+
+	type result struct {
+		status int
+		body   map[string]any
+		err    error
+	}
+	got := make(chan result, 1)
+	go func() {
+		status, body, err := upload(slowBody(img, len(img)/2+1, 10*time.Millisecond, 10*time.Second))
+		got <- result{status, body, err}
+	}()
+	time.Sleep(150 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	e.api.Shutdown(ctx)
+	select {
+	case r := <-got:
+		if r.err != nil || r.status != http.StatusServiceUnavailable {
+			t.Errorf("an upload Shutdown cut: %d %v %v", r.status, r.body, r.err)
+		}
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("the pending read ended after %v", d)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Shutdown did not end the pending read")
+	}
 }
 
 // TestOTAUploadWhileShuttingDown: once Shutdown began the route answers

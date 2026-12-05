@@ -152,8 +152,15 @@ func (o *otaService) complete(ctx context.Context, id string) (softwareVersion, 
 // store reads the staged image and stores it with mode local. go-fabric's
 // Images.Store takes the image as bytes, so the image is held in memory
 // once while it is checked and written (bounded by MaxUploadSize); the
-// store writes it to disk and serves it from there.
+// stores run one at a time (storeSlot), so the uploads in flight hold at
+// most one image. The store writes it to disk and serves it from there.
 func (o *otaService) store(ctx context.Context, path string) (softwareupdate.UpdateInfo, error) {
+	select {
+	case o.storeSlot <- struct{}{}:
+	case <-ctx.Done():
+		return softwareupdate.UpdateInfo{}, ctx.Err()
+	}
+	defer func() { <-o.storeSlot }()
 	image, err := os.ReadFile(path) //nolint:gosec // the staging file this server named after the id
 	if err != nil {
 		return softwareupdate.UpdateInfo{}, err

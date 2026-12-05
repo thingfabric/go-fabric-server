@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -42,6 +43,8 @@ type env struct {
 	// httpURL is the API listener's (daemon.Mux).
 	httpURL string
 	ctx     context.Context
+	// uploadDir is the uploads' staging directory, with envOptions.ota.
+	uploadDir string
 	// otaImages is the OTA push's image store, with envOptions.ota.
 	otaImages *softwareupdate.Images
 	client    *fsclient.Client
@@ -92,6 +95,9 @@ type envOptions struct {
 	// otaProductionOnly runs the OTA push without test images
 	// (AllowTestImages off: the daemon without --enable-test-net-dcl).
 	otaProductionOnly bool
+	// httpServer edits the API listener's server before it starts (the
+	// daemon's timeouts).
+	httpServer func(*http.Server)
 	// device edits the device's node configuration (an OTA requestor).
 	device func(*node.Config)
 }
@@ -227,7 +233,11 @@ func newEnv(t *testing.T, o envOptions) *env {
 	if err := api.Start(ctx, backend, services); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(daemon.Mux(api, nil, o.token))
+	srv := httptest.NewUnstartedServer(daemon.Mux(api, nil, o.token))
+	if o.httpServer != nil {
+		o.httpServer(srv.Config)
+	}
+	srv.Start()
 	t.Cleanup(func() {
 		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer scancel()
@@ -235,6 +245,9 @@ func newEnv(t *testing.T, o envOptions) *env {
 		srv.Close()
 	})
 	e := &env{t: t, site: site, light: light, dev: dev, api: api, ctrl: ctrl, cam: svc, camera: cam, port: port, url: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", httpURL: srv.URL, ctx: ctx, subscribed: !o.server.DisableAutoSubscription, otaImages: otaImages}
+	if otaStore != nil {
+		e.uploadDir = otaStore.UploadDir()
+	}
 	if !o.noDial {
 		e.client = e.dial(fsclient.Options{Token: o.token})
 	}

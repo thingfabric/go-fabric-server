@@ -295,7 +295,13 @@ func (w *writer) Commit() error {
 		_ = os.Remove(w.tmp)
 		return fmt.Errorf("otastore: %w", err)
 	}
-	return syncDir(w.dir)
+	if err := syncDir(w.dir); err != nil {
+		// The rename is not known durable: the image is taken back, so a
+		// failed Commit always leaves no file under the name.
+		_ = os.Remove(w.dst)
+		return err
+	}
+	return nil
 }
 
 // Abort removes the temporary file; nothing after Commit.
