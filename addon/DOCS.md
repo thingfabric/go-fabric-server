@@ -134,10 +134,12 @@ removed again. Only the install in Home Assistant starts an update, never
 the add-on on its own. That approval is kept in memory: after a restart of
 the add-on during an update, install it again.
 
-An image of your own can be uploaded with the Python Matter client's
-`upload_ota_file` or any HTTP client: the WebSocket command
-`initiate_ota_upload` reserves an id, the image is `POST`ed to
-`/ota-upload/<id>` (with the API token). Uploaded images are offered only
+An image of your own can be uploaded with any HTTP client that sends the
+API token (`?token=<token>` or `Authorization: Bearer <token>`): the
+WebSocket command `initiate_ota_upload` reserves an id, the image is
+`POST`ed to `/ota-upload/<id>`. The Python Matter client's
+`upload_ota_file` (1.5.5) does not pass the token on and is refused
+(401). Uploaded images are offered only
 with **enable_test_net_dcl** on, and Home Assistant marks them as not
 from the main ledger.
 

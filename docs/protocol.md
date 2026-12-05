@@ -183,7 +183,18 @@ store (operations, *OTA*), as matterjs-server's handlers
   `--ota-upload-max-size-mb` (by `Content-Length` or as the body streams;
   the connection is closed), 500 when the staging file cannot be written,
   503 once the server shuts down (`OtaUploadHandler.ts:47-239`). Not served
-  with `--disable-ota` (404). An uploaded image is offered with
+  with `--disable-ota` (404), as matterjs-server
+  (`packages/matter-server/src/MatterServer.ts:236-239`). Our own: the
+  HTTP server's `ReadTimeout` does not bound the body; 408 when it sends
+  nothing for 30 seconds, 400 `{error}` when it ends early. The route sits
+  behind the token as every route: a client sends `?token=` or
+  `Authorization: Bearer`. The python client's `upload_ota_file`
+  (matter-python-client 1.5.5, `test/compat/requirements.txt:322`) does
+  neither — `ota_upload_url` rebuilds the URL without its query
+  (`matter_server/client/connection.py:147-154`) and `post_ota_upload`
+  sends no `Authorization` (`:164-169`) — so it is refused with 401 by a
+  server with a token (the add-on always has one); the CI job
+  `compat-python` holds that. An uploaded image is offered with
   `--enable-test-net-dcl` only: go-fabric's manager offers local images
   with its test images (`controller.OTAConfig.AllowTestImages`).
 - With `--disable-ota` the three commands answer "OTA is disabled" with
@@ -604,10 +615,31 @@ payload decoder in `packages/ws-controller/src` and
   open: it reads `node.available` (`NetworkTopologyService.ts:221`, `:328`),
   and where that node comes from was not traced.
 
-- `update_node`'s `software_version` as a string must be decimal digits
-  only; another string is refused with `InvalidArguments` naming it.
-  matterjs-server reads it with `parseInt`, so `"1.2.3"` updates to
-  version 1 (`WebSocketControllerHandler.ts:2429-2433`). (D1, brief S17)
+- `update_node`'s `software_version` is checked before the node and
+  refused with `InvalidArguments` (8) naming it when it is missing or
+  null, a string other than decimal digits, a JSON number that is no
+  integer (`2.0`, `1e3`, `2.5`), 0, or above 4294967295 — so a bad version
+  on an unknown node is 8, not 5. matterjs-server reads a string with
+  `parseInt`, so `"1.2.3"` updates to version 1, and passes a number
+  through (`WebSocketControllerHandler.ts:2429-2433`, `:2431`). (D1, brief
+  S17)
+- A `node_id` that names no node (a group id) is `NodeNotExists` (5) in
+  `check_node_update` and `update_node`, as in every command here;
+  matterjs-server answers `InvalidArguments` (8) for both
+  (`WebSocketControllerHandler.ts:339-347`, `:2426`, `:2432`).
+- Error texts name a node by its decimal id (`Node 5 is not connected`),
+  in every command (`controllerapi/cmd_node.go`); matterjs-server's OTA
+  texts write `@<fabric index>:<node id in hex>`, `?` for an unknown
+  fabric index (`ControllerCommandHandler.ts:2769`, `:2779` via
+  `formatNode`, `:513-515`, and
+  `packages/ws-controller/src/util/formatNodeId.ts:18-22`).
+- Without `--enable-test-net-dcl` an uploaded image is not offered by
+  `check_node_update`; matterjs-server (matter.js v0.18.0) offers it
+  (`packages/protocol/src/dcl/DclOtaUpdateService.ts:311-322` at v0.18.0)
+  but its provider refuses it to the device
+  (`packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:410`
+  at v0.18.0), so the install never completes. Its documentation names the
+  restriction for test images (`docs/websockets_api.md:1977-1979`).
 - `check_node_update` of an unknown node is `NodeNotExists` (5);
   matterjs-server then checks every node and answers `null`
   (`ControllerCommandHandler.ts:2709-2754`). A failed check answers `null`

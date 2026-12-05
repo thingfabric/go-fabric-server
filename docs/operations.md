@@ -975,7 +975,7 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
   download is written to the file as it arrives and checked from there. An
   upload is staged in `ota/uploads/` and then held in memory once while it
   is checked and stored (go-fabric's `Images.Store` takes the image whole;
-  its ledger download streams, `controller/softwareupdate/images.go:1155-1162`
+  its ledger download streams, `downloadInto`, `controller/softwareupdate/images.go:1155-1192`
   at v0.34.0),
   so `--ota-upload-max-size-mb` bounds that too.
 - **Disk use.** A ledger image stays until every node of its product runs

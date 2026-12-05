@@ -89,6 +89,7 @@ file matter.js@db91886c:packages/general/src/util/identifier-case.ts 124
 file matter.js@v0.18.0:packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts 1444
 file matter.js@v0.18.0:packages/node/src/node/server/ServerEndpointInitializer.ts 151
 file matter.js@v0.18.0:packages/protocol/src/action/client/ClientInteraction.ts 1393
+file matter.js@v0.18.0:packages/protocol/src/dcl/DclOtaUpdateService.ts 1319
 file matterjs-server@0bd06f22:CHANGELOG.md 790
 file matterjs-server@0bd06f22:docs/websockets_api.md 2546
 file matterjs-server@0bd06f22:packages/matter-server/src/MatterServer.ts 332
@@ -122,9 +123,11 @@ file matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControl
 file matterjs-server@0bd06f22:packages/ws-controller/src/server/startingSessionSignalling.ts 265
 file matterjs-server@0bd06f22:packages/ws-controller/src/types/WebSocketMessageTypes.ts 342
 file matterjs-server@0bd06f22:packages/ws-controller/src/util/bridgeDetection.ts 38
+file matterjs-server@0bd06f22:packages/ws-controller/src/util/formatNodeId.ts 22
 file matterjs-server@0bd06f22:packages/ws-controller/src/util/network.ts 85
 file matterjs-server@0bd06f22:packages/ws-controller/test/CameraErrorsTest.ts 201
 file matterjs-server@0bd06f22:python_client/matter_server/client/client.py 1596
+file matterjs-server@0bd06f22:python_client/matter_server/client/connection.py 252
 file matterjs-server@0bd06f22:python_client/matter_server/common/errors.py 297
 file matterjs-server@0bd06f22:python_client/matter_server/common/models.py 944
 cite core@2026.11.0:homeassistant/components/matter/__init__.py:109-109 3b9a54338fd8cf4c
@@ -292,7 +295,7 @@ cite go-fabric@v0.33.0:node/commissioning.go:399-400 3547b99ca7c3239e
 cite go-fabric@v0.34.0:controller/client/label.go:128-133 5225a2a918637b98
 cite go-fabric@v0.34.0:controller/ota.go:38-76 6b7b869367c0e3d9
 cite go-fabric@v0.34.0:controller/serve.go:64-64 91bdbdd8d72f78c5
-cite go-fabric@v0.34.0:controller/softwareupdate/images.go:1155-1162 c698d79a3989dcc8
+cite go-fabric@v0.34.0:controller/softwareupdate/images.go:1155-1192 9dc8c167f7c9104e
 cite go-fabric@v0.34.0:controller/softwareupdate/images.go:121-164 5635cb500d77bdc7
 cite go-fabric@v0.34.0:controller/softwareupdate/images.go:142-153 8779983d28ec443c
 cite go-fabric@v0.34.0:controller/softwareupdate/images.go:263-318 fa45c141ffec83b3
@@ -305,8 +308,10 @@ cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:987-992 19c52a13f
 cite matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50
 cite matter.js@db91886c:packages/general/src/util/identifier-case.ts:21-101 a6a3acc9f2da9148
 cite matter.js@v0.18.0:packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:1384-1385 16bb8525023a33f7
+cite matter.js@v0.18.0:packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:410-410 e229344c4ef66f33
 cite matter.js@v0.18.0:packages/node/src/node/server/ServerEndpointInitializer.ts:59-65 29e5ee64dec03d74
 cite matter.js@v0.18.0:packages/protocol/src/action/client/ClientInteraction.ts:1084-1097 fcb5be73ab7ae485
+cite matter.js@v0.18.0:packages/protocol/src/dcl/DclOtaUpdateService.ts:311-322 8cc51c5fa7a26222
 cite matterjs-server@0bd06f22:CHANGELOG.md:149-149 607b944c4660b2d1
 cite matterjs-server@0bd06f22:docs/websockets_api.md:1263-1276 71fa3c5c57f0cf89
 cite matterjs-server@0bd06f22:docs/websockets_api.md:1286-1370 85da2ef226dc6b43
@@ -327,6 +332,7 @@ cite matterjs-server@0bd06f22:docs/websockets_api.md:1807-1831 f5a662bf98426473
 cite matterjs-server@0bd06f22:docs/websockets_api.md:1833-1867 a1384a6ac96e9517
 cite matterjs-server@0bd06f22:docs/websockets_api.md:1835-1841 2b80671c18635d26
 cite matterjs-server@0bd06f22:docs/websockets_api.md:1868-1905 47a35706d2981084
+cite matterjs-server@0bd06f22:docs/websockets_api.md:1977-1979 574b3ae42038cfa8
 cite matterjs-server@0bd06f22:docs/websockets_api.md:2002-2012 2512cc6254769edf
 cite matterjs-server@0bd06f22:docs/websockets_api.md:2065-2065 7d65fe65e286520f
 cite matterjs-server@0bd06f22:docs/websockets_api.md:208-210 8578567c21cf340a
@@ -364,6 +370,7 @@ cite matterjs-server@0bd06f22:docs/websockets_api.md:795-810 69232d3fe0417eee
 cite matterjs-server@0bd06f22:docs/websockets_api.md:854-858 91031b594d34df3b
 cite matterjs-server@0bd06f22:docs/websockets_api.md:864-914 403100b36a041245
 cite matterjs-server@0bd06f22:packages/matter-server/src/MatterServer.ts:178-182 b8ca521a3d8c48d4
+cite matterjs-server@0bd06f22:packages/matter-server/src/MatterServer.ts:236-239 db31ec1b4e5e7806
 cite matterjs-server@0bd06f22:packages/matter-server/src/MatterServer.ts:88-91 481ad0e379314836
 cite matterjs-server@0bd06f22:packages/matter-server/src/ota.ts:14-61 0b6da28cc832923a
 cite matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts:110-111 f7f38a6973e404f0
@@ -457,6 +464,8 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2750-2753 6b2ea1954747c115
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2761-2811 f15c1d79bbbda10b
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2762-2763 d5a8eac1c1be5d15
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2769-2769 beb3cae5f7e831a4
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2779-2779 4833f62e443407b4
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2802-2808 2b68f83eef57cc98
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2817-2823 cdac84cd73a51741
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2828-2844 56e15d370dcfec93
@@ -464,6 +473,7 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:305-345 01921a85f8d8b58d
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:306-308 111294965c87b1f6
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:320-346 2bdc4acc754027c8
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:513-515 06f591fba78fbc47
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:654-655 063bce93f1bfec66
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:701-713 3dbfa6e7a429a7a8
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCommandHandler.ts:941-947 525d42c2963379e8
@@ -583,10 +593,14 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControl
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2250-2302 9607e7758e65c3c4
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2316-2330 04923b8ad94b8167
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:238-250 c8c048eaa3c8702f
+cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2426-2426 4af09acc14cbae1c
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2429-2433 6615697c1f86153c
+cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2431-2431 6d02409a1738863a
+cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2432-2432 f0336c9d3f6ee059
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:253-255 967f8db83295ea76
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:257-267 1b763ed8d742a243
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:331-333 8ba4a87e670211fe
+cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:339-347 be58b12902f6bbc7
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:424-426 5dd27f66918bc1e7
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:472-476 9d44d5d714efac36
 cite matterjs-server@0bd06f22:packages/ws-controller/src/server/WebSocketControllerHandler.ts:501-509 52b775eb29fed059
@@ -621,10 +635,13 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/types/WebSocketMessageT
 cite matterjs-server@0bd06f22:packages/ws-controller/src/types/WebSocketMessageTypes.ts:335-341 b2d0837050fa97bc
 cite matterjs-server@0bd06f22:packages/ws-controller/src/types/WebSocketMessageTypes.ts:73-110 e037073cb9f42cc4
 cite matterjs-server@0bd06f22:packages/ws-controller/src/util/bridgeDetection.ts:28-38 fb53b5b45b0d4fe5
+cite matterjs-server@0bd06f22:packages/ws-controller/src/util/formatNodeId.ts:18-22 fa1b1772a1420e11
 cite matterjs-server@0bd06f22:packages/ws-controller/src/util/network.ts:19-37 e17e71e6187733bc
 cite matterjs-server@0bd06f22:packages/ws-controller/test/CameraErrorsTest.ts:156-156 6526d5dee7805120
 cite matterjs-server@0bd06f22:python_client/matter_server/client/client.py:333-336 1c1ee041e8c655f9
 cite matterjs-server@0bd06f22:python_client/matter_server/client/client.py:437-460 cc29a786dff756a8
+cite matterjs-server@0bd06f22:python_client/matter_server/client/connection.py:147-154 c5a6945fc2600e83
+cite matterjs-server@0bd06f22:python_client/matter_server/client/connection.py:164-169 0be2efb84192eaa9
 cite matterjs-server@0bd06f22:python_client/matter_server/common/errors.py:133-240 b8dc987b6a23086c
 cite matterjs-server@0bd06f22:python_client/matter_server/common/models.py:256-277 cd25096eeb9d77cb
 cite matterjs-server@0bd06f22:python_client/matter_server/common/models.py:280-290 adc72f8f8b115057
