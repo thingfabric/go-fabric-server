@@ -12,6 +12,15 @@ All notable changes to this project are documented here. The format follows
   that carries `?`, `#`, `%` or a byte outside printable ASCII
   (go-fabric-ui#105). No browser sends one; no route or setting changes.
 
+### Fixed
+
+- Two fabric label changes close together (`set_default_fabric_label` and
+  the page, or a change during the start's push) could leave `server.json`
+  on the later label and the fabric on the earlier one: the earlier
+  change's background push set the fabric's label once more after the
+  later change. A change now ends the push still running and waits for it
+  before it stores the new label (#113).
+
 ## [0.11.0] - 2026-12-05
 
 The release after the project's review (phases 0 to 4, notes/review/2026-11-28),
