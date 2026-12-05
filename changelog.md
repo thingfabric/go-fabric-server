@@ -261,6 +261,14 @@ All notable changes to this project are documented here. The format follows
   needs a second `discover` (#101); `controller.DefaultPairTimeout` is three
   minutes (the server always passed its own bound, so nothing here relied
   on the old minute).
+- go-fabric `v0.33.0` → `v0.34.0`, its nested modules (`ble/bluez`,
+  `ble/esphome`, `wifi/wpasupplicant`) `v0.30.0` → `v0.34.0`, go-fabric-ui
+  `v0.18.0` → `v0.18.1`. `/bridge` reads generated values by their ids
+  through `cluster/spec/specjson` alone (thingfabric/go-fabric#674), so
+  decision 48's import exception is gone. A declaration's cost grows
+  about linearly with its device count (thingfabric/go-fabric#694, #109):
+  8192 devices take about 16 s instead of about 8 minutes, 1024 about
+  1.2 s instead of 4 s, during which the host's `set` and host calls wait.
 - `/bridge`: generated values cross in go-fabric's JSON form
   (`cluster/spec/specjson`, thingfabric/go-fabric#664; #93). A nullable
   command field or struct member that is null is `null` (before:
@@ -290,7 +298,8 @@ All notable changes to this project are documented here. The format follows
   policy, the diagnostic trace and `pair.failures` as for
   `commission_with_code`; a passcode the setup codes refuse is
   `InvalidArguments` (8, `invalid-payload`, `Invalid passcode: …`),
-  refused before the search (go-fabric's `node.ValidateSetupPIN`,
+  refused before the search (go-fabric's `controller.ValidatePasscode`,
+  the check `PairDiscovered` applies, thingfabric/go-fabric#679;
   decision 64, #107), instead of a failed handshake
   (SR-P4-adpt-40, -api-47). go-fabric's other refusals of a pairing (a
   closed controller, a found device without a usable address, BLE without
@@ -333,6 +342,14 @@ All notable changes to this project are documented here. The format follows
   `controllerapi.ErrServerClosed` and `client.Bridge.Pairing`.
 
 ### Fixed
+
+- `network_topology_updated` follows `remove_node` of a node the client
+  was shown by `get_network_topology` before the debounced rebuild of its
+  commissioning ran (#106, thingfabric/go-fabric#676, SR-P3-conc-144):
+  `get_network_topology` answers through go-fabric's
+  `topology.Service.Snapshot`, so the graph a client is handed is the one
+  the next rebuild is compared against. Before, the update did not come in
+  2 of 5 compatibility runs.
 
 - A registry node's Delete (and a rolled-back Create) records the store's
   removal as a tombstone in `nodes.json` (`removing`) before the files go;

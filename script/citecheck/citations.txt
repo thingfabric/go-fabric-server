@@ -75,8 +75,6 @@ file go-fabric@v0.32.0:node/config.go 1181
 file go-fabric@v0.32.0:node/facade.go 303
 file go-fabric@v0.32.0:store/seal.go 1084
 file go-fabric@v0.33.0:contract/status.go 70
-file go-fabric@v0.33.0:controller/controller.go 1454
-file go-fabric@v0.33.0:node/aggregator.go 1843
 file go-fabric@v0.33.0:node/commissioning.go 800
 file matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts 1044
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
@@ -275,9 +273,6 @@ cite go-fabric@v0.32.0:store/seal.go:137-138 c4c2963e2b8e7cf5
 cite go-fabric@v0.32.0:store/seal.go:147-148 8f64910b72329f9c
 cite go-fabric@v0.32.0:store/seal.go:151-152 d623cd7e3803249a
 cite go-fabric@v0.33.0:contract/status.go:21-22 8a1915daef4b5846
-cite go-fabric@v0.33.0:controller/controller.go:1298-1300 6a38c7ceb1c2d186
-cite go-fabric@v0.33.0:node/aggregator.go:691-691 97fb886d0e4ce6db
-cite go-fabric@v0.33.0:node/aggregator.go:890-890 9087dd621b9517ff
 cite go-fabric@v0.33.0:node/commissioning.go:399-400 3547b99ca7c3239e
 cite matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts:462-500 c448dd09404786bf
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:1024-1032 7d2ffd8790f4742e
@@ -433,6 +428,7 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ControllerNode.ts:147-147 867a85850de64b5c
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/EventTimestampResolver.ts:41-49 2bee7a4171eefe1f
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/MatterController.ts:677-679 0de9f9e83f91c37a
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/NetworkTopologyService.ts:179-182 2b71e565eda3db2f
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/NetworkTopologyService.ts:196-205 d1d6bf4e9090120b
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/NetworkTopologyService.ts:221-221 bf06b1a5a83a5ba8
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/NetworkTopologyService.ts:279-285 bb7d496083fb79c2
