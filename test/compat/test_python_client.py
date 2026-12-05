@@ -37,7 +37,6 @@ from matter_server.common.errors import (
     InvalidCommand,
     MatterError,
     NodeNotExists,
-    UpdateCheckError,
     UpdateError,
 )
 from matter_server.common.models import EventType
@@ -398,13 +397,12 @@ async def test_commission_a_device(client, session):
     assert diag.node_id == node_id
     assert diag.ip_adresses
 
-    # OTA is not wired in this server (decision 28): the update entity's
-    # check (homeassistant/components/matter/update.py:148) and install
-    # (homeassistant/components/matter/update.py:269) are answered as
-    # matterjs-server answers with OTA disabled, UpdateCheckError (10) and
-    # UpdateError (11), the classes the entity handles (SR-P3-api-143).
-    with pytest.raises(UpdateCheckError):
-        await client.check_node_update(node_id)
+    # The OTA push is on (brief S17): the update entity's check
+    # (homeassistant/components/matter/update.py:148) finds no update for
+    # a device no ledger and no stored image has one for, and answers
+    # null; its install (homeassistant/components/matter/update.py:269)
+    # is then refused with UpdateError (11), a class the entity handles.
+    assert await client.check_node_update(node_id) is None
     with pytest.raises(UpdateError):
         await client.update_node(node_id, 2)
 
