@@ -72,7 +72,11 @@ daemon into a probe or make it print its version and exit.
 | `--seal-key-previous-remove` | `false` | remove the `--seal-key-previous-file` file once everything in `--storage-path` is under `--seal-key-file`'s key, before the daemon serves (`fabricserver.seal.previous_removed`): every store file there (`fabric-server.db`, each device node's `*.db`) opened in this start, and every sealed settings file (`server.json`, `nodes.json`, `bridge-credentials.json`) opens under the new key. A reseal that ended with an error (the scrub owed), a store this start did not open (a half that is off, a registry node that did not start) or a settings file still under the old key keeps it (`fabricserver.seal.previous_kept`, with the reasons); a later start with the file and the halves on finishes the rotation. Needs `--seal-key-previous-file`; the add-on sets it when it rotates |
 | `--controller-diagnostics-capacity` | `0` (go-fabric's `256`) | the events the controller's diagnostic trace keeps, the oldest dropped first (the controller pages' Diagnostics tab, [The pages](#the-pages)); `0` is go-fabric's `diag.DefaultDiagnosticsCapacity`; a negative value stops the start. No add-on option |
 | `--bridge-node`, `--node-default` | — | removed: further device nodes are created in the pages; either flag (or its environment variable) stops the start with that message |
-| `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart |
+| `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart. OTA then also asks the test-net ledger and offers test and uploaded images ([OTA](#ota)) |
+| `--disable-ota` | `false` | turn the OTA push off: no update manager, no OTA provider, no `/ota-upload` route; the OTA commands answer "OTA is disabled"; add-on option `disable_ota` |
+| `--dcl-offline` | `false` | ask no CSA ledger: OTA offers the stored images only, `get_vendor_names` answers from the embedded snapshot; add-on option `dcl_offline` |
+| `--ota-upload-max-in-flight` | `5` | the upload ids `initiate_ota_upload` has issued and not yet finished at once; `0` is the default, negative stops the start |
+| `--ota-upload-max-size-mb` | `64` | the largest image `POST /ota-upload/<id>` accepts, in MiB; `0` is the default, negative stops the start |
 | `--bluetooth-adapter` | — | the BLE adapter `commission_with_code` may commission over, an HCI id or an adapter name (matterjs-server's flag; `0` is `hci0`, `hci1` is taken as it is): go-fabric's BlueZ central over the system bus, which needs rights to `org.bluez` (the `bluetooth` group or a polkit rule); the start fails when the adapter cannot be opened; the BTP segment size follows the ATT_MTU BlueZ reports (BlueZ 5.62 and later; an older BlueZ settles at the minimum, 23) |
 | `--bluetooth-proxy` | — | an ESPHome Bluetooth proxy `commission_with_code` may commission through, `host[:port][,key]` (port 6053; `key` the base64 API encryption key, none for a plaintext API); repeatable; the environment variable gives a list, one entry per line (an entry keeps its spaces), which keeps the keys off the command line; not with `--bluetooth-adapter`. go-fabric's `ble/esphome` central, pure Go, no adapter or D-Bus; the start fails when a proxy refuses (wrong or missing key, no active connections) or none answers ([Bluetooth through ESPHome proxies](#bluetooth-through-esphome-proxies)) |
 | `--web` | — | serve go-fabric-ui's pages on this address: the device nodes' with `--bridge`, the controller's with `--controller`, the Operation page always; without `--web-admin` or `--web-admin-source` the status only ([The pages](#the-pages)) |
@@ -292,6 +296,7 @@ synced, renamed into place and the directory synced.
 | `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
 | `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
+| `ota/` (mode 0700) | without `--disable-ota`: the OTA image store, files of mode 0600 — `<vid hex>.<pid hex>.<mode>.<version>` per image (`prod`, `test` or `local`) with its `.meta` and `.origin` records; `ota/uploads/` stages the uploads. Not sealed: firmware images are no secrets ([OTA](#ota)) |
 
 Back up the whole directory with the daemon stopped (or with
 `sqlite3 fabric-server.db .backup`). Losing `fabric-server.db` loses the
@@ -512,6 +517,7 @@ never sealed (`store/seal.go:122-126` at v0.32.0, `:137-138` at v0.32.0).
 | --- | --- |
 | `/ws` | the controller half (WebSocket); at most `--max-connections` clients at once (32 by default), one more is answered 503 before the upgrade |
 | `/bridge` | the bridge half (WebSocket), with `--bridge`; one client at a time |
+| `POST /ota-upload/<upload_id>` | the controller half's OTA upload, the raw image for an id of `initiate_ota_upload` ([protocol.md](protocol.md#ota)); not served with `--disable-ota` |
 | `GET /health` | `{"version", "node_count", "healthy"}`, with `--bridge` also `"device_count"`; 503 while a half is not healthy |
 | `GET /metrics` | the daemon's expvar variables — those under `fabricserver.` and the Go runtime's `memstats`, nothing else (not expvar's `cmdline`, which would publish `--token` and `--bridge-passcode` given as flags): `fabricserver.ws.connections`, `fabricserver.ws.queued_bytes`, `fabricserver.ws.dropped`, `fabricserver.ws.closed_overflow`; the controller's (go-fabric `controller.Config.Metrics`) under `fabricserver.controller.`: `sessions.open` (a gauge), `mrp.retransmits`, `pair.failures`, `case.unresponsive`, `reachability.probes`, `icd.checkins_missed` (counters) — the expvar adapter publishes every go-fabric metric name under the prefix, the others stay `0` on the controller; the bridge nodes' under `fabricserver.bridge.`; the Go runtime's `memstats` |
 | `GET /schema` | the JSON Schema of the node data values; header `X-Go-Fabric-Version` |
@@ -941,6 +947,53 @@ fabric-server --bridge --bridge-bluetooth-adapter hci1 --bridge-wifi-interface w
 - **Not in the add-on.** The Home Assistant add-on has no option for either
   flag and no `host_dbus`: its host already has a network, and the add-on
   keeps no system-bus access ([by_design.md](by_design.md) B25).
+
+## OTA
+
+The controller updates its nodes over the air (go-fabric's OTA push: the
+update manager and the OTA provider on the controller's own identity,
+endpoint 2), on by default; `--disable-ota` turns it off. The wire is
+[protocol.md](protocol.md#ota).
+
+- **Where the images come from.** The CSA's production ledger
+  (`https://on.dcl.csa-iot.org`), with `--enable-test-net-dcl` also the
+  test net (`https://on.test-net.dcl.csa-iot.org`), and the images
+  uploaded through `POST /ota-upload/<id>`, which are offered with
+  `--enable-test-net-dcl` only. `--dcl-offline` asks no ledger.
+- **Egress.** The ledger is asked when an update is checked
+  (`check_node_update`, and the update manager's own check 5 to 10 minutes
+  after the start and every 24 hours after), and an image found there is
+  downloaded from the HTTPS URL its record names, at most 256 MiB, within
+  5 minutes (go-fabric `dcl.DefaultMaxImageSize`, `DefaultDownloadTimeout`).
+  A check can wait for such a download. The same ledger client serves
+  `get_vendor_names`.
+- **The store.** `ota/` under `--storage-path` ([Files](#files)): each
+  image is written to a temporary file, synced and renamed into place, so
+  a crash leaves no half image under a real name; the temporary files and
+  the staged uploads of an earlier run are removed at start. An image is
+  served to a node from the file, never held whole in memory; a ledger
+  download is written to the file as it arrives and checked from there. An
+  upload is staged in `ota/uploads/` and then held in memory once while it
+  is checked and stored (go-fabric's `Images.Store` takes the image whole;
+  its ledger download streams, `controller/softwareupdate/images.go:1155-1162`
+  at v0.34.0),
+  so `--ota-upload-max-size-mb` bounds that too.
+- **Disk use.** A ledger image stays until every node of its product runs
+  that version or a newer one (go-fabric
+  `controller/softwareupdate/manager.go:1742-1747` at v0.34.0); test images are removed while
+  `--enable-test-net-dcl` is off; uploaded images are never removed
+  automatically — delete their files under `ota/` with the daemon stopped.
+- **Consent.** Only `update_node` starts an update (Home Assistant's
+  install); the server never consents on its own. The consent is
+  kept in memory: after a restart during an update, start it again.
+- **The periodic check.** It runs with `--disable-auto-subscription` too
+  (go-fabric's update manager has no off switch for it; protocol.md,
+  Deliberate differences).
+- **Logs.** `fabricserver.ota.update` per state change of an update
+  (`kind`: `available`, `consent_changed`, `check_finished`, `queued`,
+  `transfer_started`, `applying`, `done`, `failed`), with `node_id` and the
+  version; `fabricserver.ota.check_failed` (warning) when a check of a node
+  failed, with the products; `fabricserver.ota.uploaded` per stored upload.
 
 ## Home Assistant
 

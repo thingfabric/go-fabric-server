@@ -14,12 +14,12 @@ python-matter-server that Home Assistant's Matter integration speaks:
 - the same envelope, error codes, event names and shapes;
 - `server_info` reports `schema_version` 14 and `min_supported_schema_version` 11;
 - every command of matterjs-server's dispatch is answered: the implemented
-  ones as matterjs-server answers them, the rest with `InvalidCommand` (9)
-  and a `details` that says why: the OTA commands are not implemented in
-  this server yet (go-fabric's controller has the OTA push; wiring it here
-  is a bundle of its own), the Thread commands name the go-fabric route
-  they wait for (`needs a Thread border router route in go-fabric
-  (milestone 6, ADR 0027 …)`).
+  ones as matterjs-server answers them — the OTA commands and the upload
+  route `POST /ota-upload/<upload_id>` included, on go-fabric's OTA push
+  ([OTA](#ota)) — the rest with `InvalidCommand` (9) and a `details` that
+  says why: the Thread commands name the go-fabric route they wait for
+  (`needs a Thread border router route in go-fabric (milestone 6, ADR 0027
+  …)`).
 
 The test `controllerapi/compat_internal_test.go` holds the server's types
 against matterjs-server's documented examples
@@ -72,8 +72,9 @@ exactly; send ids as integer literals, never in exponent form.
 | 7 | SDKStackError | `read_attribute` without any value |
 | 8 | InvalidArguments | malformed or missing arguments; `reason: "invalid-payload"` for a pairing code of the wrong form; on `/bridge`, a `host` statement go-fabric refuses with `device.ErrNotBridged` (`host: <go-fabric's text>`), a declaration the kit or the node's surface policies refuse (an ahead-of-matter.js feature not enabled, naming the register IDs and `--bridge-extensions`) — a device type the specification level withholds is no refusal, `declare` names it in `withheld` |
 | 9 | InvalidCommand | an unknown or not yet implemented command |
-| 10 | UpdateCheckError | `check_node_update`: "OTA is not available in this server" (matterjs-server with OTA disabled; Commands) |
-| 11 | UpdateError | `update_node`: the same |
+| 10 | UpdateCheckError | `check_node_update` with `--disable-ota`: "OTA is disabled" ([OTA](#ota)) |
+| 11 | UpdateError | `update_node`: "OTA is disabled" with `--disable-ota`; a node not connected, one updating, one without an update; the update manager's refusal with its text ([OTA](#ota)) |
+| 101 | OtaUploadError | `initiate_ota_upload`: "OTA is disabled", too many uploads in flight, the staging directory unusable; the upload route's 400 answer `{error_code: 101, message}` ([OTA](#ota)) |
 | 100 | IcdMultiAdmin | `register_icd` refused for a node with administrators of other vendors, with matterjs-server's JSON details |
 | 102 | CameraStreamIncompatible | the camera, the offer or the request rules the stream out; `details` the JSON `{message, reason, track?, feature?, device, requested, bound?, device_status?}` in matterjs-server's key order (types.ts:274-301) |
 | 103 | CameraResourceExhausted | the camera has no capacity; `details` `{message, allocated, max_concurrent_encoders?, max_encoded_pixel_rate?}` (types.ts:303-315) |
@@ -132,7 +133,7 @@ The camera citations on this page are matterjs-server at `0bd06f2`:
 | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd` | implemented | go-fabric's ICD client; `IcdStateData` with every key; a multi-admin refusal is `IcdMultiAdmin` (100) with matterjs-server's JSON details |
 | `get_network_topology` | implemented | go-fabric's `controller/topology` graph with the test nodes as a source: Thread links from the neighbor tables, Wi-Fi access points, our `ip_addresses`; opts the connection in to `network_topology_updated` |
 | `import_test_node` | implemented | a diagnostics dump's nodes as test nodes (ids from `0xFFFFFFFE00000000`), in memory, answered as matterjs-server's TestNodeCommandHandler answers |
-| `check_node_update`, `update_node`, `initiate_ota_upload` | not implemented here | `check_node_update` answers `UpdateCheckError` (10) and `update_node` `UpdateError` (11), each "OTA is not available in this server": matterjs-server's answer with OTA disabled (`ControllerCommandHandler.ts:2710-2711`, `:2762-2763`; the codes `WebSocketMessageTypes.ts:100`, `:102`), which the python client raises as its `UpdateCheckError` and `UpdateError` and Home Assistant's update entity handles; `initiate_ota_upload` stays `InvalidCommand`. go-fabric's controller has the OTA push (`controller.Config.OTA`, the update manager's `QueryUpdates` and `ForceUpdate`, the image store); wiring it in this server — the three commands, an upload endpoint, the consent and image storage policy — is its own bundle after the review (decision 28) |
+| `check_node_update`, `update_node`, `initiate_ota_upload` | implemented | on go-fabric's OTA push (`controller.Config.OTA`, the update manager `Controller.SoftwareUpdates`); see [OTA](#ota) |
 | `get_thread_border_routers` | waits for go-fabric | the border-router registry carrying matter.js's whole `BorderRouterEntry` (`BorderRouterEntry.ts:15-54` at db021da0): go-fabric's `thread/brdiscovery.Entry` (v0.19.1) has the extended address and PAN id, the network, vendor, model and host names and `LastSeen`, not the required `addresses` and `sources`, the meshcop and TREL ports or the TXT `tv`, `sv`, `rv`, `dd`/`ai`, `sb`, `at`, `pt`, `dn` |
 | `get_thread_diagnostics` | waits for go-fabric | a Thread border router route (milestone 6, ADR 0027) |
 | `camera_get_capabilities`, `camera_snapshot`, `camera_release_stream` | implemented | go-fabric `controller/camera`'s `Capabilities`, `Snapshot`, `ReleaseStream`; the codecs in matterjs-server's SDP spellings (`H264`, `H265`, `H266`, `AV1`, `OPUS`, `AAC`, `JPEG`, `HEIC`, wireNames.ts:16-31), the usages and talkback modes the enum's member names; strict arguments: an unknown key is 8 naming it and the accepted keys (docs:1835-1841) |
@@ -145,6 +146,61 @@ decommission is `remove_node`, and their credential list is the store of
 the credential commands ([operations.md](operations.md#the-pages)).
 
 A command the server does not answer is absent from `capabilities`.
+
+### OTA
+
+The OTA commands run on go-fabric's update manager and its provider at the
+controller's own endpoint 2 (`controller/ota.go:38-76`,
+`controller/serve.go:64` at v0.34.0), over the daemon's file-backed image
+store (operations, *OTA*), as matterjs-server's handlers
+(`ControllerCommandHandler.ts:2709-2811`, `OtaUploadRegistry.ts`,
+`OtaUploadHandler.ts` at `0bd06f22`) answer them:
+
+- `check_node_update` `{node_id}` → `MatterSoftwareVersion` or `null`
+  (`packages/ws-client/src/models/model.ts:1791-1801`): the update cached
+  from the manager's `UpdateAvailable`, else a check of the node over the
+  ledgers and the stored images (`Manager.QueryUpdates`), its hit cached;
+  the cache drops a node's entry when its update is done and a product's
+  entries when an image of it is uploaded. `min_applicable_software_version`
+  is 0 and `max_applicable_software_version` the version minus one
+  (`ControllerCommandHandler.ts:2828-2844`); `update_source` is
+  `main-net-dcl`, `test-net-dcl` or `local`.
+- `update_node` `{node_id, software_version}` forces the update to that
+  version and answers the update found, without waiting for it. Its
+  refusals in matterjs-server's order (`ControllerCommandHandler.ts:2761-2811`):
+  `NodeNotExists` (5); `UpdateError` (11) for a node not connected, one
+  whose requestor reports an update under way (`0/42/2` not Idle), one
+  without an update ("No update available for this node").
+- `initiate_ota_upload` `{}` → `{upload_id, expires_in: 60, max_size}`
+  (`OtaUploadRegistry.ts:138-168`): 32 hex digits, single use, bound to the
+  client's address (loopback addresses are one client), at most
+  `--ota-upload-max-in-flight` at once.
+- `POST /ota-upload/<upload_id>` with the raw image (behind the token as
+  every route): 200 with the image's `MatterSoftwareVersion` (`local`, its
+  header's applicable range), 400 `{error_code: 101, message}` for an id
+  that is unknown, spent, expired or another client's and for an image that
+  does not store, 404 without an id, 405 for another method, 413 over
+  `--ota-upload-max-size-mb` (by `Content-Length` or as the body streams;
+  the connection is closed), 500 when the staging file cannot be written,
+  503 once the server shuts down (`OtaUploadHandler.ts:47-239`). Not served
+  with `--disable-ota` (404). An uploaded image is offered with
+  `--enable-test-net-dcl` only: go-fabric's manager offers local images
+  with its test images (`controller.OTAConfig.AllowTestImages`).
+- With `--disable-ota` the three commands answer "OTA is disabled" with
+  `UpdateCheckError` (10), `UpdateError` (11) and `OtaUploadError` (101),
+  as matterjs-server (`ControllerCommandHandler.ts:2710-2711`, `:2762-2763`,
+  `OtaUploadRegistry.ts:139-141`), and are left out of `capabilities`.
+- No event of its own, as matterjs-server has none: a client follows an
+  update through `attribute_updated` of the requestor's `0/42/2`
+  UpdateState and `0/42/3` UpdateStateProgress and BasicInformation's
+  SoftwareVersion. The server logs each state change of an update
+  (`fabricserver.ota.update`).
+- The consent to an update is given by `update_node` only, never by the
+  server on its own (decision 73), and kept in memory: a restart of the
+  server forgets it, as matterjs-server's (`SoftwareUpdateManager.ts:1384-1385`
+  at matter.js v0.18.0). Keeping it across a restart waits for go-fabric,
+  whose manager restores no consent (`controller/softwareupdate/manager.go:2319`
+  at v0.34.0, "The consents are not persisted").
 
 ### Test nodes
 
@@ -547,6 +603,33 @@ payload decoder in `packages/ws-controller/src` and
   counts Reconnecting too. Whether matterjs-server's topology differs is
   open: it reads `node.available` (`NetworkTopologyService.ts:221`, `:328`),
   and where that node comes from was not traced.
+
+- `update_node`'s `software_version` as a string must be decimal digits
+  only; another string is refused with `InvalidArguments` naming it.
+  matterjs-server reads it with `parseInt`, so `"1.2.3"` updates to
+  version 1 (`WebSocketControllerHandler.ts:2429-2433`). (D1, brief S17)
+- `check_node_update` of an unknown node is `NodeNotExists` (5);
+  matterjs-server then checks every node and answers `null`
+  (`ControllerCommandHandler.ts:2709-2754`). A failed check answers `null`
+  as there (`:2750-2753`), and is logged at warning with the products whose
+  check failed (`fabricserver.ota.check_failed`). (D2)
+- `update_node`: the update manager's refusal (a node not applicable, its
+  vendor or product not the update's) is `UpdateError` (11) with its text,
+  which Home Assistant's update entity handles; matterjs-server answers it
+  as code 0 (`ControllerCommandHandler.ts:2802-2808`). A node whose update
+  the manager already runs is refused with `UpdateError` ("already in the
+  process of updating (state: in-progress)") besides the `0/42/2` check.
+  (D3)
+- No `--ota-provider-dir`: matterjs-server's imports the directory's
+  images and deletes them, and needs the test net
+  (`packages/matter-server/src/ota.ts:14-61`); the upload route covers a
+  local image. (decision 76)
+- `--disable-auto-subscription` leaves the update manager's periodic check
+  on: matterjs-server checks on request only then
+  (`ServerSoftwareUpdateManager.ts:19-24`), and go-fabric's
+  `OTAConfig.UpdateCheckInterval` has no off value (0 is 24 hours,
+  `controller/softwareupdate/manager.go:598-600` at v0.34.0). To align
+  with go-fabric.
 
 `docs/by_design.md` keeps each deliberate difference with its reason.
 

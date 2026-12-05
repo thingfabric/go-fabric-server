@@ -61,10 +61,24 @@ and the node data. `test/compat/ha-commands.txt` holds the list with the
 call sites at core `2026.11.0`, and the CI job `compat-python` runs every
 entry with the pinned client against the daemon and a commissioned device,
 failing when one is not exercised ([compat.md](compat.md)). Every call is
-answered ([protocol.md](protocol.md#commands)); `check_node_update` and
-`update_node` with `UpdateCheckError` and `UpdateError`, as
-matterjs-server answers with OTA disabled: OTA is not wired in this server
-yet, and the update entity handles those errors.
+answered ([protocol.md](protocol.md#commands)).
+
+The update entity works on the server's OTA push
+([protocol.md](protocol.md#ota)): it asks `check_node_update` every 12
+hours, installs with `update_node` and follows the progress through the
+requestor's UpdateState and UpdateStateProgress, so a device shows an
+update entity only when it has an OTA Requestor with UpdatePossible,
+UpdateState and UpdateStateProgress
+(`homeassistant/components/matter/update.py:33`, `:310-316` at core
+2026.12.0), and an install is refused while UpdatePossible is false
+(`:249-252`). Updates come from the CSA's production ledger; an update of
+another source (`update_source` `test-net-dcl` or `local`: the test net
+with `--enable-test-net-dcl`, or an uploaded image) carries Home
+Assistant's warning that it is installed at one's own risk (`update.py:181-196`
+at core 2026.12.0).
+Only an install starts an update; the server never consents on its own.
+With `--disable-ota` the entity shows no update: the check answers
+`UpdateCheckError`, the install `UpdateError`, which it handles.
 
 Devices on BLE need a BLE backend and a stored Wi-Fi or Thread credential:
 `--bluetooth-proxy` (ESPHome Bluetooth proxies, the add-on's
