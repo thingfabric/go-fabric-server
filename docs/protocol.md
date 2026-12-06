@@ -217,7 +217,8 @@ store (operations, *OTA*), as matterjs-server's handlers
   applicable then, which needs the server's subscription to be active
   (`consents.go:161-162`, `announcements.go:261` at v0.35.0); otherwise
   the next check takes it up — the periodic one, or `check_node_update`
-  and `update_node` (`manager.go:1953`, `:2053-2055` at v0.35.0), and on
+  and `update_node` (`controller/softwareupdate/manager.go:1953`,
+  `:2053-2055` at v0.35.0), and on
   request only with `--disable-auto-subscription`.
 
 ### Test nodes

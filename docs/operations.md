@@ -990,9 +990,11 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
   survives a restart; the update is taken up again at the start when the
   node is subscribed then, otherwise by the next check (the periodic one,
   or `check_node_update`/`update_node`; with `--disable-auto-subscription`
-  only those), go-fabric `controller/softwareupdate/consents.go:161-162`,
-  `announcements.go:261`, `manager.go:2053-2055` at v0.35.0. It is
-  not sealed by `--seal-key-file`, as it names no secret (a node, a
+  only those). go-fabric at v0.35.0:
+  `controller/softwareupdate/consents.go:161-162` at v0.35.0,
+  `controller/softwareupdate/announcements.go:261` at v0.35.0,
+  `controller/softwareupdate/manager.go:2053-2055` at v0.35.0. It is not
+  sealed by `--seal-key-file`, as it names no secret (a node, a
   product and a version; go-fabric `controller/ota_consents.go:35-38`,
   `store/seal.go:293-302` at v0.35.0).
 - **The periodic check.** Off with `--disable-auto-subscription`, as in
