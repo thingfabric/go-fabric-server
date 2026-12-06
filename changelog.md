@@ -15,11 +15,11 @@ All notable changes to this project are documented here. The format follows
   turns it off (the commands then answer "OTA is disabled", as
   matterjs-server with OTA disabled). The images are kept under
   `<storage-path>/ota/`, written whole or not at all and served from the
-  file. `--enable-test-net-dcl` also asks the test-net ledger and offers
-  test and uploaded images; `--dcl-offline` asks no ledger (also for
-  `get_vendor_names`); `--ota-upload-max-in-flight` (5) and
-  `--ota-upload-max-size-mb` (64) bound the uploads. Only `update_node`
-  consents to an update; the consent is kept in memory. Differences from
+  file. Uploaded images are offered as the ledger's are;
+  `--enable-test-net-dcl` also asks the test-net ledger and offers its test
+  images; `--dcl-offline` asks no ledger (also for `get_vendor_names`);
+  `--ota-upload-max-in-flight` (5) and `--ota-upload-max-size-mb` (64)
+  bound the uploads. Only `update_node` consents to an update. Differences from
   matterjs-server: a `software_version` string must be decimal digits, an
   unknown node's check is `NodeNotExists`, the update manager's refusal is
   `UpdateError`, and there is no `--ota-provider-dir`
@@ -29,6 +29,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- go-fabric `v0.35.0` (with `ble/bluez`, `ble/esphome` and
+  `wifi/wpasupplicant` `v0.35.0`); the protocol tables did not change.
+- OTA: an uploaded image is offered and delivered without
+  `--enable-test-net-dcl`, the upload being the user's own act; the flag
+  now adds the test-net ledger and its test images only. matterjs-server
+  shows an upload without test images but never delivers it (#121).
+- OTA: a consent given by `update_node` survives a restart; an update
+  under way goes on after the start. It is kept in `fabric-server.db`,
+  not sealed by `--seal-key-file` (it names no secret) (#118).
+- OTA: with `--disable-auto-subscription` the update manager checks for
+  updates on request only (`check_node_update`, `update_node`), as
+  matterjs-server; the stored images no node needs are then not removed
+  on their own (#119).
+- OTA: an upload is streamed from its staging file into the image store
+  and never held in memory whole (#120).
 - go-fabric-ui `v0.18.2`: the page's Origin check refuses an `Origin`
   that carries `?`, `#`, `%` or a byte outside printable ASCII
   (go-fabric-ui#105). No browser sends one; no route or setting changes.
