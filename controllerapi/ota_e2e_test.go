@@ -240,15 +240,16 @@ func (a *blockingApplier) ApplyUpdate(ctx context.Context, version uint32, _ str
 // again after a restart of the controller half on the same database and
 // image store.
 func TestOTAConsentSurvivesRestart(t *testing.T) {
-	r := newLifeRig(t)
 	applier := &blockingApplier{applying: make(chan uint32, 1), release: make(chan struct{})}
 	t.Cleanup(func() { close(applier.release) })
 	delay := 10 * time.Millisecond
-	dev := r.site.AddDevice(fabrictest.Topology{Configure: func(cfg *node.Config) {
+	devDir := t.TempDir()
+	r := newLifeRigWith(t, fabrictest.Topology{Configure: func(cfg *node.Config) {
 		cfg.BasicInformation.SoftwareVersion = 1
 		cfg.BasicInformation.SoftwareVersionString = "v1.0"
-		cfg.OTA = &node.OTAConfig{Dir: t.TempDir(), Applier: applier, AnnouncedUpdateQueryDelay: &delay}
+		cfg.OTA = &node.OTAConfig{Dir: devDir, Applier: applier, AnnouncedUpdateQueryDelay: &delay}
 	}})
+	dev := r.dev
 	otaDir := filepath.Join(t.TempDir(), "ota")
 	start := func() (*lifeRun, *softwareupdate.Images) {
 		t.Helper()
@@ -280,6 +281,21 @@ func TestOTAConsentSurvivesRestart(t *testing.T) {
 	}
 	if _, err := images.Store(r.ctx, img, softwareupdate.ModeLocal, &info); err != nil {
 		t.Fatal(err)
+	}
+	// The manager offers an update once the controller's cache holds the
+	// node's requestor cluster, subscribed (go-fabric
+	// controller/softwareupdate/announcements.go:251-272 at v0.35.0): the
+	// check is asked until it finds the update.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var got json.RawMessage
+		if err := first.client.Call(r.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &got); err == nil && string(got) != "null" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("check_node_update finds no update for the node")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	if err := first.client.Call(r.ctx, "update_node", map[string]any{"node_id": n.NodeID, "software_version": 2}, nil); err != nil {
 		t.Fatalf("update_node: %v", err)

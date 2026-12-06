@@ -44,15 +44,21 @@ type lifeRig struct {
 
 func newLifeRig(t *testing.T) *lifeRig {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	t.Cleanup(cancel)
-	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: logger()})
 	light, err := device.NewOnOffLight(device.Options{StableKey: device.StringKey("light:1"), Name: "light"},
 		onoffdef.Declare{Initial: onoffdef.Patch{OnOff: new(false)}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev := site.AddDevice(fabrictest.Topology{Bridged: []node.Endpoint{light}})
+	return newLifeRigWith(t, fabrictest.Topology{Bridged: []node.Endpoint{light}})
+}
+
+// newLifeRigWith is newLifeRig with the site's one device of top.
+func newLifeRigWith(t *testing.T, top fabrictest.Topology) *lifeRig {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	t.Cleanup(cancel)
+	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: logger()})
+	dev := site.AddDevice(top)
 	base := site.ControllerConfig(fabrictest.ControllerOptions{Logger: logger()})
 	return &lifeRig{t: t, ctx: ctx, site: site, dev: dev, base: base, storage: t.TempDir()}
 }
