@@ -84,6 +84,7 @@ file go-fabric@v0.34.0:controller/serve.go 395
 file go-fabric@v0.34.0:controller/softwareupdate/images.go 1330
 file go-fabric@v0.34.0:controller/softwareupdate/manager.go 2568
 file go-fabric@v0.34.0:fabrictest/device.go 699
+file go-fabric@v0.35.0:controller/softwareupdate/check_policy.go 87
 file go-fabric@v0.35.0:controller/softwareupdate/images.go 1522
 file go-fabric@v0.35.0:controller/softwareupdate/manager.go 2662
 file matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts 1044
@@ -305,9 +306,9 @@ cite go-fabric@v0.34.0:controller/softwareupdate/images.go:142-153 8779983d28ec4
 cite go-fabric@v0.34.0:controller/softwareupdate/images.go:263-318 fa45c141ffec83b3
 cite go-fabric@v0.34.0:controller/softwareupdate/manager.go:1742-1747 92ca78b995ff6164
 cite go-fabric@v0.34.0:controller/softwareupdate/manager.go:2319-2319 b1c669e10ac2d970
-cite go-fabric@v0.34.0:controller/softwareupdate/manager.go:598-600 7369677759011ed4
 cite go-fabric@v0.34.0:fabrictest/device.go:211-217 042d486ebf5459ff
 cite go-fabric@v0.34.0:fabrictest/device.go:459-465 e5d6cb6de60b1e4f
+cite go-fabric@v0.35.0:controller/softwareupdate/check_policy.go:45-56 5f4698947c7abb09
 cite go-fabric@v0.35.0:controller/softwareupdate/images.go:595-613 eafa72179b0b6564
 cite go-fabric@v0.35.0:controller/softwareupdate/images.go:605-606 a5d0c02438ecbb10
 cite go-fabric@v0.35.0:controller/softwareupdate/manager.go:1793-1805 e80175e4c2574aa8
@@ -524,7 +525,7 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/PeerChangeBu
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/PeerChangeBus.ts:171-175 eab136ba6d518b46
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/PeerChangeBus.ts:259-266 52dbc62615a8d849
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/PeerChangeBus.ts:57-63 945e56d1d7d56efb
-cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ServerSoftwareUpdateManager.ts:19-24 b4b657fe4f958b03
+cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/ServerSoftwareUpdateManager.ts:9-25 041e4dd3a28d362d
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/TestNodeCommandHandler.ts:117-140 e4eea035520d55e3
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/TestNodeCommandHandler.ts:117-185 c9fbd205e5dd2fbf
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/TestNodeCommandHandler.ts:190-202 f2e9d501bfc52bee

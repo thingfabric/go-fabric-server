@@ -963,7 +963,8 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
   ledger.
 - **Egress.** The ledger is asked when an update is checked
   (`check_node_update`, and the update manager's own check 5 to 10 minutes
-  after the start and every 24 hours after), and an image found there is
+  after the start and every 24 hours after, none with
+  `--disable-auto-subscription`), and an image found there is
   downloaded from the HTTPS URL its record names, at most 256 MiB, within
   5 minutes (go-fabric `dcl.DefaultMaxImageSize`, `DefaultDownloadTimeout`).
   A check can wait for such a download. The same ledger client serves
@@ -986,9 +987,13 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
 - **Consent.** Only `update_node` starts an update (Home Assistant's
   install); the server never consents on its own. The consent is
   kept in memory: after a restart during an update, start it again.
-- **The periodic check.** It runs with `--disable-auto-subscription` too
-  (go-fabric's update manager has no off switch for it; protocol.md,
-  Deliberate differences).
+- **The periodic check.** Off with `--disable-auto-subscription`, as in
+  matterjs-server: updates are then checked only on request
+  (`check_node_update`, `update_node`; go-fabric
+  `softwareupdate.CheckOnRequestOnly`,
+  `controller/softwareupdate/check_policy.go:45-56` at v0.35.0). The
+  removal of stored images no node needs runs with the periodic check
+  only, so it does not run then.
 - **Logs.** `fabricserver.ota.update` per state change of an update
   (`kind`: `available`, `consent_changed`, `check_finished`, `queued`,
   `transfer_started`, `applying`, `done`, `failed`), with `node_id` and the

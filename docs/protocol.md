@@ -663,12 +663,6 @@ payload decoder in `packages/ws-controller/src` and
   images and deletes them, and needs the test net
   (`packages/matter-server/src/ota.ts:14-61`); the upload route covers a
   local image. (decision 76)
-- `--disable-auto-subscription` leaves the update manager's periodic check
-  on: matterjs-server checks on request only then
-  (`ServerSoftwareUpdateManager.ts:19-24`), and go-fabric's
-  `OTAConfig.UpdateCheckInterval` has no off value (0 is 24 hours,
-  `controller/softwareupdate/manager.go:598-600` at v0.34.0). To align
-  with go-fabric.
 
 `docs/by_design.md` keeps each deliberate difference with its reason.
 

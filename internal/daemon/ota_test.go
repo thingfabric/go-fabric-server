@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"thingfabric.dev/go-fabric/controller/softwareupdate"
 	"thingfabric.dev/go-fabric/dcl"
 )
 
@@ -44,7 +45,8 @@ func TestOTAFlags(t *testing.T) {
 // TestOpenOTA: the composition of decision 75 — off with --disable-ota,
 // the store under --storage-path/ota, the ledgers per --dcl-offline and
 // --enable-test-net-dcl, test images with the test net, local images
-// always (decision 77).
+// always (decision 77), the check on request only with
+// --disable-auto-subscription.
 func TestOpenOTA(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	if w, err := openOTA(Config{DisableOTA: true, StoragePath: t.TempDir()}, nil, log); err != nil || w != nil {
@@ -67,6 +69,13 @@ func TestOpenOTA(t *testing.T) {
 	}
 	if !w.config.AllowTestImages || !w.config.AllowLocalImages || w.config.Images == nil {
 		t.Errorf("config %+v", w.config)
+	}
+	if w.config.UpdateCheck != (softwareupdate.CheckPolicy{}) {
+		t.Errorf("the periodic check is %v, want the default", w.config.UpdateCheck)
+	}
+	w3, err := openOTA(Config{StoragePath: dir, DCLOffline: true, DisableAutoSubscription: true}, nil, log)
+	if err != nil || w3.config.UpdateCheck != softwareupdate.CheckOnRequestOnly() {
+		t.Errorf("--disable-auto-subscription: %v %v", err, w3.config.UpdateCheck)
 	}
 	if fi, err := os.Stat(filepath.Join(dir, otaDir, "uploads")); err != nil || !fi.IsDir() {
 		t.Errorf("staging directory: %v", err)
