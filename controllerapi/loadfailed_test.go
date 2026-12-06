@@ -68,6 +68,13 @@ type lifeRun struct {
 
 func (r *lifeRig) start() *lifeRun {
 	r.t.Helper()
+	return r.startWith(nil, nil)
+}
+
+// startWith is start with the controller configuration and the services
+// edited (nil edits nothing): the OTA push of TestOTAConsentSurvivesRestart.
+func (r *lifeRig) startWith(configure func(*controller.Config), serve func(*controller.Controller, *controllerapi.Services)) *lifeRun {
+	r.t.Helper()
 	api, err := controllerapi.New(controllerapi.Options{Version: "test", GoFabricVersion: "v-test", Logger: logger(), StoragePath: r.storage})
 	if err != nil {
 		r.t.Fatal(err)
@@ -76,12 +83,19 @@ func (r *lifeRig) start() *lifeRun {
 	cfg.HooksFor = api.Hooks
 	var changes topology.Changes
 	changes.Install(&cfg)
+	if configure != nil {
+		configure(&cfg)
+	}
 	ctrl, err := controller.New(r.ctx, cfg)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	topo := topology.New(ctrl, topology.Config{Changes: &changes, Clock: cfg.Clock})
-	if err := api.Start(r.ctx, ctrl, controllerapi.Services{Topology: topo}); err != nil {
+	services := controllerapi.Services{Topology: topo}
+	if serve != nil {
+		serve(ctrl, &services)
+	}
+	if err := api.Start(r.ctx, ctrl, services); err != nil {
 		r.t.Fatal(err)
 	}
 	srv := httptest.NewServer(daemon.Mux(api, nil, ""))

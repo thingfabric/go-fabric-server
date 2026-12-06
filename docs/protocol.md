@@ -210,11 +210,10 @@ store (operations, *OTA*), as matterjs-server's handlers
   SoftwareVersion. The server logs each state change of an update
   (`fabricserver.ota.update`).
 - The consent to an update is given by `update_node` only, never by the
-  server on its own (decision 73), and kept in memory: a restart of the
-  server forgets it, as matterjs-server's (`SoftwareUpdateManager.ts:1384-1385`
-  at matter.js v0.18.0). Keeping it across a restart waits for go-fabric,
-  whose manager restores no consent (`controller/softwareupdate/manager.go:2319`
-  at v0.34.0, "The consents are not persisted").
+  server on its own (decision 73), and survives a restart: go-fabric's
+  controller keeps it in its database (`controller/ota_consents.go:16-19`,
+  `controller/softwareupdate/consents.go:58-65` at v0.35.0), so an update
+  under way when the server stopped goes on after the start.
 
 ### Test nodes
 
@@ -659,6 +658,15 @@ payload decoder in `packages/ws-controller/src` and
   the manager already runs is refused with `UpdateError` ("already in the
   process of updating (state: in-progress)") besides the `0/42/2` check.
   (D3)
+- A consent given by `update_node` survives a restart of the server
+  (decision 73, going ahead of matterjs-server): matter.js keeps it in
+  memory ("The content will not be persisted!",
+  `packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:1384-1385`
+  at v0.18.0); go-fabric keeps it in the controller's database
+  (`controller/ota_consents.go:16-19` at v0.35.0). It goes when the
+  update is done, 24 hours after a failed one, or when its node is deleted
+  or gone (`controller/softwareupdate/manager.go:295-302`, `:2456-2457` at
+  v0.35.0).
 - No `--ota-provider-dir`: matterjs-server's imports the directory's
   images and deletes them, and needs the test net
   (`packages/matter-server/src/ota.ts:14-61`); the upload route covers a

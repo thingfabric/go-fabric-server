@@ -985,8 +985,12 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
   `--enable-test-net-dcl` is off; uploaded images are never removed
   automatically — delete their files under `ota/` with the daemon stopped.
 - **Consent.** Only `update_node` starts an update (Home Assistant's
-  install); the server never consents on its own. The consent is
-  kept in memory: after a restart during an update, start it again.
+  install); the server never consents on its own. The consent is kept in
+  `fabric-server.db` (the settings key `controller.ota.consents`) and
+  survives a restart: an update under way goes on after the start. It is
+  not sealed by `--seal-key-file`, as it names no secret (a node, a
+  product and a version; go-fabric `controller/ota_consents.go:35-38`,
+  `store/seal.go:293-302` at v0.35.0).
 - **The periodic check.** Off with `--disable-auto-subscription`, as in
   matterjs-server: updates are then checked only on request
   (`check_node_update`, `update_node`; go-fabric

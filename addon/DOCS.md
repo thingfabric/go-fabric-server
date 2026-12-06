@@ -131,8 +131,8 @@ there pushes the image to the device, which downloads it from the add-on.
 The images come from the CSA's production ledger (the DCL) and are kept
 under `/data/ota`; an image that is no longer needed by any device is
 removed again. Only the install in Home Assistant starts an update, never
-the add-on on its own. That approval is kept in memory: after a restart of
-the add-on during an update, install it again.
+the add-on on its own. That approval survives a restart of the add-on:
+an update under way goes on after the start.
 
 An image of your own can be uploaded with any HTTP client that sends the
 API token (`?token=<token>` or `Authorization: Bearer <token>`): the

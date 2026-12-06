@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/softwareupdate"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
@@ -207,5 +208,106 @@ func TestOTATestImagesNeedTheFlag(t *testing.T) {
 				t.Fatalf("check_node_update with the flag = %s, %v", got, err)
 			}
 		})
+	}
+}
+
+// blockingApplier holds a device in ApplyUpdate until the test ends, so
+// an update it consented to stays under way across a controller restart.
+type blockingApplier struct {
+	applying chan uint32
+	release  chan struct{}
+}
+
+func (a *blockingApplier) RequestUserConsent(context.Context, uint32, string) (bool, error) {
+	return true, nil
+}
+
+func (a *blockingApplier) ApplyUpdate(ctx context.Context, version uint32, _ string) error {
+	select {
+	case a.applying <- version:
+	default:
+	}
+	select {
+	case <-a.release:
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+// TestOTAConsentSurvivesRestart (brief S18 §6, decision 73): the consent
+// update_node gives is kept in the controller's database (go-fabric
+// v0.35.0, settings key controller.ota.consents) and is the manager's
+// again after a restart of the controller half on the same database and
+// image store.
+func TestOTAConsentSurvivesRestart(t *testing.T) {
+	r := newLifeRig(t)
+	applier := &blockingApplier{applying: make(chan uint32, 1), release: make(chan struct{})}
+	t.Cleanup(func() { close(applier.release) })
+	delay := 10 * time.Millisecond
+	dev := r.site.AddDevice(fabrictest.Topology{Configure: func(cfg *node.Config) {
+		cfg.BasicInformation.SoftwareVersion = 1
+		cfg.BasicInformation.SoftwareVersionString = "v1.0"
+		cfg.OTA = &node.OTAConfig{Dir: t.TempDir(), Applier: applier, AnnouncedUpdateQueryDelay: &delay}
+	}})
+	otaDir := filepath.Join(t.TempDir(), "ota")
+	start := func() (*lifeRun, *softwareupdate.Images) {
+		t.Helper()
+		store, err := otastore.Open(otaDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		images := softwareupdate.NewImages(softwareupdate.ImagesConfig{Blobs: store, Logger: logger()})
+		run := r.startWith(func(cfg *controller.Config) {
+			cfg.OTA = &controller.OTAConfig{Images: images, AllowLocalImages: true}
+		}, func(ctrl *controller.Controller, s *controllerapi.Services) {
+			s.OTA = &controllerapi.OTA{Manager: ctrl.SoftwareUpdates(), Images: images, UploadDir: store.UploadDir()}
+		})
+		return run, images
+	}
+	first, images := start()
+	payload, err := dev.Node().SetupPayload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := first.client.CommissionWithCode(r.ctx, payload.QR, true)
+	if err != nil {
+		t.Fatalf("commission_with_code: %v", err)
+	}
+	img := otaImage(t, 2)
+	info, err := softwareupdate.UpdateInfoFromImage(bytes.NewReader(img), softwareupdate.LocalImageOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := images.Store(r.ctx, img, softwareupdate.ModeLocal, &info); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.client.Call(r.ctx, "update_node", map[string]any{"node_id": n.NodeID, "software_version": 2}, nil); err != nil {
+		t.Fatalf("update_node: %v", err)
+	}
+	peer, ok := first.ctrl.Registry().GetByAddress(first.ctrl.Fabric().AddressOf(n.NodeID)).PeerAddress()
+	if !ok || !first.ctrl.SoftwareUpdates().HasConsent(peer, 2) {
+		t.Fatalf("no consent after update_node (%v)", ok)
+	}
+	// The device holds the image and applies it, never finishing.
+	select {
+	case v := <-applier.applying:
+		if v != 2 {
+			t.Fatalf("applying %d, want 2", v)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the device did not reach ApplyUpdate")
+	}
+	first.stop()
+
+	again, _ := start()
+	m := again.ctrl.SoftwareUpdates()
+	if !m.HasConsent(peer, 2) {
+		t.Fatal("the consent is gone after the restart")
+	}
+	// A consent removed is removed on disk too: the next start has none.
+	m.RemoveConsent(peer, 2)
+	again.stop()
+	if third, _ := start(); third.ctrl.SoftwareUpdates().HasConsent(peer, 0) {
+		t.Error("a removed consent is back after a restart")
 	}
 }
