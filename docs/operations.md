@@ -987,7 +987,11 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
 - **Consent.** Only `update_node` starts an update (Home Assistant's
   install); the server never consents on its own. The consent is kept in
   `fabric-server.db` (the settings key `controller.ota.consents`) and
-  survives a restart: an update under way goes on after the start. It is
+  survives a restart; the update is taken up again at the start when the
+  node is subscribed then, otherwise by the next check (the periodic one,
+  or `check_node_update`/`update_node`; with `--disable-auto-subscription`
+  only those), go-fabric `controller/softwareupdate/consents.go:161-162`,
+  `announcements.go:261`, `manager.go:2053-2055` at v0.35.0. It is
   not sealed by `--seal-key-file`, as it names no secret (a node, a
   product and a version; go-fabric `controller/ota_consents.go:35-38`,
   `store/seal.go:293-302` at v0.35.0).

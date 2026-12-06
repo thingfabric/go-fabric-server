@@ -201,6 +201,21 @@ func TestOTATestImagesNeedTheFlag(t *testing.T) {
 				if string(got) != "null" {
 					t.Fatalf("check_node_update without the flag = %s; want null", got)
 				}
+				// The positive control: the same check finds a stored local
+				// image (version 3), so the null above is the test image's.
+				img := otaImage(t, 3)
+				info, err := softwareupdate.UpdateInfoFromImage(bytes.NewReader(img), softwareupdate.LocalImageOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := e.otaImages.Store(e.ctx, img, softwareupdate.ModeLocal, &info); err != nil {
+					t.Fatal(err)
+				}
+				var local softwareVersion
+				if err := e.client.Call(e.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &local); err != nil ||
+					local.SoftwareVersion != 3 || local.UpdateSource != "local" {
+					t.Fatalf("check_node_update of a local image without the flag = %+v, %v", local, err)
+				}
 				return
 			}
 			var found softwareVersion
@@ -289,7 +304,10 @@ func TestOTAConsentSurvivesRestart(t *testing.T) {
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		var got json.RawMessage
-		if err := first.client.Call(r.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &got); err == nil && string(got) != "null" {
+		if err := first.client.Call(r.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &got); err != nil {
+			t.Fatalf("check_node_update: %v", err)
+		}
+		if string(got) != "null" {
 			break
 		}
 		if time.Now().After(deadline) {

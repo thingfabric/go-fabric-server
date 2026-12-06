@@ -314,7 +314,9 @@ cite go-fabric@v0.34.0:fabrictest/device.go:459-465 e5d6cb6de60b1e4f
 cite go-fabric@v0.35.0:controller/ota_consents.go:16-19 99914003fe59edf0
 cite go-fabric@v0.35.0:controller/ota_consents.go:35-38 d1dcd5f64bf46948
 cite go-fabric@v0.35.0:controller/softwareupdate/announcements.go:251-272 0b938fb095152d8a
+cite go-fabric@v0.35.0:controller/softwareupdate/announcements.go:261-261 32ef0bc57dfc7dc5
 cite go-fabric@v0.35.0:controller/softwareupdate/check_policy.go:45-56 5f4698947c7abb09
+cite go-fabric@v0.35.0:controller/softwareupdate/consents.go:161-162 efdc566c2e5b6e06
 cite go-fabric@v0.35.0:controller/softwareupdate/consents.go:58-65 2fc6e7cc4818aedf
 cite go-fabric@v0.35.0:controller/softwareupdate/images.go:595-613 eafa72179b0b6564
 cite go-fabric@v0.35.0:controller/softwareupdate/images.go:605-606 a5d0c02438ecbb10

@@ -212,8 +212,13 @@ store (operations, *OTA*), as matterjs-server's handlers
 - The consent to an update is given by `update_node` only, never by the
   server on its own (decision 73), and survives a restart: go-fabric's
   controller keeps it in its database (`controller/ota_consents.go:16-19`,
-  `controller/softwareupdate/consents.go:58-65` at v0.35.0), so an update
-  under way when the server stopped goes on after the start.
+  `controller/softwareupdate/consents.go:58-65` at v0.35.0). The update
+  is queued again at the start only for a node the manager finds
+  applicable then, which needs the server's subscription to be active
+  (`consents.go:161-162`, `announcements.go:261` at v0.35.0); otherwise
+  the next check takes it up — the periodic one, or `check_node_update`
+  and `update_node` (`manager.go:1953`, `:2053-2055` at v0.35.0), and on
+  request only with `--disable-auto-subscription`.
 
 ### Test nodes
 
