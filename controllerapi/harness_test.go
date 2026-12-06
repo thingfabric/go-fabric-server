@@ -188,7 +188,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 			t.Fatal(err)
 		}
 		otaImages = softwareupdate.NewImages(softwareupdate.ImagesConfig{Blobs: otaStore, Logger: logger()})
-		cfg.OTA = &controller.OTAConfig{Images: otaImages, AllowTestImages: !o.otaProductionOnly}
+		cfg.OTA = &controller.OTAConfig{Images: otaImages, AllowTestImages: !o.otaProductionOnly, AllowLocalImages: !o.otaProductionOnly}
 	}
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {

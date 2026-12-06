@@ -77,7 +77,7 @@ func openOTA(c Config, ledger *dcl.Client, log *slog.Logger) (*otaWiring, error)
 	}
 	images := softwareupdate.NewImages(icfg)
 	return &otaWiring{
-		config: &controller.OTAConfig{Images: images, AllowTestImages: c.EnableTestNetDCL},
+		config: &controller.OTAConfig{Images: images, AllowTestImages: c.EnableTestNetDCL, AllowLocalImages: c.EnableTestNetDCL},
 		store:  store, images: images, c: c,
 	}, nil
 }
