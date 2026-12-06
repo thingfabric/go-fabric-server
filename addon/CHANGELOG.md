@@ -3,6 +3,17 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.12.0
+
+- **Firmware updates**: Home Assistant's Matter integration now shows an
+  update for a device when the CSA's ledger has one, and installs it. The
+  images are kept in `/data/ota` (left out of backups); the approval of an
+  install survives a restart of the add-on, and the next update check
+  takes the update up again. The options
+  `disable_ota` and `dcl_offline` turn the updates or the ledger off.
+- Updated libraries (go-fabric 0.35.0, go-fabric-ui 0.18.2); the stores
+  are not upgraded.
+
 ## 0.11.0
 
 - **The integration's URL changes once**: the API now requires a token,

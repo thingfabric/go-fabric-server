@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-06
+
+Firmware updates (OTA) on `/ws`, on go-fabric `v0.35.0` and go-fabric-ui
+`v0.18.2`: Home Assistant's update entity shows and installs the updates of
+the CSA's ledger and of uploaded images. OTA is on by default
+(`--disable-ota` turns it off) and keeps its images under
+`<storage-path>/ota/`. The stores need no upgrade from 0.11.0: go-fabric
+`v0.34.0` to `v0.35.0` change no store schema.
+
 ### Added
 
 - **Firmware updates (OTA).** `check_node_update`, `update_node` and
@@ -15,20 +24,32 @@ All notable changes to this project are documented here. The format follows
   turns it off (the commands then answer "OTA is disabled", as
   matterjs-server with OTA disabled). The images are kept under
   `<storage-path>/ota/`, written whole or not at all and served from the
-  file. `--enable-test-net-dcl` also asks the test-net ledger and offers
-  test and uploaded images; `--dcl-offline` asks no ledger (also for
-  `get_vendor_names`); `--ota-upload-max-in-flight` (5) and
-  `--ota-upload-max-size-mb` (64) bound the uploads. Only `update_node`
-  consents to an update; the consent is kept in memory. Differences from
-  matterjs-server: a `software_version` string must be decimal digits, an
-  unknown node's check is `NodeNotExists`, the update manager's refusal is
-  `UpdateError`, and there is no `--ota-provider-dir`
-  ([protocol.md](docs/protocol.md#ota)).
+  file. Uploaded images are offered as the ledger's are;
+  `--enable-test-net-dcl` also asks the test-net ledger and offers its test
+  images; `--dcl-offline` asks no ledger (also for `get_vendor_names`);
+  `--ota-upload-max-in-flight` (5) and `--ota-upload-max-size-mb` (64)
+  bound the uploads; an upload is streamed into the store, never held in
+  memory whole. Only `update_node` consents to an update; the consent is
+  kept in `fabric-server.db` (not sealed by `--seal-key-file`: it names no
+  secret) and survives a restart, the update taken up again by the next
+  check. With `--disable-auto-subscription` the update manager checks on
+  request only (`check_node_update`, `update_node`), as matterjs-server,
+  and the stored images no node needs are then not removed on their own.
+  Differences from matterjs-server: an uploaded image is offered and
+  delivered without `--enable-test-net-dcl` (matterjs-server shows it
+  without test images but never delivers it), the consent survives a
+  restart (matterjs-server keeps it in memory), a `software_version`
+  string must be decimal digits, an unknown node's check is
+  `NodeNotExists`, the update manager's refusal is `UpdateError`, and
+  there is no `--ota-provider-dir` ([protocol.md](docs/protocol.md#ota);
+  #118, #119, #120, #121).
 - Add-on: the options `disable_ota` and `dcl_offline`; `/data/ota` is left
   out of the add-on's backups.
 
 ### Changed
 
+- go-fabric `v0.35.0` (with `ble/bluez`, `ble/esphome` and
+  `wifi/wpasupplicant` `v0.35.0`); the protocol tables did not change.
 - go-fabric-ui `v0.18.2`: the page's Origin check refuses an `Origin`
   that carries `?`, `#`, `%` or a byte outside printable ASCII
   (go-fabric-ui#105). No browser sends one; no route or setting changes.

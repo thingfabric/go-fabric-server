@@ -4,6 +4,7 @@
 package controllerapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/softwareupdate"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
@@ -51,14 +53,16 @@ func (a *restartApplier) ApplyUpdate(_ context.Context, version uint32, _ string
 // /ota-upload/<id> is found by check_node_update (a second upload of the
 // product drops the cached answer), update_node pushes it,
 // the device restarts into it and reports the new SoftwareVersion; the
-// image store keeps the image for a second start.
+// image store keeps the image for a second start. The server runs as the
+// daemon without --enable-test-net-dcl: an upload needs no test images
+// (decision 77).
 func TestOTAEndToEnd(t *testing.T) {
 	var version atomic.Uint32
 	version.Store(1)
 	applier := &restartApplier{version: &version}
 	devDir := t.TempDir()
 	otaDir := filepath.Join(t.TempDir(), "ota")
-	e := newEnv(t, envOptions{ota: true, otaDir: otaDir, device: func(cfg *node.Config) {
+	e := newEnv(t, envOptions{ota: true, otaDir: otaDir, otaProductionOnly: true, device: func(cfg *node.Config) {
 		v := version.Load()
 		cfg.BasicInformation.SoftwareVersion = v
 		cfg.BasicInformation.SoftwareVersionString = "v" + strconv.FormatUint(uint64(v), 10) + ".0"
@@ -170,21 +174,174 @@ func TestOTAEndToEnd(t *testing.T) {
 	}
 }
 
-// TestOTAUploadNeedsTestImages: without test images (the daemon without
-// --enable-test-net-dcl) an uploaded image is stored but not offered:
-// go-fabric's manager offers local images only with AllowTestImages.
-func TestOTAUploadNeedsTestImages(t *testing.T) {
-	devDir := t.TempDir()
-	e := newEnv(t, envOptions{ota: true, otaProductionOnly: true, device: func(cfg *node.Config) {
-		cfg.OTA = &node.OTAConfig{Dir: devDir}
-	}})
-	n := e.commission()
-	tk := e.initiateUpload()
-	if status, body := e.post(http.MethodPost, "/ota-upload/"+tk.UploadID, otaImage(t, 2), nil); status != http.StatusOK {
-		t.Fatalf("upload: %d %v", status, body)
+// TestOTATestImagesNeedTheFlag: a stored test-net image is offered only
+// with test images (the daemon with --enable-test-net-dcl); an uploaded
+// (local) image needs no flag (TestOTAEndToEnd, decision 77).
+func TestOTATestImagesNeedTheFlag(t *testing.T) {
+	for _, flag := range []bool{false, true} {
+		t.Run(fmt.Sprintf("test-net=%v", flag), func(t *testing.T) {
+			devDir := t.TempDir()
+			e := newEnv(t, envOptions{ota: true, otaProductionOnly: !flag, device: func(cfg *node.Config) {
+				cfg.OTA = &node.OTAConfig{Dir: devDir}
+			}})
+			n := e.commission()
+			img := otaImage(t, 2)
+			info, err := softwareupdate.UpdateInfoFromImage(bytes.NewReader(img), softwareupdate.LocalImageOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.otaImages.Store(e.ctx, img, softwareupdate.ModeTest, &info); err != nil {
+				t.Fatal(err)
+			}
+			var got json.RawMessage
+			if err := e.client.Call(e.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &got); err != nil {
+				t.Fatalf("check_node_update: %v", err)
+			}
+			if !flag {
+				if string(got) != "null" {
+					t.Fatalf("check_node_update without the flag = %s; want null", got)
+				}
+				// The positive control: the same check finds a stored local
+				// image (version 3), so the null above is the test image's.
+				img := otaImage(t, 3)
+				info, err := softwareupdate.UpdateInfoFromImage(bytes.NewReader(img), softwareupdate.LocalImageOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := e.otaImages.Store(e.ctx, img, softwareupdate.ModeLocal, &info); err != nil {
+					t.Fatal(err)
+				}
+				var local softwareVersion
+				if err := e.client.Call(e.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &local); err != nil ||
+					local.SoftwareVersion != 3 || local.UpdateSource != "local" {
+					t.Fatalf("check_node_update of a local image without the flag = %+v, %v", local, err)
+				}
+				return
+			}
+			var found softwareVersion
+			if err := json.Unmarshal(got, &found); err != nil || found.SoftwareVersion != 2 || found.UpdateSource != "test-net-dcl" {
+				t.Fatalf("check_node_update with the flag = %s, %v", got, err)
+			}
+		})
 	}
-	var none json.RawMessage
-	if err := e.client.Call(e.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &none); err != nil || string(none) != "null" {
-		t.Fatalf("check_node_update = %s, %v; want null", none, err)
+}
+
+// blockingApplier holds a device in ApplyUpdate until the test ends, so
+// an update it consented to stays under way across a controller restart.
+type blockingApplier struct {
+	applying chan uint32
+	release  chan struct{}
+}
+
+func (a *blockingApplier) RequestUserConsent(context.Context, uint32, string) (bool, error) {
+	return true, nil
+}
+
+func (a *blockingApplier) ApplyUpdate(ctx context.Context, version uint32, _ string) error {
+	select {
+	case a.applying <- version:
+	default:
+	}
+	select {
+	case <-a.release:
+	case <-ctx.Done():
+	}
+	return nil
+}
+
+// TestOTAConsentSurvivesRestart (brief S18 §6, decision 73): the consent
+// update_node gives is kept in the controller's database (go-fabric
+// v0.35.0, settings key controller.ota.consents) and is the manager's
+// again after a restart of the controller half on the same database and
+// image store.
+func TestOTAConsentSurvivesRestart(t *testing.T) {
+	applier := &blockingApplier{applying: make(chan uint32, 1), release: make(chan struct{})}
+	t.Cleanup(func() { close(applier.release) })
+	delay := 10 * time.Millisecond
+	devDir := t.TempDir()
+	r := newLifeRigWith(t, fabrictest.Topology{Configure: func(cfg *node.Config) {
+		cfg.BasicInformation.SoftwareVersion = 1
+		cfg.BasicInformation.SoftwareVersionString = "v1.0"
+		cfg.OTA = &node.OTAConfig{Dir: devDir, Applier: applier, AnnouncedUpdateQueryDelay: &delay}
+	}})
+	dev := r.dev
+	otaDir := filepath.Join(t.TempDir(), "ota")
+	start := func() (*lifeRun, *softwareupdate.Images) {
+		t.Helper()
+		store, err := otastore.Open(otaDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		images := softwareupdate.NewImages(softwareupdate.ImagesConfig{Blobs: store, Logger: logger()})
+		run := r.startWith(func(cfg *controller.Config) {
+			cfg.OTA = &controller.OTAConfig{Images: images, AllowLocalImages: true}
+		}, func(ctrl *controller.Controller, s *controllerapi.Services) {
+			s.OTA = &controllerapi.OTA{Manager: ctrl.SoftwareUpdates(), Images: images, UploadDir: store.UploadDir()}
+		})
+		return run, images
+	}
+	first, images := start()
+	payload, err := dev.Node().SetupPayload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := first.client.CommissionWithCode(r.ctx, payload.QR, true)
+	if err != nil {
+		t.Fatalf("commission_with_code: %v", err)
+	}
+	img := otaImage(t, 2)
+	info, err := softwareupdate.UpdateInfoFromImage(bytes.NewReader(img), softwareupdate.LocalImageOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := images.Store(r.ctx, img, softwareupdate.ModeLocal, &info); err != nil {
+		t.Fatal(err)
+	}
+	// The manager offers an update once the controller's cache holds the
+	// node's requestor cluster, subscribed (go-fabric
+	// controller/softwareupdate/announcements.go:251-272 at v0.35.0): the
+	// check is asked until it finds the update.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var got json.RawMessage
+		if err := first.client.Call(r.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &got); err != nil {
+			t.Fatalf("check_node_update: %v", err)
+		}
+		if string(got) != "null" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("check_node_update finds no update for the node")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := first.client.Call(r.ctx, "update_node", map[string]any{"node_id": n.NodeID, "software_version": 2}, nil); err != nil {
+		t.Fatalf("update_node: %v", err)
+	}
+	peer, ok := first.ctrl.Registry().GetByAddress(first.ctrl.Fabric().AddressOf(n.NodeID)).PeerAddress()
+	if !ok || !first.ctrl.SoftwareUpdates().HasConsent(peer, 2) {
+		t.Fatalf("no consent after update_node (%v)", ok)
+	}
+	// The device holds the image and applies it, never finishing.
+	select {
+	case v := <-applier.applying:
+		if v != 2 {
+			t.Fatalf("applying %d, want 2", v)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the device did not reach ApplyUpdate")
+	}
+	first.stop()
+
+	again, _ := start()
+	m := again.ctrl.SoftwareUpdates()
+	if !m.HasConsent(peer, 2) {
+		t.Fatal("the consent is gone after the restart")
+	}
+	// A consent removed is removed on disk too: the next start has none.
+	m.RemoveConsent(peer, 2)
+	again.stop()
+	if third, _ := start(); third.ctrl.SoftwareUpdates().HasConsent(peer, 0) {
+		t.Error("a removed consent is back after a restart")
 	}
 }

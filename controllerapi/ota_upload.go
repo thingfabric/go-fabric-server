@@ -4,11 +4,11 @@
 package controllerapi
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -149,27 +149,27 @@ func (o *otaService) complete(ctx context.Context, id string) (softwareVersion, 
 	}, nil
 }
 
-// store reads the staged image and stores it with mode local. go-fabric's
-// Images.Store takes the image as bytes, so the image is held in memory
-// once while it is checked and written (bounded by MaxUploadSize); the
-// stores run one at a time (storeSlot), so the uploads in flight hold at
-// most one image. The store writes it to disk and serves it from there.
+// store stores the staged image with mode local, streamed from its file:
+// its header read (softwareupdate.UpdateInfoFromImage), then the whole
+// file through go-fabric's Images.StoreFrom, which writes it into the
+// image store's BlobStreamer as it reads and checks it, never holding it
+// in memory (go-fabric controller/softwareupdate/images.go:595-613 at
+// v0.35.0, decision 74). The upload's size is bounded before
+// (MaxUploadSize), as StoreFrom leaves to its caller (:605-606).
 func (o *otaService) store(ctx context.Context, path string) (softwareupdate.UpdateInfo, error) {
-	select {
-	case o.storeSlot <- struct{}{}:
-	case <-ctx.Done():
-		return softwareupdate.UpdateInfo{}, ctx.Err()
-	}
-	defer func() { <-o.storeSlot }()
-	image, err := os.ReadFile(path) //nolint:gosec // the staging file this server named after the id
+	f, err := os.Open(path) //nolint:gosec // the staging file this server named after the id
 	if err != nil {
 		return softwareupdate.UpdateInfo{}, err
 	}
-	info, err := softwareupdate.UpdateInfoFromImage(bytes.NewReader(image), softwareupdate.LocalImageOptions{})
+	defer func() { _ = f.Close() }()
+	info, err := softwareupdate.UpdateInfoFromImage(f, softwareupdate.LocalImageOptions{})
 	if err != nil {
 		return softwareupdate.UpdateInfo{}, err
 	}
-	if _, err := o.cfg.Images.Store(ctx, image, softwareupdate.ModeLocal, &info); err != nil {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return softwareupdate.UpdateInfo{}, err
+	}
+	if _, err := o.cfg.Images.StoreFrom(ctx, f, softwareupdate.ModeLocal, &info); err != nil {
 		return softwareupdate.UpdateInfo{}, err
 	}
 	return info, nil

@@ -23,8 +23,8 @@ configuration:
       Also trust the CSA test roots, for devices with test certificates
       (development kits, uncertified devices). Their keys are public:
       attestation then no longer tells a counterfeit apart; the start warns.
-      Firmware updates then also come from the test ledger, and test and
-      uploaded images are offered.
+      Firmware updates then also come from the test ledger, and its test
+      images are offered.
   disable_ota:
     name: Turn firmware updates off
     description: >-

@@ -72,7 +72,7 @@ daemon into a probe or make it print its version and exit.
 | `--seal-key-previous-remove` | `false` | remove the `--seal-key-previous-file` file once everything in `--storage-path` is under `--seal-key-file`'s key, before the daemon serves (`fabricserver.seal.previous_removed`): every store file there (`fabric-server.db`, each device node's `*.db`) opened in this start, and every sealed settings file (`server.json`, `nodes.json`, `bridge-credentials.json`) opens under the new key. A reseal that ended with an error (the scrub owed), a store this start did not open (a half that is off, a registry node that did not start) or a settings file still under the old key keeps it (`fabricserver.seal.previous_kept`, with the reasons); a later start with the file and the halves on finishes the rotation. Needs `--seal-key-previous-file`; the add-on sets it when it rotates |
 | `--controller-diagnostics-capacity` | `0` (go-fabric's `256`) | the events the controller's diagnostic trace keeps, the oldest dropped first (the controller pages' Diagnostics tab, [The pages](#the-pages)); `0` is go-fabric's `diag.DefaultDiagnosticsCapacity`; a negative value stops the start. No add-on option |
 | `--bridge-node`, `--node-default` | — | removed: further device nodes are created in the pages; either flag (or its environment variable) stops the start with that message |
-| `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart. OTA then also asks the test-net ledger and offers test and uploaded images ([OTA](#ota)) |
+| `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart. OTA then also asks the test-net ledger and offers its test images; uploaded images are offered without it ([OTA](#ota)) |
 | `--disable-ota` | `false` | turn the OTA push off: no update manager, no OTA provider, no `/ota-upload` route; the OTA commands answer "OTA is disabled"; add-on option `disable_ota` |
 | `--dcl-offline` | `false` | ask no CSA ledger: OTA offers the stored images only, `get_vendor_names` answers from the embedded snapshot; add-on option `dcl_offline` |
 | `--ota-upload-max-in-flight` | `5` | the upload ids `initiate_ota_upload` has issued and not yet finished at once; `0` is the default, negative stops the start |
@@ -958,11 +958,13 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
 - **Where the images come from.** The CSA's production ledger
   (`https://on.dcl.csa-iot.org`), with `--enable-test-net-dcl` also the
   test net (`https://on.test-net.dcl.csa-iot.org`), and the images
-  uploaded through `POST /ota-upload/<id>`, which are offered with
-  `--enable-test-net-dcl` only. `--dcl-offline` asks no ledger.
+  uploaded through `POST /ota-upload/<id>`, which are offered whenever
+  OTA is on (the upload is the user's own act). `--dcl-offline` asks no
+  ledger.
 - **Egress.** The ledger is asked when an update is checked
   (`check_node_update`, and the update manager's own check 5 to 10 minutes
-  after the start and every 24 hours after), and an image found there is
+  after the start and every 24 hours after, none with
+  `--disable-auto-subscription`), and an image found there is
   downloaded from the HTTPS URL its record names, at most 256 MiB, within
   5 minutes (go-fabric `dcl.DefaultMaxImageSize`, `DefaultDownloadTimeout`).
   A check can wait for such a download. The same ledger client serves
@@ -973,22 +975,35 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
   the staged uploads of an earlier run are removed at start. An image is
   served to a node from the file, never held whole in memory; a ledger
   download is written to the file as it arrives and checked from there. An
-  upload is staged in `ota/uploads/` and then held in memory once while it
-  is checked and stored (go-fabric's `Images.Store` takes the image whole;
-  its ledger download streams, `downloadInto`, `controller/softwareupdate/images.go:1155-1192`
-  at v0.34.0),
-  so `--ota-upload-max-size-mb` bounds that too.
+  upload is staged in `ota/uploads/` and then streamed from there into the
+  store, checked on the way, never held whole in memory either (go-fabric
+  `Images.StoreFrom`, `controller/softwareupdate/images.go:595-613` at
+  v0.35.0); `--ota-upload-max-size-mb` bounds its size on disk.
 - **Disk use.** A ledger image stays until every node of its product runs
   that version or a newer one (go-fabric
   `controller/softwareupdate/manager.go:1742-1747` at v0.34.0); test images are removed while
   `--enable-test-net-dcl` is off; uploaded images are never removed
   automatically — delete their files under `ota/` with the daemon stopped.
 - **Consent.** Only `update_node` starts an update (Home Assistant's
-  install); the server never consents on its own. The consent is
-  kept in memory: after a restart during an update, start it again.
-- **The periodic check.** It runs with `--disable-auto-subscription` too
-  (go-fabric's update manager has no off switch for it; protocol.md,
-  Deliberate differences).
+  install); the server never consents on its own. The consent is kept in
+  `fabric-server.db` (the settings key `controller.ota.consents`) and
+  survives a restart; the update is taken up again at the start when the
+  node is subscribed then, otherwise by the next check (the periodic one,
+  or `check_node_update`/`update_node`; with `--disable-auto-subscription`
+  only those). go-fabric at v0.35.0:
+  `controller/softwareupdate/consents.go:161-162` at v0.35.0,
+  `controller/softwareupdate/announcements.go:261` at v0.35.0,
+  `controller/softwareupdate/manager.go:2053-2055` at v0.35.0. It is not
+  sealed by `--seal-key-file`, as it names no secret (a node, a
+  product and a version; go-fabric `controller/ota_consents.go:35-38`,
+  `store/seal.go:293-302` at v0.35.0).
+- **The periodic check.** Off with `--disable-auto-subscription`, as in
+  matterjs-server: updates are then checked only on request
+  (`check_node_update`, `update_node`; go-fabric
+  `softwareupdate.CheckOnRequestOnly`,
+  `controller/softwareupdate/check_policy.go:45-56` at v0.35.0). The
+  removal of stored images no node needs runs with the periodic check
+  only, so it does not run then.
 - **Logs.** `fabricserver.ota.update` per state change of an update
   (`kind`: `available`, `consent_changed`, `check_finished`, `queued`,
   `transfer_started`, `applying`, `done`, `failed`), with `node_id` and the

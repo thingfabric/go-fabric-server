@@ -194,9 +194,12 @@ store (operations, *OTA*), as matterjs-server's handlers
   (`matter_server/client/connection.py:147-154`) and `post_ota_upload`
   sends no `Authorization` (`:164-169`) — so it is refused with 401 by a
   server with a token (the add-on always has one); the CI job
-  `compat-python` holds that. An uploaded image is offered with
-  `--enable-test-net-dcl` only: go-fabric's manager offers local images
-  with its test images (`controller.OTAConfig.AllowTestImages`).
+  `compat-python` holds that. An uploaded image is offered whenever OTA
+  is on, with or without `--enable-test-net-dcl` (decision 77): the
+  server sets `controller.OTAConfig.AllowLocalImages`, which go-fabric
+  gates apart from `AllowTestImages`
+  (`controller/softwareupdate/manager.go:214-229` at v0.35.0); the flag
+  adds the test-net ledger and its images only.
 - With `--disable-ota` the three commands answer "OTA is disabled" with
   `UpdateCheckError` (10), `UpdateError` (11) and `OtaUploadError` (101),
   as matterjs-server (`ControllerCommandHandler.ts:2710-2711`, `:2762-2763`,
@@ -207,11 +210,16 @@ store (operations, *OTA*), as matterjs-server's handlers
   SoftwareVersion. The server logs each state change of an update
   (`fabricserver.ota.update`).
 - The consent to an update is given by `update_node` only, never by the
-  server on its own (decision 73), and kept in memory: a restart of the
-  server forgets it, as matterjs-server's (`SoftwareUpdateManager.ts:1384-1385`
-  at matter.js v0.18.0). Keeping it across a restart waits for go-fabric,
-  whose manager restores no consent (`controller/softwareupdate/manager.go:2319`
-  at v0.34.0, "The consents are not persisted").
+  server on its own (decision 73), and survives a restart: go-fabric's
+  controller keeps it in its database (`controller/ota_consents.go:16-19`,
+  `controller/softwareupdate/consents.go:58-65` at v0.35.0). The update
+  is queued again at the start only for a node the manager finds
+  applicable then, which needs the server's subscription to be active
+  (`consents.go:161-162`, `announcements.go:261` at v0.35.0); otherwise
+  the next check takes it up — the periodic one, or `check_node_update`
+  and `update_node` (`controller/softwareupdate/manager.go:1953`,
+  `:2053-2055` at v0.35.0), and on
+  request only with `--disable-auto-subscription`.
 
 ### Test nodes
 
@@ -633,13 +641,17 @@ payload decoder in `packages/ws-controller/src` and
   fabric index (`ControllerCommandHandler.ts:2769`, `:2779` via
   `formatNode`, `:513-515`, and
   `packages/ws-controller/src/util/formatNodeId.ts:18-22`).
-- Without `--enable-test-net-dcl` an uploaded image is not offered by
-  `check_node_update`; matterjs-server (matter.js v0.18.0) offers it
+- An uploaded image is offered and delivered without
+  `--enable-test-net-dcl` (decision 77, going ahead of matterjs-server):
+  matterjs-server (matter.js v0.18.0) offers it in the check
   (`packages/protocol/src/dcl/DclOtaUpdateService.ts:311-322` at v0.18.0)
-  but its provider refuses it to the device
+  but its provider refuses it to the device without test images
   (`packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:410`
-  at v0.18.0), so the install never completes. Its documentation names the
-  restriction for test images (`docs/websockets_api.md:1977-1979`).
+  at v0.18.0), so there the install never completes. Its documentation
+  names the restriction for test images (`docs/websockets_api.md:1977-1979`).
+  Here the check and the provider select the same images
+  (`controller/softwareupdate/manager.go:1793-1805` at v0.35.0), so an
+  offered upload is one the device gets.
 - `check_node_update` of an unknown node is `NodeNotExists` (5);
   matterjs-server then checks every node and answers `null`
   (`ControllerCommandHandler.ts:2709-2754`). A failed check answers `null`
@@ -652,16 +664,19 @@ payload decoder in `packages/ws-controller/src` and
   the manager already runs is refused with `UpdateError` ("already in the
   process of updating (state: in-progress)") besides the `0/42/2` check.
   (D3)
+- A consent given by `update_node` survives a restart of the server
+  (decision 73, going ahead of matterjs-server): matter.js keeps it in
+  memory ("The content will not be persisted!",
+  `packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:1384-1385`
+  at v0.18.0); go-fabric keeps it in the controller's database
+  (`controller/ota_consents.go:16-19` at v0.35.0). It goes when the
+  update is done, 24 hours after a failed one, or when its node is deleted
+  or gone (`controller/softwareupdate/manager.go:295-302`, `:2456-2457` at
+  v0.35.0).
 - No `--ota-provider-dir`: matterjs-server's imports the directory's
   images and deletes them, and needs the test net
   (`packages/matter-server/src/ota.ts:14-61`); the upload route covers a
   local image. (decision 76)
-- `--disable-auto-subscription` leaves the update manager's periodic check
-  on: matterjs-server checks on request only then
-  (`ServerSoftwareUpdateManager.ts:19-24`), and go-fabric's
-  `OTAConfig.UpdateCheckInterval` has no off value (0 is 24 hours,
-  `controller/softwareupdate/manager.go:598-600` at v0.34.0). To align
-  with go-fabric.
 
 `docs/by_design.md` keeps each deliberate difference with its reason.
 

@@ -55,8 +55,15 @@ type otaWiring struct {
 // openOTA opens the image store and builds the controller's OTA
 // configuration; nil with --disable-ota (decision 75). The ledgers are
 // the production one through ledger and, with --enable-test-net-dcl, the
-// test net, whose images, and the uploaded ones, are then offered
-// (AllowTestImages); none with --dcl-offline.
+// test net, whose images are then offered (AllowTestImages); none with
+// --dcl-offline. The uploaded (local) images are offered whenever OTA is
+// on (AllowLocalImages, decision 77): the upload is the user's own act.
+// With --disable-auto-subscription the manager checks on request only
+// (check_node_update, update_node), as matterjs-server's
+// ServerSoftwareUpdateManager with checkOnRequestOnly
+// (packages/ws-controller/src/controller/ServerSoftwareUpdateManager.ts:9-25
+// at 0bd06f22): go-fabric's softwareupdate.CheckOnRequestOnly schedules no
+// check (controller/softwareupdate/check_policy.go:45-56 at v0.35.0).
 func openOTA(c Config, ledger *dcl.Client, log *slog.Logger) (*otaWiring, error) {
 	if c.DisableOTA {
 		return nil, nil
@@ -76,10 +83,11 @@ func openOTA(c Config, ledger *dcl.Client, log *slog.Logger) (*otaWiring, error)
 		icfg.Ledger = v
 	}
 	images := softwareupdate.NewImages(icfg)
-	return &otaWiring{
-		config: &controller.OTAConfig{Images: images, AllowTestImages: c.EnableTestNetDCL},
-		store:  store, images: images, c: c,
-	}, nil
+	cfg := &controller.OTAConfig{Images: images, AllowTestImages: c.EnableTestNetDCL, AllowLocalImages: true}
+	if c.DisableAutoSubscription {
+		cfg.UpdateCheck = softwareupdate.CheckOnRequestOnly()
+	}
+	return &otaWiring{config: cfg, store: store, images: images, c: c}, nil
 }
 
 // services is the OTA push the controller half answers from; nil without

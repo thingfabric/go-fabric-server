@@ -67,8 +67,8 @@ although the devices stay paired in the add-on.
 - **enable_test_net_dcl** (false): also trust the CSA test roots, for
   devices with test certificates. Their keys are public, so attestation no
   longer tells a counterfeit device apart; the start logs a warning. With
-  it, firmware updates also come from the CSA test ledger, and test and
-  uploaded images are offered (see [Firmware updates](#firmware-updates)).
+  it, firmware updates also come from the CSA test ledger, and its test
+  images are offered (see [Firmware updates](#firmware-updates)).
 - **disable_ota** (false): turn firmware updates off; the Matter
   integration's update entities then show no update.
 - **dcl_offline** (false): ask no CSA ledger: firmware updates offer the
@@ -131,17 +131,17 @@ there pushes the image to the device, which downloads it from the add-on.
 The images come from the CSA's production ledger (the DCL) and are kept
 under `/data/ota`; an image that is no longer needed by any device is
 removed again. Only the install in Home Assistant starts an update, never
-the add-on on its own. That approval is kept in memory: after a restart of
-the add-on during an update, install it again.
+the add-on on its own. That approval survives a restart of the add-on:
+the update is taken up again by the add-on's next update check, or when
+the update entity is checked or installed again.
 
 An image of your own can be uploaded with any HTTP client that sends the
 API token (`?token=<token>` or `Authorization: Bearer <token>`): the
 WebSocket command `initiate_ota_upload` reserves an id, the image is
 `POST`ed to `/ota-upload/<id>`. The Python Matter client's
 `upload_ota_file` (1.5.5) does not pass the token on and is refused
-(401). Uploaded images are offered only
-with **enable_test_net_dcl** on, and Home Assistant marks them as not
-from the main ledger.
+(401). Uploaded images are offered without **enable_test_net_dcl**, and
+Home Assistant marks them as not from the main ledger.
 
 `/data/ota` is left out of the add-on's backups: after a restore the
 ledger's images are fetched again, and uploaded images have to be

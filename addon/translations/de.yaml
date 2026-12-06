@@ -22,8 +22,7 @@ configuration:
       Testzertifikaten (Entwicklungskits, nicht zertifizierte Geräte). Deren
       Schlüssel sind öffentlich: die Attestierung erkennt dann keine
       Fälschung mehr; der Start warnt. Firmware-Updates kommen dann auch
-      aus dem Test-Ledger, und Test- und hochgeladene Images werden
-      angeboten.
+      aus dem Test-Ledger, und dessen Test-Images werden angeboten.
   disable_ota:
     name: Firmware-Updates ausschalten
     description: >-
