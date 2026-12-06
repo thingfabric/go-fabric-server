@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-06
+
+Firmware updates (OTA) on `/ws`, on go-fabric `v0.35.0` and go-fabric-ui
+`v0.18.2`: Home Assistant's update entity shows and installs the updates of
+the CSA's ledger and of uploaded images. OTA is on by default
+(`--disable-ota` turns it off) and keeps its images under
+`<storage-path>/ota/`. The stores need no upgrade from 0.11.0: go-fabric
+`v0.34.0` to `v0.35.0` change no store schema.
+
 ### Added
 
 - **Firmware updates (OTA).** `check_node_update`, `update_node` and
