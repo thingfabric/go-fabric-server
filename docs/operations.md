@@ -72,7 +72,7 @@ daemon into a probe or make it print its version and exit.
 | `--seal-key-previous-remove` | `false` | remove the `--seal-key-previous-file` file once everything in `--storage-path` is under `--seal-key-file`'s key, before the daemon serves (`fabricserver.seal.previous_removed`): every store file there (`fabric-server.db`, each device node's `*.db`) opened in this start, and every sealed settings file (`server.json`, `nodes.json`, `bridge-credentials.json`) opens under the new key. A reseal that ended with an error (the scrub owed), a store this start did not open (a half that is off, a registry node that did not start) or a settings file still under the old key keeps it (`fabricserver.seal.previous_kept`, with the reasons); a later start with the file and the halves on finishes the rotation. Needs `--seal-key-previous-file`; the add-on sets it when it rotates |
 | `--controller-diagnostics-capacity` | `0` (go-fabric's `256`) | the events the controller's diagnostic trace keeps, the oldest dropped first (the controller pages' Diagnostics tab, [The pages](#the-pages)); `0` is go-fabric's `diag.DefaultDiagnosticsCapacity`; a negative value stops the start. No add-on option |
 | `--bridge-node`, `--node-default` | — | removed: further device nodes are created in the pages; either flag (or its environment variable) stops the start with that message |
-| `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart. OTA then also asks the test-net ledger and offers test and uploaded images ([OTA](#ota)) |
+| `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart. OTA then also asks the test-net ledger and offers its test images; uploaded images are offered without it ([OTA](#ota)) |
 | `--disable-ota` | `false` | turn the OTA push off: no update manager, no OTA provider, no `/ota-upload` route; the OTA commands answer "OTA is disabled"; add-on option `disable_ota` |
 | `--dcl-offline` | `false` | ask no CSA ledger: OTA offers the stored images only, `get_vendor_names` answers from the embedded snapshot; add-on option `dcl_offline` |
 | `--ota-upload-max-in-flight` | `5` | the upload ids `initiate_ota_upload` has issued and not yet finished at once; `0` is the default, negative stops the start |
@@ -958,8 +958,9 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
 - **Where the images come from.** The CSA's production ledger
   (`https://on.dcl.csa-iot.org`), with `--enable-test-net-dcl` also the
   test net (`https://on.test-net.dcl.csa-iot.org`), and the images
-  uploaded through `POST /ota-upload/<id>`, which are offered with
-  `--enable-test-net-dcl` only. `--dcl-offline` asks no ledger.
+  uploaded through `POST /ota-upload/<id>`, which are offered whenever
+  OTA is on (the upload is the user's own act). `--dcl-offline` asks no
+  ledger.
 - **Egress.** The ledger is asked when an update is checked
   (`check_node_update`, and the update manager's own check 5 to 10 minutes
   after the start and every 24 hours after), and an image found there is

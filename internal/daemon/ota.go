@@ -55,8 +55,9 @@ type otaWiring struct {
 // openOTA opens the image store and builds the controller's OTA
 // configuration; nil with --disable-ota (decision 75). The ledgers are
 // the production one through ledger and, with --enable-test-net-dcl, the
-// test net, whose images, and the uploaded ones, are then offered
-// (AllowTestImages); none with --dcl-offline.
+// test net, whose images are then offered (AllowTestImages); none with
+// --dcl-offline. The uploaded (local) images are offered whenever OTA is
+// on (AllowLocalImages, decision 77): the upload is the user's own act.
 func openOTA(c Config, ledger *dcl.Client, log *slog.Logger) (*otaWiring, error) {
 	if c.DisableOTA {
 		return nil, nil
@@ -77,7 +78,7 @@ func openOTA(c Config, ledger *dcl.Client, log *slog.Logger) (*otaWiring, error)
 	}
 	images := softwareupdate.NewImages(icfg)
 	return &otaWiring{
-		config: &controller.OTAConfig{Images: images, AllowTestImages: c.EnableTestNetDCL, AllowLocalImages: c.EnableTestNetDCL},
+		config: &controller.OTAConfig{Images: images, AllowTestImages: c.EnableTestNetDCL, AllowLocalImages: true},
 		store:  store, images: images, c: c,
 	}, nil
 }

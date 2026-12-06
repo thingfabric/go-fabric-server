@@ -84,6 +84,8 @@ file go-fabric@v0.34.0:controller/serve.go 395
 file go-fabric@v0.34.0:controller/softwareupdate/images.go 1330
 file go-fabric@v0.34.0:controller/softwareupdate/manager.go 2568
 file go-fabric@v0.34.0:fabrictest/device.go 699
+file go-fabric@v0.35.0:controller/softwareupdate/images.go 1522
+file go-fabric@v0.35.0:controller/softwareupdate/manager.go 2662
 file matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts 1044
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
 file matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
@@ -298,7 +300,6 @@ cite go-fabric@v0.34.0:client/interaction/sustained.go:44-56 994f3e4c4832a1dd
 cite go-fabric@v0.34.0:controller/client/label.go:128-133 5225a2a918637b98
 cite go-fabric@v0.34.0:controller/ota.go:38-76 6b7b869367c0e3d9
 cite go-fabric@v0.34.0:controller/serve.go:64-64 91bdbdd8d72f78c5
-cite go-fabric@v0.34.0:controller/softwareupdate/images.go:1155-1192 9dc8c167f7c9104e
 cite go-fabric@v0.34.0:controller/softwareupdate/images.go:121-164 5635cb500d77bdc7
 cite go-fabric@v0.34.0:controller/softwareupdate/images.go:142-153 8779983d28ec443c
 cite go-fabric@v0.34.0:controller/softwareupdate/images.go:263-318 fa45c141ffec83b3
@@ -307,6 +308,10 @@ cite go-fabric@v0.34.0:controller/softwareupdate/manager.go:2319-2319 b1c669e10a
 cite go-fabric@v0.34.0:controller/softwareupdate/manager.go:598-600 7369677759011ed4
 cite go-fabric@v0.34.0:fabrictest/device.go:211-217 042d486ebf5459ff
 cite go-fabric@v0.34.0:fabrictest/device.go:459-465 e5d6cb6de60b1e4f
+cite go-fabric@v0.35.0:controller/softwareupdate/images.go:595-613 eafa72179b0b6564
+cite go-fabric@v0.35.0:controller/softwareupdate/images.go:605-606 a5d0c02438ecbb10
+cite go-fabric@v0.35.0:controller/softwareupdate/manager.go:1793-1805 e80175e4c2574aa8
+cite go-fabric@v0.35.0:controller/softwareupdate/manager.go:214-229 90fdd1c5fd1acca3
 cite matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts:462-500 c448dd09404786bf
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:1024-1032 7d2ffd8790f4742e
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:987-992 19c52a13fe5fc03e

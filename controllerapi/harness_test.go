@@ -88,12 +88,13 @@ type envOptions struct {
 	// ota starts the server with the OTA push (brief S17): the
 	// controller's update manager over a file-backed image store under
 	// otaDir (t.TempDir() when empty), test and local images allowed, no
-	// ledger; ota configures it further.
+	// ledger; otaConfig configures it further.
 	ota       bool
 	otaDir    string
 	otaConfig func(*controllerapi.OTA)
 	// otaProductionOnly runs the OTA push without test images
-	// (AllowTestImages off: the daemon without --enable-test-net-dcl).
+	// (AllowTestImages off: the daemon without --enable-test-net-dcl);
+	// local images stay offered (AllowLocalImages, decision 77).
 	otaProductionOnly bool
 	// httpServer edits the API listener's server before it starts (the
 	// daemon's timeouts).
@@ -188,7 +189,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 			t.Fatal(err)
 		}
 		otaImages = softwareupdate.NewImages(softwareupdate.ImagesConfig{Blobs: otaStore, Logger: logger()})
-		cfg.OTA = &controller.OTAConfig{Images: otaImages, AllowTestImages: !o.otaProductionOnly, AllowLocalImages: !o.otaProductionOnly}
+		cfg.OTA = &controller.OTAConfig{Images: otaImages, AllowTestImages: !o.otaProductionOnly, AllowLocalImages: true}
 	}
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {

@@ -194,9 +194,12 @@ store (operations, *OTA*), as matterjs-server's handlers
   (`matter_server/client/connection.py:147-154`) and `post_ota_upload`
   sends no `Authorization` (`:164-169`) — so it is refused with 401 by a
   server with a token (the add-on always has one); the CI job
-  `compat-python` holds that. An uploaded image is offered with
-  `--enable-test-net-dcl` only: go-fabric's manager offers local images
-  with its test images (`controller.OTAConfig.AllowTestImages`).
+  `compat-python` holds that. An uploaded image is offered whenever OTA
+  is on, with or without `--enable-test-net-dcl` (decision 77): the
+  server sets `controller.OTAConfig.AllowLocalImages`, which go-fabric
+  gates apart from `AllowTestImages`
+  (`controller/softwareupdate/manager.go:214-229` at v0.35.0); the flag
+  adds the test-net ledger and its images only.
 - With `--disable-ota` the three commands answer "OTA is disabled" with
   `UpdateCheckError` (10), `UpdateError` (11) and `OtaUploadError` (101),
   as matterjs-server (`ControllerCommandHandler.ts:2710-2711`, `:2762-2763`,
@@ -633,13 +636,17 @@ payload decoder in `packages/ws-controller/src` and
   fabric index (`ControllerCommandHandler.ts:2769`, `:2779` via
   `formatNode`, `:513-515`, and
   `packages/ws-controller/src/util/formatNodeId.ts:18-22`).
-- Without `--enable-test-net-dcl` an uploaded image is not offered by
-  `check_node_update`; matterjs-server (matter.js v0.18.0) offers it
+- An uploaded image is offered and delivered without
+  `--enable-test-net-dcl` (decision 77, going ahead of matterjs-server):
+  matterjs-server (matter.js v0.18.0) offers it in the check
   (`packages/protocol/src/dcl/DclOtaUpdateService.ts:311-322` at v0.18.0)
-  but its provider refuses it to the device
+  but its provider refuses it to the device without test images
   (`packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:410`
-  at v0.18.0), so the install never completes. Its documentation names the
-  restriction for test images (`docs/websockets_api.md:1977-1979`).
+  at v0.18.0), so there the install never completes. Its documentation
+  names the restriction for test images (`docs/websockets_api.md:1977-1979`).
+  Here the check and the provider select the same images
+  (`controller/softwareupdate/manager.go:1793-1805` at v0.35.0), so an
+  offered upload is one the device gets.
 - `check_node_update` of an unknown node is `NodeNotExists` (5);
   matterjs-server then checks every node and answers `null`
   (`ControllerCommandHandler.ts:2709-2754`). A failed check answers `null`

@@ -43,7 +43,8 @@ func TestOTAFlags(t *testing.T) {
 
 // TestOpenOTA: the composition of decision 75 — off with --disable-ota,
 // the store under --storage-path/ota, the ledgers per --dcl-offline and
-// --enable-test-net-dcl, test images with the test net.
+// --enable-test-net-dcl, test images with the test net, local images
+// always (decision 77).
 func TestOpenOTA(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	if w, err := openOTA(Config{DisableOTA: true, StoragePath: t.TempDir()}, nil, log); err != nil || w != nil {
@@ -64,14 +65,14 @@ func TestOpenOTA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !w.config.AllowTestImages || w.config.Images == nil {
+	if !w.config.AllowTestImages || !w.config.AllowLocalImages || w.config.Images == nil {
 		t.Errorf("config %+v", w.config)
 	}
 	if fi, err := os.Stat(filepath.Join(dir, otaDir, "uploads")); err != nil || !fi.IsDir() {
 		t.Errorf("staging directory: %v", err)
 	}
 	w2, err := openOTA(Config{StoragePath: dir, DCLOffline: true}, nil, log)
-	if err != nil || w2.config.AllowTestImages {
+	if err != nil || w2.config.AllowTestImages || !w2.config.AllowLocalImages {
 		t.Errorf("offline: %v %+v", err, w2)
 	}
 	file := filepath.Join(t.TempDir(), "file")

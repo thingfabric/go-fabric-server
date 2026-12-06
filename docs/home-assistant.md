@@ -73,7 +73,8 @@ UpdateState and UpdateStateProgress
 2026.12.0), and an install is refused while UpdatePossible is false
 (`:249-252`). Updates come from the CSA's production ledger; an update of
 another source (`update_source` `test-net-dcl` or `local`: the test net
-with `--enable-test-net-dcl`, or an uploaded image) carries Home
+with `--enable-test-net-dcl`, or an uploaded image, offered without that
+flag) carries Home
 Assistant's warning that it is installed at one's own risk (`update.py:181-196`
 at core 2026.12.0).
 Only an install starts an update; the server never consents on its own.

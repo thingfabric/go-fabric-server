@@ -4,6 +4,7 @@
 package controllerapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -51,14 +52,16 @@ func (a *restartApplier) ApplyUpdate(_ context.Context, version uint32, _ string
 // /ota-upload/<id> is found by check_node_update (a second upload of the
 // product drops the cached answer), update_node pushes it,
 // the device restarts into it and reports the new SoftwareVersion; the
-// image store keeps the image for a second start.
+// image store keeps the image for a second start. The server runs as the
+// daemon without --enable-test-net-dcl: an upload needs no test images
+// (decision 77).
 func TestOTAEndToEnd(t *testing.T) {
 	var version atomic.Uint32
 	version.Store(1)
 	applier := &restartApplier{version: &version}
 	devDir := t.TempDir()
 	otaDir := filepath.Join(t.TempDir(), "ota")
-	e := newEnv(t, envOptions{ota: true, otaDir: otaDir, device: func(cfg *node.Config) {
+	e := newEnv(t, envOptions{ota: true, otaDir: otaDir, otaProductionOnly: true, device: func(cfg *node.Config) {
 		v := version.Load()
 		cfg.BasicInformation.SoftwareVersion = v
 		cfg.BasicInformation.SoftwareVersionString = "v" + strconv.FormatUint(uint64(v), 10) + ".0"
@@ -170,21 +173,39 @@ func TestOTAEndToEnd(t *testing.T) {
 	}
 }
 
-// TestOTAUploadNeedsTestImages: without test images (the daemon without
-// --enable-test-net-dcl) an uploaded image is stored but not offered:
-// go-fabric's manager offers local images only with AllowTestImages.
-func TestOTAUploadNeedsTestImages(t *testing.T) {
-	devDir := t.TempDir()
-	e := newEnv(t, envOptions{ota: true, otaProductionOnly: true, device: func(cfg *node.Config) {
-		cfg.OTA = &node.OTAConfig{Dir: devDir}
-	}})
-	n := e.commission()
-	tk := e.initiateUpload()
-	if status, body := e.post(http.MethodPost, "/ota-upload/"+tk.UploadID, otaImage(t, 2), nil); status != http.StatusOK {
-		t.Fatalf("upload: %d %v", status, body)
-	}
-	var none json.RawMessage
-	if err := e.client.Call(e.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &none); err != nil || string(none) != "null" {
-		t.Fatalf("check_node_update = %s, %v; want null", none, err)
+// TestOTATestImagesNeedTheFlag: a stored test-net image is offered only
+// with test images (the daemon with --enable-test-net-dcl); an uploaded
+// (local) image needs no flag (TestOTAEndToEnd, decision 77).
+func TestOTATestImagesNeedTheFlag(t *testing.T) {
+	for _, flag := range []bool{false, true} {
+		t.Run(fmt.Sprintf("test-net=%v", flag), func(t *testing.T) {
+			devDir := t.TempDir()
+			e := newEnv(t, envOptions{ota: true, otaProductionOnly: !flag, device: func(cfg *node.Config) {
+				cfg.OTA = &node.OTAConfig{Dir: devDir}
+			}})
+			n := e.commission()
+			img := otaImage(t, 2)
+			info, err := softwareupdate.UpdateInfoFromImage(bytes.NewReader(img), softwareupdate.LocalImageOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.otaImages.Store(e.ctx, img, softwareupdate.ModeTest, &info); err != nil {
+				t.Fatal(err)
+			}
+			var got json.RawMessage
+			if err := e.client.Call(e.ctx, "check_node_update", map[string]any{"node_id": n.NodeID}, &got); err != nil {
+				t.Fatalf("check_node_update: %v", err)
+			}
+			if !flag {
+				if string(got) != "null" {
+					t.Fatalf("check_node_update without the flag = %s; want null", got)
+				}
+				return
+			}
+			var found softwareVersion
+			if err := json.Unmarshal(got, &found); err != nil || found.SoftwareVersion != 2 || found.UpdateSource != "test-net-dcl" {
+				t.Fatalf("check_node_update with the flag = %s, %v", got, err)
+			}
+		})
 	}
 }
