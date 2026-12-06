@@ -973,11 +973,10 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
   the staged uploads of an earlier run are removed at start. An image is
   served to a node from the file, never held whole in memory; a ledger
   download is written to the file as it arrives and checked from there. An
-  upload is staged in `ota/uploads/` and then held in memory once while it
-  is checked and stored (go-fabric's `Images.Store` takes the image whole;
-  its ledger download streams, `downloadInto`, `controller/softwareupdate/images.go:1155-1192`
-  at v0.34.0),
-  so `--ota-upload-max-size-mb` bounds that too.
+  upload is staged in `ota/uploads/` and then streamed from there into the
+  store, checked on the way, never held whole in memory either (go-fabric
+  `Images.StoreFrom`, `controller/softwareupdate/images.go:595-613` at
+  v0.35.0); `--ota-upload-max-size-mb` bounds its size on disk.
 - **Disk use.** A ledger image stays until every node of its product runs
   that version or a newer one (go-fabric
   `controller/softwareupdate/manager.go:1742-1747` at v0.34.0); test images are removed while

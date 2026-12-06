@@ -71,10 +71,7 @@ type otaService struct {
 	// when no upload invalidated the cache while it ran.
 	gen    uint64
 	closed bool
-	// storeSlot serialises the store of uploads: each holds its image in
-	// memory once (ota_upload.go store), so at most one image is.
-	storeSlot chan struct{}
-	stop      func()
+	stop   func()
 	// now is the reservations' clock; time.Now unless a test sets it.
 	now func() time.Time
 }
@@ -91,7 +88,6 @@ func newOTAService(cfg OTA, log *slog.Logger) *otaService {
 	}
 	o := &otaService{
 		cfg: cfg, log: log, now: time.Now, available: map[uint64]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{},
-		storeSlot: make(chan struct{}, 1),
 	}
 	o.stop = cfg.Manager.Observe(o.observe)
 	return o

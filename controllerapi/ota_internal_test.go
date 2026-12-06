@@ -4,14 +4,23 @@
 package controllerapi
 
 import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/bdx/otaimage"
 	"thingfabric.dev/go-fabric/controller/softwareupdate"
+
+	"thingfabric.dev/go-fabric-server/internal/otastore"
 )
 
 // testOTAService is an otaService without a manager, for its
@@ -21,7 +30,7 @@ func testOTAService(t *testing.T) (*otaService, *time.Time) {
 	now := time.Unix(1_000_000, 0)
 	o := &otaService{
 		cfg: OTA{UploadDir: t.TempDir(), MaxUploadsInFlight: 2, MaxUploadSize: 1 << 20}, log: slog.New(slog.DiscardHandler),
-		available: map[uint64]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{}, storeSlot: make(chan struct{}, 1),
+		available: map[uint64]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{},
 	}
 	o.now = func() time.Time { return now }
 	return o, &now
@@ -115,4 +124,76 @@ func TestOTACacheGeneration(t *testing.T) {
 	if _, ok := o.cached(3); ok {
 		t.Error("remember cached after close")
 	}
+}
+
+// TestOTAStoreStreams: an upload's store never reads the image whole — a
+// 64 MiB staged image is stored through Images.StoreFrom into the file
+// store (a BlobStreamer) with far less allocated than its size, and the
+// stored file is the staged one (decision 74).
+func TestOTAStoreStreams(t *testing.T) {
+	if testing.Short() {
+		t.Skip("writes 64 MiB twice")
+	}
+	const payload = 64 << 20
+	fill := func() io.Reader { return io.LimitReader(repeatReader{}, payload) }
+	digest := sha256.New()
+	if _, err := io.Copy(digest, fill()); err != nil {
+		t.Fatal(err)
+	}
+	h := otaimage.Header{
+		VendorID: 0xFFF1, ProductID: 0x8001, SoftwareVersion: 7, SoftwareVersionString: "v7.0",
+		PayloadSize: payload, ImageDigestType: otaimage.DigestSHA256, ImageDigest: digest.Sum(nil),
+	}
+	tlv, err := h.EncodeTLV()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := binary.LittleEndian.AppendUint32(nil, otaimage.FileIdentifier)
+	prefix = binary.LittleEndian.AppendUint64(prefix, uint64(16+len(tlv)+payload))
+	prefix = binary.LittleEndian.AppendUint32(prefix, uint32(len(tlv))) //nolint:gosec // a test header
+	store, err := otastore.Open(filepath.Join(t.TempDir(), "ota"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged := filepath.Join(store.UploadDir(), "staged")
+	f, err := os.Create(staged) //nolint:gosec // the test's own directory
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(f, io.MultiReader(bytes.NewReader(prefix), bytes.NewReader(tlv), fill())); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	o, _ := testOTAService(t)
+	o.cfg.Images = softwareupdate.NewImages(softwareupdate.ImagesConfig{Blobs: store, Logger: o.log})
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	info, err := o.store(context.Background(), staged)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.SoftwareVersion != 7 || info.VendorID != 0xFFF1 {
+		t.Errorf("info %+v", info)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > payload/4 {
+		t.Errorf("the store allocated %d bytes for a %d-byte image", alloc, payload)
+	}
+	imgs := o.cfg.Images.Find(context.Background(), softwareupdate.FindOptions{})
+	if len(imgs) != 1 || imgs[0].Size != 16+len(tlv)+payload || imgs[0].Mode != softwareupdate.ModeLocal {
+		t.Errorf("stored %+v", imgs)
+	}
+}
+
+// repeatReader reads 0x5A forever, so an image's payload is never held.
+type repeatReader struct{}
+
+func (repeatReader) Read(b []byte) (int, error) {
+	for i := range b {
+		b[i] = 0x5A
+	}
+	return len(b), nil
 }
