@@ -102,9 +102,9 @@ although the devices stay paired in the add-on.
 - **surface_extensions** (empty): features go-fabric implements ahead of
   matter.js that the bridge node serves, by register ID, for example
   `BD-chip-Thermostat-Events` for a Thermostat's Events feature
-  (`BD-chip-Thermostat-Schedules` is retired since go-fabric v0.29.0:
-  MatterScheduleConfiguration needs no entry, the ID only logs a
-  warning). A declaration that selects such a feature
+  (MatterScheduleConfiguration needs no entry: the former
+  `BD-chip-Thermostat-Schedules` is unknown since go-fabric v0.36.0 and
+  stops the start). A declaration that selects such a feature
   is refused until its ID is listed here; the refusal names the ID.
 - **surface_level** (unset): the Matter specification level the bridge
   node composes at, for example `1.4.2`; unset is go-fabric's own.

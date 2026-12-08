@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
@@ -47,22 +48,22 @@ var featureMapID, _ = schema.GlobalAttributeID("FeatureMap")
 var jsonNull = json.RawMessage("null")
 
 // attributeJSON renders an attribute value of the node data (tag-based).
-func attributeJSON(cluster, attribute uint32, v client.Value) json.RawMessage {
-	c := schema.ClusterByID(cluster)
-	if attribute == featureMapID && c == nil {
+func attributeJSON(cluster datatype.ClusterID, attribute datatype.AttributeID, v client.Value) json.RawMessage {
+	c := schema.ClusterByID(uint32(cluster))
+	if uint32(attribute) == featureMapID && c == nil {
 		return json.RawMessage("{}")
 	}
 	var t *schema.Type
-	if a := c.Attribute(attribute); a != nil {
+	if a := c.Attribute(uint32(attribute)); a != nil {
 		t = &a.Type
 	}
 	return renderJSON(client.AttributeField(cluster, attribute), t, v, client.TagBased)
 }
 
 // eventJSON renders an event's data by field name.
-func eventJSON(cluster, event uint32, v client.Value) json.RawMessage {
+func eventJSON(cluster datatype.ClusterID, event datatype.EventID, v client.Value) json.RawMessage {
 	var t *schema.Type
-	if e := schema.ClusterByID(cluster).Event(event); e != nil {
+	if e := schema.ClusterByID(uint32(cluster)).Event(uint32(event)); e != nil {
 		t = structOf(e.Fields)
 	}
 	return renderJSON(client.EventField(cluster, event), t, v, client.NameBased)
@@ -70,9 +71,9 @@ func eventJSON(cluster, event uint32, v client.Value) json.RawMessage {
 
 // responseJSON renders a command response's fields by field name; command
 // is the response command's id.
-func responseJSON(cluster, command uint32, v client.Value) json.RawMessage {
+func responseJSON(cluster datatype.ClusterID, command datatype.CommandID, v client.Value) json.RawMessage {
 	var t *schema.Type
-	if r := schema.ClusterByID(cluster).Response(command); r != nil {
+	if r := schema.ClusterByID(uint32(cluster)).Response(uint32(command)); r != nil {
 		t = structOf(r.Fields)
 	}
 	return renderJSON(client.ResponseField(cluster, command), t, v, client.NameBased)
@@ -237,9 +238,9 @@ func decodeStrict(raw json.RawMessage) (any, error) {
 // encodeAttribute encodes the value of a write to an attribute: by the
 // attribute's type when the model knows it, untyped otherwise. timed
 // reports an attribute whose write must be timed.
-func encodeAttribute(cluster, attribute uint32, raw json.RawMessage) (value client.Encodable, timed bool, err error) {
+func encodeAttribute(cluster datatype.ClusterID, attribute datatype.AttributeID, raw json.RawMessage) (value client.Encodable, timed bool, err error) {
 	var t *schema.Type
-	if a := schema.ClusterByID(cluster).Attribute(attribute); a != nil {
+	if a := schema.ClusterByID(uint32(cluster)).Attribute(uint32(attribute)); a != nil {
 		timed, t = a.Timed, &a.Type
 	}
 	value, err = encodeBy(client.AttributeField(cluster, attribute), t, raw)
@@ -250,12 +251,12 @@ func encodeAttribute(cluster, attribute uint32, raw json.RawMessage) (value clie
 // fields by name or decimal id; nil, empty or null is the empty payload,
 // and a mandatory field left out takes matter.js's fallback
 // (client.EncodeJSON).
-func encodeCommand(cluster, command uint32, raw json.RawMessage) (client.Encodable, error) {
+func encodeCommand(cluster datatype.ClusterID, command datatype.CommandID, raw json.RawMessage) (client.Encodable, error) {
 	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
 		raw = json.RawMessage("{}")
 	}
 	var t *schema.Type
-	if c := schema.ClusterByID(cluster).Command(command); c != nil {
+	if c := schema.ClusterByID(uint32(cluster)).Command(uint32(command)); c != nil {
 		t = structOf(c.Fields)
 	}
 	return encodeBy(client.CommandField(cluster, command), t, raw)

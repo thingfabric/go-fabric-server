@@ -15,6 +15,7 @@ import (
 	"sort"
 
 	"thingfabric.dev/go-fabric/contract"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/node"
 	"thingfabric.dev/go-fabric/surface"
@@ -64,7 +65,7 @@ func originName(o contract.Origin) string {
 // change since go-fabric v0.32.0 (issue 658), so it is followed too.
 func (s *Server) follow(b *bridged) {
 	for _, srv := range b.dev.Servers() {
-		id := srv.MatterClusterID()
+		id := srv.MatterDescribe().ID
 		k, ok := kits[id]
 		if !ok || k.err() != nil {
 			continue
@@ -76,7 +77,7 @@ func (s *Server) follow(b *bridged) {
 			cl := k.cluster()
 			names := make([]string, 0, len(c.Attributes))
 			for _, a := range c.Attributes {
-				if at := cl.Attribute(a); at != nil {
+				if at := cl.Attribute(uint32(a)); at != nil {
 					names = append(names, at.Property)
 				}
 			}
@@ -344,7 +345,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		s.recountLocked()
 		order = append(order, b.key)
 		if ep, ok := b.dev.EndpointNumber(); ok {
-			r.Endpoint = &ep
+			r.Endpoint = new(uint16(ep))
 		}
 	}
 	// A key the document no longer names that the batch did not forget
@@ -474,7 +475,7 @@ func cmdSet(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "cluster: %v", err)
 	}
-	srv := b.dev.Server(k.cluster().ID)
+	srv := b.dev.Server(datatype.ClusterID(k.cluster().ID))
 	if srv == nil {
 		return nil, invalidArgs(c.req.Command, "the device %q serves no %s cluster", a.Device, k.cluster().Name)
 	}
@@ -780,7 +781,7 @@ func (s *Server) dumpLocked() []map[string]any {
 		}
 		clusters := map[string]any{}
 		for _, srv := range b.dev.Servers() {
-			if k, ok := kits[srv.MatterClusterID()]; ok && k.err() == nil {
+			if k, ok := kits[srv.MatterDescribe().ID]; ok && k.err() == nil {
 				st, err := k.state(srv)
 				if err != nil {
 					s.encodeFailed(b.key, k.cluster().Name, err)

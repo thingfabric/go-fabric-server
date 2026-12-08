@@ -21,8 +21,8 @@ import (
 // docs/embedding.md "The controller family"): go-fabric-ui's adapter over
 // the daemon's controller, with the controller half's credential store,
 // pairing template and fabric label, so the pages and /ws see one list,
-// one policy and one label. hooks are the adapter's, wired into
-// controller.Config.HooksFor before controller.New; topo is the graph
+// one policy and one label. hooks are the adapter's, which ControllerOf
+// registers on the controller's registry before its nodes start; topo is the graph
 // /ws's get_network_topology answers from too, so GET
 // /controller/topology and the pages' topology_changed show the same one
 // (hooks.Close releases the adapter's subscription to it). codes serves

@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric-ui/fabricui"
+
+	"thingfabric.dev/go-fabric/datatype"
 )
 
 // webHandler is the pages of go-fabric-ui (0.13.0, docs/embedding.md):
@@ -181,7 +183,7 @@ func defaultNodeConfig(s nodeSpec) *fabricui.NodeConfigView {
 	return &fabricui.NodeConfigView{
 		Source: fabricui.NodeConfigSourceConfiguration, SourceNote: "the --bridge-* flags (FABRIC_SERVER_BRIDGE_*)",
 		Label: s.Label, Listen: listen, Discriminator: uint16(s.Discriminator), //nolint:gosec // checked by bridgeConfig before the node starts
-		VendorID: uint16(s.VendorID), VendorName: bridgeVendorName, //nolint:gosec // as above
+		VendorID: datatype.VendorID(s.VendorID), VendorName: bridgeVendorName, //nolint:gosec // as above
 		ProductID: uint16(s.ProductID), ProductName: bridgeProductName, //nolint:gosec // as above
 		Store: s.Store,
 	}

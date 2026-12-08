@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/surface"
 
@@ -32,7 +33,7 @@ type bridged struct {
 	// a declare that states the same leaves the device as it is.
 	canon string
 	// declared are the clusters the declaration names, by id.
-	declared map[uint32]bool
+	declared map[datatype.ClusterID]bool
 	// withheld is set when the node's specification level does not know
 	// the device's type or a cluster it mandates (device.New returned the
 	// device with it): the device serves nothing, the node records it.
@@ -76,11 +77,11 @@ type canonDevice struct {
 }
 
 type canonCluster struct {
-	ID             uint32   `json:"id"`
-	Initial        any      `json:"initial"`
-	Features       uint32   `json:"features"`
-	HandleWrites   bool     `json:"handle_writes"`
-	HandleCommands []uint32 `json:"handle_commands"`
+	ID             datatype.ClusterID   `json:"id"`
+	Initial        any                  `json:"initial"`
+	Features       uint32               `json:"features"`
+	HandleWrites   bool                 `json:"handle_writes"`
+	HandleCommands []datatype.CommandID `json:"handle_commands"`
 }
 
 type declCluster struct {
@@ -185,7 +186,7 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	if dt == nil {
 		return nil, fmt.Errorf("%s.type: no device type %q", path, d.Type)
 	}
-	typ, ok := device.Lookup(dt.ID)
+	typ, ok := device.Lookup(datatype.DeviceTypeID(dt.ID))
 	if !ok {
 		return nil, fmt.Errorf("%s.type: go-fabric's device kit does not build %s devices", path, dt.Name)
 	}
@@ -194,7 +195,7 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	b := &bridged{key: d.Key, typeName: dt.Name, declared: map[uint32]bool{}}
+	b := &bridged{key: d.Key, typeName: dt.Name, declared: map[datatype.ClusterID]bool{}}
 	canon := canonDevice{
 		Key: d.Key, Type: dt.Name, Name: d.Name, Vendor: d.Vendor,
 		DeviceAddress: d.DeviceAddress, ChannelAddress: d.ChannelAddress, Reachable: d.Reachable,
@@ -207,10 +208,10 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 			return nil, fmt.Errorf("%s: %w", at, err)
 		}
 		cl := k.cluster()
-		if b.declared[cl.ID] {
+		if b.declared[datatype.ClusterID(cl.ID)] {
 			return nil, fmt.Errorf("%s: the %s cluster is declared twice", at, cl.Name)
 		}
-		b.declared[cl.ID] = true
+		b.declared[datatype.ClusterID(cl.ID)] = true
 		decl, cc, err := s.clusterDeclaration(k, d.Clusters[name], at, d.Key)
 		if err != nil {
 			return nil, err
@@ -224,7 +225,7 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 		DeviceAddress: d.DeviceAddress, ChannelAddress: d.ChannelAddress,
 		Surface: s.opts.Surface,
 	}
-	dev, err := device.New(typ, opts, decls...)
+	dev, err := device.New(ctx, typ, opts, decls...)
 	// A device the specification level withholds runs on: device.New
 	// returns it with its *surface.WithheldError, it serves nothing and
 	// node.Aggregator.Add records it (go-fabric ADR 0030 decision 3, "a
@@ -285,17 +286,17 @@ func (s *Server) clusterDeclaration(k clusterKit, raw json.RawMessage, path, key
 			if cmd == nil {
 				return nil, canonCluster{}, fmt.Errorf("%s.handle_commands[%d]: the %s cluster has no command %q", path, i, cl.Name, name)
 			}
-			if !k.handles(cmd.ID) {
+			if !k.handles(datatype.CommandID(cmd.ID)) {
 				return nil, canonCluster{}, fmt.Errorf("%s.handle_commands[%d]: go-fabric's %s server takes no host handler for %s", path, i, cl.Name, cmd.Name)
 			}
-			h.commands = append(h.commands, cmd.ID)
+			h.commands = append(h.commands, datatype.CommandID(cmd.ID))
 		}
 	}
 	decl, err := k.declare(patch, features, h)
 	if err != nil {
 		return nil, canonCluster{}, fmt.Errorf("%s: %w", path, err)
 	}
-	cc := canonCluster{ID: cl.ID, Initial: patch, Features: features, HandleWrites: c.HandleWrites}
+	cc := canonCluster{ID: datatype.ClusterID(cl.ID), Initial: patch, Features: features, HandleWrites: c.HandleWrites}
 	if h != nil {
 		cc.HandleCommands = slices.Sorted(slices.Values(h.commands))
 	}

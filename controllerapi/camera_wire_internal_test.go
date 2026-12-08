@@ -12,6 +12,7 @@ import (
 
 	csdef "thingfabric.dev/go-fabric/cluster/spec/cameraavstreammanagement"
 	wrdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportrequestor"
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/camera"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -122,7 +123,7 @@ func TestWireSignals(t *testing.T) {
 	session := wrdef.WebRTCSessionStruct{Id: 3, PeerNodeId: 1, PeerEndpointId: 1, FabricIndex: 1}
 	policy := "all"
 	servers := []wrdef.ICEServerStruct{{Urls: []string{"stun:stun.example.org:3478"}}}
-	offer := wireSignal(camera.Signal{Kind: camera.SignalOffer, Session: session, SDP: "v=0\r\n...", Offer: wrdef.OfferRequest{IceServers: &servers, IceTransportPolicy: &policy}}, "")
+	offer := wireSignal(controller.CameraSignal{Kind: controller.CameraSignalOffer, Session: session, SDP: "v=0\r\n...", Offer: wrdef.OfferRequest{IceServers: &servers, IceTransportPolicy: &policy}}, "")
 	b, err := os.ReadFile(filepath.Join(compatDir, "webrtc_callback.event.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -135,15 +136,15 @@ func TestWireSignals(t *testing.T) {
 	c.Candidate = "candidate:1 1 UDP 2130706431 192.0.2.1 50000 typ host"
 	c.SdpMid.Value = "0"
 	c.SdpmLineIndex.Null = true
-	cands := wireSignal(camera.Signal{Kind: camera.SignalICECandidates, Session: session, Candidates: []wrdef.ICECandidateStruct{c}}, "living-room-1")
+	cands := wireSignal(controller.CameraSignal{Kind: controller.CameraSignalICECandidates, Session: session, Candidates: []wrdef.ICECandidateStruct{c}}, "living-room-1")
 	sameAsFixture(t, "webrtc_callback.event.ice_candidates.json", protocol.Event{Event: "webrtc_callback", Data: cands})
 
 	for _, c := range []struct {
-		sig  camera.Signal
+		sig  controller.CameraSignal
 		want string
 	}{
-		{camera.Signal{Kind: camera.SignalAnswer, Session: session, SDP: "a"}, `"event_type":"answer","webrtc_session_id":3,"node_id":1,"endpoint_id":1,"fabric_index":1,"data":{"sdp":"a"}`},
-		{camera.Signal{Kind: camera.SignalEnd, Session: session, Reason: 2}, `"event_type":"end","webrtc_session_id":3,"node_id":1,"endpoint_id":1,"fabric_index":1,"data":{"reason":2}`},
+		{controller.CameraSignal{Kind: controller.CameraSignalAnswer, Session: session, SDP: "a"}, `"event_type":"answer","webrtc_session_id":3,"node_id":1,"endpoint_id":1,"fabric_index":1,"data":{"sdp":"a"}`},
+		{controller.CameraSignal{Kind: controller.CameraSignalEnd, Session: session, Reason: 2}, `"event_type":"end","webrtc_session_id":3,"node_id":1,"endpoint_id":1,"fabric_index":1,"data":{"reason":2}`},
 	} {
 		if got := string(protocol.MustEncode(wireSignal(c.sig, ""))); got != "{"+c.want+"}" {
 			t.Errorf("%s", got)

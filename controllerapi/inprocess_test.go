@@ -100,7 +100,7 @@ func TestCommissionReadCommandAndEvents(t *testing.T) {
 	}
 
 	// device_command On → attribute_updated [node, path, true].
-	res, err := e.client.DeviceCommand(e.ctx, n.NodeID, ep, onoffdef.ClusterID, "on", nil)
+	res, err := e.client.DeviceCommand(e.ctx, n.NodeID, ep, uint32(onoffdef.ClusterID), "on", nil)
 	if err != nil || string(res) != "null" {
 		t.Fatalf("device_command %s %v", res, err)
 	}

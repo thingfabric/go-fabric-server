@@ -13,6 +13,7 @@ import (
 
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/dcl/snapshot"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/dcl"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -35,7 +36,7 @@ type listWriteResult struct {
 // the status the node answered
 // (ControllerCommandHandler.ts:2661-2673, :2696-2702; #writeAttribute
 // :1515-1545 returns the first status).
-func (s *Server) writeList(ctx context.Context, command string, n *client.Node, ep uint16, cluster, attribute string, entries []map[string]any) (any, *protocol.Error) {
+func (s *Server) writeList(ctx context.Context, command string, n *client.Node, ep datatype.EndpointNumber, cluster, attribute string, entries []map[string]any) (any, *protocol.Error) {
 	cl := schema.ClusterByName(cluster)
 	a := cl.AttributeByName(attribute)
 	if a == nil {
@@ -45,17 +46,17 @@ func (s *Server) writeList(ctx context.Context, command string, n *client.Node, 
 	if err != nil {
 		return nil, invalidArgs(command, "%v", err)
 	}
-	value, timed, err := encodeAttribute(cl.ID, a.ID, raw)
+	value, timed, err := encodeAttribute(datatype.ClusterID(cl.ID), datatype.AttributeID(a.ID), raw)
 	if err != nil {
 		return nil, invalidArgs(command, "%v", err)
 	}
-	path := client.AttributePath{Endpoint: ep, Cluster: cl.ID, Attribute: a.ID, HasEndpoint: true, HasCluster: true, HasAttribute: true}
+	path := client.AttributePath{Endpoint: ep, Cluster: datatype.ClusterID(cl.ID), Attribute: datatype.AttributeID(a.ID), HasEndpoint: true, HasCluster: true, HasAttribute: true}
 	statuses, err := n.Write(ctx, []client.WriteRequest{{Path: path, Value: value}}, client.WriteOptions{Timed: timed})
 	if err != nil && len(statuses) == 0 {
 		return nil, nodeError(command, err)
 	}
 	var r listWriteResult
-	r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = ep, cl.ID, a.ID
+	r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = uint16(ep), cl.ID, a.ID
 	if len(statuses) > 0 {
 		r.Status = int(statuses[0].Status)
 	}
@@ -81,7 +82,7 @@ func (s *Server) fabricIndexOf(n *client.Node) (uint64, bool) {
 	if st == nil {
 		return 0, false
 	}
-	idx, ok := uintOf(st.attrs[attrKey(0, cl.ID, a.ID)])
+	idx, ok := uintOf(st.attrs[attrKey(0, datatype.ClusterID(cl.ID), datatype.AttributeID(a.ID))])
 	return idx, ok && idx <= 0xFF
 }
 
@@ -123,7 +124,7 @@ func cmdSetACLEntry(ctx context.Context, s *Server, c *call) (any, *protocol.Err
 		if e.Subjects != nil {
 			subjects := []uint64{}
 			for _, sub := range *e.Subjects {
-				if uint64(sub) != nodeID {
+				if uint64(sub) != uint64(nodeID) {
 					subjects = append(subjects, uint64(sub))
 				}
 			}
@@ -199,12 +200,12 @@ func cmdSetNodeBinding(ctx context.Context, s *Server, c *call) (any, *protocol.
 		}
 		entries = append(entries, m)
 	}
-	return s.writeList(ctx, c.req.Command, n, *a.Endpoint, "Binding", "binding", entries)
+	return s.writeList(ctx, c.req.Command, n, datatype.EndpointNumber(*a.Endpoint), "Binding", "binding", entries)
 }
 
 // VendorSource lists the vendor names by vendor id — the DCL's vendor
 // records ([dcl.Client.Vendors]) unless Options.Vendors sets another.
-type VendorSource func(ctx context.Context) (map[uint16]string, error)
+type VendorSource func(ctx context.Context) (map[datatype.VendorID]string, error)
 
 // dclVendors is the default VendorSource — matterjs-server's vendor info
 // service (MatterController.ts:677-679, WebSocketControllerHandler.ts:1695-1728):
@@ -219,13 +220,13 @@ func dclVendors() VendorSource { return DCLVendors(dcl.NewClient("")) }
 // which the daemon shares with the OTA push's ledger lookups; nil asks no
 // ledger (--dcl-offline): the snapshot answers alone.
 func DCLVendors(ledger *dcl.Client) VendorSource {
-	base := map[uint16]string{}
+	base := map[datatype.VendorID]string{}
 	if snap, err := snapshot.Embedded(); err == nil && snap != nil {
 		for _, v := range snap.Vendors() {
 			base[v.ID] = v.Name
 		}
 	}
-	return cachedVendors(base, func(ctx context.Context) (map[uint16]string, error) {
+	return cachedVendors(base, func(ctx context.Context) (map[datatype.VendorID]string, error) {
 		if ledger == nil {
 			return nil, nil
 		}
@@ -233,7 +234,7 @@ func DCLVendors(ledger *dcl.Client) VendorSource {
 		if err != nil {
 			return nil, err
 		}
-		out := make(map[uint16]string, len(vendors))
+		out := make(map[datatype.VendorID]string, len(vendors))
 		for _, v := range vendors {
 			out[v.VendorID] = v.VendorName
 		}
@@ -253,15 +254,15 @@ const (
 // cachedVendors is base with fetch's vendors over it, fetched at most once
 // per vendorsTTL and, after a failure, not again for vendorsRetry; in the
 // meantime the last answer (or base) answers.
-func cachedVendors(base map[uint16]string, fetch func(context.Context) (map[uint16]string, error), now func() time.Time) VendorSource {
+func cachedVendors(base map[datatype.VendorID]string, fetch func(context.Context) (map[datatype.VendorID]string, error), now func() time.Time) VendorSource {
 	var (
 		mu      sync.Mutex
-		cache   map[uint16]string
+		cache   map[datatype.VendorID]string
 		fetched time.Time
 		failed  time.Time
 		lastErr error
 	)
-	return func(ctx context.Context) (map[uint16]string, error) {
+	return func(ctx context.Context) (map[datatype.VendorID]string, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		t := now()
@@ -270,7 +271,7 @@ func cachedVendors(base map[uint16]string, fetch func(context.Context) (map[uint
 		if !fresh && !backoff {
 			vendors, err := fetch(ctx)
 			if err == nil {
-				cache = make(map[uint16]string, len(base)+len(vendors))
+				cache = make(map[datatype.VendorID]string, len(base)+len(vendors))
 				for id, name := range base {
 					cache[id] = name
 				}
@@ -326,7 +327,7 @@ func cmdGetVendorNames(ctx context.Context, s *Server, c *call) (any, *protocol.
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	for _, id := range ids {
-		if name, ok := names[uint16(id)]; ok && name != "" { //nolint:gosec // parsed with bitSize 16
+		if name, ok := names[datatype.VendorID(id)]; ok && name != "" { //nolint:gosec // parsed with bitSize 16
 			out[strconv.FormatUint(id, 10)] = name
 		}
 	}

@@ -125,14 +125,13 @@ func newEnvWith(t *testing.T, opts bridgeapi.Options, configure func(*node.Confi
 	// The controller half on controller.New, wired to the site
 	// (fabrictest.Site.ControllerConfig, go-fabric v0.12.1).
 	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: logger()})
-	cfg.HooksFor = api.Hooks
-	var changes topology.Changes
-	changes.Install(&cfg)
+	cfg.ManualStart = true
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	topo := topology.New(ctrl, topology.Config{Changes: &changes, Clock: cfg.Clock})
+	api.Observe(ctrl.Registry())
+	topo := topology.New(ctrl, topology.Config{Clock: cfg.Clock})
 	t.Cleanup(func() {
 		cctx, ccancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer ccancel()
@@ -140,6 +139,9 @@ func newEnvWith(t *testing.T, opts bridgeapi.Options, configure func(*node.Confi
 		_ = ctrl.Close(cctx)
 	})
 	if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctrl.Registry().Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	received := new(atomic.Int64)

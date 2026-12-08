@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
@@ -25,15 +26,15 @@ import (
 // AttributeDataCache NodeSnapshot (packages/ws-controller/src/controller/AttributeDataCache.ts:35-38)
 // with the availability Nodes.ts keeps (:21-27).
 type nodeState struct {
-	nodeID uint64
+	nodeID datatype.NodeID
 	local  string
 	attrs  map[string]json.RawMessage
 	// clusters are the rendered attribute keys and the data version of
 	// each "endpoint/cluster", so a report re-renders only the clusters it
 	// changed.
 	clusters  map[string]clusterState
-	endpoints map[uint16]bool
-	parents   map[uint16]uint16
+	endpoints map[datatype.EndpointNumber]bool
+	parents   map[datatype.EndpointNumber]datatype.EndpointNumber
 	available bool
 	// primed is set once the node was Connected since the server started —
 	// matterjs-server's change bus latching the peer as reporting from its
@@ -54,7 +55,7 @@ type nodeState struct {
 }
 
 type clusterState struct {
-	version    uint32
+	version    datatype.DataVersion
 	hasVersion bool
 	keys       []string
 }
@@ -87,7 +88,7 @@ func (s *Server) snapshot(n *client.Node, prev *nodeState) *nodeState {
 	st := &nodeState{
 		nodeID: addr.NodeID, local: n.ID(),
 		attrs: map[string]json.RawMessage{}, clusters: map[string]clusterState{},
-		endpoints: map[uint16]bool{}, parents: map[uint16]uint16{},
+		endpoints: map[datatype.EndpointNumber]bool{}, parents: map[datatype.EndpointNumber]datatype.EndpointNumber{},
 		commissioned: n.Record().CommissionedAt,
 	}
 	if prev != nil {
@@ -182,7 +183,7 @@ const interviewVersion = 6
 
 func (st *nodeState) data() nodeData {
 	d := nodeData{
-		NodeID:                 st.nodeID,
+		NodeID:                 uint64(st.nodeID),
 		DateCommissioned:       dateString(st.commissioned),
 		LastInterview:          dateString(st.lastInterview),
 		InterviewVersion:       interviewVersion,
@@ -200,8 +201,8 @@ func (st *nodeState) data() nodeData {
 		if err != nil || ep == 0 {
 			continue
 		}
-		if p, ok := st.parents[uint16(ep)]; ok {
-			d.EndpointParents[strconv.FormatUint(ep, 10)] = p
+		if p, ok := st.parents[datatype.EndpointNumber(ep)]; ok {
+			d.EndpointParents[strconv.FormatUint(ep, 10)] = uint16(p)
 		}
 	}
 	return d
@@ -250,14 +251,14 @@ func (st *nodeState) matterVersion() *string {
 		return nil
 	}
 	if attrSpecVersion != nil {
-		if v, ok := uintOf(st.attrs[attrKey(0, basicInformation.ID, attrSpecVersion.ID)]); ok && v > 0 && v <= 0xFFFFFFFF {
+		if v, ok := uintOf(st.attrs[attrKey(0, datatype.ClusterID(basicInformation.ID), datatype.AttributeID(attrSpecVersion.ID))]); ok && v > 0 && v <= 0xFFFFFFFF {
 			sv := client.SpecVersionOf(uint32(v))
 			s := fmt.Sprintf("%d.%d.%d", sv.Major, sv.Minor, sv.Patch)
 			return &s
 		}
 	}
 	if attrDataModelRev != nil {
-		if v, ok := uintOf(st.attrs[attrKey(0, basicInformation.ID, attrDataModelRev.ID)]); ok {
+		if v, ok := uintOf(st.attrs[attrKey(0, datatype.ClusterID(basicInformation.ID), datatype.AttributeID(attrDataModelRev.ID))]); ok {
 			var s string
 			switch {
 			case v <= 16:
@@ -297,7 +298,7 @@ func (s *Server) nodeListLocked(onlyAvailable bool) []any {
 }
 
 // stateByNodeID is the cache entry of a node id; the caller holds s.mu.
-func (s *Server) stateByNodeID(id uint64) *nodeState {
+func (s *Server) stateByNodeID(id datatype.NodeID) *nodeState {
 	for _, st := range s.nodes {
 		if st.nodeID == id {
 			return st
@@ -442,7 +443,7 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 			}
 			// Attributes of an endpoint the device no longer has are not
 			// sent this way (docs/websockets_api.md:2065).
-			if ep, err := strconv.ParseUint(k[:strings.IndexByte(k, '/')], 10, 16); err == nil && !st.endpoints[uint16(ep)] {
+			if ep, err := strconv.ParseUint(k[:strings.IndexByte(k, '/')], 10, 16); err == nil && !st.endpoints[datatype.EndpointNumber(ep)] {
 				continue
 			}
 			s.attributeUpdatedLocked(st.nodeID, k, nil)
@@ -488,9 +489,9 @@ func (s *Server) emitLocked(send func(c *wsConn)) {
 
 // attributeUpdatedLocked is attribute_updated, coalesced per node and path
 // under backpressure (WebSocketControllerHandler.ts:541-569).
-func (s *Server) attributeUpdatedLocked(nodeID uint64, key string, value any) {
+func (s *Server) attributeUpdatedLocked(nodeID datatype.NodeID, key string, value any) {
 	frame := protocol.MustEncode(protocol.Event{Event: "attribute_updated", Data: []any{nodeID, key, value}})
-	coalesce := "attr:" + strconv.FormatUint(nodeID, 10) + "/" + key
+	coalesce := "attr:" + strconv.FormatUint(uint64(nodeID), 10) + "/" + key
 	s.emitLocked(func(c *wsConn) { c.send.SendCoalescable(coalesce, func() []byte { return frame }) })
 }
 
@@ -499,19 +500,19 @@ func (s *Server) attributeUpdatedLocked(nodeID uint64, key string, value any) {
 // node_updated of the node replaces a queued one, so the frame sent holds
 // the state of the latest change.
 func (s *Server) nodeUpdatedLocked(st *nodeState) {
-	key := "node:" + strconv.FormatUint(st.nodeID, 10)
+	key := "node:" + strconv.FormatUint(uint64(st.nodeID), 10)
 	frame := protocol.MustEncode(protocol.Event{Event: "node_updated", Data: st.data()})
 	s.emitLocked(func(c *wsConn) { c.send.SendCoalescable(key, func() []byte { return frame }) })
 }
 
-func (s *Server) endpointEventLocked(event string, nodeID uint64, ep uint16) {
+func (s *Server) endpointEventLocked(event string, nodeID datatype.NodeID, ep datatype.EndpointNumber) {
 	frame := protocol.MustEncode(protocol.Event{Event: event, Data: map[string]any{"node_id": nodeID, "endpoint_id": ep}})
 	s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, false) })
 }
 
 // broadcastNodeUpdated sends node_updated for a node id, as after an
 // interview.
-func (s *Server) broadcastNodeUpdated(nodeID uint64) {
+func (s *Server) broadcastNodeUpdated(nodeID datatype.NodeID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if st := s.stateByNodeID(nodeID); st != nil {

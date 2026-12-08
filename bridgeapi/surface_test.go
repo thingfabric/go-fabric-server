@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/node"
 	"thingfabric.dev/go-fabric/surface"
@@ -96,9 +97,10 @@ func TestSurfaceExtensionEnabled(t *testing.T) {
 
 // TestSurfaceSchedulesWithoutExtension: since go-fabric v0.29.0 a
 // Thermostat's MatterScheduleConfiguration composes under the zero
-// policies (#87), and a node that still names the retired ID accepts the
-// declaration too; the surface report lists no retired ID and no decision
-// names the row.
+// policies (#87), and a node that still names the former ID accepts the
+// declaration too; no decision names the row. Since go-fabric v0.36.0 the
+// ID is an unknown one, which the report lists as named and which selects
+// nothing (the daemon's --bridge-extensions refuses it before).
 func TestSurfaceSchedulesWithoutExtension(t *testing.T) {
 	for _, p := range []surface.Policies{{}, {Extensions: surface.NewExtensions(schedulesRow)}} {
 		e := newEnv(t, bridgeapi.Options{Surface: p})
@@ -107,8 +109,8 @@ func TestSurfaceSchedulesWithoutExtension(t *testing.T) {
 			t.Fatalf("policies %v: declare: %+v %v", p.Extensions.IDs(), res, err)
 		}
 		rep := surfaceReport(t, e)
-		if len(rep.Extensions) != 0 {
-			t.Errorf("policies %v: report extensions %v, want none", p.Extensions.IDs(), rep.Extensions)
+		if !slices.Equal(rep.Extensions, p.Extensions.IDs()) {
+			t.Errorf("policies %v: report extensions %v, want the policies'", p.Extensions.IDs(), rep.Extensions)
 		}
 		if slices.ContainsFunc(rep.Decisions, func(d surface.Decision) bool { return d.Reference.Ahead == schedulesRow }) {
 			t.Errorf("policies %v: a decision names %s: %+v", p.Extensions.IDs(), schedulesRow, rep.Decisions)
@@ -296,11 +298,11 @@ func TestSurfaceReplaceRefusedKeepsServed(t *testing.T) {
 // directly, past the bridge half: an endpoint the half did not declare.
 func foreignLight(t *testing.T, e *env, key string) node.Endpoint {
 	t.Helper()
-	typ, ok := device.Lookup(schema.DeviceTypeByName("OnOffLight").ID)
+	typ, ok := device.Lookup(datatype.DeviceTypeID(schema.DeviceTypeByName("OnOffLight").ID))
 	if !ok {
 		t.Fatal("no OnOffLight in the kit")
 	}
-	dev, err := device.New(typ, device.Options{StableKey: device.StringKey(key)})
+	dev, err := device.New(t.Context(), typ, device.Options{StableKey: device.StringKey(key)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,8 +357,8 @@ type sliceEndpoint struct {
 // usual (review S15 L1: the half's served set must not hash it).
 func TestDeclareBesideNonComparableEndpoint(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
-	typ, _ := device.Lookup(schema.DeviceTypeByName("OnOffLight").ID)
-	dev, err := device.New(typ, device.Options{StableKey: device.StringKey("y")})
+	typ, _ := device.Lookup(datatype.DeviceTypeID(schema.DeviceTypeByName("OnOffLight").ID))
+	dev, err := device.New(t.Context(), typ, device.Options{StableKey: device.StringKey("y")})
 	if err != nil {
 		t.Fatal(err)
 	}

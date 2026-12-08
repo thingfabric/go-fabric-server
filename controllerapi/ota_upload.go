@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/controller/softwareupdate"
+	"thingfabric.dev/go-fabric/datatype"
+	"thingfabric.dev/go-fabric/dcl"
 
 	"thingfabric.dev/go-fabric-server/internal/otastore"
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -139,13 +141,13 @@ func (o *otaService) complete(ctx context.Context, id string) (softwareVersion, 
 		o.log.Warn("fabricserver.ota.upload_store_failed", slog.String("upload_id", id), slog.Any("error", err))
 		return softwareVersion{}, errOTAUpload("Failed to store OTA image: %s", o.sanitize(err.Error()))
 	}
-	o.invalidate(info.VendorID, info.ProductID)
+	o.invalidate(datatype.VendorID(info.VendorID), info.ProductID)
 	o.log.Info("fabricserver.ota.uploaded", slog.Uint64("vendor_id", uint64(info.VendorID)), slog.Uint64("product_id", uint64(info.ProductID)),
 		slog.Uint64("version", uint64(info.SoftwareVersion)))
 	return softwareVersion{
 		VID: info.VendorID, PID: info.ProductID, SoftwareVersion: info.SoftwareVersion, SoftwareVersionString: info.SoftwareVersionString,
 		MinApplicableSoftwareVersion: info.MinApplicable, MaxApplicableSoftwareVersion: info.MaxApplicable,
-		ReleaseNotesURL: info.ReleaseNotesURL, UpdateSource: updateSource(softwareupdate.SourceLocal),
+		ReleaseNotesURL: info.ReleaseNotesURL, UpdateSource: updateSource(dcl.SourceLocal),
 	}, nil
 }
 

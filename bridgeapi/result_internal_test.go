@@ -12,6 +12,7 @@ import (
 
 	accountlogindef "thingfabric.dev/go-fabric/cluster/spec/accountlogin"
 	doorlockdef "thingfabric.dev/go-fabric/cluster/spec/doorlock"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -114,11 +115,11 @@ func TestResultAbsentResponse(t *testing.T) {
 			continue
 		}
 		for _, c := range k.cluster().Commands {
-			if !c.Request || !k.handles(c.ID) {
+			if !c.Request || !k.handles(datatype.CommandID(c.ID)) {
 				continue
 			}
 			commands++
-			decode := k.responseDecoder(c.ID)
+			decode := k.responseDecoder(datatype.CommandID(c.ID))
 			_, absent := decode(nil)
 			_, null := decode(json.RawMessage(`null`))
 			_, empty := decode(json.RawMessage(`{}`))

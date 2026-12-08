@@ -18,6 +18,7 @@ import (
 	netcommdef "thingfabric.dev/go-fabric/cluster/spec/networkcommissioning"
 	threaddiagdef "thingfabric.dev/go-fabric/cluster/spec/threadnetworkdiagnostics"
 	"thingfabric.dev/go-fabric/controller/topology"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
@@ -164,7 +165,7 @@ func wireTopology(t topology.Topology) networkTopology {
 			w.LastSeen = new(n.LastSeen.UnixMilli())
 		}
 		if n.Kind == topology.KindMatter {
-			id, avail := n.NodeID, n.Available
+			id, avail := uint64(n.NodeID), n.Available
 			w.NodeID, w.Available = &id, &avail
 		}
 		if n.IsBridge {
@@ -262,9 +263,11 @@ func (s *Server) topologyChanged(t topology.Topology) {
 // carries no operational address (its placeholders are no IP
 // addresses), so the image has none.
 func testNodeImage(nodeID uint64, available, isBridge bool, attrs map[string]json.RawMessage) topology.Image {
-	img := topology.Image{NodeID: nodeID, Available: available, IsBridge: isBridge}
-	at := func(cl *schema.Cluster, a *schema.Attribute) json.RawMessage { return attrs[attrKey(0, cl.ID, a.ID)] }
-	if fm, ok := uintOf(attrs[attrKey(0, netCommissioning.ID, featureMapID)]); ok && fm <= math.MaxUint32 {
+	img := topology.Image{NodeID: datatype.NodeID(nodeID), Available: available, IsBridge: isBridge}
+	at := func(cl *schema.Cluster, a *schema.Attribute) json.RawMessage {
+		return attrs[attrKey(0, datatype.ClusterID(cl.ID), datatype.AttributeID(a.ID))]
+	}
+	if fm, ok := uintOf(attrs[attrKey(0, datatype.ClusterID(netCommissioning.ID), datatype.AttributeID(featureMapID))]); ok && fm <= math.MaxUint32 {
 		img.NetworkFeatures = netcommdef.Feature(fm)
 	}
 	idK, connK := member(attrNetworks.Type, "networkId"), member(attrNetworks.Type, "connected")

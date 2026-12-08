@@ -21,6 +21,7 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/topology"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
@@ -44,7 +45,7 @@ type lifeRig struct {
 
 func newLifeRig(t *testing.T) *lifeRig {
 	t.Helper()
-	light, err := device.NewOnOffLight(device.Options{StableKey: device.StringKey("light:1"), Name: "light"},
+	light, err := device.NewOnOffLight(t.Context(), device.Options{StableKey: device.StringKey("light:1"), Name: "light"},
 		onoffdef.Declare{Initial: onoffdef.Patch{OnOff: new(false)}})
 	if err != nil {
 		t.Fatal(err)
@@ -86,9 +87,7 @@ func (r *lifeRig) startWith(configure func(*controller.Config), serve func(*cont
 		r.t.Fatal(err)
 	}
 	cfg := r.base
-	cfg.HooksFor = api.Hooks
-	var changes topology.Changes
-	changes.Install(&cfg)
+	cfg.ManualStart = true
 	if configure != nil {
 		configure(&cfg)
 	}
@@ -96,12 +95,16 @@ func (r *lifeRig) startWith(configure func(*controller.Config), serve func(*cont
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	topo := topology.New(ctrl, topology.Config{Changes: &changes, Clock: cfg.Clock})
+	api.Observe(ctrl.Registry())
+	topo := topology.New(ctrl, topology.Config{Clock: cfg.Clock})
 	services := controllerapi.Services{Topology: topo}
 	if serve != nil {
 		serve(ctrl, &services)
 	}
 	if err := api.Start(r.ctx, ctrl, services); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := ctrl.Registry().Start(r.ctx); err != nil {
 		r.t.Fatal(err)
 	}
 	srv := httptest.NewServer(daemon.Mux(api, nil, ""))
@@ -145,7 +148,7 @@ func TestRemoveLoadFailedNode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("commission_with_code: %v", err)
 	}
-	addr := first.ctrl.Fabric().AddressOf(n.NodeID)
+	addr := first.ctrl.Fabric().AddressOf(datatype.NodeID(n.NodeID))
 	local := first.ctrl.Registry().GetByAddress(addr)
 	if local == nil {
 		t.Fatal("the commissioned node is not in the registry")
@@ -225,10 +228,10 @@ func TestUnfilteredReadLeavesTheCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.Attributes[key] != true {
-		cn := e.ctrl.Registry().GetByAddress(e.ctrl.Fabric().AddressOf(n.NodeID))
+		cn := e.ctrl.Registry().GetByAddress(e.ctrl.Fabric().AddressOf(datatype.NodeID(n.NodeID)))
 		var image string
 		for _, x := range cn.Endpoints() {
-			if x.Number() == ep {
+			if x.Number() == datatype.EndpointNumber(ep) {
 				c := x.Cluster(6)
 				val, _ := c.Decoded(0)
 				ver, has := c.Version()

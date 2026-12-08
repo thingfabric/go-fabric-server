@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
@@ -26,11 +27,11 @@ type nodeArg struct {
 
 // node resolves the node_id of a command: a missing one is
 // InvalidArguments, one the registry does not hold NodeNotExists.
-func (s *Server) node(command string, id *protocol.Uint64) (*client.Node, uint64, *protocol.Error) {
+func (s *Server) node(command string, id *protocol.Uint64) (*client.Node, datatype.NodeID, *protocol.Error) {
 	if id == nil {
 		return nil, 0, invalidArgs(command, "node_id is required")
 	}
-	nodeID := uint64(*id)
+	nodeID := datatype.NodeID(*id)
 	b := s.b()
 	n := b.Registry().GetByAddress(b.Fabric().AddressOf(nodeID))
 	if n == nil || !n.IsCommissioned() {
@@ -95,7 +96,7 @@ func cmdRemoveNode(ctx context.Context, s *Server, c *call) (any, *protocol.Erro
 	n, _, perr := s.node(c.req.Command, a.NodeID)
 	if perr != nil && a.NodeID != nil {
 		b := s.b()
-		if f := b.Registry().GetByAddress(b.Fabric().AddressOf(uint64(*a.NodeID))); f != nil && errors.Is(f.LoadError(), client.ErrLoadFailed) {
+		if f := b.Registry().GetByAddress(b.Fabric().AddressOf(datatype.NodeID(*a.NodeID))); f != nil && errors.Is(f.LoadError(), client.ErrLoadFailed) {
 			if err := b.Registry().Forget(ctx, f); err != nil {
 				return nil, nodeError(c.req.Command, err)
 			}
@@ -250,7 +251,7 @@ func cmdPingNode(ctx context.Context, s *Server, c *call) (any, *protocol.Error)
 	res := pingAddresses(ctx, n.Record().Addresses, a.attempts(), pingAttemptTimeout, n.PingAddress)
 	res = pingFallback(ctx, res, a.attempts(), pingAttemptTimeout, func(ctx context.Context) error {
 		req := client.ReadRequest{IncludeKnownVersions: true}
-		req.Attributes = []client.AttributePath{client.AttributeAt(0, basicInformation.ID, attrDataModelRev.ID)}
+		req.Attributes = []client.AttributePath{client.AttributeAt(0, datatype.ClusterID(basicInformation.ID), datatype.AttributeID(attrDataModelRev.ID))}
 		_, err := n.Read(ctx, req)
 		return err
 	})
@@ -384,7 +385,7 @@ func cmdGetMatterFabrics(ctx context.Context, s *Server, c *call) (any, *protoco
 		return nil, perr
 	}
 	req := client.ReadRequest{IncludeKnownVersions: true}
-	req.Attributes = []client.AttributePath{client.AttributeAt(0, opCreds.ID, attrFabrics.ID)}
+	req.Attributes = []client.AttributePath{client.AttributeAt(0, datatype.ClusterID(opCreds.ID), datatype.AttributeID(attrFabrics.ID))}
 	req.NoFabricFilter = true
 	rep, err := n.Read(ctx, req)
 	if err != nil {
@@ -400,10 +401,10 @@ func cmdGetMatterFabrics(ctx context.Context, s *Server, c *call) (any, *protoco
 func fabricList(attrs []client.AttributeData) (any, *protocol.Error) {
 	for i := range attrs {
 		d := &attrs[i]
-		if d.Path.Cluster != opCreds.ID || d.Path.Attribute != attrFabrics.ID {
+		if d.Path.Cluster != datatype.ClusterID(opCreds.ID) || d.Path.Attribute != datatype.AttributeID(attrFabrics.ID) {
 			continue
 		}
-		list, ok := decodeAny(renderJSON(client.AttributeField(opCreds.ID, attrFabrics.ID), &attrFabrics.Type, d.Value, client.NameBased)).([]any)
+		list, ok := decodeAny(renderJSON(client.AttributeField(datatype.ClusterID(opCreds.ID), datatype.AttributeID(attrFabrics.ID)), &attrFabrics.Type, d.Value, client.NameBased)).([]any)
 		if !ok {
 			continue
 		}
@@ -441,11 +442,11 @@ func cmdRemoveMatterFabric(ctx context.Context, s *Server, c *call) (any, *proto
 	if a.FabricIndex == nil {
 		return nil, invalidArgs(c.req.Command, "fabric_index is required")
 	}
-	payload, err := encodeCommand(opCreds.ID, cmdRemoveFabricC.ID, []byte(`{"fabricIndex":`+strconv.Itoa(int(*a.FabricIndex))+`}`))
+	payload, err := encodeCommand(datatype.ClusterID(opCreds.ID), datatype.CommandID(cmdRemoveFabricC.ID), []byte(`{"fabricIndex":`+strconv.Itoa(int(*a.FabricIndex))+`}`))
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
-	if _, err := n.Invoke(ctx, client.CommandAt(0, opCreds.ID, cmdRemoveFabricC.ID), payload, client.InvokeOptions{}); err != nil {
+	if _, err := n.Invoke(ctx, client.CommandAt(0, datatype.ClusterID(opCreds.ID), datatype.CommandID(cmdRemoveFabricC.ID)), payload, client.InvokeOptions{}); err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
 	return struct{}{}, nil
@@ -499,7 +500,7 @@ func cmdOpenCommissioningWindow(ctx context.Context, s *Server, c *call) (any, *
 	}
 	return windowData{
 		SetupPinCode: w.Passcode, SetupManualCode: w.ManualCode, SetupQRCode: w.QRCode,
-		Discriminator: w.Discriminator, VendorID: w.VendorID, ProductID: w.ProductID,
+		Discriminator: w.Discriminator, VendorID: uint16(w.VendorID), ProductID: w.ProductID,
 		CommissioningTimeout: int64(w.Timeout / time.Second),
 	}, nil
 }

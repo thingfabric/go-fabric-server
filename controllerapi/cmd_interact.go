@@ -14,6 +14,7 @@ import (
 
 	wpdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportprovider"
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
@@ -26,13 +27,13 @@ const readBatch = 9
 func attributePath(p wirePath) client.AttributePath {
 	var a client.AttributePath
 	if p.Endpoint != nil {
-		a.Endpoint, a.HasEndpoint = *p.Endpoint, true
+		a.Endpoint, a.HasEndpoint = datatype.EndpointNumber(*p.Endpoint), true
 	}
 	if p.Cluster != nil {
-		a.Cluster, a.HasCluster = *p.Cluster, true
+		a.Cluster, a.HasCluster = datatype.ClusterID(*p.Cluster), true
 	}
 	if p.Element != nil {
-		a.Attribute, a.HasAttribute = *p.Element, true
+		a.Attribute, a.HasAttribute = datatype.AttributeID(*p.Element), true
 	}
 	return a
 }
@@ -40,13 +41,13 @@ func attributePath(p wirePath) client.AttributePath {
 func eventPath(p wirePath, urgent bool) client.EventPath {
 	var e client.EventPath
 	if p.Endpoint != nil {
-		e.Endpoint, e.HasEndpoint = *p.Endpoint, true
+		e.Endpoint, e.HasEndpoint = datatype.EndpointNumber(*p.Endpoint), true
 	}
 	if p.Cluster != nil {
-		e.Cluster, e.HasCluster = *p.Cluster, true
+		e.Cluster, e.HasCluster = datatype.ClusterID(*p.Cluster), true
 	}
 	if p.Element != nil {
-		e.Event, e.HasEvent = *p.Element, true
+		e.Event, e.HasEvent = datatype.EventID(*p.Element), true
 	}
 	e.IsUrgent = urgent
 	return e
@@ -157,7 +158,7 @@ func (a *readArgs) request(command string) (client.ReadPaths, *protocol.Error) {
 		if len(r.Events) == 0 {
 			return r, invalidArgs(command, "event_min needs at least one event path")
 		}
-		r.EventFilters = []client.EventMinimumNumber{{EventMin: uint64(*a.EventMin)}}
+		r.EventFilters = []client.EventMinimumNumber{{EventMin: datatype.EventNumber(*a.EventMin)}}
 	}
 	if len(a.DataVersionFilters) > 0 && len(r.Attributes) == 0 {
 		return r, invalidArgs(command, "data_version_filters need at least one attribute path")
@@ -170,7 +171,7 @@ func (a *readArgs) request(command string) (client.ReadPaths, *protocol.Error) {
 		if f.DataVersion == nil {
 			return r, invalidArgs(command, "data_version is required")
 		}
-		r.DataVersionFilters = append(r.DataVersionFilters, client.DataVersionFilter{Endpoint: *wp.Endpoint, Cluster: *wp.Cluster, DataVersion: *f.DataVersion})
+		r.DataVersionFilters = append(r.DataVersionFilters, client.DataVersionFilter{Endpoint: datatype.EndpointNumber(*wp.Endpoint), Cluster: datatype.ClusterID(*wp.Cluster), DataVersion: datatype.DataVersion(*f.DataVersion)})
 	}
 	r.NoFabricFilter = a.FabricFiltered != nil && !*a.FabricFiltered
 	return r, nil
@@ -195,7 +196,7 @@ func newReportData() reportData {
 	return reportData{Attributes: map[string]json.RawMessage{}, Events: []nodeEventData{}}
 }
 
-func (r *reportData) add(nodeID uint64, rep *client.Report) {
+func (r *reportData) add(nodeID datatype.NodeID, rep *client.Report) {
 	for i := range rep.Attributes {
 		d := &rep.Attributes[i]
 		r.Attributes[attrKey(d.Path.Endpoint, d.Path.Cluster, d.Path.Attribute)] = attributeJSON(d.Path.Cluster, d.Path.Attribute, d.Value)
@@ -203,7 +204,7 @@ func (r *reportData) add(nodeID uint64, rep *client.Report) {
 			if r.DataVersions == nil {
 				r.DataVersions = map[string]uint32{}
 			}
-			r.DataVersions[clusterKey(d.Path.Endpoint, d.Path.Cluster)] = d.DataVersion
+			r.DataVersions[clusterKey(d.Path.Endpoint, d.Path.Cluster)] = uint32(d.DataVersion)
 		}
 	}
 	for _, st := range rep.Statuses {
@@ -220,7 +221,7 @@ func (r *reportData) add(nodeID uint64, rep *client.Report) {
 		if r.EventStatus == nil {
 			r.EventStatus = map[string]pathStatus{}
 		}
-		r.EventStatus[attrKey(st.Path.Endpoint, st.Path.Cluster, st.Path.Event)] = statusEntry(int(st.Status), st.ClusterStatus)
+		r.EventStatus[eventKey(st.Path.Endpoint, st.Path.Cluster, st.Path.Event)] = statusEntry(int(st.Status), st.ClusterStatus)
 	}
 }
 
@@ -317,7 +318,7 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	if perr != nil {
 		return nil, perr
 	}
-	value, attrTimed, err := encodeAttribute(*wp.Cluster, *wp.Element, a.Value)
+	value, attrTimed, err := encodeAttribute(datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element), a.Value)
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
@@ -330,7 +331,7 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	out := make([]writeResult, 0, len(statuses))
 	for _, st := range statuses {
 		var r writeResult
-		r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = st.Path.Endpoint, st.Path.Cluster, st.Path.Attribute
+		r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = uint16(st.Path.Endpoint), uint32(st.Path.Cluster), uint32(st.Path.Attribute)
 		r.Status = int(st.Status)
 		if st.ClusterStatus != nil {
 			cs := int(*st.ClusterStatus)
@@ -378,12 +379,13 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 	if perr != nil {
 		return nil, perr
 	}
-	cl := schema.ClusterByID(*a.ClusterID)
+	clusterID, endpoint := datatype.ClusterID(*a.ClusterID), datatype.EndpointNumber(*a.EndpointID)
+	cl := schema.ClusterByID(uint32(clusterID))
 	cmd := cl.CommandByName(*a.CommandName)
 	if cmd == nil {
 		return nil, invalidArgs(c.req.Command, "cluster %d has no command %q in the server's model", *a.ClusterID, *a.CommandName)
 	}
-	payload, err := encodeCommand(*a.ClusterID, cmd.ID, a.Payload)
+	payload, err := encodeCommand(clusterID, datatype.CommandID(cmd.ID), a.Payload)
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
@@ -392,9 +394,9 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 	// (Provider.EndSession, as WebSocketControllerHandler.ts:1794-1807 hooks
 	// it); without a readable session id it is the plain invoke
 	// (:1799-1802).
-	if svc := s.cameraService(); svc != nil && *a.ClusterID == wpdef.ClusterID && cmd.ID == wpdef.CmdEndSession {
+	if svc := s.cameraService(); svc != nil && clusterID == wpdef.ClusterID && datatype.CommandID(cmd.ID) == wpdef.CmdEndSession {
 		if req, ok := endSessionOf(a.Payload); ok {
-			p, err := svc.Provider(n, *a.EndpointID)
+			p, err := svc.Provider(n, endpoint)
 			if err == nil {
 				err = p.EndSession(ctx, req, c.conn.id)
 			}
@@ -405,14 +407,14 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 		}
 	}
 	opts := client.InvokeOptions{Timed: timed > 0 || cmd.Timed, TimedTimeout: timed, ExpectedProcessingTime: processing}
-	res, err := n.Invoke(ctx, client.CommandAt(*a.EndpointID, *a.ClusterID, cmd.ID), payload, opts)
+	res, err := n.Invoke(ctx, client.CommandAt(endpoint, clusterID, datatype.CommandID(cmd.ID)), payload, opts)
 	if err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
 	if !res.HasFields {
 		return nil, nil
 	}
-	return responseJSON(*a.ClusterID, res.Command, res.Fields), nil
+	return responseJSON(clusterID, res.Command, res.Fields), nil
 }
 
 // batchedResult is BatchedCommandResult (python client models.py:903-909):
@@ -512,12 +514,12 @@ func batchRequests(command string, raw []json.RawMessage) (reqs []client.Command
 		if cmd == nil {
 			return nil, false, invalidArgs(command, "command %d: Command \"%s\" does not exist on cluster \"%s\"", i, *e.CommandName, cl.Name)
 		}
-		fields, err := encodeCommand(cl.ID, cmd.ID, e.Payload)
+		fields, err := encodeCommand(datatype.ClusterID(cl.ID), datatype.CommandID(cmd.ID), e.Payload)
 		if err != nil {
 			return nil, false, invalidArgs(command, "command %d: Invalid command fields: %v", i, err)
 		}
 		anyTimed = anyTimed || cmd.Timed
-		reqs = append(reqs, client.CommandRequest{Path: client.CommandAt(*e.EndpointID, cl.ID, cmd.ID), Fields: fields})
+		reqs = append(reqs, client.CommandRequest{Path: client.CommandAt(datatype.EndpointNumber(*e.EndpointID), datatype.ClusterID(cl.ID), datatype.CommandID(cmd.ID)), Fields: fields})
 	}
 	return reqs, anyTimed, nil
 }

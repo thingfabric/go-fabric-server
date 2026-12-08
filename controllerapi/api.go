@@ -13,10 +13,12 @@
 // only after start_listening has answered, the backpressure send path of
 // protocol.Conn.
 //
-// Lifecycle: [New] → wire [Server.Hooks] into the controller's node
-// configuration → build the controller → [Server.Start] → serve
-// [Server.ServeHTTP] at /ws → [Server.Shutdown]. The hooks come before the
-// controller because the controller starts its nodes while it is built.
+// Lifecycle: [New] → build the controller with controller.Config's
+// ManualStart → [Server.Observe] its registry → [Server.Start] → start the
+// registry's nodes (client.Registry.Start) → serve [Server.ServeHTTP] at
+// /ws → [Server.Shutdown]. The observers come before the nodes start: a
+// registration sees a node's events from the moment it is made (go-fabric
+// v0.36.0, controller/controller.go:138-145 at v0.36.0).
 package controllerapi
 
 import (
@@ -37,6 +39,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/topology"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/internal/sealfile"
@@ -263,31 +266,31 @@ func New(opts Options) (*Server, error) {
 	}, nil
 }
 
-// Hooks are the client node hooks the server needs for the node with the
-// registry's local id: wire them as client.RegistryConfig.HooksFor. An
-// empty id is hooks that cannot tell the nodes apart — what
-// controller.Config.Node.Hooks takes today (report S1, Questions Q2): a
-// change then refreshes every node, and node events, which only the
-// hook's node could name, are not forwarded.
-func (s *Server) Hooks(id string) client.Hooks {
-	mark := func() { s.markDirty(id) }
-	h := client.Hooks{
-		EndpointInstalled:      func(*client.Endpoint) { mark() },
-		ClusterInstalled:       func(*client.Endpoint, *client.Cluster) { mark() },
-		ClusterReplaced:        func(*client.Endpoint, *client.Cluster) { mark() },
-		ClusterDeleted:         func(*client.Endpoint, *client.Cluster) { mark() },
-		Changed:                mark,
-		ConnectionStateChanged: func(client.ConnectionState) { mark() },
-		Seeded:                 mark,
-		Decommissioned:         func() { s.decommissioned(id) },
-		Commissioned:           mark,
+// Observe registers the server's observers on the controller's node
+// registry, one per event (go-fabric v0.36.0 replaced the per-node hook
+// set, client.Hooks, by client.Registry's OnNode… registrations): a
+// change refreshes the node's cache entry, a node event is forwarded as
+// node_event, a decommission drops the node. stop ends them all; the
+// registry's Close ends them too.
+func (s *Server) Observe(reg *client.Registry) (stop func()) {
+	mark := func(n *client.Node) { s.markDirty(n.ID()) }
+	stops := []func(){
+		reg.OnNodeEndpointInstalled(func(n *client.Node, _ *client.Endpoint) { mark(n) }),
+		reg.OnNodeClusterInstalled(func(n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(n) }),
+		reg.OnNodeClusterReplaced(func(n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(n) }),
+		reg.OnNodeClusterDeleted(func(n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(n) }),
+		reg.OnNodeChanged(mark),
+		reg.OnNodeConnectionStateChanged(func(n *client.Node, _ client.ConnectionState) { mark(n) }),
+		reg.OnNodeSeeded(mark),
+		reg.OnNodeCommissioned(mark),
+		reg.OnNodeDecommissioned(func(n *client.Node) { s.decommissioned(n.ID()) }),
+		reg.OnNodeEvent(func(n *client.Node, e client.RecordedEvent) { s.nodeEvent(n.ID(), e.EventData) }),
 	}
-	if id != "" {
-		h.Event = func(endpoint uint16, cluster, event uint32, e client.EventData, _ any) {
-			s.nodeEvent(id, endpoint, cluster, event, e)
+	return func() {
+		for _, f := range stops {
+			f()
 		}
 	}
-	return h
 }
 
 // Start binds the server to its controller and to its services (see
@@ -512,4 +515,6 @@ func detachedFrom(ctx, life context.Context, timeout time.Duration) (context.Con
 	return dctx, func() { stop(); cancel() }
 }
 
-func (s *Server) vendors(ctx context.Context) (map[uint16]string, error) { return s.opts.Vendors(ctx) }
+func (s *Server) vendors(ctx context.Context) (map[datatype.VendorID]string, error) {
+	return s.opts.Vendors(ctx)
+}

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric-ui/fabricui"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/internal/sealfile"
@@ -364,7 +365,7 @@ func (r *nodeRegistry) config(e *registryEntry) *fabricui.NodeConfigView {
 	return &fabricui.NodeConfigView{
 		Source: fabricui.NodeConfigSourceRegistry, Label: e.Label, Listen: e.Listen,
 		Discriminator: e.Discriminator,
-		VendorID:      uint16(r.primary.VendorID), VendorName: bridgeVendorName, //nolint:gosec // checked by bridgeConfig before the registry opens
+		VendorID:      datatype.VendorID(r.primary.VendorID), VendorName: bridgeVendorName, //nolint:gosec // checked by bridgeConfig before the registry opens
 		ProductID: uint16(r.primary.ProductID), ProductName: bridgeProductName, //nolint:gosec // as above
 		Store: registryStore(e.Key),
 	}

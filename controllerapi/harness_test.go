@@ -22,6 +22,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/camera/cameratest"
 	"thingfabric.dev/go-fabric/controller/softwareupdate"
 	"thingfabric.dev/go-fabric/controller/topology"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
@@ -115,7 +116,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: logger(), Loopback: o.camera})
-	light, err := device.NewOnOffLight(device.Options{StableKey: device.StringKey("light:1"), Name: "light"},
+	light, err := device.NewOnOffLight(ctx, device.Options{StableKey: device.StringKey("light:1"), Name: "light"},
 		onoffdef.Declare{Initial: onoffdef.Patch{OnOff: new(false)}})
 	if err != nil {
 		t.Fatal(err)
@@ -164,19 +165,16 @@ func newEnv(t *testing.T, o envOptions) *env {
 	}
 	// The daemon's own composition on the site (go-fabric v0.12.1,
 	// Site.ControllerConfig): controller.New with the site's network,
-	// DNS-SD and clock, the server's hooks per node, the camera side with
-	// outgoing TCP and the cameras' reports (brief S8 §1).
+	// DNS-SD and clock, the server's observers on the registry before the
+	// nodes start (ManualStart, Registry().Start after api.Start), the
+	// camera side with outgoing TCP (brief S8 §1).
 	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: logger()})
-	cfg.HooksFor = api.Hooks
+	cfg.ManualStart = true
 	if o.configure != nil {
 		o.configure(&cfg)
 	}
-	var changes topology.Changes
-	changes.Install(&cfg)
 	cfg.Camera = &controller.CameraConfig{}
 	cfg.TCP = controller.TCPConfig{Outgoing: true}
-	var reports camera.Reports
-	reports.Install(&cfg)
 	var (
 		otaStore  *otastore.Store
 		otaImages *softwareupdate.Images
@@ -195,7 +193,8 @@ func newEnv(t *testing.T, o envOptions) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	topo := topology.New(ctrl, topology.Config{Changes: &changes, Clock: cfg.Clock, Debounce: o.topologyDebounce})
+	api.Observe(ctrl.Registry())
+	topo := topology.New(ctrl, topology.Config{Clock: cfg.Clock, Debounce: o.topologyDebounce})
 	observer := api.CameraObserver()
 	if hook, forward := o.onEvicted, observer.StreamEvicted; hook != nil {
 		observer.StreamEvicted = func(ev camera.StreamEvicted) {
@@ -203,7 +202,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 			forward(ev)
 		}
 	}
-	svc, err := camera.New(ctx, ctrl, camera.Config{Reports: &reports, Observer: observer, Logger: logger()})
+	svc, err := camera.New(ctx, ctrl, camera.Config{Observer: observer, Logger: logger()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,6 +231,9 @@ func newEnv(t *testing.T, o envOptions) *env {
 		o.beforeStart(api, backend, services)
 	}
 	if err := api.Start(ctx, backend, services); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctrl.Registry().Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(daemon.Mux(api, nil, o.token))
@@ -298,7 +300,7 @@ func (e *env) waitPrimed(nodeID uint64) {
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		got, err := e.client.GetNode(e.ctx, nodeID)
-		if err == nil && got.Available && e.api.Primed(nodeID) {
+		if err == nil && got.Available && e.api.Primed(datatype.NodeID(nodeID)) {
 			return
 		}
 		if time.Now().After(deadline) {
@@ -314,7 +316,7 @@ func (e *env) lightEndpoint() uint16 {
 	if !ok {
 		e.t.Fatal("the light has no endpoint")
 	}
-	return ep
+	return uint16(ep)
 }
 
 // waitEvent waits for an event of name that match accepts.

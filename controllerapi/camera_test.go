@@ -22,7 +22,7 @@ func (e *env) cameraEndpoint() uint16 {
 	if !ok {
 		e.t.Fatal("the camera has no endpoint")
 	}
-	return ep
+	return uint16(ep)
 }
 
 // TestCameraOnTheSite: the env's camera is commissioned with the light,

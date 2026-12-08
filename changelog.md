@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Built on go-fabric `v0.36.0` (and its `ble/bluez`, `ble/esphome` and
+  `wifi/wpasupplicant` `v0.36.0`) and go-fabric-ui `v0.20.0`, over
+  go-fabric `v0.35.0` and go-fabric-ui `v0.18.2`. The `/ws` and `/bridge`
+  wire is unchanged, and the stores need no upgrade (no store schema
+  moved). Inside, the Matter identifiers are go-fabric's typed ones
+  (`datatype`) end to end and become plain numbers only at the JSON
+  boundary; the controller half observes its nodes through the node
+  registry's registrations, set before the nodes start, where it used to
+  hand the controller a hook set per node.
+- The OTA log: an update's download progress (go-fabric's new
+  `transfer_progress` event, at most once a second per update) is logged
+  at DEBUG as `fabricserver.ota.update`, so INFO keeps the update's steps
+  only; the provider's status reports (`status`) are logged at INFO with
+  the status and the version they name.
+- `--bridge-extensions BD-chip-Thermostat-Schedules` (the add-on's
+  `surface_extensions`) now stops the start as an unknown ID: go-fabric
+  `v0.36.0` removed the retired ID, which selected nothing since go-fabric
+  `v0.29.0`. Drop it from the flag; Thermostat schedules need no entry.
+  The start warning `fabricserver.surface.extension_retired` goes.
+- The pages (`--web`) show a running update's transfer progress
+  (go-fabric-ui `v0.20.0`).
+
 ## [0.12.0] - 2026-12-06
 
 Firmware updates (OTA) on `/ws`, on go-fabric `v0.35.0` and go-fabric-ui

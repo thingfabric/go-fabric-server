@@ -14,6 +14,7 @@ import (
 	epmdef "thingfabric.dev/go-fabric/cluster/spec/electricalpowermeasurement"
 	lcdef "thingfabric.dev/go-fabric/cluster/spec/levelcontrol"
 	sadef "thingfabric.dev/go-fabric/cluster/spec/servicearea"
+	"thingfabric.dev/go-fabric/datatype"
 )
 
 // TestEveryKitReads holds the reading of every typed package against the
@@ -34,14 +35,14 @@ func TestEveryKitReads(t *testing.T) {
 		// globals; a cluster whose lists are fabric-scoped (Binding) sets
 		// none.
 		for _, id := range k.patchAttributes() {
-			if a := cl.Attribute(id); a == nil || id >= 0xF000 {
+			if a := cl.Attribute(uint32(id)); a == nil || id >= 0xF000 {
 				t.Errorf("%s: the Patch sets 0x%04X, not an attribute of the snapshot", cl.Name, id)
 			}
 		}
 		h := &hooks{device: "d", cluster: cl.Name, writes: true}
 		for _, c := range cl.Commands {
-			if c.Request && k.handles(c.ID) {
-				h.commands = append(h.commands, c.ID)
+			if c.Request && k.handles(datatype.CommandID(c.ID)) {
+				h.commands = append(h.commands, datatype.CommandID(c.ID))
 			}
 		}
 		p, err := k.decodePatch(nil, "initial")

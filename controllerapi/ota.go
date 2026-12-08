@@ -9,7 +9,10 @@ import (
 	"sync"
 	"time"
 
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/softwareupdate"
+	"thingfabric.dev/go-fabric/datatype"
+	"thingfabric.dev/go-fabric/dcl"
 )
 
 // OTA is the controller's OTA push the update commands answer from
@@ -21,7 +24,7 @@ import (
 // UpdateError, OtaUploadError).
 type OTA struct {
 	// Manager is the update manager (required).
-	Manager *softwareupdate.Manager
+	Manager *controller.SoftwareUpdates
 	// Images is the manager's image store: an upload is stored into it
 	// (required).
 	Images *softwareupdate.Images
@@ -64,7 +67,7 @@ type otaService struct {
 	// available is the update found for a node, by node id: filled from
 	// the manager's UpdateAvailable and by a check, dropped on UpdateDone
 	// and by an upload of the same product.
-	available map[uint64]softwareupdate.SoftwareUpdateInfo
+	available map[datatype.NodeID]softwareupdate.SoftwareUpdateInfo
 	// uploads are the reservations of initiate_ota_upload (ota_upload.go).
 	uploads map[string]*otaReservation
 	// gen counts the invalidations: a check remembers its result only
@@ -87,7 +90,7 @@ func newOTAService(cfg OTA, log *slog.Logger) *otaService {
 		cfg.UploadIdleTimeout = DefaultOTAUploadIdleTimeout
 	}
 	o := &otaService{
-		cfg: cfg, log: log, now: time.Now, available: map[uint64]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{},
+		cfg: cfg, log: log, now: time.Now, available: map[datatype.NodeID]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{},
 	}
 	o.stop = cfg.Manager.Observe(o.observe)
 	return o
@@ -114,7 +117,7 @@ func (o *otaService) observe(ev softwareupdate.UpdateEvent) {
 	}
 	attrs := []slog.Attr{slog.String("kind", ev.Kind.String())}
 	if ev.Peer.NodeID != 0 {
-		attrs = append(attrs, slog.Uint64("node_id", ev.Peer.NodeID))
+		attrs = append(attrs, slog.Uint64("node_id", uint64(ev.Peer.NodeID)))
 	}
 	if ev.Target.TargetSoftwareVersion != 0 {
 		attrs = append(attrs, slog.Uint64("vendor_id", uint64(ev.Target.VendorID)), slog.Uint64("product_id", uint64(ev.Target.ProductID)),
@@ -125,9 +128,21 @@ func (o *otaService) observe(ev softwareupdate.UpdateEvent) {
 		attrs = append(attrs, slog.Bool("consented", ev.Consented))
 	case softwareupdate.UpdateCheckFinished:
 		attrs = append(attrs, slog.Int("updates", len(ev.Updates)))
+	case softwareupdate.UpdateStatus:
+		attrs = append(attrs, slog.Any("status", ev.Status), slog.Uint64("reported_version", uint64(ev.Version)))
+	case softwareupdate.UpdateTransferProgress:
+		attrs = append(attrs, slog.Uint64("transferred", ev.Transferred))
+		if ev.Length != nil {
+			attrs = append(attrs, slog.Uint64("length", *ev.Length))
+		}
 	default:
 	}
 	level := slog.LevelInfo
+	// The BDX download's progress (go-fabric v0.36.0, up to one event a
+	// second per update) is a trace, not an operator's event.
+	if ev.Kind == softwareupdate.UpdateTransferProgress {
+		level = slog.LevelDebug
+	}
 	if ev.Err != nil {
 		attrs = append(attrs, slog.Any("error", ev.Err))
 		if ev.Kind == softwareupdate.UpdateFailed {
@@ -138,7 +153,7 @@ func (o *otaService) observe(ev softwareupdate.UpdateEvent) {
 }
 
 // cached is the update the cache holds for the node.
-func (o *otaService) cached(nodeID uint64) (softwareupdate.SoftwareUpdateInfo, bool) {
+func (o *otaService) cached(nodeID datatype.NodeID) (softwareupdate.SoftwareUpdateInfo, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	info, ok := o.available[nodeID]
@@ -156,7 +171,7 @@ func (o *otaService) generation() uint64 {
 // remember caches a check's result, unless the cache was invalidated
 // since gen (an upload raced the check: its result may miss the new
 // image) or the service closed.
-func (o *otaService) remember(nodeID uint64, info softwareupdate.SoftwareUpdateInfo, gen uint64) {
+func (o *otaService) remember(nodeID datatype.NodeID, info softwareupdate.SoftwareUpdateInfo, gen uint64) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if !o.closed && o.gen == gen {
@@ -167,7 +182,7 @@ func (o *otaService) remember(nodeID uint64, info softwareupdate.SoftwareUpdateI
 // invalidate drops the cached updates of a product, so a newly stored
 // image is seen by the next check — invalidateAvailableUpdates
 // (ControllerCommandHandler.ts:2817-2823).
-func (o *otaService) invalidate(vid, pid uint16) {
+func (o *otaService) invalidate(vid datatype.VendorID, pid uint16) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.gen++
@@ -227,7 +242,7 @@ type softwareVersion struct {
 // test-net-dcl or local.
 func wireUpdate(info softwareupdate.SoftwareUpdateInfo) softwareVersion {
 	return softwareVersion{
-		VID: info.VendorID, PID: info.ProductID, SoftwareVersion: info.SoftwareVersion,
+		VID: uint16(info.VendorID), PID: info.ProductID, SoftwareVersion: info.SoftwareVersion,
 		SoftwareVersionString: info.SoftwareVersionString, MaxApplicableSoftwareVersion: info.SoftwareVersion - 1,
 		ReleaseNotesURL: info.ReleaseNotesURL, UpdateSource: updateSource(info.Source),
 	}
@@ -237,9 +252,9 @@ func wireUpdate(info softwareupdate.SoftwareUpdateInfo) softwareVersion {
 // of a go-fabric source.
 func updateSource(source string) string {
 	switch source {
-	case softwareupdate.SourceProd:
+	case dcl.SourceProduction:
 		return "main-net-dcl"
-	case softwareupdate.SourceTest:
+	case dcl.SourceTest:
 		return "test-net-dcl"
 	}
 	return "local"

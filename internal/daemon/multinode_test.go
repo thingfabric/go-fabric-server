@@ -21,6 +21,7 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/attestation"
 	"thingfabric.dev/go-fabric/controller/topology"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
 
@@ -99,14 +100,13 @@ func TestTwoNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: log})
-	cfg.HooksFor = api.Hooks
-	var changes topology.Changes
-	changes.Install(&cfg)
+	cfg.ManualStart = true // as Run: the observers register before the nodes start
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	topo := topology.New(ctrl, topology.Config{Changes: &changes, Clock: cfg.Clock})
+	api.Observe(ctrl.Registry())
+	topo := topology.New(ctrl, topology.Config{Clock: cfg.Clock})
 	t.Cleanup(func() {
 		cctx, ccancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer ccancel()
@@ -114,6 +114,9 @@ func TestTwoNodes(t *testing.T) {
 		_ = ctrl.Close(cctx)
 	})
 	if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctrl.Registry().Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(muxRoutes(api, routes, "", "test"))
@@ -330,7 +333,7 @@ func TestTwoNodes(t *testing.T) {
 		// is right to list it), the erased node holds no session and no
 		// subscription, and the new one no fabric (above).
 		if !awaitNodeGone(ctx, t, ws, ids[key], leaveWindow) {
-			if ctrl.Registry().GetByAddress(ctrl.Fabric().AddressOf(ids[key])) == nil {
+			if ctrl.Registry().GetByAddress(ctrl.Fabric().AddressOf(datatype.NodeID(ids[key]))) == nil {
 				t.Fatalf("%s: the controller dropped node %d, get_nodes still lists it", key, ids[key])
 			}
 			if n := len(old.node.Sessions().Sessions()); n != 0 {

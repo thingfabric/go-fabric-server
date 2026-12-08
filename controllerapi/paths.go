@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"thingfabric.dev/go-fabric/datatype"
 )
 
 // wirePath is a parsed "endpoint/cluster/element" path; a nil part is a
@@ -94,11 +96,21 @@ func isDigits(s string) bool {
 
 // attrKey is the node data key of an attribute: "endpoint/cluster/attribute",
 // decimal (Converters.ts:670-672).
-func attrKey(endpoint uint16, cluster, attribute uint32) string {
-	return strconv.FormatUint(uint64(endpoint), 10) + "/" + strconv.FormatUint(uint64(cluster), 10) + "/" + strconv.FormatUint(uint64(attribute), 10)
+func attrKey(endpoint datatype.EndpointNumber, cluster datatype.ClusterID, attribute datatype.AttributeID) string {
+	return pathKey(endpoint, cluster, uint32(attribute))
+}
+
+// eventKey is the key of an event path, "endpoint/cluster/event", in
+// attrKey's form.
+func eventKey(endpoint datatype.EndpointNumber, cluster datatype.ClusterID, event datatype.EventID) string {
+	return pathKey(endpoint, cluster, uint32(event))
+}
+
+func pathKey(endpoint datatype.EndpointNumber, cluster datatype.ClusterID, element uint32) string {
+	return strconv.FormatUint(uint64(endpoint), 10) + "/" + strconv.FormatUint(uint64(cluster), 10) + "/" + strconv.FormatUint(uint64(element), 10)
 }
 
 // clusterKey is "endpoint/cluster", the key of a data version.
-func clusterKey(endpoint uint16, cluster uint32) string {
+func clusterKey(endpoint datatype.EndpointNumber, cluster datatype.ClusterID) string {
 	return strconv.FormatUint(uint64(endpoint), 10) + "/" + strconv.FormatUint(uint64(cluster), 10)
 }

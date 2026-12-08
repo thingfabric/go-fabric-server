@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/contract"
+	"thingfabric.dev/go-fabric/datatype"
 )
 
 // hooks are the host's hooks on one declared cluster of one device: the
@@ -23,7 +24,7 @@ type hooks struct {
 	device   string
 	cluster  string
 	writes   bool
-	commands []uint32
+	commands []datatype.CommandID
 }
 
 // Errors a hook answers the controller with. A refusal with the host's
@@ -102,13 +103,13 @@ type pending struct {
 
 // write is the veto of a controller's write: the write event, and the
 // client's result decides.
-func (h *hooks) write(ctx context.Context, attrID uint32, value any) error {
+func (h *hooks) write(ctx context.Context, attrID datatype.AttributeID, value any) error {
 	cl, err := kitByName(h.cluster)
 	if err != nil {
 		return err
 	}
 	name := fmt.Sprintf("0x%04X", attrID)
-	if a := cl.cluster().Attribute(attrID); a != nil {
+	if a := cl.cluster().Attribute(uint32(attrID)); a != nil {
 		name = a.Property
 	}
 	p := &pending{device: h.device, cluster: h.cluster, what: "write", element: name, done: make(chan outcome, 1)}
@@ -119,13 +120,13 @@ func (h *hooks) write(ctx context.Context, attrID uint32, value any) error {
 
 // command is a command handler: the command event, and the client's
 // result is the answer — the response decode made of it.
-func (h *hooks) command(ctx context.Context, cmdID uint32, fields any, decode func(json.RawMessage) (any, error)) (any, error) {
+func (h *hooks) command(ctx context.Context, cmdID datatype.CommandID, fields any, decode func(json.RawMessage) (any, error)) (any, error) {
 	cl, err := kitByName(h.cluster)
 	if err != nil {
 		return nil, err
 	}
 	name := fmt.Sprintf("0x%02X", cmdID)
-	if c := cl.cluster().Command(cmdID); c != nil {
+	if c := cl.cluster().Command(uint32(cmdID)); c != nil {
 		name = c.Name
 	}
 	p := &pending{device: h.device, cluster: h.cluster, what: "command", element: name, decode: decode, done: make(chan outcome, 1)}

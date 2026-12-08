@@ -30,6 +30,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/commissioner"
 	"thingfabric.dev/go-fabric/controller/topology"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/dcl"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/diag"
@@ -75,7 +76,7 @@ type Config struct {
 	BridgeResultTimeout time.Duration
 	// BridgeMDNSInterfaces are the host interfaces every device node's
 	// mDNS responder announces and answers on, comma-separated
-	// (--bridge-mdns-interfaces; go-fabric node.MDNS.Interfaces): empty is
+	// (--bridge-mdns-interfaces; go-fabric node.MDNSResponder.Interfaces): empty is
 	// every multicast-capable interface. One host, one set: the configured
 	// node and every registry node take it.
 	BridgeMDNSInterfaces string
@@ -477,9 +478,6 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if seal == nil && c.Controller && c.ControllerKeepOnboardingCodes {
 		log.Warn("fabricserver.seal.off", slog.String("reason", "--controller-keep-onboarding-codes without --seal-key-file: the database keeps the codes unsealed"))
 	}
-	for _, id := range retiredExtensions(c) {
-		log.Warn("fabricserver.surface.extension_retired", slog.String("extension", id), slog.String("reason", "go-fabric retired this --bridge-extensions ID: it selects nothing (changelog.md)"))
-	}
 
 	var api *controllerapi.Server
 	var ctrl *controller.Controller
@@ -544,10 +542,12 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		cfg := controller.Config{
 			DB: db, Attestation: trust, Listen: c.MatterListen,
-			VendorID: uint16(c.VendorID), Label: api.FabricLabel(), Logger: log, //nolint:gosec // checked above
-			// One hook set per node (controller.Config.HooksFor, Q2
-			// closed in v0.12.1): node_event names its node.
-			HooksFor:            api.Hooks,
+			VendorID: datatype.VendorID(c.VendorID), Label: api.FabricLabel(), Logger: log, //nolint:gosec // checked above
+			// The nodes start once every observer is registered on the
+			// registry (Registry().Start below): a registration sees a
+			// node's events from the moment it is made (go-fabric
+			// controller/controller.go:138-145 at v0.36.0).
+			ManualStart:         true,
 			KeepOnboardingCodes: c.ControllerKeepOnboardingCodes,
 			Sealer:              seal.sealer(),
 		}
@@ -562,20 +562,13 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if ota != nil {
 			cfg.OTA = ota.config
 		}
-		// The controller pages' stream: go-fabric-ui's hooks chained
-		// after the half's (Hooks.Wrap: each of api.Hooks(id) runs, then
-		// the stream's; Event stays the half's), never instead of them.
+		// The controller pages' stream: go-fabric-ui's hooks, which
+		// register on the controller's registry in gofabric.ControllerOf
+		// (go-fabric-ui v0.20.0), beside the half's own observers.
 		var pageHooks *gofabric.Hooks
 		if c.Web != "" {
 			pageHooks = gofabric.NewHooks()
-			cfg.HooksFor = pageHooks.Wrap(cfg.HooksFor)
 		}
-		// The network graph of the nodes (go-fabric controller/topology,
-		// matterjs-server's NetworkTopologyService): built with or without
-		// --web, get_network_topology needs it. Its change hooks wrap the
-		// chain composed above, so both halves' hooks run first.
-		var changes topology.Changes
-		changes.Install(&cfg)
 		// The controller side of cameras, always on, as matterjs-server
 		// composes its camera controller endpoint unconditionally
 		// (ControllerNode.ts:147, as go-fabric controller/serve.go:55-59 at
@@ -584,24 +577,27 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		// outgoing TCP, which camera.New requires and which falls back to
 		// UDP for a peer without TCP (go-fabric
 		// controller/controller.go:225-227, :236-240 at v0.32.0).
-		// The cameras' reports wrap the chain composed above, so its hooks
-		// run first.
 		cfg.Camera = &controller.CameraConfig{}
 		cfg.TCP = controller.TCPConfig{Outgoing: true}
-		var reports camera.Reports
-		reports.Install(&cfg)
 		ctrl, err = controller.New(ctx, cfg)
 		if err := seal.explain(err); err != nil {
 			return fmt.Errorf("controller: %w", err)
 		}
 		seal.storeOpened(dbPath)
-		topo := topology.New(ctrl, topology.Config{Changes: &changes})
+		// The half's observers first, so a node's changes reach /ws
+		// before the services built below see them.
+		stopObserving := api.Observe(ctrl.Registry())
+		// The network graph of the nodes (go-fabric controller/topology,
+		// matterjs-server's NetworkTopologyService): built with or without
+		// --web, get_network_topology needs it; topology.New observes the
+		// controller's registry itself (go-fabric v0.36.0).
+		topo := topology.New(ctrl, topology.Config{})
 		var cam *camera.Service
 		defer func() { //nolint:contextcheck // the teardown outlives ctx
 			// The camera service ends the sessions the closing sockets did
 			// not release (api.Shutdown closes every socket first), then
 			// the graph stops before the pages' hooks and the controller
-			// (Service.Close detaches it from the hooks and cancels a
+			// (Service.Close detaches it from the registry and cancels a
 			// refresh in flight); the pages' hooks stop their
 			// node_updated timers and their topology subscription before
 			// the controller goes (gofabric.Hooks.Close).
@@ -611,6 +607,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 				}
 			}
 			topo.Close()
+			stopObserving()
 			if pageHooks != nil {
 				pageHooks.Close()
 			}
@@ -619,7 +616,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			}
 		}()
 		defer closeCentral()
-		cam, err = camera.New(ctx, ctrl, camera.Config{Reports: &reports, Observer: api.CameraObserver(), Logger: log})
+		cam, err = camera.New(ctx, ctrl, camera.Config{Observer: api.CameraObserver(), Logger: log})
 		if err != nil {
 			return fmt.Errorf("camera: %w", err)
 		}
@@ -628,6 +625,10 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		if pageHooks != nil {
 			ctrlPages = controllerSource(ctrl, topo, api, pageHooks, c.ControllerKeepOnboardingCodes, log)
+		}
+		// Every observer is registered: the commissioned nodes start.
+		if err := ctrl.Registry().Start(ctx); err != nil {
+			return fmt.Errorf("controller: %w", err)
 		}
 	}
 
@@ -925,7 +926,7 @@ func bridgeConfig(c Config, s nodeSpec, radio *nodeRadio, seal *sealing, log *sl
 	if err != nil {
 		return node.Config{}, err
 	}
-	network := node.Network{Listen: s.Listen, MDNS: node.MDNS{Interfaces: mdnsInterfaces(c.BridgeMDNSInterfaces)}}
+	network := node.Network{Listen: s.Listen, MDNS: node.MDNSResponder{Interfaces: mdnsInterfaces(c.BridgeMDNSInterfaces)}}
 	radio.apply(s, &network)
 	return node.Config{
 		Network: network,
@@ -938,8 +939,8 @@ func bridgeConfig(c Config, s nodeSpec, radio *nodeRadio, seal *sealing, log *sl
 		// it from the first bridged endpoint, RootNode until then (go-fabric
 		// v0.25.0 node/config.go:671-680).
 		ProductDescription: node.ProductDescription{
-			VendorID: uint16(s.VendorID), ProductID: uint16(s.ProductID), //nolint:gosec // checked above
-			DeviceType: uint16(device.AggregatorType().ID),
+			VendorID: datatype.VendorID(s.VendorID), ProductID: uint16(s.ProductID), //nolint:gosec // checked above
+			DeviceType: device.AggregatorType().ID,
 		},
 		BasicInformation: node.BasicInformation{
 			// A registry label holds 64 characters; the node serves it cut
@@ -947,7 +948,7 @@ func bridgeConfig(c Config, s nodeSpec, radio *nodeRadio, seal *sealing, log *sl
 			VendorName: bridgeVendorName, ProductName: bridgeProductName, NodeLabel: device.ComposeNodeLabel(s.Label, ""),
 			SerialNumber: s.Serial, SoftwareVersionString: version.Version,
 		},
-		Store:   node.Store{Path: filepath.Join(c.StoragePath, s.Store), Sealer: seal.sealer()},
+		Store:   node.StorePath{Path: filepath.Join(c.StoragePath, s.Store), Sealer: seal.sealer()},
 		Logger:  log,
 		Surface: policies,
 	}, nil
@@ -978,7 +979,9 @@ func startBridge(ctx context.Context, c Config, s nodeSpec, radio *nodeRadio, se
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := seal.resealNode(ctx, cfg.Store.Path); err != nil {
+	store, _ := cfg.Store.(node.StorePath) // bridgeConfig builds a StorePath
+	storePath := store.Path
+	if err := seal.resealNode(ctx, storePath); err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", nodeName(s.Key), err)
 	}
 	br := bridgeapi.New(bridgeapi.Options{
@@ -996,7 +999,7 @@ func startBridge(ctx context.Context, c Config, s nodeSpec, radio *nodeRadio, se
 	if err := seal.explain(err); err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", nodeName(s.Key), err)
 	}
-	seal.storeOpened(cfg.Store.Path)
+	seal.storeOpened(storePath)
 	if err := n.Start(ctx); err != nil {
 		_ = n.Stop(context.WithoutCancel(ctx))
 		return nil, nil, fmt.Errorf("%s: %w", nodeName(s.Key), err)

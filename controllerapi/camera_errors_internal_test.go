@@ -15,6 +15,7 @@ import (
 	csdef "thingfabric.dev/go-fabric/cluster/spec/cameraavstreammanagement"
 	wpdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportprovider"
 	"thingfabric.dev/go-fabric/controller/camera"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -48,7 +49,7 @@ func TestCameraErrors(t *testing.T) {
 			MaxEncoders: &maxEncoders,
 		},
 		"camera_release_stream.error.json":       fmt.Errorf("release: %w", &camera.InUseError{StreamID: 1, ReferenceCount: 1}),
-		"camera_get_capabilities.error.json":     &camera.NotSupportedError{Missing: []uint32{csdef.ClusterID, wpdef.ClusterID}},
+		"camera_get_capabilities.error.json":     &camera.NotSupportedError{Missing: []datatype.ClusterID{csdef.ClusterID, wpdef.ClusterID}},
 		"camera_start_stream.error.privacy.json": privacy,
 	} {
 		want := fixtureError(t, name)

@@ -146,13 +146,14 @@ func (g *gen) bridgeSource(pkgs map[string]defPackage) ([]byte, error) {
 	b.WriteString("package bridgeapi\n\n")
 	b.WriteString("import (\n")
 	b.Write(imports.Bytes())
+	fmt.Fprintf(&b, "\t%q\n", goFabricModule+"/datatype")
 	b.WriteString(")\n\n")
 	b.WriteString("// kits are the clusters a declaration may name: every cluster of the\n")
 	b.WriteString("// snapshot go-fabric generates a typed package for, by cluster id.\n")
 	if len(missing) > 0 {
 		b.WriteString("// Without a typed package, and so not declarable: " + strings.Join(missing, ", ") + ".\n")
 	}
-	b.WriteString("var kits = map[uint32]clusterKit{\n")
+	b.WriteString("var kits = map[datatype.ClusterID]clusterKit{\n")
 	b.Write(entries.Bytes())
 	b.WriteString("}\n")
 	out, err := format.Source(b.Bytes())
