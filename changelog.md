@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Commissioned nodes connect again after a restart. On 0.13.0 the
+  controller half started none of its stored nodes (go-fabric #729: a
+  controller built with `ManualStart` gave its node registry no start, so
+  `Registry().Start` left every stored node down), and a node was reached
+  only in the run that commissioned it. go-fabric `v0.36.1` fixes it;
+  `TestStoredNodeConnectsAfterRestart` (`controllerapi`) holds it on the
+  daemon's start order.
+- The add-on's stop no longer logs `sh: invalid number '--'`. s6-overlay's
+  TERM forwarder (`S6_CMD_RECEIVE_SIGNALS`) passed `--` to the base's
+  busybox `kill`, which takes it only as its first argument; the TERM still
+  reached the daemon. The image carries s6-overlay's own fix of that line
+  until the base ships a release with it, and the CI's add-on stop fails on
+  the message.
+
+### Changed
+
+- Built on go-fabric `v0.36.1` over `v0.36.0` (`ble/bluez`, `ble/esphome`
+  and `wifi/wpasupplicant` stay at `v0.36.0`). No change on `/ws` or
+  `/bridge`, and the stores need no upgrade.
+
 ## [0.13.0] - 2026-12-08
 
 go-fabric `v0.36.0` and go-fabric-ui `v0.20.0`: no change on `/ws` or

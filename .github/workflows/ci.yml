@@ -231,6 +231,8 @@ jobs:
           # teardown ends with fabricserver.teardown.done, which an error
           # return logs too (SR-P3-cfg-191): both, in that order, and the
           # CMD's exit code 0, which s6-overlay v3 gives the container.
+          # s6-overlay's TERM forwarder under busybox kill (addon/Dockerfile).
+          if grep -q "invalid number" "$RUNNER_TEMP/addon.log"; then echo "the stop logged busybox kill's invalid number: the CMDSIG patch did not apply"; exit 1; fi
           grep -q 'fabricserver.teardown.done' "$RUNNER_TEMP/addon.log" || { echo "no fabricserver.teardown.done: the daemon did not finish its shutdown"; exit 1; }
           stopped=$(grep -n 'fabricserver.stopped' "$RUNNER_TEMP/addon.log" | head -n1 | cut -d: -f1)
           done_at=$(grep -n 'fabricserver.teardown.done' "$RUNNER_TEMP/addon.log" | tail -n1 | cut -d: -f1)
