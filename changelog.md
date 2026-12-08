@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-08
+
+Commissioned nodes connect again after a restart (go-fabric `v0.36.1`), and
+the add-on's stop logs no busybox error. No change on `/ws` or `/bridge`,
+and the stores need no upgrade from 0.13.0.
+
 ### Fixed
 
 - Commissioned nodes connect again after a restart. On 0.13.0 the

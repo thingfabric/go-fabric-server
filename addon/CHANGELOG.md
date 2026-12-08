@@ -3,6 +3,12 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.13.1
+
+- Fixed: commissioned devices connect again after the add-on restarts
+  (0.13.0 reached them only right after commissioning; go-fabric 0.36.1).
+- Fixed: stopping the add-on no longer logs `sh: invalid number '--'`.
+
 ## 0.13.0
 
 - Updated libraries (go-fabric 0.36.0, go-fabric-ui 0.20.0); the stores

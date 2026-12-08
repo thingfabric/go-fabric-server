@@ -4,7 +4,7 @@
 # (ghcr.io/thingfabric/go-fabric-server-addon-{arch}); `make version-check` and
 # the release workflow refuse a tag where they differ.
 name: go-fabric-server
-version: "0.13.0"
+version: "0.13.1"
 slug: go_fabric_server
 description: >-
   A Matter controller server for Home Assistant's Matter integration, on
