@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-08
+
+go-fabric `v0.36.0` and go-fabric-ui `v0.20.0`: no change on `/ws` or
+`/bridge`, and the stores need no upgrade from 0.12.0. A
+`--bridge-extensions` (add-on: `surface_extensions`) that still names the
+retired `BD-chip-Thermostat-Schedules` must drop it, or the start stops.
+
 ### Changed
 
 - Built on go-fabric `v0.36.0` (and its `ble/bluez`, `ble/esphome` and
@@ -29,6 +36,10 @@ All notable changes to this project are documented here. The format follows
   The start warning `fabricserver.surface.extension_retired` goes.
 - The pages (`--web`) show a running update's transfer progress
   (go-fabric-ui `v0.20.0`).
+- A camera session whose release fails when its `/ws` connection goes
+  away is logged at WARN as `fabricserver.camera.release_failed`
+  (go-fabric `v0.36.0` reports the failure; the connection closes either
+  way).
 
 ## [0.12.0] - 2026-12-06
 
