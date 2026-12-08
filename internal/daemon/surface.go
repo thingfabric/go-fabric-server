@@ -18,9 +18,8 @@ import (
 // --bridge-spec-level and --bridge-profile. Mirrors go-fabric
 // examples/reference-bridge/surface.go:33 surfacePolicies (its
 // --extensions, --spec-level and --profile): every register ID must be
-// one go-fabric declares (node.AheadRows: a retired one, such as
-// BD-chip-Thermostat-Schedules since go-fabric v0.29.0, is accepted and
-// selects nothing; retiredExtensions names it for the start's warning), the level
+// one go-fabric declares (node.AheadRows; go-fabric v0.36.0 removed the
+// retired BD-chip-Thermostat-Schedules, which is now unknown), the level
 // one of schema.Levels and every profile one of surface.Profiles; a typo
 // stops the daemon with the list of the known ones.
 func surfacePolicies(c Config) (surface.Policies, error) {
@@ -41,7 +40,7 @@ func surfacePolicies(c Config) (surface.Policies, error) {
 	}
 	// "" is the pin's level; an unknown level stops the daemon with the
 	// list (surface.Policies.Validate names the known levels).
-	p.Level = surface.Level(strings.TrimSpace(c.BridgeSpecLevel))
+	p.Level = schema.Level(strings.TrimSpace(c.BridgeSpecLevel))
 	if err := (surface.Policies{Level: p.Level}).Validate(); err != nil {
 		return surface.Policies{}, fmt.Errorf("--bridge-spec-level: %w", err)
 	}
@@ -58,32 +57,10 @@ func surfacePolicies(c Config) (surface.Policies, error) {
 	return p, nil
 }
 
-// retiredExtensions are the register IDs of --bridge-extensions that
-// go-fabric has retired (surface.ExtensionRetired), in the flag's order:
-// accepted until go-fabric removes them, but they select nothing, so the
-// start warns (fabricserver.surface.extension_retired), as go-fabric's
-// examples/reference-bridge/main.go:319-324 at v0.29.0 does.
-func retiredExtensions(c Config) []string {
-	var ids []string
-	for id := range strings.SplitSeq(c.BridgeExtensions, ",") {
-		if id = strings.TrimSpace(id); surface.ExtensionRetired(id) && !slices.Contains(ids, id) {
-			ids = append(ids, id)
-		}
-	}
-	return ids
-}
-
 // extensionHelp is --bridge-extensions' list for the help, from
-// go-fabric's rows alone (SR-P3-doc-44): the IDs that select a feature
-// (node.AheadRows without the retired), then the retired ones
-// (surface.RetiredExtensions), which are accepted and select nothing.
+// go-fabric's rows alone (SR-P3-doc-44): the IDs node.AheadRows declares.
 func extensionHelp() string {
-	active := slices.DeleteFunc(extensionList(), surface.ExtensionRetired)
-	help := "known: " + strings.Join(active, ", ")
-	if retired := surface.RetiredExtensions(); len(retired) > 0 {
-		help += "; retired (accepted with a start warning, selects nothing): " + strings.Join(retired, ", ")
-	}
-	return help
+	return "known: " + strings.Join(extensionList(), ", ")
 }
 
 // extensionList is the "Ahead of matter.js" register IDs go-fabric

@@ -135,12 +135,13 @@ import (
 	wifinetworkmanagementdef "thingfabric.dev/go-fabric/cluster/spec/wifinetworkmanagement"
 	windowcoveringdef "thingfabric.dev/go-fabric/cluster/spec/windowcovering"
 	zonemanagementdef "thingfabric.dev/go-fabric/cluster/spec/zonemanagement"
+	"thingfabric.dev/go-fabric/datatype"
 )
 
 // kits are the clusters a declaration may name: every cluster of the
 // snapshot go-fabric generates a typed package for, by cluster id.
 // Without a typed package, and so not declarable: AccessControl, OperationalCredentials, GroupKeyManagement.
-var kits = map[uint32]clusterKit{
+var kits = map[datatype.ClusterID]clusterKit{
 	identifydef.ClusterID:                                              newKit[identifydef.Patch, identifydef.State, identifydef.Declare](identifydef.Name, identifydef.Wrap),
 	groupsdef.ClusterID:                                                newKit[groupsdef.Patch, groupsdef.State, groupsdef.Declare](groupsdef.Name, groupsdef.Wrap),
 	onoffdef.ClusterID:                                                 newKit[onoffdef.Patch, onoffdef.State, onoffdef.Declare](onoffdef.Name, onoffdef.Wrap),

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/softwareupdate"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
 
@@ -182,7 +184,8 @@ func TestOTATestImagesNeedTheFlag(t *testing.T) {
 		t.Run(fmt.Sprintf("test-net=%v", flag), func(t *testing.T) {
 			devDir := t.TempDir()
 			e := newEnv(t, envOptions{ota: true, otaProductionOnly: !flag, device: func(cfg *node.Config) {
-				cfg.OTA = &node.OTAConfig{Dir: devDir}
+				// go-fabric v0.36.0 requires an applier; the test only checks.
+				cfg.OTA = &node.OTAConfig{Dir: devDir, Applier: checkOnlyApplier{}}
 			}})
 			n := e.commission()
 			img := otaImage(t, 2)
@@ -224,6 +227,18 @@ func TestOTATestImagesNeedTheFlag(t *testing.T) {
 			}
 		})
 	}
+}
+
+// checkOnlyApplier is the applier of a device whose updates are only
+// checked for: it consents to none and applies none.
+type checkOnlyApplier struct{}
+
+func (checkOnlyApplier) RequestUserConsent(context.Context, uint32, string) (bool, error) {
+	return false, nil
+}
+
+func (checkOnlyApplier) ApplyUpdate(context.Context, uint32, string) error {
+	return errors.New("checkOnlyApplier applies no update")
 }
 
 // blockingApplier holds a device in ApplyUpdate until the test ends, so
@@ -318,7 +333,7 @@ func TestOTAConsentSurvivesRestart(t *testing.T) {
 	if err := first.client.Call(r.ctx, "update_node", map[string]any{"node_id": n.NodeID, "software_version": 2}, nil); err != nil {
 		t.Fatalf("update_node: %v", err)
 	}
-	peer, ok := first.ctrl.Registry().GetByAddress(first.ctrl.Fabric().AddressOf(n.NodeID)).PeerAddress()
+	peer, ok := first.ctrl.Registry().GetByAddress(first.ctrl.Fabric().AddressOf(datatype.NodeID(n.NodeID))).PeerAddress()
 	if !ok || !first.ctrl.SoftwareUpdates().HasConsent(peer, 2) {
 		t.Fatalf("no consent after update_node (%v)", ok)
 	}

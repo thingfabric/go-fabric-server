@@ -14,6 +14,7 @@ import (
 	wpdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportprovider"
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -272,7 +273,7 @@ func cmdCameraProvideAnswer(ctx context.Context, s *Server, c *call) (any, *prot
 // providerSend sends one WebRtcTransportProvider command on the raw route
 // (Provider.Send): go-fabric checks the payload against the cluster's
 // model; its notices are logged.
-func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64, ep uint16, command string, payload json.RawMessage) (any, *protocol.Error) {
+func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64, ep datatype.EndpointNumber, command string, payload json.RawMessage) (any, *protocol.Error) {
 	svc, n, perr := s.cameraNode(c.req.Command, id)
 	if perr != nil {
 		return nil, perr
@@ -312,7 +313,7 @@ func cmdCameraStartStream(ctx context.Context, s *Server, c *call) (any, *protoc
 		return nil, perr
 	}
 	req.Node, req.Endpoint, req.Owner = n, ep, c.conn.id
-	st := c.conn.beginStart(uint64(*id), ep, req.Key)
+	st := c.conn.beginStart(datatype.NodeID(*id), ep, req.Key)
 	c.ready()
 	var sess *camera.Session
 	// Set in a defer, so a panicking StartStream still leaves the start.
@@ -551,7 +552,7 @@ func cmdCameraProvideICECandidates(ctx context.Context, s *Server, c *call) (any
 	if _, _, perr := s.cameraNode(c.req.Command, id); perr != nil {
 		return nil, perr
 	}
-	return nil, c.conn.candidatesByKey(ctx, uint64(*id), ep, ref.key, list, c.ready)
+	return nil, c.conn.candidatesByKey(ctx, datatype.NodeID(*id), ep, ref.key, list, c.ready)
 }
 
 // cmdSendWebRTCProviderCommand is the provider's raw route
@@ -590,7 +591,7 @@ func cmdSendWebRTCProviderCommand(ctx context.Context, s *Server, c *call) (any,
 func providerResponseJSON(v any) any {
 	r, ok := v.(interface {
 		client.Encodable
-		ResponseCommand() (clusterID, commandID uint32)
+		ResponseCommand() (clusterID datatype.ClusterID, commandID datatype.CommandID)
 	})
 	if !ok {
 		return nil

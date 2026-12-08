@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -17,7 +18,7 @@ import (
 // subKey names a subscription: an id is only unique per node
 // (docs/websockets_api.md:774-776).
 type subKey struct {
-	node uint64
+	node datatype.NodeID
 	id   uint32
 }
 
@@ -27,7 +28,7 @@ type subKey struct {
 // subscribe response was sent.
 type ownedSub struct {
 	conn   *wsConn
-	nodeID uint64
+	nodeID datatype.NodeID
 
 	mu        sync.Mutex
 	sub       *client.Subscription
@@ -69,7 +70,7 @@ func (o *ownedSub) sendReportLocked(rep *client.Report) {
 		NodeID         uint64 `json:"node_id"`
 		SubscriptionID uint32 `json:"subscription_id"`
 		reportData
-	}{o.nodeID, o.key.id, d}
+	}{uint64(o.nodeID), o.key.id, d}
 	o.conn.send.SendOrdered(protocol.MustEncode(protocol.Event{Event: "subscription_report", Data: data}), true)
 }
 
@@ -127,7 +128,7 @@ func (o *ownedSub) close(announce bool) {
 
 // endNodeSubscriptions ends every subscription to a removed node; the
 // caller holds s.mu.
-func (s *Server) endNodeSubscriptions(nodeID uint64) {
+func (s *Server) endNodeSubscriptions(nodeID datatype.NodeID) {
 	for c := range s.conns {
 		c.mu.Lock()
 		var subs []*ownedSub
@@ -227,7 +228,7 @@ func cmdUnsubscribe(_ context.Context, s *Server, c *call) (any, *protocol.Error
 	if a.NodeID == nil || a.SubscriptionID == nil {
 		return nil, invalidArgs(c.req.Command, "node_id and subscription_id are required")
 	}
-	key := subKey{node: uint64(*a.NodeID), id: *a.SubscriptionID}
+	key := subKey{node: datatype.NodeID(*a.NodeID), id: *a.SubscriptionID}
 	c.conn.mu.Lock()
 	o := c.conn.subs[key]
 	c.conn.mu.Unlock()

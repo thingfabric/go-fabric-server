@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -38,10 +39,10 @@ type nodeEventData struct {
 // clock: type 1 for a delta epoch, type 0 for a delta system timestamp;
 // matterjs-server resolves per peer instead (docs/protocol.md, "Event
 // timestamps"). The raw delta never goes out as a POSIX time.
-func eventData(nodeID uint64, e *client.EventData) nodeEventData {
+func eventData(nodeID datatype.NodeID, e *client.EventData) nodeEventData {
 	d := nodeEventData{
-		NodeID: nodeID, EndpointID: e.Path.Endpoint, ClusterID: e.Path.Cluster, EventID: e.Path.Event,
-		EventNumber: e.Number, Priority: uint8(e.Priority),
+		NodeID: uint64(nodeID), EndpointID: uint16(e.Path.Endpoint), ClusterID: uint32(e.Path.Cluster), EventID: uint32(e.Path.Event),
+		EventNumber: uint64(e.Number), Priority: uint8(e.Priority),
 	}
 	switch {
 	case e.EpochTimestamp != nil:
@@ -63,14 +64,13 @@ func eventData(nodeID uint64, e *client.EventData) nodeEventData {
 
 // nodeEvent forwards an event the default subscription reported as
 // node_event (droppable under backpressure) and keeps it for diagnostics.
-func (s *Server) nodeEvent(local string, endpoint uint16, cluster, event uint32, e client.EventData) {
+func (s *Server) nodeEvent(local string, e client.EventData) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.nodes[local]
 	if st == nil || s.closing {
 		return
 	}
-	e.Path.Endpoint, e.Path.Cluster, e.Path.Event = endpoint, cluster, event
 	d := eventData(st.nodeID, &e)
 	s.history = append(s.history, d)
 	if len(s.history) > eventHistorySize {
@@ -114,15 +114,15 @@ func (s *Server) serverInfo() serverInfoData {
 	}
 	if b := s.b(); b != nil {
 		if f := b.Fabric(); f != nil {
-			info.FabricID = f.FabricID
+			info.FabricID = uint64(f.FabricID)
 			if f.Identity != nil {
 				info.CompressedFabricID = binary.BigEndian.Uint64(f.Identity.CompressedFabricID[:])
 			}
 			if f.FabricIndex != 0 {
-				idx := f.FabricIndex
+				idx := uint8(f.FabricIndex)
 				info.FabricIndex = &idx
 			}
-			nodeID := f.RootNodeID
+			nodeID := uint64(f.RootNodeID)
 			info.ControllerNodeID = &nodeID
 		}
 	}

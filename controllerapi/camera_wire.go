@@ -10,7 +10,9 @@ import (
 	"strings"
 
 	csdef "thingfabric.dev/go-fabric/cluster/spec/cameraavstreammanagement"
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/camera"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -238,7 +240,7 @@ func wireCapabilities(c *camera.Capabilities) cameraCapabilities {
 		},
 		Sessions: mapped(c.Sessions, func(s camera.DeviceSession) cameraSession {
 			return cameraSession{
-				WebRTCSessionID: s.ID, PeerNodeID: s.PeerNodeID, PeerEndpointID: s.PeerEndpoint,
+				WebRTCSessionID: s.ID, PeerNodeID: uint64(s.PeerNodeID), PeerEndpointID: uint16(s.PeerEndpoint),
 				StreamUsage:    camera.StreamUsageName(csdef.StreamUsageEnum(s.StreamUsage)),
 				VideoStreamIDs: nonNil(s.VideoStreams), AudioStreamIDs: nonNil(s.AudioStreams), EstablishedByThisServer: s.EstablishedByUs,
 			}
@@ -401,13 +403,13 @@ type webrtcICECandidate struct {
 
 // wireSignal is the webrtc_callback of one camera signal; key is the
 // session's client_session_key ("" for none).
-func wireSignal(sig camera.Signal, key string) webrtcCallbackData {
+func wireSignal(sig controller.CameraSignal, key string) webrtcCallbackData {
 	out := webrtcCallbackData{
-		WebRTCSessionID: sig.Session.Id, NodeID: sig.Session.PeerNodeId, EndpointID: sig.Session.PeerEndpointId,
-		FabricIndex: sig.Session.FabricIndex, ClientSessionKey: key,
+		WebRTCSessionID: sig.Session.Id, NodeID: uint64(sig.Session.PeerNodeId), EndpointID: uint16(sig.Session.PeerEndpointId),
+		FabricIndex: uint8(sig.Session.FabricIndex), ClientSessionKey: key,
 	}
 	switch sig.Kind {
-	case camera.SignalOffer:
+	case controller.CameraSignalOffer:
 		out.EventType = "offer"
 		sdp := sig.SDP
 		out.Data.SDP = &sdp
@@ -418,11 +420,11 @@ func wireSignal(sig camera.Signal, key string) webrtcCallbackData {
 			}
 		}
 		out.Data.ICETransportPolicy = sig.Offer.IceTransportPolicy
-	case camera.SignalAnswer:
+	case controller.CameraSignalAnswer:
 		out.EventType = "answer"
 		sdp := sig.SDP
 		out.Data.SDP = &sdp
-	case camera.SignalICECandidates:
+	case controller.CameraSignalICECandidates:
 		out.EventType = "ice_candidates"
 		list := make([]webrtcICECandidate, 0, len(sig.Candidates))
 		for _, c := range sig.Candidates {
@@ -438,11 +440,11 @@ func wireSignal(sig camera.Signal, key string) webrtcCallbackData {
 			list = append(list, w)
 		}
 		out.Data.ICECandidates = &list
-	case camera.SignalEnd:
+	case controller.CameraSignalEnd:
 		out.EventType = "end"
 		r := sig.Reason
 		out.Data.Reason = &r
-	case camera.SignalRefused:
+	case controller.CameraSignalRefused:
 		// Never passed: go-fabric hands a refusal to the observer alone
 		// (camera.Service.onSignal), and Server.cameraSignal drops it.
 	}
@@ -460,7 +462,7 @@ type cameraSessionEnded struct {
 
 func wireSessionEnded(e camera.SessionEnd) cameraSessionEnded {
 	return cameraSessionEnded{
-		NodeID: e.NodeID, EndpointID: e.Endpoint, WebRTCSessionID: e.SessionID, Cause: string(e.Cause),
+		NodeID: uint64(e.NodeID), EndpointID: uint16(e.Endpoint), WebRTCSessionID: e.SessionID, Cause: string(e.Cause),
 		Reason: e.Reason, ClientSessionKey: e.Key,
 	}
 }
@@ -473,7 +475,7 @@ type cameraStreamEvicted struct {
 }
 
 func wireStreamEvicted(e camera.StreamEvicted) cameraStreamEvicted {
-	return cameraStreamEvicted{NodeID: e.NodeID, EndpointID: e.Endpoint, Kind: string(e.Kind), StreamID: e.StreamID}
+	return cameraStreamEvicted{NodeID: uint64(e.NodeID), EndpointID: uint16(e.Endpoint), Kind: string(e.Kind), StreamID: e.StreamID}
 }
 
 // cameraArgs are the arguments of a camera command, decoded strictly
@@ -565,7 +567,7 @@ func (a *cameraArgs) raw(key string) json.RawMessage { return a.fields[key] }
 
 // target is the node_id and the endpoint_id every camera command takes;
 // the node is looked up by the handler once every argument is checked.
-func (a *cameraArgs) target() (*protocol.Uint64, uint16, *protocol.Error) {
+func (a *cameraArgs) target() (*protocol.Uint64, datatype.EndpointNumber, *protocol.Error) {
 	raw := a.raw("node_id")
 	if raw == nil {
 		return nil, 0, invalidArgs(a.command, "node_id is required")
@@ -578,7 +580,7 @@ func (a *cameraArgs) target() (*protocol.Uint64, uint16, *protocol.Error) {
 	if !ok {
 		return nil, 0, protocol.Errorf(protocol.InvalidArguments, "%s requires endpoint_id to be an integer between 0 and 0xFFFE", a.command)
 	}
-	return &id, uint16(ep), nil //nolint:gosec // G115: at most 0xFFFE
+	return &id, datatype.EndpointNumber(ep), nil //nolint:gosec // G115: at most 0xFFFE
 }
 
 // uintOfJSON reads a JSON integer between 0 and maxValue: a number that

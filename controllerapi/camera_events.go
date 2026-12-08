@@ -5,12 +5,15 @@ package controllerapi
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	wpdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportprovider"
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/camera"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -67,16 +70,16 @@ type connCamera struct {
 
 // sessionAt names a session: the camera's node and endpoint, its id.
 type sessionAt struct {
-	node     uint64
-	endpoint uint16
+	node     datatype.NodeID
+	endpoint datatype.EndpointNumber
 	id       uint16
 }
 
 // pendingStart is a camera_start_stream from dispatch until the
 // candidates queued for it are sent.
 type pendingStart struct {
-	node     uint64
-	endpoint uint16
+	node     datatype.NodeID
+	endpoint datatype.EndpointNumber
 	key      string
 	// id is the session's id once StartStream returned (returned), before
 	// the response is sent.
@@ -165,19 +168,24 @@ func (s *Server) cameraReleased(ctx context.Context, conn *wsConn) {
 	if svc := s.cameraService(); svc != nil && opted {
 		ctx, cancel := context.WithTimeout(ctx, releaseTimeout)
 		defer cancel()
-		svc.Release(ctx, conn.id)
+		// go-fabric v0.36.0 returns the EndSessions that failed
+		// (controller/camera/service.go:476-484 at v0.36.0): the sessions
+		// are released either way, so the failure is logged only.
+		if err := svc.Release(ctx, conn.id); err != nil {
+			s.log.Warn("fabricserver.camera.release_failed", slog.String("connection", conn.id), slog.Any("error", err))
+		}
 	}
 }
 
 // cameraSignal is a signal of a session nobody owns (the raw route): to
 // every connection opted in for webrtc_callback, without a key
 // (docs/websockets_api.md:2261-2269; handler.ts:776-793). The requestor's
-// refusal of a command for a session it does not hold (camera.SignalRefused)
+// refusal of a command for a session it does not hold (controller.CameraSignalRefused)
 // is not an event: matterjs-server forwards the requestor's offer, answer,
 // iceCandidates and end alone (WebRtcCallbackBridge.ts:51-122 at
 // 0bd06f2), and go-fabric logs the refusal (camera.requestor.refused).
-func (s *Server) cameraSignal(sig camera.Signal) {
-	if sig.Kind == camera.SignalRefused {
+func (s *Server) cameraSignal(sig controller.CameraSignal) {
+	if sig.Kind == controller.CameraSignalRefused {
 		return
 	}
 	frame := protocol.MustEncode(protocol.Event{Event: "webrtc_callback", Data: wireSignal(sig, "")})
@@ -276,7 +284,7 @@ func (c *wsConn) sendSessionEnded(e camera.SessionEnd) {
 
 // beginStart records a camera_start_stream before it is dispatched to
 // the camera.
-func (c *wsConn) beginStart(node uint64, endpoint uint16, key string) *pendingStart {
+func (c *wsConn) beginStart(node datatype.NodeID, endpoint datatype.EndpointNumber, key string) *pendingStart {
 	st := &pendingStart{node: node, endpoint: endpoint, key: key}
 	c.cam.mu.Lock()
 	c.cam.starts = append(c.cam.starts, st)
@@ -381,7 +389,7 @@ func (c *wsConn) drain(k sessionAt, o *ownedSession) {
 //
 // ready is called once the candidates are queued or the session chosen,
 // so the connection's next frame queues behind them.
-func (c *wsConn) candidatesByKey(ctx context.Context, node uint64, endpoint uint16, key string, list []wpdef.ICECandidateStruct, ready func()) *protocol.Error {
+func (c *wsConn) candidatesByKey(ctx context.Context, node datatype.NodeID, endpoint datatype.EndpointNumber, key string, list []wpdef.ICECandidateStruct, ready func()) *protocol.Error {
 	defer ready()
 	c.cam.mu.Lock()
 	for i := len(c.cam.starts) - 1; i >= 0; i-- {
@@ -424,6 +432,6 @@ func (c *wsConn) candidatesByKey(ctx context.Context, node uint64, endpoint uint
 	return nil
 }
 
-func unknownSessionKey(key string, node uint64, endpoint uint16) *protocol.Error {
+func unknownSessionKey(key string, node datatype.NodeID, endpoint datatype.EndpointNumber) *protocol.Error {
 	return protocol.Errorf(protocol.InvalidArguments, "client_session_key %q names no session of this connection that is starting or open on node %d endpoint %d", key, node, endpoint)
 }

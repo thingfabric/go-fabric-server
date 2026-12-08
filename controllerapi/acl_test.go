@@ -13,6 +13,8 @@ import (
 
 	"thingfabric.dev/go-fabric-server/controllerapi"
 	"thingfabric.dev/go-fabric-server/protocol"
+
+	"thingfabric.dev/go-fabric/datatype"
 )
 
 type listResult struct {
@@ -92,11 +94,11 @@ func TestSetACLEntryAndBinding(t *testing.T) {
 func TestGetVendorNames(t *testing.T) {
 	fail := errors.New("offline")
 	var down atomic.Bool
-	src := func(context.Context) (map[uint16]string, error) {
+	src := func(context.Context) (map[datatype.VendorID]string, error) {
 		if down.Load() {
 			return nil, fail
 		}
-		return map[uint16]string{4874: "Vendor A", 65521: "Test Vendor", 1: ""}, nil
+		return map[datatype.VendorID]string{4874: "Vendor A", 65521: "Test Vendor", 1: ""}, nil
 	}
 	e := newEnv(t, envOptions{server: controllerapi.Options{Vendors: src}})
 	var all map[string]string

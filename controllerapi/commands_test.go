@@ -100,12 +100,12 @@ func TestNodeCommands(t *testing.T) {
 		}
 	})
 	t.Run("device_command", func(t *testing.T) {
-		if _, err := e.client.DeviceCommand(ctx, id, ep, onoffdef.ClusterID, "Toggle", nil); err != nil {
+		if _, err := e.client.DeviceCommand(ctx, id, ep, uint32(onoffdef.ClusterID), "Toggle", nil); err != nil {
 			t.Fatal(err)
 		}
-		_, err := e.client.DeviceCommand(ctx, id, ep, onoffdef.ClusterID, "explode", nil)
+		_, err := e.client.DeviceCommand(ctx, id, ep, uint32(onoffdef.ClusterID), "explode", nil)
 		wantCode(t, err, protocol.InvalidArguments, "no command")
-		_, err = e.client.DeviceCommand(ctx, id, ep, onoffdef.ClusterID, "OffWithEffect", map[string]any{"bogus": 1})
+		_, err = e.client.DeviceCommand(ctx, id, ep, uint32(onoffdef.ClusterID), "OffWithEffect", map[string]any{"bogus": 1})
 		wantCode(t, err, protocol.InvalidArguments, "")
 		// A command the endpoint does not serve answers the device's status.
 		_, err = e.client.DeviceCommand(ctx, id, ep, 8, "MoveToLevel", map[string]any{"level": 1, "transitionTime": 0, "optionsMask": 0, "optionsOverride": 0})

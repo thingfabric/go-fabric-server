@@ -12,6 +12,7 @@ import (
 
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/softwareupdate"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
@@ -90,7 +91,7 @@ func cmdCheckNodeUpdate(ctx context.Context, s *Server, c *call) (any, *protocol
 // check is the update of the node: the cached one, else the manager's
 // check of the node (QueryUpdates with the stored images), its hit
 // cached.
-func (o *otaService) check(ctx context.Context, n *client.Node, nodeID uint64) (softwareupdate.SoftwareUpdateInfo, bool) {
+func (o *otaService) check(ctx context.Context, n *client.Node, nodeID datatype.NodeID) (softwareupdate.SoftwareUpdateInfo, bool) {
 	if info, ok := o.cached(nodeID); ok {
 		return info, true
 	}
@@ -107,7 +108,7 @@ func (o *otaService) check(ctx context.Context, n *client.Node, nodeID uint64) (
 		}
 	}
 	if err != nil {
-		attrs := []slog.Attr{slog.Uint64("node_id", nodeID), slog.Any("error", err)}
+		attrs := []slog.Attr{slog.Uint64("node_id", uint64(nodeID)), slog.Any("error", err)}
 		for _, pe := range softwareupdate.ProductCheckErrors(err) {
 			attrs = append(attrs, slog.String("product", strconv.FormatUint(uint64(pe.VendorID), 16)+"-"+strconv.FormatUint(uint64(pe.ProductID), 16)),
 				slog.Uint64("running", uint64(pe.SoftwareVersion)))
@@ -176,7 +177,7 @@ func cmdUpdateNode(ctx context.Context, s *Server, c *call) (any, *protocol.Erro
 	if !s.nodeAvailable(n) {
 		return nil, protocol.Errorf(protocol.UpdateError, "Node %d is not connected. Retry later", id)
 	}
-	if raw, ok := s.cachedValue(n, 0, otaRequestor.ID, attrUpdateState.ID); ok {
+	if raw, ok := s.cachedValue(n, 0, datatype.ClusterID(otaRequestor.ID), datatype.AttributeID(attrUpdateState.ID)); ok {
 		if st, ok := uintOf(raw); ok && st != updateStateIdle {
 			return nil, protocol.Errorf(protocol.UpdateError, "Node %d is already in the process of updating (state: %d)", id, st)
 		}
@@ -194,7 +195,7 @@ func cmdUpdateNode(ctx context.Context, s *Server, c *call) (any, *protocol.Erro
 	if !ok {
 		return nil, protocol.Errorf(protocol.UpdateError, errNoUpdateFound)
 	}
-	s.log.Info("fabricserver.ota.update_requested", slog.Uint64("node_id", id), slog.Uint64("version", uint64(version)))
+	s.log.Info("fabricserver.ota.update_requested", slog.Uint64("node_id", uint64(id)), slog.Uint64("version", uint64(version)))
 	if err := o.cfg.Manager.ForceUpdate(ctx, p, softwareupdate.Target{VendorID: info.VendorID, ProductID: info.ProductID, TargetSoftwareVersion: version}); err != nil {
 		return nil, protocol.Errorf(protocol.UpdateError, "%v", err)
 	}

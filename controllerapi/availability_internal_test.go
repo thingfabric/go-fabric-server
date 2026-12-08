@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -69,7 +70,7 @@ func newCacheRig(t *testing.T, restored bool, state client.ConnectionState) *cac
 func (r *cacheRig) entry(state client.ConnectionState) *nodeState {
 	st := &nodeState{
 		nodeID: 7, local: "n", attrs: map[string]json.RawMessage{"0/40/1": json.RawMessage(`"v"`)},
-		clusters: map[string]clusterState{}, endpoints: map[uint16]bool{0: true}, parents: map[uint16]uint16{},
+		clusters: map[string]clusterState{}, endpoints: map[datatype.EndpointNumber]bool{0: true}, parents: map[datatype.EndpointNumber]datatype.EndpointNumber{},
 	}
 	if r.cur != nil {
 		st.primed, st.restored = r.cur.primed, r.cur.restored

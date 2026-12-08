@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
@@ -47,14 +48,14 @@ func TestParsePath(t *testing.T) {
 // fields, the empty payload, a value that does not fit.
 func TestEncodeValues(t *testing.T) {
 	onoff := schema.ClusterByName("OnOff")
-	onTime := onoff.AttributeByName("OnTime").ID
-	if _, timed, err := encodeAttribute(onoff.ID, onTime, json.RawMessage(`10`)); err != nil || timed {
+	onTime := datatype.AttributeID(onoff.AttributeByName("OnTime").ID)
+	if _, timed, err := encodeAttribute(datatype.ClusterID(onoff.ID), onTime, json.RawMessage(`10`)); err != nil || timed {
 		t.Fatalf("%v %v", timed, err)
 	}
-	if _, _, err := encodeAttribute(onoff.ID, onTime, json.RawMessage(`"x"`)); !errors.Is(err, client.ErrJSONValue) {
+	if _, _, err := encodeAttribute(datatype.ClusterID(onoff.ID), onTime, json.RawMessage(`"x"`)); !errors.Is(err, client.ErrJSONValue) {
 		t.Fatalf("a string for a uint16: %v", err)
 	}
-	if _, _, err := encodeAttribute(onoff.ID, onTime, json.RawMessage(`70000`)); err == nil {
+	if _, _, err := encodeAttribute(datatype.ClusterID(onoff.ID), onTime, json.RawMessage(`70000`)); err == nil {
 		t.Fatal("out of range")
 	}
 	if _, _, err := encodeAttribute(0xFFF1FC01, 1, json.RawMessage(`{"1": 5}`)); err != nil {
@@ -62,21 +63,21 @@ func TestEncodeValues(t *testing.T) {
 	}
 	lc := schema.ClusterByName("LevelControl")
 	cmd := lc.CommandByName("moveToLevelWithOnOff")
-	if _, err := encodeCommand(lc.ID, cmd.ID, json.RawMessage(`{"level":128,"TransitionTime":10,"optionsMask":0,"optionsOverride":0}`)); err != nil {
+	if _, err := encodeCommand(datatype.ClusterID(lc.ID), datatype.CommandID(cmd.ID), json.RawMessage(`{"level":128,"TransitionTime":10,"optionsMask":0,"optionsOverride":0}`)); err != nil {
 		t.Fatal(err)
 	}
 	// A mandatory field left out takes matter.js's fallback (go-fabric
 	// v0.12.1); an unknown one is refused.
-	if _, err := encodeCommand(lc.ID, cmd.ID, json.RawMessage(`{"level":128}`)); err != nil {
+	if _, err := encodeCommand(datatype.ClusterID(lc.ID), datatype.CommandID(cmd.ID), json.RawMessage(`{"level":128}`)); err != nil {
 		t.Fatalf("the fallback of the options: %v", err)
 	}
-	if _, err := encodeCommand(lc.ID, cmd.ID, json.RawMessage(`{"level":128,"nope":1}`)); err == nil {
+	if _, err := encodeCommand(datatype.ClusterID(lc.ID), datatype.CommandID(cmd.ID), json.RawMessage(`{"level":128,"nope":1}`)); err == nil {
 		t.Fatal("an unknown field")
 	}
-	if _, err := encodeCommand(onoff.ID, onoff.CommandByName("On").ID, nil); err != nil {
+	if _, err := encodeCommand(datatype.ClusterID(onoff.ID), datatype.CommandID(onoff.CommandByName("On").ID), nil); err != nil {
 		t.Fatalf("the empty payload: %v", err)
 	}
-	if got := string(attributeJSON(0xFFF1FC01, featureMapID, client.Value{})); got != `{}` {
+	if got := string(attributeJSON(0xFFF1FC01, datatype.AttributeID(featureMapID), client.Value{})); got != `{}` {
 		t.Fatalf("FeatureMap of an unknown cluster: %s", got)
 	}
 }
@@ -97,7 +98,7 @@ func FuzzEncodeFields(f *testing.F) {
 	lc := schema.ClusterByName("LevelControl")
 	cmd := lc.CommandByName("MoveToLevel")
 	f.Fuzz(func(t *testing.T, b []byte) {
-		_, _ = encodeCommand(lc.ID, cmd.ID, b)
+		_, _ = encodeCommand(datatype.ClusterID(lc.ID), datatype.CommandID(cmd.ID), b)
 		_, _, _ = encodeAttribute(0xFFF1FC01, 1, b)
 	})
 }

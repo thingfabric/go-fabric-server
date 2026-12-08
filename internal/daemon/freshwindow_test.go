@@ -93,14 +93,13 @@ func freshWindow(t *testing.T, order []string, discoverFirst bool) {
 		t.Fatal(err)
 	}
 	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: log})
-	cfg.HooksFor = api.Hooks
-	var changes topology.Changes
-	changes.Install(&cfg)
+	cfg.ManualStart = true // as Run: the observers register before the nodes start
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	topo := topology.New(ctrl, topology.Config{Changes: &changes, Clock: cfg.Clock})
+	api.Observe(ctrl.Registry())
+	topo := topology.New(ctrl, topology.Config{Clock: cfg.Clock})
 	t.Cleanup(func() {
 		cctx, ccancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer ccancel()
@@ -108,6 +107,9 @@ func freshWindow(t *testing.T, order []string, discoverFirst bool) {
 		_ = ctrl.Close(cctx)
 	})
 	if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctrl.Registry().Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(muxRoutes(api, routes, "", "test"))

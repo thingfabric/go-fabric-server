@@ -377,7 +377,8 @@ func TestSealedNodeStore(t *testing.T) {
 	}
 
 	// Rotation A -> B per file, the second run with the same flags too.
-	path := cfgFor(nil).Store.Path
+	store, _ := cfgFor(nil).Store.(node.StorePath)
+	path := store.Path
 	for i := range 2 {
 		rot := mustSealing(t, Config{SealKeyFile: keyB, SealKeyPreviousFile: keyA})
 		if err := rot.resealNode(ctx, path); err != nil {

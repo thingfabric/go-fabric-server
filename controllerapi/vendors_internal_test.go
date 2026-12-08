@@ -8,6 +8,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"thingfabric.dev/go-fabric/datatype"
 )
 
 // TestCachedVendorsBackoff pins get_vendor_names offline
@@ -19,12 +21,12 @@ func TestCachedVendorsBackoff(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	fetches := 0
 	fail := true
-	src := cachedVendors(map[uint16]string{0xFFF1: "Test"}, func(context.Context) (map[uint16]string, error) {
+	src := cachedVendors(map[datatype.VendorID]string{0xFFF1: "Test"}, func(context.Context) (map[datatype.VendorID]string, error) {
 		fetches++
 		if fail {
 			return nil, errors.New("offline")
 		}
-		return map[uint16]string{4874: "Ledger"}, nil
+		return map[datatype.VendorID]string{4874: "Ledger"}, nil
 	}, func() time.Time { return now })
 	ctx := context.Background()
 	for range 3 {
@@ -46,7 +48,7 @@ func TestCachedVendorsBackoff(t *testing.T) {
 	}
 	// Without a snapshot the failure is the answer, still fetched once.
 	fetches = 0
-	empty := cachedVendors(map[uint16]string{}, func(context.Context) (map[uint16]string, error) {
+	empty := cachedVendors(map[datatype.VendorID]string{}, func(context.Context) (map[datatype.VendorID]string, error) {
 		fetches++
 		return nil, errors.New("offline")
 	}, func() time.Time { return now })

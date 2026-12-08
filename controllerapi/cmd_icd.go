@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
@@ -39,7 +40,7 @@ type icdState struct {
 
 // icdNode resolves the node of an ICD command; a test node is refused as
 // matterjs-server refuses it (WebSocketControllerHandler.ts:2107-2111).
-func (s *Server) icdNode(command string, id *protocol.Uint64) (*client.Node, uint64, *protocol.Error) {
+func (s *Server) icdNode(command string, id *protocol.Uint64) (*client.Node, datatype.NodeID, *protocol.Error) {
 	if id != nil && isTestNodeID(uint64(*id)) {
 		return nil, 0, protocol.Errorf(protocol.InvalidArguments, "ICD commands are not supported for test nodes")
 	}
@@ -51,7 +52,7 @@ func (s *Server) icdNode(command string, id *protocol.Uint64) (*client.Node, uin
 // operating mode is the node's OperatingMode from the cache, LIT or SIT.
 func (s *Server) icdStateOf(n *client.Node) icdState {
 	st := icdState{}
-	mode, has := s.cachedValue(n, 0, icdManagement.ID, attrOperatingMode.ID)
+	mode, has := s.cachedValue(n, 0, datatype.ClusterID(icdManagement.ID), datatype.AttributeID(attrOperatingMode.ID))
 	if !has {
 		return st
 	}
@@ -75,7 +76,7 @@ func (s *Server) icdStateOf(n *client.Node) icdState {
 
 // cachedValue is a rendered attribute value of the node from the cache;
 // has is false when the node data has none.
-func (s *Server) cachedValue(n *client.Node, ep uint16, cluster, attribute uint32) (json.RawMessage, bool) {
+func (s *Server) cachedValue(n *client.Node, ep datatype.EndpointNumber, cluster datatype.ClusterID, attribute datatype.AttributeID) (json.RawMessage, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.nodes[n.ID()]
@@ -140,7 +141,9 @@ func cmdRegisterICD(ctx context.Context, s *Server, c *call) (any, *protocol.Err
 		o.AllowMultiAdmin = *a.AllowMultiAdmin
 	}
 	if a.IgnoredVendors != nil {
-		o.IgnoredVendors = *a.IgnoredVendors
+		for _, v := range *a.IgnoredVendors {
+			o.IgnoredVendors = append(o.IgnoredVendors, datatype.VendorID(v))
+		}
 	}
 	if err := n.ICD().Register(ctx, o); err != nil {
 		return nil, icdError(c.req.Command, err)

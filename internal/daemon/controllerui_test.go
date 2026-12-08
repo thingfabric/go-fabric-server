@@ -25,6 +25,7 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/ble"
 	"thingfabric.dev/go-fabric/controller/topology"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
@@ -77,7 +78,7 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 	out := &lockedBuffer{}
 	log, ring := newLogger(out, lvl)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: slog.New(slog.DiscardHandler)})
-	plug, err := device.NewOnOffPlugInUnit(device.Options{StableKey: device.StringKey("plug:1"), Name: "Plug"})
+	plug, err := device.NewOnOffPlugInUnit(ctx, device.Options{StableKey: device.StringKey("plug:1"), Name: "Plug"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,17 +97,16 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 	}
 	hooks := gofabric.NewHooks()
 	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: log})
-	cfg.Label = api.FabricLabel()        // as Run opens the fabric: no label push races the first status read
-	cfg.HooksFor = hooks.Wrap(api.Hooks) // as Run wires them
-	controllerTelemetry(&cfg, c)         // as Run sets them
+	cfg.Label = api.FabricLabel() // as Run opens the fabric: no label push races the first status read
+	cfg.ManualStart = true        // as Run: the observers register before the nodes start
+	controllerTelemetry(&cfg, c)  // as Run sets them
 	cfg.KeepOnboardingCodes = c.ControllerKeepOnboardingCodes
-	var changes topology.Changes
-	changes.Install(&cfg)
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	topo := topology.New(ctrl, topology.Config{Changes: &changes, Clock: cfg.Clock})
+	api.Observe(ctrl.Registry())
+	topo := topology.New(ctrl, topology.Config{Clock: cfg.Clock})
 	t.Cleanup(func() {
 		cctx, ccancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer ccancel()
@@ -119,6 +119,9 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 	}
 	ws := httptest.NewServer(Mux(api, nil, ""))
 	src := controllerSource(ctrl, topo, api, hooks, c.ControllerKeepOnboardingCodes, log)
+	if err := ctrl.Registry().Start(ctx); err != nil { // as Run, once every observer is registered
+		t.Fatal(err)
+	}
 	h, err := webHandler(c, nil, nil, nil, src, operations{ring: ring, started: time.Now()}, log, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +242,7 @@ func TestControllerPages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("commission_with_code: %v", err)
 	}
-	if ev := e.waitPageEvent(fabricui.EventNodeAdded); ev.Node != n.NodeID {
+	if ev := e.waitPageEvent(fabricui.EventNodeAdded); ev.Node != datatype.NodeID(n.NodeID) {
 		t.Fatalf("node_added on the stream names %d, want %d", ev.Node, n.NodeID)
 	}
 	waitWSEvent(t, e.ws, "node_added")

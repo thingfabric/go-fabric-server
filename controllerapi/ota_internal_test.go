@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/bdx/otaimage"
+	"thingfabric.dev/go-fabric/client/exchange"
 	"thingfabric.dev/go-fabric/controller/softwareupdate"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/internal/otastore"
 )
@@ -30,7 +32,7 @@ func testOTAService(t *testing.T) (*otaService, *time.Time) {
 	now := time.Unix(1_000_000, 0)
 	o := &otaService{
 		cfg: OTA{UploadDir: t.TempDir(), MaxUploadsInFlight: 2, MaxUploadSize: 1 << 20}, log: slog.New(slog.DiscardHandler),
-		available: map[uint64]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{},
+		available: map[datatype.NodeID]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{},
 	}
 	o.now = func() time.Time { return now }
 	return o, &now
@@ -116,7 +118,7 @@ func TestOTACacheGeneration(t *testing.T) {
 		t.Error("a check was not cached")
 	}
 	o.closed = true
-	o.observe(softwareupdate.UpdateEvent{Kind: softwareupdate.UpdateAvailable, Peer: softwareupdate.Peer{NodeID: 2}, Info: info})
+	o.observe(softwareupdate.UpdateEvent{Kind: softwareupdate.UpdateAvailable, Peer: exchange.PeerAddress{NodeID: 2}, Info: info})
 	o.remember(3, info, o.generation())
 	if _, ok := o.cached(2); ok {
 		t.Error("observe cached after close")

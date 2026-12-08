@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric-ui/fabricui"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/node"
 
@@ -116,7 +117,7 @@ func TestRegistryLabelCut(t *testing.T) {
 	// go-fabric's tlv package (below the facade): its Value field.
 	nodeLabel := func() string {
 		t.Helper()
-		v, err := n.ReadAttribute(ctx, 0, bi.ID, bi.AttributeByName("NodeLabel").ID)
+		v, err := n.ReadAttribute(ctx, 0, datatype.ClusterID(bi.ID), datatype.AttributeID(bi.AttributeByName("NodeLabel").ID))
 		if err != nil {
 			t.Fatal(err)
 		}

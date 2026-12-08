@@ -41,8 +41,19 @@ var facade = map[string]bool{
 	"device":              true,
 	// The type of node.Config.Surface and node.Node.Surface's report
 	// (go-fabric ADR 0030): the bridge node's surface policies.
-	"surface":                 true,
-	"contract":                true,
+	"surface":  true,
+	"contract": true,
+	// The typed Matter identifiers every facade signature names since
+	// go-fabric v0.36.0 (datatype.ClusterID, EndpointNumber, NodeID, …;
+	// CHANGELOG "Typed identifiers"): contract itself imports it.
+	"datatype": true,
+	// The field and payload types cluster/spec/specjson's signatures hand
+	// out (spec.Field, spec.Encodable) since go-fabric v0.36.0 removed
+	// specjson's aliases of them (CHANGELOG "Seam leaves", the alias
+	// table): a Go signature that passes them on must name the type, as
+	// bdx below. The generated <cluster>def packages' signatures name
+	// cluster/spec's types too.
+	"cluster/spec":            true,
 	"parity":                  true,
 	"schema":                  true,
 	"controller":              true,
@@ -314,7 +325,7 @@ func TestGuardRefuses(t *testing.T) {
 		test     bool
 	}{
 		{"controllerapi", "tlv", false},
-		{"controllerapi", "cluster/spec", false},
+		{"controllerapi", "cluster/wire", false},
 		{"controllerapi", "im", false},
 		{"controllerapi", "fabrictest", false},
 		{"controllerapi", "controller/camera/cameratest", false},
@@ -324,8 +335,10 @@ func TestGuardRefuses(t *testing.T) {
 		{"bridgeapi", "endpoint", false},
 		{"bridgeapi", "bridge", false},
 		{"bridgeapi", "im", false},
-		// Decision 48's exception, closed by go-fabric v0.34.0 (#674).
-		{"bridgeapi", "cluster/spec", false},
+		// Decision 48's exception was cluster/spec's codec internals,
+		// closed by go-fabric v0.34.0 (#674); its types are a facade
+		// since v0.36.0, a nested package below it is not.
+		{"bridgeapi", "cluster/spec/onoff/internal", false},
 		// go-fabric's root package is no facade.
 		{"controllerapi", "", false},
 		// Test-only since S14: no production file builds the registry.

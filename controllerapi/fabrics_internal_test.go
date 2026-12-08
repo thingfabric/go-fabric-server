@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -16,7 +17,7 @@ import (
 // (ControllerCommandHandler.ts:2420), not an empty list.
 func TestFabricListWithoutValue(t *testing.T) {
 	var other client.AttributeData
-	other.Path.Cluster, other.Path.Attribute = opCreds.ID, attrFabrics.ID+1
+	other.Path.Cluster, other.Path.Attribute = datatype.ClusterID(opCreds.ID), datatype.AttributeID(attrFabrics.ID)+1
 	for _, attrs := range [][]client.AttributeData{nil, {other}} {
 		out, perr := fabricList(attrs)
 		if perr == nil || perr.ErrorCode != protocol.SDKStackError {

@@ -15,8 +15,10 @@ import (
 	"strings"
 	"unicode"
 
+	"thingfabric.dev/go-fabric/cluster/spec"
 	"thingfabric.dev/go-fabric/cluster/spec/specjson"
 	"thingfabric.dev/go-fabric/contract"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/node"
 
@@ -50,13 +52,13 @@ type clusterKit interface {
 	hasFeatures() bool
 	// handles reports whether the Declare has a handler field for the
 	// command.
-	handles(cmd uint32) bool
+	handles(cmd datatype.CommandID) bool
 	// responseDecoder decodes a host's response to the handled command
 	// cmd into a value of its own, a pointer to the handler's response
 	// type ([decodeResponse]); nil for a command not handled.
-	responseDecoder(cmd uint32) func(json.RawMessage) (any, error)
+	responseDecoder(cmd datatype.CommandID) func(json.RawMessage) (any, error)
 	// patchAttributes are the attribute ids the Patch sets, ascending.
-	patchAttributes() []uint32
+	patchAttributes() []datatype.AttributeID
 }
 
 // typedServer is the method set of a generated <cluster>def.Server the
@@ -78,29 +80,29 @@ type kit[P, S any, D device.Declaration, T typedServer[P, S]] struct {
 	wrap func(contract.ClusterServer) T
 	bad  error
 
-	patchField map[uint32]int    // attribute → Patch field index
-	stateField map[uint32]int    // attribute → State field index
-	byKey      map[string]uint32 // lower-cased Go field and property name → attribute
-	nullField  int               // the Patch's Null field, -1 when it has none
-	attrs      []uint32
+	patchField map[datatype.AttributeID]int    // attribute → Patch field index
+	stateField map[datatype.AttributeID]int    // attribute → State field index
+	byKey      map[string]datatype.AttributeID // lower-cased Go field and property name → attribute
+	nullField  int                             // the Patch's Null field, -1 when it has none
+	attrs      []datatype.AttributeID
 
 	initialField  int
 	featuresField int // -1 when the Declare takes no selection
 	onWriteField  int // -1 when it takes no veto
-	handlers      map[uint32]int
+	handlers      map[datatype.CommandID]int
 }
 
 func newKit[P, S any, D device.Declaration, T typedServer[P, S]](name string, wrap func(contract.ClusterServer) T) clusterKit {
 	k := &kit[P, S, D, T]{
-		wrap: wrap, patchField: map[uint32]int{}, stateField: map[uint32]int{}, byKey: map[string]uint32{},
-		nullField: -1, initialField: -1, featuresField: -1, onWriteField: -1, handlers: map[uint32]int{},
+		wrap: wrap, patchField: map[datatype.AttributeID]int{}, stateField: map[datatype.AttributeID]int{}, byKey: map[string]datatype.AttributeID{},
+		nullField: -1, initialField: -1, featuresField: -1, onWriteField: -1, handlers: map[datatype.CommandID]int{},
 	}
 	k.cl = schema.ClusterByName(name)
 	if k.cl == nil {
 		k.bad = fmt.Errorf("cluster %s is not in the snapshot", name)
 		return k
 	}
-	if !registered(k.cl.ID) {
+	if !registered(datatype.ClusterID(k.cl.ID)) {
 		k.bad = fmt.Errorf("cluster %s has no registered definition", name)
 		return k
 	}
@@ -109,7 +111,9 @@ func newKit[P, S any, D device.Declaration, T typedServer[P, S]](name string, wr
 }
 
 func (k *kit[P, S, D, T]) read() error {
-	type valuer interface{ AttributeValues() map[uint32]any }
+	type valuer interface {
+		AttributeValues() map[datatype.AttributeID]any
+	}
 	pt := reflect.TypeFor[P]()
 	for i := range pt.NumField() {
 		f := pt.Field(i)
@@ -134,7 +138,7 @@ func (k *kit[P, S, D, T]) read() error {
 			k.patchField[id] = i
 			k.attrs = append(k.attrs, id)
 			k.byKey[strings.ToLower(f.Name)] = id
-			if a := k.cl.Attribute(id); a != nil {
+			if a := k.cl.Attribute(uint32(id)); a != nil {
 				k.byKey[strings.ToLower(a.Property)] = id
 			}
 			sf, ok := reflect.TypeFor[S]().FieldByName(f.Name)
@@ -153,7 +157,7 @@ func (k *kit[P, S, D, T]) read() error {
 			k.initialField = i
 		case f.Name == "Features" && f.Type.Kind() == reflect.Uint32:
 			k.featuresField = i
-		case f.Name == "OnWrite" && f.Type == reflect.TypeFor[func(context.Context, S, uint32) error]():
+		case f.Name == "OnWrite" && f.Type == reflect.TypeFor[func(context.Context, S, datatype.AttributeID) error]():
 			k.onWriteField = i
 		case strings.HasPrefix(f.Name, "Handle") && f.Type.Kind() == reflect.Func:
 			ft := f.Type
@@ -164,7 +168,7 @@ func (k *kit[P, S, D, T]) read() error {
 			// request of this cluster (one its conformance disallows,
 			// MicrowaveOvenMode's ChangeToMode) is not offered.
 			if cmd := commandNamed(k.cl, strings.TrimPrefix(f.Name, "Handle")); cmd != nil {
-				k.handlers[cmd.ID] = i
+				k.handlers[datatype.CommandID(cmd.ID)] = i
 			}
 		}
 	}
@@ -195,19 +199,19 @@ func identifier(name string) string {
 	}, name)
 }
 
-func (k *kit[P, S, D, T]) cluster() *schema.Cluster  { return k.cl }
-func (k *kit[P, S, D, T]) err() error                { return k.bad }
-func (k *kit[P, S, D, T]) hasFeatures() bool         { return k.featuresField >= 0 }
-func (k *kit[P, S, D, T]) patchAttributes() []uint32 { return k.attrs }
+func (k *kit[P, S, D, T]) cluster() *schema.Cluster                { return k.cl }
+func (k *kit[P, S, D, T]) err() error                              { return k.bad }
+func (k *kit[P, S, D, T]) hasFeatures() bool                       { return k.featuresField >= 0 }
+func (k *kit[P, S, D, T]) patchAttributes() []datatype.AttributeID { return k.attrs }
 
-func (k *kit[P, S, D, T]) handles(cmd uint32) bool {
+func (k *kit[P, S, D, T]) handles(cmd datatype.CommandID) bool {
 	_, ok := k.handlers[cmd]
 	return ok
 }
 
 // attribute resolves a patch key: a property name or the Go field name,
 // without regard to case.
-func (k *kit[P, S, D, T]) attribute(key string) (uint32, bool) {
+func (k *kit[P, S, D, T]) attribute(key string) (datatype.AttributeID, bool) {
 	id, ok := k.byKey[strings.ToLower(key)]
 	return id, ok
 }
@@ -230,8 +234,8 @@ func (k *kit[P, S, D, T]) decodePatch(raw json.RawMessage, path string) (any, er
 	}
 	sort.Strings(keys)
 	pv := reflect.ValueOf(&p).Elem()
-	var nulls []uint32
-	seen := map[uint32]string{}
+	var nulls []datatype.AttributeID
+	seen := map[datatype.AttributeID]string{}
 	for _, key := range keys {
 		at := path + "." + key
 		id, ok := k.attribute(key)
@@ -244,7 +248,7 @@ func (k *kit[P, S, D, T]) decodePatch(raw json.RawMessage, path string) (any, er
 		seen[id] = key
 		val := bytes.TrimSpace(m[key])
 		if string(val) == "null" {
-			if a := k.cl.Attribute(id); a == nil || !a.Nullable || k.nullField < 0 {
+			if a := k.cl.Attribute(uint32(id)); a == nil || !a.Nullable || k.nullField < 0 {
 				return nil, fmt.Errorf("%s: the attribute is not nullable", at)
 			}
 			nulls = append(nulls, id)
@@ -272,9 +276,9 @@ func (k *kit[P, S, D, T]) decodePatch(raw json.RawMessage, path string) (any, er
 // UnmarshalAttribute, go-fabric#674): the definition's field decides
 // names, nullable and optional members, and a member the model does not
 // name is refused.
-func (k *kit[P, S, D, T]) decodeAttribute(id uint32, val []byte, t reflect.Type) (reflect.Value, error) {
+func (k *kit[P, S, D, T]) decodeAttribute(id datatype.AttributeID, val []byte, t reflect.Type) (reflect.Value, error) {
 	out := reflect.New(t)
-	if err := specjson.UnmarshalAttribute(k.cl.ID, id, val, out.Interface()); err != nil {
+	if err := specjson.UnmarshalAttribute(datatype.ClusterID(k.cl.ID), id, val, out.Interface()); err != nil {
 		if errors.Is(err, specjson.ErrUnknown) {
 			return reflect.Value{}, fmt.Errorf("the attribute 0x%04X has no definition", id)
 		}
@@ -287,8 +291,8 @@ func (k *kit[P, S, D, T]) decodeAttribute(id uint32, val []byte, t reflect.Type)
 // generated package is linked and registered its definition. specjson
 // looks the cluster up before the command, so a request id no cluster
 // defines misses with KindCluster only for a cluster it does not know.
-func registered(cluster uint32) bool {
-	_, _, err := specjson.CommandFields(cluster, ^uint32(0))
+func registered(cluster datatype.ClusterID) bool {
+	_, _, err := specjson.CommandFields(cluster, ^datatype.CommandID(0))
 	var u *specjson.UnknownError
 	return !errors.As(err, &u) || u.Kind != specjson.KindCluster
 }
@@ -360,7 +364,7 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 		if k.onWriteField < 0 {
 			return nil, fmt.Errorf("the %s cluster takes no write veto", k.cl.Name)
 		}
-		veto := func(ctx context.Context, next S, attrID uint32) error {
+		veto := func(ctx context.Context, next S, attrID datatype.AttributeID) error {
 			v, err := k.attributeValue(next, attrID)
 			if err != nil {
 				h.s.encodeFailed(h.device, h.cluster, err)
@@ -398,7 +402,7 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 	return d, nil
 }
 
-func (k *kit[P, S, D, T]) responseDecoder(cmd uint32) func(json.RawMessage) (any, error) {
+func (k *kit[P, S, D, T]) responseDecoder(cmd datatype.CommandID) func(json.RawMessage) (any, error) {
 	idx, ok := k.handlers[cmd]
 	if !ok {
 		return nil
@@ -419,8 +423,8 @@ func (k *kit[P, S, D, T]) responseDecoder(cmd uint32) func(json.RawMessage) (any
 // commandFields are the codec's fields of request cmd's payload and of
 // its response's; the response's is nil for a command answered with a
 // status only.
-func (k *kit[P, S, D, T]) commandFields(cmd uint32) (req, resp *specjson.Field) {
-	req, resp, err := specjson.CommandFields(k.cl.ID, cmd)
+func (k *kit[P, S, D, T]) commandFields(cmd datatype.CommandID) (req, resp *spec.Field) {
+	req, resp, err := specjson.CommandFields(datatype.ClusterID(k.cl.ID), cmd)
 	if err != nil && req == nil {
 		return nil, nil
 	}
@@ -439,7 +443,7 @@ func (k *kit[P, S, D, T]) commandFields(cmd uint32) (req, resp *specjson.Field) 
 // declaration or a patch, read by the same rules first (uniqueKeys): a
 // member given twice and a document nested deeper than MaxNesting are
 // refused (SR-P3-brdg-05).
-func decodeResponse(f *specjson.Field, raw json.RawMessage, dst any) error {
+func decodeResponse(f *spec.Field, raw json.RawMessage, dst any) error {
 	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
 		if f == nil {
 			return nil
@@ -475,14 +479,15 @@ func (k *kit[P, S, D, T]) state(srv contract.ClusterServer) (map[string]any, err
 	return k.wireState(k.wrap(srv).Get(), served(srv))
 }
 
-// served is the attributes srv serves, nil when it does not say.
-func served(srv contract.ClusterServer) map[uint32]bool {
-	l, ok := srv.(contract.ClusterAttributeLister)
-	if !ok {
+// served is the attributes srv serves, as its description lists them
+// (contract.ClusterDescription.Attributes); nil when it lists none.
+func served(srv contract.ClusterServer) map[datatype.AttributeID]bool {
+	ids := srv.MatterDescribe().Attributes
+	if len(ids) == 0 {
 		return nil
 	}
-	m := map[uint32]bool{}
-	for _, id := range l.MatterAttributes() {
+	m := make(map[datatype.AttributeID]bool, len(ids))
+	for _, id := range ids {
 		m[id] = true
 	}
 	return m
@@ -490,14 +495,14 @@ func served(srv contract.ClusterServer) map[uint32]bool {
 
 // wireState is a State in wire form: each attribute the server serves
 // (every one when only is nil), by property name.
-func (k *kit[P, S, D, T]) wireState(st S, only map[uint32]bool) (map[string]any, error) {
+func (k *kit[P, S, D, T]) wireState(st S, only map[datatype.AttributeID]bool) (map[string]any, error) {
 	out := make(map[string]any, len(k.attrs))
 	var errs []error
 	for _, id := range k.attrs {
 		if only != nil && !only[id] {
 			continue
 		}
-		a := k.cl.Attribute(id)
+		a := k.cl.Attribute(uint32(id))
 		if a == nil {
 			continue
 		}
@@ -516,8 +521,10 @@ func (k *kit[P, S, D, T]) wireState(st S, only map[uint32]bool) (map[string]any,
 // takes it in the stored form the node serves and renders it by the
 // attribute's definition — the form of go-fabric's codec (specjson): a nullable null
 // null, an absent optional member left out.
-func (k *kit[P, S, D, T]) attributeValue(st S, id uint32) (any, error) {
-	type valuer interface{ AttributeValues() map[uint32]any }
+func (k *kit[P, S, D, T]) attributeValue(st S, id datatype.AttributeID) (any, error) {
+	type valuer interface {
+		AttributeValues() map[datatype.AttributeID]any
+	}
 	idx, ok := k.stateField[id]
 	if !ok {
 		return nil, nil
@@ -534,13 +541,13 @@ func (k *kit[P, S, D, T]) attributeValue(st S, id uint32) (any, error) {
 	}
 	vals, _ := any(p).(valuer)
 	v := vals.AttributeValues()[id]
-	raw, err := node.AttributeValue{Cluster: k.cl.ID, Attribute: id, Value: v}.JSON()
+	raw, err := node.AttributeValue{Cluster: datatype.ClusterID(k.cl.ID), Attribute: id, Value: v}.JSON()
 	if err == nil && !json.Valid(raw) {
 		err = errors.New("not valid JSON")
 	}
 	if err != nil {
 		name := fmt.Sprintf("0x%04X", id)
-		if a := k.cl.Attribute(id); a != nil {
+		if a := k.cl.Attribute(uint32(id)); a != nil {
 			name = a.Property
 		}
 		return nil, fmt.Errorf("attribute %s: %w", name, err)
@@ -551,8 +558,8 @@ func (k *kit[P, S, D, T]) attributeValue(st S, id uint32) (any, error) {
 // wireFields is a command request in wire form, through go-fabric's
 // codec (specjson) with the command's field f: its fields by property
 // name; nil and an error when it does not encode.
-func wireFields(f *specjson.Field, req any) (any, error) {
-	e, ok := req.(specjson.Encodable)
+func wireFields(f *spec.Field, req any) (any, error) {
+	e, ok := req.(spec.Encodable)
 	if !ok {
 		return nil, fmt.Errorf("command fields: a %T is not a generated payload", req)
 	}
@@ -569,7 +576,7 @@ func kitByName(name string) (clusterKit, error) {
 	if cl == nil {
 		return nil, fmt.Errorf("no cluster %q", name)
 	}
-	k, ok := kits[cl.ID]
+	k, ok := kits[datatype.ClusterID(cl.ID)]
 	if !ok {
 		return nil, fmt.Errorf("the %s cluster has no typed package in go-fabric and cannot be declared", cl.Name)
 	}

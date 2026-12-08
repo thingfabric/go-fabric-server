@@ -17,6 +17,7 @@ import (
 
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -101,7 +102,7 @@ func FuzzLoggedArgs(f *testing.F) {
 		if cmd == nil {
 			return
 		}
-		enc, err := encodeCommand(*a.ClusterID, cmd.ID, a.Payload)
+		enc, err := encodeCommand(datatype.ClusterID(*a.ClusterID), datatype.CommandID(cmd.ID), a.Payload)
 		if err != nil {
 			return
 		}
@@ -109,7 +110,7 @@ func FuzzLoggedArgs(f *testing.F) {
 		if err != nil {
 			return
 		}
-		rendered, err := client.DecodeJSON(client.CommandField(*a.ClusterID, cmd.ID), v, client.NameBased)
+		rendered, err := client.DecodeJSON(client.CommandField(datatype.ClusterID(*a.ClusterID), datatype.CommandID(cmd.ID)), v, client.NameBased)
 		if err != nil {
 			return
 		}

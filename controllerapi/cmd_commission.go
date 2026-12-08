@@ -15,6 +15,7 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -294,9 +295,9 @@ func commissionFilter(command string, filterType *int, filter *uint64) (discover
 	case 2:
 		return discovery.ByLongDiscriminator(uint16(*filter)), nil //nolint:gosec // bounded by filterLimits
 	case 3:
-		return discovery.ByVendor(uint16(*filter)), nil //nolint:gosec // bounded by filterLimits
+		return discovery.ByVendor(datatype.VendorID(*filter)), nil //nolint:gosec // bounded by filterLimits
 	default:
-		return discovery.ByDeviceType(uint32(*filter)), nil //nolint:gosec // bounded by filterLimits
+		return discovery.ByDeviceType(datatype.DeviceTypeID(*filter)), nil //nolint:gosec // bounded by filterLimits
 	}
 }
 
@@ -427,11 +428,11 @@ func cmdParseOnboardingPayload(_ context.Context, _ *Server, c *call) (any, *pro
 	if pc.Manual {
 		return manualPayload{
 			Type: "manual", ShortDiscriminator: pc.Discriminator, SetupPinCode: pc.Passcode,
-			VendorID: nonZero(pc.VendorID), ProductID: nonZero(pc.ProductID),
+			VendorID: nonZero(uint16(pc.VendorID)), ProductID: nonZero(pc.ProductID),
 		}, nil
 	}
 	return qrResult{Type: "qr", Payloads: []qrPayload{{
-		Version: pc.Version, VendorID: nonZero(pc.VendorID), ProductID: nonZero(pc.ProductID),
+		Version: pc.Version, VendorID: nonZero(uint16(pc.VendorID)), ProductID: nonZero(pc.ProductID),
 		FlowType: pc.Flow, DiscoveryCapabilities: pc.Capabilities, Discriminator: pc.Discriminator, SetupPinCode: pc.Passcode,
 	}}}, nil
 }

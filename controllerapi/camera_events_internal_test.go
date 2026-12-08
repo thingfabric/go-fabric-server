@@ -12,6 +12,7 @@ import (
 	"time"
 
 	wpdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportprovider"
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/camera"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -119,7 +120,7 @@ func TestEndHeldByID(t *testing.T) {
 }
 
 // TestSignalRefusedIsNoEvent: the requestor's refusal of a command for a
-// session it does not hold (camera.SignalRefused, go-fabric v0.19.1)
+// session it does not hold (controller.CameraSignalRefused, go-fabric v0.19.1)
 // reaches no connection — matterjs-server forwards the requestor's offer,
 // answer, iceCandidates and end alone (WebRtcCallbackBridge.ts:51-122 at
 // 0bd06f2). The opted-in connection records its frames: the refusal
@@ -143,11 +144,11 @@ func TestSignalRefusedIsNoEvent(t *testing.T) {
 		defer sock.mu.Unlock()
 		return slices.Clone(sock.frames)
 	}
-	s.cameraSignal(camera.Signal{Kind: camera.SignalRefused})
+	s.cameraSignal(controller.CameraSignal{Kind: controller.CameraSignalRefused})
 	if f := frames(); len(f) != 0 {
 		t.Fatalf("the refusal reached the connection: %q", f)
 	}
-	s.cameraSignal(camera.Signal{Kind: camera.SignalEnd})
+	s.cameraSignal(controller.CameraSignal{Kind: controller.CameraSignalEnd})
 	if f := frames(); len(f) != 1 || !strings.Contains(f[0], `"webrtc_callback"`) {
 		t.Fatalf("the end signal: %q", f)
 	}
