@@ -546,7 +546,8 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			// The nodes start once every observer is registered on the
 			// registry (Registry().Start below): a registration sees a
 			// node's events from the moment it is made (go-fabric
-			// controller/controller.go:138-145 at v0.36.0).
+			// controller/controller.go:138-145 at v0.36.1; before v0.36.1
+			// that Start started no stored node, go-fabric #729).
 			ManualStart:         true,
 			KeepOnboardingCodes: c.ControllerKeepOnboardingCodes,
 			Sealer:              seal.sealer(),

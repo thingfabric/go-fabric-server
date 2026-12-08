@@ -92,6 +92,8 @@ file go-fabric@v0.35.0:store/seal.go 1084
 file go-fabric@v0.36.0:controller/camera/service.go 718
 file go-fabric@v0.36.0:controller/controller.go 1463
 file go-fabric@v0.36.0:examples/reference-bridge/surface.go 300
+file go-fabric@v0.36.1:controller/controller.go 1463
+file go-fabric@v0.36.1:controller/manualstart_restart_test.go 83
 file matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts 1044
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
 file matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
@@ -329,6 +331,8 @@ cite go-fabric@v0.35.0:store/seal.go:293-302 7d6ac759a1d6dab0
 cite go-fabric@v0.36.0:controller/camera/service.go:476-484 6cd6f6b802b6ecde
 cite go-fabric@v0.36.0:controller/controller.go:138-145 4b69f9f723e4e9a2
 cite go-fabric@v0.36.0:examples/reference-bridge/surface.go:33-33 4b26c819fcefc86a
+cite go-fabric@v0.36.1:controller/controller.go:138-145 4b69f9f723e4e9a2
+cite go-fabric@v0.36.1:controller/manualstart_restart_test.go:60-62 cd738bdb0712787b
 cite matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts:462-500 c448dd09404786bf
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:1024-1032 7d2ffd8790f4742e
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:987-992 19c52a13fe5fc03e

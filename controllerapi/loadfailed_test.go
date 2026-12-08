@@ -9,6 +9,7 @@ package controllerapi_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -32,14 +33,19 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// lifeRig is one controller half on a site controller configuration that
-// survives a restart: the same storage directory and controller DB.
+// lifeRig is one controller half whose persisted state survives a
+// restart: the controller DB and the API's storage directory. Everything
+// else of a start is new, as in a new process: each start takes a fresh
+// site.ControllerConfig (listener, advertiser, clock group, name resolver),
+// so no restart reuses the UDP listener the previous controller closed, as
+// go-fabric's own restart test does (controller/manualstart_restart_test.go:60-62
+// at v0.36.1).
 type lifeRig struct {
 	t       *testing.T
 	ctx     context.Context
 	site    *fabrictest.Site
 	dev     *fabrictest.Device
-	base    controller.Config
+	db      *sql.DB
 	storage string
 }
 
@@ -60,8 +66,8 @@ func newLifeRigWith(t *testing.T, top fabrictest.Topology) *lifeRig {
 	t.Cleanup(cancel)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: logger()})
 	dev := site.AddDevice(top)
-	base := site.ControllerConfig(fabrictest.ControllerOptions{Logger: logger()})
-	return &lifeRig{t: t, ctx: ctx, site: site, dev: dev, base: base, storage: t.TempDir()}
+	db := site.ControllerConfig(fabrictest.ControllerOptions{Logger: logger()}).DB
+	return &lifeRig{t: t, ctx: ctx, site: site, dev: dev, db: db, storage: t.TempDir()}
 }
 
 // lifeRun is one start of the half: the server, its controller and a
@@ -86,7 +92,8 @@ func (r *lifeRig) startWith(configure func(*controller.Config), serve func(*cont
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	cfg := r.base
+	cfg := r.site.ControllerConfig(fabrictest.ControllerOptions{Logger: logger()})
+	cfg.DB = r.db
 	cfg.ManualStart = true
 	if configure != nil {
 		configure(&cfg)
@@ -156,7 +163,7 @@ func TestRemoveLoadFailedNode(t *testing.T) {
 	id := local.ID()
 	first.stop()
 
-	fabrictest.FailNodeLoad(t, r.base, id)
+	fabrictest.FailNodeLoad(t, controller.Config{DB: r.db}, id)
 
 	again := r.start()
 	failed := again.ctrl.Registry().GetByAddress(addr)
@@ -239,5 +246,42 @@ func TestUnfilteredReadLeavesTheCache(t *testing.T) {
 			}
 		}
 		t.Logf("get_node %s = %v after read_attribute answered true; the controller's %s", key, got.Attributes[key], image)
+	}
+}
+
+// TestStoredNodeConnectsAfterRestart (go-fabric #729): the half on the
+// daemon's start order — ManualStart, the observers, api.Start, then
+// Registry().Start (internal/daemon/run.go) — connects a node it stored
+// in an earlier run. On go-fabric v0.36.0 Registry().Start started no
+// stored node of a ManualStart controller, and 0.13.0 never reconnected
+// a commissioned node after a restart.
+func TestStoredNodeConnectsAfterRestart(t *testing.T) {
+	r := newLifeRig(t)
+	first := r.start()
+	payload, err := r.dev.Node().SetupPayload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := first.client.CommissionWithCode(r.ctx, payload.QR, true)
+	if err != nil {
+		t.Fatalf("commission_with_code: %v", err)
+	}
+	addr := first.ctrl.Fabric().AddressOf(datatype.NodeID(n.NodeID))
+	first.stop()
+
+	again := r.start()
+	if again.ctrl.Registry().GetByAddress(addr) == nil {
+		t.Fatal("the stored node is not in the restarted controller's registry")
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		got, err := again.client.GetNode(r.ctx, n.NodeID)
+		if err == nil && got.Available {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the stored node %d did not connect within 30s of the restart: available %v, %v", n.NodeID, err == nil && got.Available, err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }

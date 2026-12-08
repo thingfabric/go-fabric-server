@@ -55,6 +55,18 @@ RUN chmod +x /run.sh
 # every stop last 46 s (measured in CI on #102). The manifest's timeout: 60
 # bounds Docker's wait.
 ENV S6_CMD_RECEIVE_SIGNALS=1
+# The forwarder s6-overlay installs for it (libexec/stage0 copies
+# etc/s6-linux-init/skel/CMDSIG over .s6-svscan/SIGTERM) runs
+# `kill -s TERM -- "$pid"` under the base's busybox sh, whose kill takes
+# `--` only as its first argument: every stop logged
+# `sh: invalid number '--'` (busybox procps/kill.c), though the TERM still
+# reached the daemon. s6-overlay fixed the line in 3420e2e ("Fix CMDSIG for
+# busybox kill", after v3.2.3.2, the base's version); this is that fix, and
+# a no-op once the base carries it. The grep fails the build if the
+# forwarder changed shape.
+RUN cmdsig=/package/admin/s6-overlay/etc/s6-linux-init/skel/CMDSIG \
+ && sed -i 's/ -- "\$pid"/ "$pid"/' "$cmdsig" \
+ && grep -qF 'kill -s "${0##*/SIG}" "$pid"' "$cmdsig"
 ARG BUILD_ARCH=amd64
 # io.hass.version: the image workflow and `make addon-image` pass the
 # version; a bare local build is labelled dev.
