@@ -299,7 +299,7 @@ func (s *Server) applyLabel(ctx context.Context, label string) error {
 	labelStored()
 	if b := s.b(); b != nil {
 		if f := b.Fabric(); f != nil {
-			if err := f.SetLabel(want); err != nil {
+			if err := f.SetLabel(ctx, want); err != nil {
 				return err
 			}
 		}

@@ -22,8 +22,10 @@ import (
 )
 
 // BridgeSchemaVersion is the schema number of the bridge half, apart from
-// the controller half's (concept v8 C.1).
-const BridgeSchemaVersion = 1
+// the controller half's (concept v8 C.1). It moves on a change a client
+// must follow: 2 since 0.14.0, whose declaration takes device_key in place
+// of device_address and channel_address (go-fabric v0.37.0, E17).
+const BridgeSchemaVersion = 2
 
 // StatusBusy is the WebSocket close status of a second bridge client: the
 // daemon's node has one author (brief S2 §1.1).

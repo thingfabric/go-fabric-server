@@ -12,6 +12,7 @@ import (
 	"thingfabric.dev/go-fabric-ui/fabricui"
 	"thingfabric.dev/go-fabric-ui/fabricui/gofabric"
 	"thingfabric.dev/go-fabric/controller"
+	"thingfabric.dev/go-fabric/controller/softwareupdate"
 	"thingfabric.dev/go-fabric/controller/topology"
 
 	"thingfabric.dev/go-fabric-server/controllerapi"
@@ -28,7 +29,12 @@ import (
 // (hooks.Close releases the adapter's subscription to it). codes serves
 // the onboarding inventory (--controller-keep-onboarding-codes): the
 // codes controller.Config.KeepOnboardingCodes keeps, to an admin only.
-func controllerSource(ctrl *controller.Controller, topo *topology.Service, api *controllerapi.Server, hooks *gofabric.Hooks, codes bool, log *slog.Logger) fabricui.ControllerSource {
+// images is the OTA image store the daemon hands to
+// controller.OTAConfig.Images (otaWiring.images), so the Updates tab lists
+// the images uploaded over /ota-upload (go-fabric-ui 0.19.0,
+// capabilities.update_images); nil without OTA (--disable-ota), where the
+// tab hides its images section.
+func controllerSource(ctrl *controller.Controller, topo *topology.Service, api *controllerapi.Server, hooks *gofabric.Hooks, images *softwareupdate.Images, codes bool, log *slog.Logger) fabricui.ControllerSource {
 	src := gofabric.ControllerOf(ctrl, gofabric.ControllerOptions{
 		Hooks:           hooks,
 		Credentials:     credentialStore{api},
@@ -36,6 +42,7 @@ func controllerSource(ctrl *controller.Controller, topo *topology.Service, api *
 		Logger:          log,
 		Topology:        topo,
 		OnboardingCodes: codes,
+		Images:          images,
 	})
 	return labelled{ControllerSource: src, api: api}
 }

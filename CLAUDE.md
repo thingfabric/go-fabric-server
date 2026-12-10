@@ -47,7 +47,7 @@ make vuln licenses secrets   # the security job
 - A user-visible change gets a `changelog.md` entry; a release bumps
   `internal/version.Version` and adds its changelog section in one commit.
 
-Go 1.27.4, `CGO_ENABLED=0`. Dependencies: go-fabric (`thingfabric.dev/go-fabric`, and its ble/bluez, ble/esphome and wifi/wpasupplicant), coder/websocket,
+Go 1.27.5, `CGO_ENABLED=0`. Dependencies: go-fabric (`thingfabric.dev/go-fabric`, and its ble/bluez, ble/esphome and wifi/wpasupplicant), coder/websocket,
 go-fabric-ui (`thingfabric.dev/go-fabric-ui`) — every further one is a decision recorded in
 `THIRD-PARTY-NOTICES.md`.
 

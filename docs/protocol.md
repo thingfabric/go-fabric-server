@@ -138,8 +138,8 @@ The camera citations on this page are matterjs-server at `0bd06f2`:
 | `get_thread_diagnostics` | waits for go-fabric | a Thread border router route (milestone 6, ADR 0027) |
 | `camera_get_capabilities`, `camera_snapshot`, `camera_release_stream` | implemented | go-fabric `controller/camera`'s `Capabilities`, `Snapshot`, `ReleaseStream`; the codecs in matterjs-server's SDP spellings (`H264`, `H265`, `H266`, `AV1`, `OPUS`, `AAC`, `JPEG`, `HEIC`, wireNames.ts:16-31), the usages and talkback modes the enum's member names; strict arguments: an unknown key is 8 naming it and the accepted keys (docs:1835-1841) |
 | `camera_start_stream`, `camera_stop_stream` | implemented | `StartStream` with the connection as the session's owner and `client_session_key` its key; `StopSession` by id or `StopByKey` by the connection's key (a running start is cancelled); every range and limit is go-fabric's |
-| `camera_provide_answer`, `camera_provide_ice_candidates` | implemented | by id on the provider's raw route (`Provider.Send`), the id need not be one this server opened; by key to the connection's session, queued while its start is unanswered (at most 64) and sent after the response |
-| `send_webrtc_provider_command` | implemented | `Provider.Send`: go-fabric matches the payload's keys, checks it against the cluster's model, fills the originating endpoint and registers an offer's session with the controller's requestor; the response is rendered as `device_command` renders one. `device_command` `EndSession` on a WebRTC provider goes through `Provider.EndSession`, so the camera service's records go with it |
+| `camera_provide_answer`, `camera_provide_ice_candidates` | implemented | by id on the provider's raw route (`Provider.ProvideAnswer`, `Provider.ProvideICECandidates`), the id need not be one this server opened; by key to the connection's session, queued while its start is unanswered (at most 64) and sent after the response |
+| `send_webrtc_provider_command` | implemented | the payload's JSON form is this server's, as matterjs-server's `toProviderCommandFields` (webRtcProviderArguments.ts:52-344): keys matched with case and word separators ignored, an unknown key or two spellings of one field refused, `originatingEndpointId` dropped, `null` on an optional field that is not nullable unset, every mandatory field required, each value of its field's JSON type; the request then goes to go-fabric's typed method of the command (`Provider.ProvideOffer`, `SolicitOffer`, `ProvideAnswer`, `ProvideICECandidates`), which holds it to the cluster's model, fills the originating endpoint and registers an offer's session with the controller's requestor. A value past its field's bounds is refused with go-fabric's text, which names the field by its matter.js property (`videoStreams takes 1 to 16 entries`, `iceCandidates[0].sdpMid must be at least 1 characters`), error 8 either way; a JSON refusal names the key the client sent. The response is rendered as `device_command` renders one. `device_command` `EndSession` on a WebRTC provider goes through `Provider.EndSession`, so the camera service's records go with it |
 
 The controller pages of `--web` call the same operations: their
 decommission is `remove_node`, and their credential list is the store of
@@ -704,10 +704,12 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   answers again once the new node runs (uncommissioned, its endpoints
   assigned anew on the next `declare`). Which bridged device goes to which
   node is the client's decision.
-- On connect the bare `server_info`: `{bridge_schema_version: 1,
+- On connect the bare `server_info`: `{bridge_schema_version: 2,
   sdk_version, capabilities, node}`; `node` is the key of the node the
-  connection feeds (additive, so the schema number stays 1). The bridge
-  half's schema number counts on its own, from 1.
+  connection feeds (additive, so it did not move the number). The bridge
+  half's schema number counts on its own, from 1, and moves on a change a
+  client must follow: 2 since 0.14.0 (`device_key` in place of
+  `device_address` and `channel_address`).
 - **One bridge client at a time, per node.** A node has one author. A second
   connection gets one error frame, `{"error_code": 200, "details": "the
   bridge half has a client; one bridge client at a time"}`, and the close
@@ -728,7 +730,7 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 | `start_listening` | — | `{devices: [{key, type, endpoint, reachable, clusters: {<Cluster>: <state>}}]}`, then events |
 | `declare` | the declaration document (below) | `{devices: [{key, action, endpoint, error?}], removed: [key], withheld?: [{key, device_type, spec_level}]}` |
 | `set` | `{device, cluster, patch}` | `{}` |
-| `host` | `{device, name?, device_address?, channel_address?, reachable?, label?}` | `{}` |
+| `host` | `{device, name?, reachable?, label?}` | `{}` |
 | `remove` | `{device}` | `{}` |
 | `forget` | `{device}` | `{device}` |
 | `result` | `{correlation, ok? \| error: {status?, cluster_status?}, response?}` | `{}`; `status` and `cluster_status` are 0–255, another value is refused and the event stays pending |
@@ -746,7 +748,7 @@ object is refused:
 ```json
 {"devices": [
   {"key": "zendure-1", "type": "ElectricalSensor", "name": "Zendure", "vendor": "Zendure",
-   "device_address": "SN1", "reachable": true,
+   "device_key": "SN1", "reachable": true,
    "clusters": {
      "PowerTopology": {"features": ["NodeTopology"]},
      "ElectricalPowerMeasurement": {"features": ["AlternatingCurrent"],
@@ -758,7 +760,19 @@ object is refused:
 ```
 
 - `key` is the host's stable key: the device keeps its endpoint number under
-  it across restarts; at most 256 bytes. A declaration holds at most 8192
+  it across restarts; at most 256 bytes. `device_key` (optional, at most
+  256 bytes) groups the declarations that are one physical device
+  (go-fabric's `device.Options.DeviceKey`, `device.KeyOf`): their endpoints
+  share one ConfigurationVersion raise. It is opaque, never served, and
+  part of what a declaration declares (a changed key replaces the device);
+  absent or empty, the device is its own. A bridged device's
+  BridgedDeviceBasicInformation serves only what the declaration states
+  (go-fabric v0.37.0): VendorName from `vendor`, NodeLabel from `name` (or
+  a written `label`), and VendorID, ProductID, ProductName and
+  ProductLabel from the `initial` of a declared
+  `BridgedDeviceBasicInformation` cluster (`vendorId`, `productId`,
+  `productName`, `productLabel`); a stated VendorID of 0 or above 0xFFF4,
+  or ProductID 0, refuses the device. A declaration holds at most 8192
   devices; beyond either cap it is refused with `InvalidArguments` naming
   the cap. A declaration's cost grows about linearly with its device
   count (8192 devices about 16 s on a desktop); the host's `set` and host
@@ -898,9 +912,10 @@ answer is `NodeNotReady`.
 
 ### `host`
 
-`name`, `device_address`, `channel_address` are the host's statements
-(`device.Device.Update`): a name is served while no label is written and
-is not persisted. `label` renames the device persistently
+`name` is the host's statement (`device.Device.Update`): it is served
+while no label is written and is not persisted. `device_address` and
+`channel_address`, which 0.13 took, are refused with `InvalidArguments`
+(a device's grouping is the declaration's `device_key`). `label` renames the device persistently
 (`Device.Rename`), as a controller's write of NodeLabel does. `reachable`
 is `Device.SetReachable`.
 

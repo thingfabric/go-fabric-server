@@ -24,7 +24,7 @@ concurrency:
 
 env:
   CGO_ENABLED: "0"
-  GO_VERSION: "1.27.4"
+  GO_VERSION: "1.27.5"
   # Pinned, not @latest: a tool release must not turn an unrelated pull
   # request red. Keep in step with `make setup`.
   GOFUMPT_VERSION: "v0.12.0"

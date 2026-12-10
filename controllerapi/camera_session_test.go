@@ -617,3 +617,32 @@ func TestCameraWithoutService(t *testing.T) {
 		wantCode(t, err, protocol.InvalidCommand, "camera service")
 	}
 }
+
+// TestCameraProviderModelRefusals (go-fabric v0.37.0, E15, issue #129): a
+// provider command's JSON form is this server's (provider_payload.go),
+// the cluster's model go-fabric's — a value of the right JSON type past
+// its field's bounds is refused with go-fabric's text, which names the
+// field by its matter.js property, as error 8; a JSON refusal keeps this
+// server's wording.
+func TestCameraProviderModelRefusals(t *testing.T) {
+	t.Parallel()
+	e, at := cameraSite(t)
+	a := e.raw()
+	for _, c := range []struct {
+		command string
+		args    map[string]any
+		want    string
+	}{
+		{"send_webrtc_provider_command", map[string]any{"command_name": "ProvideOffer", "payload": map[string]any{"webRtcSessionId": nil, "sdp": testOffer, "streamUsage": 3, "videoStreams": []int{}}}, "videoStreams takes 1 to 16 entries"},
+		{"send_webrtc_provider_command", map[string]any{"command_name": "ProvideOffer", "payload": map[string]any{"webRtcSessionId": nil, "sdp": testOffer, "ice_transport_policy": strings.Repeat("x", 17)}}, "iceTransportPolicy must be 1 to 16 characters"},
+		{"camera_provide_ice_candidates", map[string]any{"webrtc_session_id": 1, "ice_candidates": []map[string]any{{"candidate": "c", "sdpMid": "", "sdpMLineIndex": 0}}}, "iceCandidates[0].sdpMid must be at least 1 characters"},
+		{"camera_provide_ice_candidates", map[string]any{"webrtc_session_id": 1, "ice_candidates": []any{}}, "iceCandidates takes 1 or more entries"},
+		{"send_webrtc_provider_command", map[string]any{"command_name": "ProvideOffer", "payload": map[string]any{"webRtcSessionId": nil, "sdp": testOffer, "metadataEnabled": "yes"}}, "metadataEnabled must be a boolean"},
+		{"send_webrtc_provider_command", map[string]any{"command_name": "EndSession", "payload": map[string]any{}}, "command_name must be one of ProvideOffer, SolicitOffer, ProvideAnswer, ProvideIceCandidates"},
+	} {
+		f := a.call(c.command, at(c.args))
+		if f.ErrorCode == nil || *f.ErrorCode != int(protocol.InvalidArguments) || f.Details != c.want {
+			t.Errorf("%s %v: %v %q, want 8 %q", c.command, c.args, f.ErrorCode, f.Details, c.want)
+		}
+	}
+}

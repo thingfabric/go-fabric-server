@@ -6,6 +6,87 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-10
+
+go-fabric `v0.37.0` and go-fabric-ui `v0.21.0`. The bridge protocol
+breaks: a declaration groups the declarations of one physical device by
+`device_key`, `device_address` and `channel_address` are gone
+(`bridge_schema_version` 2). On `/ws` the wire is unchanged but for the
+text of a camera provider command's refusal where a value is past its
+field's bounds. The controller's database is upgraded one way at the
+first start.
+
+### Changed
+
+- **Breaking (`/bridge`):** a declared device takes an optional
+  `device_key` in place of `device_address` and `channel_address`
+  (go-fabric E17, `device.Options.DeviceKey`, issue #129): an opaque
+  string, at most 256 bytes, that groups the declarations that are one
+  physical device, so a ConfigurationVersion raise reaches every endpoint
+  of the device; absent or empty, the device is its own. It is never
+  served, and a changed key replaces the device. `device_address` and
+  `channel_address` are refused: by `declare` as any unknown member, by
+  `host` with `InvalidArguments` naming `device_key` (go-fabric no longer
+  takes a host's addresses at run time). `client.HostStatement` loses
+  `DeviceAddress` and `ChannelAddress`. `bridge_schema_version` is 2.
+  Migration: a client that sent `device_address` to group the
+  declarations of one device sends it as `device_key`; one that sent it
+  for any other reason drops it.
+- **Breaking (`/bridge`, what controllers see):** a bridged device's
+  BridgedDeviceBasicInformation serves only what the declaration states
+  (go-fabric v0.37.0): VendorName from `vendor`, NodeLabel from `name`,
+  and VendorID, ProductID, ProductName and ProductLabel from the
+  `initial` of a declared `BridgedDeviceBasicInformation` cluster. A
+  controller no longer sees a ProductName or ProductLabel derived from
+  the device's address (or "Bridged Device"), the node's VendorName,
+  VendorID and ProductID, or the CSA test pair 0xFFF1/0x8001, unless the
+  client states them. A stated VendorID of 0 or above 0xFFF4, or
+  ProductID 0, refuses the device (`InvalidArguments`).
+- `/ws` camera provider commands (`send_webrtc_provider_command`,
+  `camera_provide_answer`, `camera_provide_ice_candidates`; go-fabric E15,
+  issue #129): the JSON form of a WebRtcTransportProvider command — keys
+  matched with case and word separators ignored, unknown keys and two
+  spellings of one field refused, `originatingEndpointId` dropped, `null`
+  on an optional field that is not nullable unset, every mandatory field
+  required, each value of its field's JSON type — is this server's now,
+  ported from go-fabric v0.36.1, and the request goes to go-fabric's
+  typed method of the command (`Provider.ProvideOffer`, `SolicitOffer`,
+  `ProvideAnswer`, `ProvideICECandidates`). A refusal of the JSON form
+  keeps its wording, error 8. A value of the right JSON type past its
+  field's bounds is refused by go-fabric, still error 8, with go-fabric's
+  text, which names the field by its matter.js property: for example
+  `videoStreams takes 1 to 16 entries` (was `videoStreams must be an
+  array of 1 to 16 entries`), `iceTransportPolicy must be 1 to 16
+  characters` (was `… must be a string of 1 to 16 characters`),
+  `iceCandidates[0].sdpMid must be at least 1 characters` (was
+  `ice_candidates[0].sdpMid must be a string of at least 1 characters`).
+  A client that matches on those texts follows them. `camera_start_stream`
+  reads `ice_servers` by the same converter as the raw route, so an ICE
+  server is refused alike on either route.
+- The fabric label is written under the request's context
+  (`Fabric.SetLabel(ctx, label)`, go-fabric #20): `set_default_fabric_label`
+  and the pages' label change end with their caller.
+- Built on go-fabric `v0.37.0` (and its `ble/bluez`, `ble/esphome` and
+  `wifi/wpasupplicant` `v0.37.0`) and go-fabric-ui `v0.21.0`, over
+  go-fabric `v0.36.1` and go-fabric-ui `v0.20.0`; Go 1.27.5 (go.mod, the
+  workflows and both images). The first start moves the controller's
+  registry in `fabric-server.db` from schema v3 to v4 (go-fabric
+  `controller/client/sqlstore`); 0.13 does not read the upgraded file, so
+  back it up before the update. The device stores do not move.
+
+### Added
+
+- The controller pages' Updates tab lists the stored OTA images: the
+  daemon passes its image store to go-fabric-ui
+  (`gofabric.ControllerOptions.Images`, issue #126), so
+  `capabilities.update_images` is true and `GET
+  /controller/updates/images` lists the uploaded and the ledger's stored
+  images; with `--disable-ota` it stays false and the section is hidden.
+- With go-fabric-ui `v0.21.0` the pages show the updates the controller's
+  checks found per node (`available_updates`, kept in the controller's
+  database across a restart, go-fabric #733), and a node can be renamed
+  (BasicInformation NodeLabel).
+
 ## [0.13.1] - 2026-12-08
 
 Commissioned nodes connect again after a restart (go-fabric `v0.36.1`), and

@@ -90,6 +90,15 @@ func openOTA(c Config, ledger *dcl.Client, log *slog.Logger) (*otaWiring, error)
 	return &otaWiring{config: cfg, store: store, images: images, c: c}, nil
 }
 
+// imageStore is the image store the controller's OTA configuration
+// offers from, for the controller pages' Updates tab; nil without OTA.
+func (w *otaWiring) imageStore() *softwareupdate.Images {
+	if w == nil {
+		return nil
+	}
+	return w.images
+}
+
 // services is the OTA push the controller half answers from; nil without
 // one.
 func (w *otaWiring) services(ctrl *controller.Controller) *controllerapi.OTA {

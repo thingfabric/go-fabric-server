@@ -24,7 +24,7 @@ import (
 // bridged device's Identify takes the host's handlers (report S2, Q16);
 // TestBridgeErrors holds the declaration and the refusal of anything else.
 const declaration = `{"devices": [
- {"key": "zendure-1", "type": "ElectricalSensor", "name": "Zendure", "vendor": "Zendure", "device_address": "SN1",
+ {"key": "zendure-1", "type": "ElectricalSensor", "name": "Zendure", "vendor": "Zendure", "device_key": "SN1",
   "clusters": {
    "PowerTopology": {"features": ["NodeTopology"]},
    "ElectricalPowerMeasurement": {"features": ["AlternatingCurrent"], "initial": {
@@ -382,8 +382,8 @@ func TestBridgeErrors(t *testing.T) {
 		}
 	}
 	// host statements apply.
-	name, addr, label, on := "Renamed", "addr", "Label", true
-	if err := e.host.Host(e.ctx, fsclient.HostStatement{Device: "a", Name: &name, DeviceAddress: &addr, ChannelAddress: &addr, Label: &label, Reachable: &on}); err != nil {
+	name, label, on := "Renamed", "Label", true
+	if err := e.host.Host(e.ctx, fsclient.HostStatement{Device: "a", Name: &name, Label: &label, Reachable: &on}); err != nil {
 		t.Fatal(err)
 	}
 	// An empty declaration removes every device.

@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,10 +21,12 @@ import (
 
 	"thingfabric.dev/go-fabric-ui/fabricui"
 	"thingfabric.dev/go-fabric-ui/fabricui/gofabric"
+	"thingfabric.dev/go-fabric/bdx/otaimage"
 	"thingfabric.dev/go-fabric/clock"
 	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/ble"
+	"thingfabric.dev/go-fabric/controller/softwareupdate"
 	"thingfabric.dev/go-fabric/controller/topology"
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
@@ -56,6 +59,9 @@ type pagesEnv struct {
 	log *slog.Logger
 	lvl *slog.LevelVar
 	out *lockedBuffer
+	// ota is the OTA push, as Run opens it; nil unless the test's
+	// Config names a storage path.
+	ota *otaWiring
 }
 
 func newPagesEnv(t *testing.T, c Config) *pagesEnv {
@@ -101,6 +107,19 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 	cfg.ManualStart = true        // as Run: the observers register before the nodes start
 	controllerTelemetry(&cfg, c)  // as Run sets them
 	cfg.KeepOnboardingCodes = c.ControllerKeepOnboardingCodes
+	// OTA as Run opens it, where the test names a storage path (the
+	// other tests run without one, so their controller has no update
+	// manager).
+	var ota *otaWiring
+	if c.StoragePath != "" {
+		ota, err = openOTA(c, nil, log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ota != nil {
+			cfg.OTA = ota.config
+		}
+	}
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -114,11 +133,11 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 		hooks.Close() // as Run closes them
 		_ = ctrl.Close(cctx)
 	})
-	if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo}); err != nil {
+	if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo, OTA: ota.services(ctrl)}); err != nil {
 		t.Fatal(err)
 	}
 	ws := httptest.NewServer(Mux(api, nil, ""))
-	src := controllerSource(ctrl, topo, api, hooks, c.ControllerKeepOnboardingCodes, log)
+	src := controllerSource(ctrl, topo, api, hooks, ota.imageStore(), c.ControllerKeepOnboardingCodes, log)
 	if err := ctrl.Registry().Start(ctx); err != nil { // as Run, once every observer is registered
 		t.Fatal(err)
 	}
@@ -134,7 +153,7 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 		ws.Close()
 		pages.Close()
 	})
-	e := &pagesEnv{t: t, ctx: ctx, dev: dev, api: api, httpURL: ws.URL, pages: pages, events: make(chan fabricui.ControllerEvent, 256), log: log, lvl: lvl, out: out}
+	e := &pagesEnv{t: t, ctx: ctx, dev: dev, api: api, ota: ota, httpURL: ws.URL, pages: pages, events: make(chan fabricui.ControllerEvent, 256), log: log, lvl: lvl, out: out}
 	e.ws, err = fsclient.Dial(ctx, "ws"+strings.TrimPrefix(ws.URL, "http")+"/ws", fsclient.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -224,12 +243,13 @@ func TestControllerPages(t *testing.T) {
 		Label        string `json:"label"`
 		NodeCount    int    `json:"node_count"`
 		Capabilities struct {
-			BLE         bool `json:"ble"`
-			Credentials bool `json:"credentials"`
+			BLE          bool `json:"ble"`
+			Credentials  bool `json:"credentials"`
+			UpdateImages bool `json:"update_images"`
 		} `json:"capabilities"`
 	}
 	e.json(http.MethodGet, "/controller/status", "", http.StatusOK, &st)
-	if !st.Enabled || st.Label != "HomeAssistant" || st.NodeCount != 0 || !st.Capabilities.Credentials || st.Capabilities.BLE {
+	if !st.Enabled || st.Label != "HomeAssistant" || st.NodeCount != 0 || !st.Capabilities.Credentials || st.Capabilities.BLE || st.Capabilities.UpdateImages {
 		t.Fatalf("status %+v", st)
 	}
 
@@ -311,6 +331,55 @@ func TestControllerPages(t *testing.T) {
 	// The pages' decommission is remove_node: /ws hears node_removed.
 	e.json(http.MethodDelete, "/controller/nodes/"+want, "", http.StatusNoContent, nil)
 	waitWSEvent(t, e.ws, "node_removed")
+}
+
+// TestControllerPagesUpdateImages: with OTA on, the pages' Updates tab
+// reads the daemon's OTA image store (issue #126, go-fabric-ui
+// ControllerOptions.Images): capabilities.update_images is true and an
+// image stored as /ota-upload stores one is listed; without OTA (every
+// other pages test) the capability is false and the list answers 501.
+func TestControllerPagesUpdateImages(t *testing.T) {
+	off := newPagesEnv(t, Config{WebAdmin: true})
+	if status, out := off.call(http.MethodGet, "/controller/updates/images", ""); status != http.StatusNotImplemented {
+		t.Fatalf("images without OTA: %d, want 501: %s", status, out)
+	}
+
+	e := newPagesEnv(t, Config{WebAdmin: true, StoragePath: t.TempDir(), DCLOffline: true})
+	var st struct {
+		Capabilities struct {
+			UpdateImages bool `json:"update_images"`
+		} `json:"capabilities"`
+	}
+	e.json(http.MethodGet, "/controller/status", "", http.StatusOK, &st)
+	if !st.Capabilities.UpdateImages {
+		t.Fatal("capabilities.update_images is false with OTA on")
+	}
+	img, err := otaimage.Create(otaimage.CreateOptions{
+		VendorID: 0xFFF1, ProductID: 0x8001, SoftwareVersion: 2, SoftwareVersionString: "v2",
+		Payload: bytes.Repeat([]byte{0x5A, 0xA5}, 1024),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := softwareupdate.UpdateInfoFromImage(bytes.NewReader(img), softwareupdate.LocalImageOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := e.ota.images.Store(e.ctx, img, softwareupdate.ModeLocal, &info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Images []struct {
+			Filename        string `json:"filename"`
+			VendorID        int    `json:"vendor_id"`
+			SoftwareVersion int64  `json:"software_version"`
+		} `json:"images"`
+	}
+	e.json(http.MethodGet, "/controller/updates/images", "", http.StatusOK, &list)
+	if len(list.Images) != 1 || list.Images[0].Filename != stored.Filename || list.Images[0].VendorID != 0xFFF1 || list.Images[0].SoftwareVersion != 2 {
+		t.Fatalf("images %+v, want %s", list.Images, stored.Filename)
+	}
 }
 
 // TestControllerPagesPinnedLabel: --default-fabric-label refuses the
