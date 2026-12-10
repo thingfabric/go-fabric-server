@@ -141,7 +141,8 @@ WebSocket command `initiate_ota_upload` reserves an id, the image is
 `POST`ed to `/ota-upload/<id>`. The Python Matter client's
 `upload_ota_file` (1.5.5) does not pass the token on and is refused
 (401). Uploaded images are offered without **enable_test_net_dcl**, and
-Home Assistant marks them as not from the main ledger.
+Home Assistant marks them as not from the main ledger. The web UI's
+**Updates** tab lists the stored images (read only).
 
 `/data/ota` is left out of the add-on's backups: after a restore the
 ledger's images are fetched again, and uploaded images have to be

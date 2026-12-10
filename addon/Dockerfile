@@ -19,7 +19,7 @@ ARG BUILD_FROM=ghcr.io/home-assistant/amd64-base:latest@sha256:d4d8bc2b0b4b6158a
 # ---------- Stage 1: build the Go binary ----------
 # Pinned by tag and digest (read on 2026-12-03); Dependabot's docker entry
 # moves it.
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS builder
+FROM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

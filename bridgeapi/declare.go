@@ -50,14 +50,13 @@ func (b *bridged) release() {
 
 // The declaration document (brief S2 §1.3): names, not ids.
 type declDevice struct {
-	Key            string                     `json:"key"`
-	Type           string                     `json:"type"`
-	Name           string                     `json:"name"`
-	Vendor         string                     `json:"vendor"`
-	DeviceAddress  string                     `json:"device_address"`
-	ChannelAddress string                     `json:"channel_address"`
-	Reachable      *bool                      `json:"reachable"`
-	Clusters       map[string]json.RawMessage `json:"clusters"`
+	Key       string                     `json:"key"`
+	Type      string                     `json:"type"`
+	Name      string                     `json:"name"`
+	Vendor    string                     `json:"vendor"`
+	DeviceKey string                     `json:"device_key"`
+	Reachable *bool                      `json:"reachable"`
+	Clusters  map[string]json.RawMessage `json:"clusters"`
 }
 
 // canonDevice is what a declaration declares, in one form: names
@@ -66,14 +65,13 @@ type declDevice struct {
 // order of the document's members and the case of its names do not
 // change it.
 type canonDevice struct {
-	Key            string         `json:"key"`
-	Type           string         `json:"type"`
-	Name           string         `json:"name"`
-	Vendor         string         `json:"vendor"`
-	DeviceAddress  string         `json:"device_address"`
-	ChannelAddress string         `json:"channel_address"`
-	Reachable      *bool          `json:"reachable"`
-	Clusters       []canonCluster `json:"clusters"`
+	Key       string         `json:"key"`
+	Type      string         `json:"type"`
+	Name      string         `json:"name"`
+	Vendor    string         `json:"vendor"`
+	DeviceKey string         `json:"device_key"`
+	Reachable *bool          `json:"reachable"`
+	Clusters  []canonCluster `json:"clusters"`
 }
 
 type canonCluster struct {
@@ -182,6 +180,9 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	if len(d.Key) > MaxKeyBytes {
 		return nil, fmt.Errorf("%s.key: %d bytes, at most %d", path, len(d.Key), MaxKeyBytes)
 	}
+	if len(d.DeviceKey) > MaxKeyBytes {
+		return nil, fmt.Errorf("%s.device_key: %d bytes, at most %d", path, len(d.DeviceKey), MaxKeyBytes)
+	}
 	dt := schema.DeviceTypeByName(d.Type)
 	if dt == nil {
 		return nil, fmt.Errorf("%s.type: no device type %q", path, d.Type)
@@ -198,7 +199,7 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	b := &bridged{key: d.Key, typeName: dt.Name, declared: map[datatype.ClusterID]bool{}}
 	canon := canonDevice{
 		Key: d.Key, Type: dt.Name, Name: d.Name, Vendor: d.Vendor,
-		DeviceAddress: d.DeviceAddress, ChannelAddress: d.ChannelAddress, Reachable: d.Reachable,
+		DeviceKey: d.DeviceKey, Reachable: d.Reachable,
 	}
 	var decls []device.Declaration
 	for _, name := range names {
@@ -222,8 +223,14 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	sort.Slice(canon.Clusters, func(i, j int) bool { return canon.Clusters[i].ID < canon.Clusters[j].ID })
 	opts := device.Options{
 		StableKey: device.StringKey(d.Key), Name: d.Name, Vendor: d.Vendor,
-		DeviceAddress: d.DeviceAddress, ChannelAddress: d.ChannelAddress,
 		Surface: s.opts.Surface,
+	}
+	// device_key groups the declarations that are one physical device
+	// (go-fabric's device.Options.DeviceKey, opaque, never served): their
+	// endpoints share one ConfigurationVersion raise. Without one the
+	// device is its own.
+	if d.DeviceKey != "" {
+		opts.DeviceKey = device.KeyOf(d.DeviceKey)
 	}
 	dev, err := device.New(ctx, typ, opts, decls...)
 	// A device the specification level withholds runs on: device.New

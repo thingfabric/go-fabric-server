@@ -310,7 +310,11 @@ stores (`bridge.db`, `bridge-<key>.db`) from schema v7 to v12 (go-fabric
 `CHANGELOG.md:513`, `:635`, `:647`, `:693`, `:142` at v0.25.0) and the
 controller's registry in `fabric-server.db` from v1 to v3 (`:483`). Back up `bridge*.db` and
 `fabric-server.db` before the upgrade: there is no way back to 0.9.3 with
-the upgraded files (this server has no downgrade).
+the upgraded files (this server has no downgrade). The same holds for
+0.14.0 (go-fabric v0.37.0): its first start moves the controller's
+registry in `fabric-server.db` from schema v3 to v4 (go-fabric
+`controller/client/sqlstore`, `matter_client_entries`), which 0.13 does
+not read; back up `fabric-server.db` before the update.
 
 A fabric label of 0.9.3 beyond 32 bytes in `server.json` is cut to 32
 bytes on a rune boundary at the first start, logged at Warn

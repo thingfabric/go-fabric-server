@@ -625,7 +625,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			return err
 		}
 		if pageHooks != nil {
-			ctrlPages = controllerSource(ctrl, topo, api, pageHooks, c.ControllerKeepOnboardingCodes, log)
+			ctrlPages = controllerSource(ctrl, topo, api, pageHooks, ota.imageStore(), c.ControllerKeepOnboardingCodes, log)
 		}
 		// Every observer is registered: the commissioned nodes start.
 		if err := ctrl.Registry().Start(ctx); err != nil {

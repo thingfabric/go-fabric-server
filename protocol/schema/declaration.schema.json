@@ -13973,9 +13973,6 @@
   "device": {
    "additionalProperties": false,
    "properties": {
-    "channel_address": {
-     "type": "string"
-    },
     "clusters": {
      "additionalProperties": false,
      "properties": {
@@ -14378,7 +14375,8 @@
      },
      "type": "object"
     },
-    "device_address": {
+    "device_key": {
+     "description": "groups the declarations that are one physical device (opaque, never served); absent: the device is its own; at most 256 bytes of UTF-8",
      "type": "string"
     },
     "key": {
@@ -23754,7 +23752,7 @@
  ],
  "title": "go-fabric-server bridge declaration",
  "type": "object",
- "x-go-fabric-version": "v0.36.1",
+ "x-go-fabric-version": "v0.37.0",
  "x-matter-revision": "1.6.1",
  "x-matter-source-commit": "db91886cbe742f28d2d6ae513dfc33988436bf02"
 }

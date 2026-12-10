@@ -98,8 +98,8 @@ func (a *cameraArgs) clientSessionKey() (string, *protocol.Error) {
 }
 
 // payloadOf is the arguments without the target: the provider command's
-// fields as the client named them, which go-fabric matches with case and
-// word separators ignored.
+// fields as the client named them, which providerRequest matches with case
+// and word separators ignored.
 func (a *cameraArgs) payloadOf() json.RawMessage {
 	fields := map[string]json.RawMessage{}
 	for k, v := range a.fields {
@@ -266,13 +266,17 @@ func cmdCameraProvideAnswer(ctx context.Context, s *Server, c *call) (any, *prot
 	if perr != nil {
 		return nil, perr
 	}
-	_, perr = s.providerSend(ctx, c, id, ep, "ProvideAnswer", a.payloadOf())
+	_, perr = s.providerSend(ctx, c, id, ep, cmdProvideAnswer, a.payloadOf())
 	return nil, perr
 }
 
-// providerSend sends one WebRtcTransportProvider command on the raw route
-// (Provider.Send): go-fabric checks the payload against the cluster's
-// model; its notices are logged.
+// providerSend sends one WebRtcTransportProvider command on the raw route:
+// the payload is converted into the command's generated request by this
+// API's JSON form (providerRequest), and go-fabric's typed method holds it
+// to the cluster's model, fills the originating endpoint and registers an
+// offer's session (controller/camera/provider_route.go:40-85 at go-fabric
+// v0.37.0); an offer's notices are logged. The result is the generated
+// response, or nil.
 func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64, ep datatype.EndpointNumber, command string, payload json.RawMessage) (any, *protocol.Error) {
 	svc, n, perr := s.cameraNode(c.req.Command, id)
 	if perr != nil {
@@ -282,7 +286,26 @@ func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64,
 	if err != nil {
 		return nil, cameraError(c.req.Command, err)
 	}
-	result, notices, err := p.Send(ctx, command, payload)
+	req, perr := providerRequest(command, payload, "")
+	if perr != nil {
+		return nil, perr
+	}
+	var (
+		result  any
+		notices []string
+	)
+	switch r := req.(type) {
+	case wpdef.ProvideOfferRequest:
+		result, notices, err = p.ProvideOffer(ctx, r)
+	case wpdef.SolicitOfferRequest:
+		result, err = p.SolicitOffer(ctx, r)
+	case wpdef.ProvideAnswerRequest:
+		err = p.ProvideAnswer(ctx, r)
+	case wpdef.ProvideIceCandidatesRequest:
+		err = p.ProvideICECandidates(ctx, r)
+	default:
+		return nil, protocol.Errorf(protocol.UnknownError, "%s: no provider command for %T", c.req.Command, req)
+	}
 	for _, notice := range notices {
 		s.log.Info("fabricserver.camera.notice", slog.String("conn", c.conn.id), slog.String("command", c.req.Command), slog.String("notice", notice))
 	}
@@ -469,59 +492,36 @@ func stated[T uint8 | uint16 | uint32](h *cameraArgs, key, field string) (*T, *p
 }
 
 // iceServers reads ice_servers: entries {urls (one or a list), username?,
-// credential?, caid?}, keys matched exactly; the limits are go-fabric's.
+// credential?, caid?}, keys matched exactly, each by the converter the raw
+// route's iceServers field has (toIceServer), so one ICE server reads the
+// same on either route, as matterjs-server's toIceServers serves both
+// (packages/ws-controller/src/camera/webRtcProviderArguments.ts:102-108 at
+// 0bd06f2); the limits are go-fabric's.
 func (a *cameraArgs) iceServers() ([]wpdef.ICEServerStruct, *protocol.Error) {
-	var entries []json.RawMessage
-	if t := bytes.TrimSpace(a.raw("ice_servers")); len(t) == 0 || t[0] != '[' || json.Unmarshal(t, &entries) != nil {
+	entries, ok := jsonArray(a.raw("ice_servers"))
+	if !ok {
 		return nil, protocol.Errorf(protocol.InvalidArguments, "ice_servers must be an array")
 	}
 	out := make([]wpdef.ICEServerStruct, 0, len(entries))
 	for i, raw := range entries {
-		field := fmt.Sprintf("ice_servers[%d]", i)
-		holder := &cameraArgs{command: a.command, fields: map[string]json.RawMessage{"e": raw}}
-		e, perr := holder.object("e", field, field+" must be an object", iceServerKeys...)
+		s, perr := toIceServer(raw, fmt.Sprintf("ice_servers[%d]", i))
 		if perr != nil {
 			return nil, perr
-		}
-		if e == nil {
-			return nil, protocol.Errorf(protocol.InvalidArguments, "%s must be an object", field)
-		}
-		var s wpdef.ICEServerStruct
-		if u, err := e.str("urls", field+".urls"); err == nil && u != nil {
-			s.Urls = []string{*u}
-		} else if s.Urls, perr = e.strings("urls", field+".urls"); perr != nil {
-			return nil, protocol.Errorf(protocol.InvalidArguments, "%s.urls must be a string or an array of strings", field)
-		}
-		if s.Username, perr = e.str("username", field+".username"); perr != nil {
-			return nil, perr
-		}
-		if s.Credential, perr = e.str("credential", field+".credential"); perr != nil {
-			return nil, perr
-		}
-		caid, stated, perr := e.number("caid", field+".caid", 0xFFFF)
-		if perr != nil {
-			return nil, perr
-		}
-		if stated {
-			v := uint16(caid) //nolint:gosec // G115: checked above
-			s.Caid = &v
 		}
 		out = append(out, s)
 	}
 	return out, nil
 }
 
-// iceCandidates reads ice_candidates through go-fabric's converter, the
-// one Provider.Send runs (camera.ParseICECandidates; matterjs-server
-// cameraCommands.ts:342-366 at 0bd06f2): at least one {candidate, sdpMid,
-// sdpMLineIndex}, keys matched with case and word separators ignored, a
-// refusal in its wording (docs/websockets_api.md:1660-1688).
+// iceCandidates reads ice_candidates by the converter
+// ProvideIceCandidates' iceCandidates field has (iceCandidatesOf;
+// matterjs-server cameraCommands.ts:342-366 at 0bd06f2): a list of
+// {candidate, sdpMid, sdpMLineIndex}, keys matched with case and word
+// separators ignored (docs/websockets_api.md:1660-1688). The model's
+// bounds (at least one candidate, a non-null sdpMid of at least one
+// character) are go-fabric's to hold the command to.
 func (a *cameraArgs) iceCandidates() ([]wpdef.ICECandidateStruct, *protocol.Error) {
-	list, err := camera.ParseICECandidates(a.raw("ice_candidates"))
-	if err != nil {
-		return nil, cameraError(a.command, err)
-	}
-	return list, nil
+	return iceCandidatesOf(a.raw("ice_candidates"))
 }
 
 // cmdCameraProvideICECandidates sends ProvideIceCandidates: by id on the
@@ -546,7 +546,7 @@ func cmdCameraProvideICECandidates(ctx context.Context, s *Server, c *call) (any
 	}
 	if ref.key == "" {
 		c.ready()
-		_, perr = s.providerSend(ctx, c, id, ep, "ProvideIceCandidates", a.payloadOf())
+		_, perr = s.providerSend(ctx, c, id, ep, cmdProvideIceCandidates, a.payloadOf())
 		return nil, perr
 	}
 	if _, _, perr := s.cameraNode(c.req.Command, id); perr != nil {
@@ -557,9 +557,10 @@ func cmdCameraProvideICECandidates(ctx context.Context, s *Server, c *call) (any
 
 // cmdSendWebRTCProviderCommand is the provider's raw route
 // (docs/websockets_api.md:1868-1905; WebSocketControllerHandler.ts:1902-1942):
-// go-fabric matches the payload's keys, checks it against the model,
-// fills the originating endpoint and registers an offer's session with
-// the requestor (controller/camera/provider_route.go:46-60 at go-fabric v0.32.0).
+// the payload is matched to the command's fields here (providerRequest),
+// and go-fabric checks the request against the model, fills the
+// originating endpoint and registers an offer's session with the
+// requestor (controller/camera/provider_route.go:40-85 at go-fabric v0.37.0).
 func cmdSendWebRTCProviderCommand(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, perr := decodeCameraArgs(c.req.Command, c.req.Args, sendProviderKeys...)
 	if perr != nil {

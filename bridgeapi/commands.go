@@ -493,7 +493,7 @@ func cmdSet(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 }
 
 // cmdHost changes the host's statements about a device: a persisted label
-// (Rename), its name and addresses (device.Device.Update) and its
+// (Rename), its name (device.Device.Update) and its
 // reachability (SetReachable), in this order, stopping at the first
 // refusal. The label goes first because it is the one go-fabric may
 // refuse for a reason of the node's: Rename returns the node's refusal to
@@ -503,15 +503,21 @@ func cmdSet(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 // InvalidArguments; any other refusal is UnknownError.
 func cmdHost(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
-		Device         string  `json:"device"`
-		Name           *string `json:"name"`
-		DeviceAddress  *string `json:"device_address"`
-		ChannelAddress *string `json:"channel_address"`
-		Reachable      *bool   `json:"reachable"`
-		Label          *string `json:"label"`
+		Device    string  `json:"device"`
+		Name      *string `json:"name"`
+		Reachable *bool   `json:"reachable"`
+		Label     *string `json:"label"`
+		// The addresses 0.13 took (go-fabric v0.37.0 has none): refused,
+		// so a host still sending them learns of the break instead of
+		// seeing them dropped.
+		DeviceAddress  json.RawMessage `json:"device_address"`
+		ChannelAddress json.RawMessage `json:"channel_address"`
 	}
 	if err := c.args(&a); err != nil {
 		return nil, err
+	}
+	if a.DeviceAddress != nil || a.ChannelAddress != nil {
+		return nil, invalidArgs(c.req.Command, "device_address and channel_address are retired: a device's grouping is the declaration's device_key")
 	}
 	s.declMu.RLock()
 	defer s.declMu.RUnlock()
@@ -524,17 +530,9 @@ func cmdHost(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 			return nil, refusedStatement(c.req.Command, err)
 		}
 	}
-	if a.Name != nil || a.DeviceAddress != nil || a.ChannelAddress != nil {
+	if a.Name != nil {
 		err := b.dev.Update(ctx, func(st *device.HostStatement) {
-			if a.Name != nil {
-				st.Name = *a.Name
-			}
-			if a.DeviceAddress != nil {
-				st.DeviceAddress = *a.DeviceAddress
-			}
-			if a.ChannelAddress != nil {
-				st.ChannelAddress = *a.ChannelAddress
-			}
+			st.Name = *a.Name
 		})
 		if err != nil {
 			return nil, refusedStatement(c.req.Command, err)

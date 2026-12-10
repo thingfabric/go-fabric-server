@@ -136,12 +136,10 @@ func (b *Bridge) Set(ctx context.Context, device, cluster string, patch any) err
 // HostStatement are the host's statements of the host command; nil
 // fields are left as they are.
 type HostStatement struct {
-	Device         string  `json:"device"`
-	Name           *string `json:"name,omitempty"`
-	DeviceAddress  *string `json:"device_address,omitempty"`
-	ChannelAddress *string `json:"channel_address,omitempty"`
-	Reachable      *bool   `json:"reachable,omitempty"`
-	Label          *string `json:"label,omitempty"`
+	Device    string  `json:"device"`
+	Name      *string `json:"name,omitempty"`
+	Reachable *bool   `json:"reachable,omitempty"`
+	Label     *string `json:"label,omitempty"`
 }
 
 // Host sends the host command.

@@ -58,7 +58,6 @@ file go-fabric@v0.28.0:node/facade_reseal_test.go 99
 file go-fabric@v0.29.0:cluster/thermo/ahead.go 33
 file go-fabric@v0.32.0:client/interaction/report.go 827
 file go-fabric@v0.32.0:client/interaction/subscribe.go 395
-file go-fabric@v0.32.0:controller/camera/provider_route.go 103
 file go-fabric@v0.32.0:controller/camera/service.go 722
 file go-fabric@v0.32.0:controller/camera/session.go 834
 file go-fabric@v0.32.0:controller/client/structure.go 1295
@@ -94,6 +93,7 @@ file go-fabric@v0.36.0:controller/controller.go 1463
 file go-fabric@v0.36.0:examples/reference-bridge/surface.go 300
 file go-fabric@v0.36.1:controller/controller.go 1463
 file go-fabric@v0.36.1:controller/manualstart_restart_test.go 83
+file go-fabric@v0.37.0:controller/camera/provider_route.go 132
 file matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts 1044
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
 file matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
@@ -113,6 +113,7 @@ file matterjs-server@0bd06f22:packages/ws-client/src/models/model.ts 1909
 file matterjs-server@0bd06f22:packages/ws-client/src/models/node.ts 105
 file matterjs-server@0bd06f22:packages/ws-client/src/topology/topology-utils.ts 1116
 file matterjs-server@0bd06f22:packages/ws-controller/src/camera/cameraCommands.ts 726
+file matterjs-server@0bd06f22:packages/ws-controller/src/camera/webRtcProviderArguments.ts 373
 file matterjs-server@0bd06f22:packages/ws-controller/src/camera/wireArgumentChecks.ts 60
 file matterjs-server@0bd06f22:packages/ws-controller/src/camera/wireNames.ts 116
 file matterjs-server@0bd06f22:packages/ws-controller/src/controller/AttributeDataCache.ts 435
@@ -263,7 +264,6 @@ cite go-fabric@v0.28.0:node/facade_reseal_test.go:91-98 f6bc194f6abfa028
 cite go-fabric@v0.29.0:cluster/thermo/ahead.go:32-32 06ada2301bd0b102
 cite go-fabric@v0.32.0:client/interaction/report.go:49-57 e3263c36908245f3
 cite go-fabric@v0.32.0:client/interaction/subscribe.go:270-279 82cef49def3c43c6
-cite go-fabric@v0.32.0:controller/camera/provider_route.go:46-60 77c47631778758bc
 cite go-fabric@v0.32.0:controller/camera/service.go:111-118 cd2f058ddd3899a8
 cite go-fabric@v0.32.0:controller/camera/service.go:481-490 0fdce0420e658180
 cite go-fabric@v0.32.0:controller/camera/session.go:163-201 51f68ff15494f82a
@@ -333,6 +333,7 @@ cite go-fabric@v0.36.0:controller/controller.go:138-145 4b69f9f723e4e9a2
 cite go-fabric@v0.36.0:examples/reference-bridge/surface.go:33-33 4b26c819fcefc86a
 cite go-fabric@v0.36.1:controller/controller.go:138-145 4b69f9f723e4e9a2
 cite go-fabric@v0.36.1:controller/manualstart_restart_test.go:60-62 cd738bdb0712787b
+cite go-fabric@v0.37.0:controller/camera/provider_route.go:40-85 ff787791ffe1d9e1
 cite matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts:462-500 c448dd09404786bf
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:1024-1032 7d2ffd8790f4742e
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:987-992 19c52a13fe5fc03e
@@ -446,6 +447,8 @@ cite matterjs-server@0bd06f22:packages/ws-controller/src/camera/cameraCommands.t
 cite matterjs-server@0bd06f22:packages/ws-controller/src/camera/cameraCommands.ts:237-268 11c0972cf3e73ac3
 cite matterjs-server@0bd06f22:packages/ws-controller/src/camera/cameraCommands.ts:342-366 0e74ff28d5de3400
 cite matterjs-server@0bd06f22:packages/ws-controller/src/camera/cameraCommands.ts:378-382 663f95800a6f3544
+cite matterjs-server@0bd06f22:packages/ws-controller/src/camera/webRtcProviderArguments.ts:102-108 a7a4a8a8ba007878
+cite matterjs-server@0bd06f22:packages/ws-controller/src/camera/webRtcProviderArguments.ts:52-344 d7a0c999c74583d6
 cite matterjs-server@0bd06f22:packages/ws-controller/src/camera/wireArgumentChecks.ts:16-22 7b4c7eabd381aa7e
 cite matterjs-server@0bd06f22:packages/ws-controller/src/camera/wireNames.ts:16-31 5be2741fd21da29d
 cite matterjs-server@0bd06f22:packages/ws-controller/src/controller/AttributeDataCache.ts:21-27 e29ae178154feb92
