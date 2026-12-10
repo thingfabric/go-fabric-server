@@ -174,6 +174,13 @@ func contractFor(fields []spec.Field, typ reflect.Type, skip string) *fieldsCont
 		if !ok || len(sf.Index) != 1 {
 			panic(fmt.Sprintf("controllerapi: %s has no field %s", typ, f.Name))
 		}
+		goType := sf.Type
+		if goType.Kind() == reflect.Pointer {
+			goType = goType.Elem()
+		}
+		if isNullable(goType) != f.Quality.Nullable {
+			panic(fmt.Sprintf("controllerapi: %s.%s is nullable in the model but not in Go, or the other way", typ, f.Name))
+		}
 		fc := &fieldContract{
 			property:  property,
 			key:       key,
