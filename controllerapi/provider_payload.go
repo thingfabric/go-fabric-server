@@ -219,15 +219,16 @@ func requestFields(name string) []spec.Field {
 	panic("controllerapi: the Matter model states no WebRtcTransportProvider." + name)
 }
 
-// modelField is the field name of fields; it panics when the model has
-// none.
-func modelField(fields []spec.Field, owner, name string) *spec.Field {
+// iceServerField is the field name of ICEServerStruct; it panics when the
+// model has none.
+func iceServerField(name string) *spec.Field {
+	fields := wpdef.ICEServerStructDef.Fields
 	for i := range fields {
 		if fields[i].Name == name {
 			return &fields[i]
 		}
 	}
-	panic(fmt.Sprintf("controllerapi: the Matter model states no %s.%s", owner, name))
+	panic("controllerapi: the Matter model states no ICEServerStruct." + name)
 }
 
 // fieldRange is the range a number of a field takes: its type's width,
@@ -488,8 +489,7 @@ var iceServerLimits = func() struct {
 	url, username, credential string
 	caid                      fieldRange
 } {
-	server := wpdef.ICEServerStructDef.Fields
-	urls := modelField(server, "ICEServerStruct", "Urls")
+	urls := iceServerField("Urls")
 	if urls.Constraint.Entry == nil || !urls.Constraint.Entry.Max.IsInt() {
 		panic("controllerapi: the Matter model states no bounds for ICEServerStruct.Urls")
 	}
@@ -498,9 +498,9 @@ var iceServerLimits = func() struct {
 		caid                      fieldRange
 	}{
 		url:        fmt.Sprintf("a string of 1 to %d characters", urls.Constraint.Entry.Max.Int),
-		username:   stringExpected(modelField(server, "ICEServerStruct", "Username")),
-		credential: stringExpected(modelField(server, "ICEServerStruct", "Credential")),
-		caid:       fieldRangeOf(modelField(server, "ICEServerStruct", "Caid")),
+		username:   stringExpected(iceServerField("Username")),
+		credential: stringExpected(iceServerField("Credential")),
+		caid:       fieldRangeOf(iceServerField("Caid")),
 	}
 }()
 

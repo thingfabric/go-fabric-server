@@ -66,7 +66,6 @@ func providerRefusal(t *testing.T, name, payload string) string {
 // (WebRtcProviderArgumentsTest.ts:43-96, :209-462 at 0bd06f2), the cases
 // of the JSON form.
 func TestProviderPayloadParityMatterjsServer(t *testing.T) {
-	t.Parallel()
 	t.Run("puts the documented ice_servers on the provider command from either route", func(t *testing.T) {
 		start := &cameraArgs{command: "camera_start_stream", fields: map[string]json.RawMessage{"ice_servers": json.RawMessage(documentedIceServers)}}
 		managed, perr := start.iceServers()
