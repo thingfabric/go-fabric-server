@@ -3,6 +3,17 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.14.0
+
+- Updated libraries (go-fabric 0.37.0, go-fabric-ui 0.21.0). The
+  controller's database in `/data` is upgraded at the first start and is
+  not read by 0.13 afterwards: keep a backup taken before the update if
+  you may go back.
+- The web UI's **Updates** tab lists the uploaded firmware images, keeps
+  the updates the add-on's checks found across a restart, and a node can
+  be renamed there.
+- Built with Go 1.27.5.
+
 ## 0.13.1
 
 - Fixed: commissioned devices connect again after the add-on restarts
