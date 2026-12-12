@@ -121,6 +121,13 @@ grep -qxF 'FABRIC_SERVER_WEB=0.0.0.0:8099' "$T/daemon.env" || fail "first start:
 grep -q 'key1' "$T/out" && fail "first start: a Bluetooth proxy key is in the log"
 grep -qx 'INFO: Bluetooth proxies: 2' "$T/out" || fail "first start: the proxy count"
 grep -qE '^FABRIC_SERVER_TOKEN=' "$T/daemon.env" && fail "first start: the token is in the environment"
+# The hot backup's socket is the one backup_pre and backup_post name.
+grep -qxF 'FABRIC_SERVER_BACKUP_SOCKET=/run/fabric-server/backup.sock' "$T/daemon.env" || fail "first start: FABRIC_SERVER_BACKUP_SOCKET"
+grep -qxF 'FABRIC_SERVER_SNAPSHOT_ON_STOP=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_SNAPSHOT_ON_STOP"
+for hook in backup_pre backup_post; do
+	grep -qE "^$hook: .*--backup-socket /run/fabric-server/backup\.sock\$" "$root/addon/config.yaml" ||
+		fail "addon/config.yaml $hook does not name the daemon's backup socket"
+done
 
 # 2. A later start keeps the token and rewrites a copy that differs.
 new_case keep
