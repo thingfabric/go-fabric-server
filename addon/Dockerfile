@@ -43,6 +43,11 @@ COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/doc/fabric-server/
 COPY licenses /usr/share/doc/fabric-server/licenses
 COPY script/run.sh /run.sh
 RUN chmod +x /run.sh
+# The hot backup's hooks (config.yaml backup_pre and backup_post): one
+# script under two names, each a command of one word.
+COPY script/backup-hook.sh /usr/bin/fabric-server-backup-pre
+RUN chmod +x /usr/bin/fabric-server-backup-pre \
+ && ln -s fabric-server-backup-pre /usr/bin/fabric-server-backup-post
 # The stop (SR-P3-cfg-40, decision 39). The base's s6-overlay /init is
 # PID 1 and run.sh, which exec's the daemon, its CMD (config.yaml
 # `init: false`). S6_CMD_RECEIVE_SIGNALS=1 hands the TERM of `docker stop`

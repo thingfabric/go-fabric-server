@@ -156,7 +156,7 @@ func mustListen(t *testing.T, s string) protocol.Listen {
 // names; a token or a Unix socket needs no Host check.
 func TestAPIHostCheck(t *testing.T) {
 	tcp := mustListen(t, "127.0.0.1:5580")
-	h, err := apiHandler(Config{}, tcp, nil, newBridgeRoutes())
+	h, err := apiHandler(Config{}, tcp, nil, newBridgeRoutes(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestAPIHostCheck(t *testing.T) {
 			t.Errorf("loopback Host %s: %d", host, w.Code)
 		}
 	}
-	named, err := apiHandler(Config{ListenAllowedHosts: "ha.lan"}, tcp, nil, newBridgeRoutes())
+	named, err := apiHandler(Config{ListenAllowedHosts: "ha.lan"}, tcp, nil, newBridgeRoutes(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestAPIHostCheck(t *testing.T) {
 		{Config{Token: "token-of-the-test"}, "0.0.0.0:5580", http.StatusUnauthorized},
 		{Config{}, "unix:/run/x.sock", http.StatusOK},
 	} {
-		h, err := apiHandler(c.cfg, mustListen(t, c.listen), nil, newBridgeRoutes())
+		h, err := apiHandler(c.cfg, mustListen(t, c.listen), nil, newBridgeRoutes(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -540,7 +540,7 @@ func TestGuardErrors(t *testing.T) {
 		t.Fatalf("the directory itself: %v %v", inside, err)
 	}
 	// A bad --listen-allowed-hosts entry through apiHandler.
-	if _, err := apiHandler(Config{ListenAllowedHosts: "a b"}, mustListen(t, "127.0.0.1:1"), nil, newBridgeRoutes()); err == nil {
+	if _, err := apiHandler(Config{ListenAllowedHosts: "a b"}, mustListen(t, "127.0.0.1:1"), nil, newBridgeRoutes(), nil); err == nil {
 		t.Fatal("a bad allowed host")
 	}
 	// The foreign-owner warning is silent for the daemon's own file.

@@ -686,6 +686,11 @@ func (r *nodeRegistry) removeStore(key string) error {
 			errs = append(errs, err)
 		}
 	}
+	// A backup snapshot of the store goes with it: a store adopted from
+	// it at the next start would bring the deleted node back.
+	if err := removeSnapshotOf(r.dir, registryStore(key)); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
 }
 

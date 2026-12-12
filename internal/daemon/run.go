@@ -146,6 +146,11 @@ type Config struct {
 	// no provider, no upload route; the OTA commands answer as
 	// matterjs-server with OTA disabled.
 	DisableOTA bool
+	// SnapshotOnStop copies every store to its backup snapshot at the
+	// end of a run (--snapshot-on-stop): a backup that leaves the live
+	// stores out — the add-on's hot backup (#134) — holds them while the
+	// daemon is stopped, when no pre-backup hook runs.
+	SnapshotOnStop bool
 	// DCLOffline asks no ledger (--dcl-offline): the OTA push offers the
 	// stored images only, get_vendor_names answers from the snapshot.
 	DCLOffline bool
@@ -259,6 +264,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.HealthCheck, "health-check", "", "probe this /health URL and exit 0 when healthy, instead of running")
 	fs.BoolVar(&c.EnableTestNetDCL, "enable-test-net-dcl", false, "trust the CSA test roots besides the production DCL (as --trust development); OTA also asks the test-net DCL and offers its test images")
 	fs.BoolVar(&c.DisableOTA, "disable-ota", false, "turn the OTA push off: no update manager, no OTA provider, no /ota-upload route; check_node_update, update_node and initiate_ota_upload answer \"OTA is disabled\"")
+	fs.BoolVar(&c.SnapshotOnStop, "snapshot-on-stop", false, "at the end of a run, copy every store under --storage-path to its backup snapshot (<name>.snapshot), for a backup that leaves the live stores out (the add-on's hot backup); the next start removes them")
 	fs.BoolVar(&c.DCLOffline, "dcl-offline", false, "ask no DCL ledger: OTA offers the stored images only, get_vendor_names answers from the embedded snapshot")
 	fs.IntVar(&c.OTAUploadMaxInFlight, "ota-upload-max-in-flight", controllerapi.DefaultOTAUploadsInFlight, "the OTA upload ids issued and not yet finished at once; 0 is the default")
 	fs.IntVar(&c.OTAUploadMaxSizeMB, "ota-upload-max-size-mb", controllerapi.DefaultOTAUploadSize>>20, "the largest OTA image an upload accepts, in MiB; 0 is the default")
@@ -449,6 +455,17 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		return err
 	}
 	c.apiAddr = ln.Addr()
+	// The bound listener proves this the one instance on the storage path:
+	// a restored backup's snapshots become the stores before any store
+	// opens, and a snapshot beside its live store goes (#134). With
+	// --snapshot-on-stop the stores are copied again once the run ended,
+	// after every store closed (this defer runs after theirs).
+	if err := adoptSnapshots(c.StoragePath, log); err != nil {
+		return err
+	}
+	if c.SnapshotOnStop {
+		defer snapshotAtStop(c.StoragePath, log)
+	}
 	seal, err := openSealing(c, log)
 	if err != nil {
 		return err
@@ -653,6 +670,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		defer radio.close()
 		life = newNodeLifecycle(ctx, nodeStarter(c, radio, seal, log), routes, log)
+		life.dir = c.StoragePath
 		lifecycleCreated(life)
 		def, err = life.startHalf(spec)
 		if err != nil {
@@ -707,13 +725,18 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	// file goes when asked (decision 60), if nothing else in the storage
 	// directory still needs it (SR-P4-seal-190).
 	seal.removePrevious()
-	handler, err := apiHandler(c, listen, api, routes)
+	backup := &hotBackup{dir: c.StoragePath, log: log, ctl: ctrl, life: life}
+	handler, err := apiHandler(c, listen, api, routes, backup)
 	if err != nil {
 		return err
 	}
 	srv := newHTTPServer(handler)
 	served := make(chan error, 1)
-	go func() { served <- serveAPI(srv, ln) }()
+	// serveAPI is read here, not in the goroutine: a stop that comes
+	// before the goroutine runs lets Run return first, and a test's swap
+	// of the variable must not race with it.
+	serve := serveAPI
+	go func() { served <- serve(srv, ln) }()
 	log.Info("fabricserver.listening", slog.String("listen", listen.String()))
 	// A listener that fails ends the daemon like a signal, through the
 	// same shutdown, and Run returns its error after it (SR-P4-err-111).
@@ -743,6 +766,12 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), halfShutdownBudget)
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
+	// A Shutdown that came before the serving goroutine reached Serve
+	// leaves the listener open (Serve returns ErrServerClosed without
+	// taking it): close it here, once, so a Unix socket's file is gone
+	// before the next instance binds the path; the close unlinks only the
+	// file this listener created.
+	_ = ln.Close()
 	afterAPIShutdown()
 	if serveErr != nil {
 		return serveErr

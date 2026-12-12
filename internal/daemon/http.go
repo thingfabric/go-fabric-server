@@ -37,7 +37,7 @@ func Mux(api *controllerapi.Server, br *bridgeapi.Server, token string) http.Han
 	if br != nil {
 		routes = newBridgeRoutes(routeHalf{Key: fabricui.DefaultNodeKey, Server: br})
 	}
-	h, err := apiHandler(Config{Token: token}, protocol.Listen{Network: "tcp", Address: "127.0.0.1:0"}, api, routes)
+	h, err := apiHandler(Config{Token: token}, protocol.Listen{Network: "tcp", Address: "127.0.0.1:0"}, api, routes, nil)
 	if err != nil {
 		panic(err) // the loopback list without --listen-allowed-hosts parses
 	}
@@ -46,9 +46,9 @@ func Mux(api *controllerapi.Server, br *bridgeapi.Server, token string) http.Han
 
 // muxRoutes is the server's HTTP surface: the routes of [apiRoutes],
 // every one behind the token when one is set.
-func muxRoutes(api *controllerapi.Server, bridges *bridgeRoutes, token, version string) http.Handler {
+func muxRoutes(api *controllerapi.Server, bridges *bridgeRoutes, backup *hotBackup, token, version string) http.Handler {
 	mux := http.NewServeMux()
-	for _, r := range apiRoutes(api, bridges, version) {
+	for _, r := range apiRoutes(api, bridges, backup, version) {
 		mux.Handle(r.pattern, r.handler)
 	}
 	return protocol.RequireToken(token, mux)
@@ -68,13 +68,18 @@ type route struct {
 // GET /health, GET /metrics (the daemon's expvar variables,
 // metricsHandler), GET /schema (the
 // generated JSON Schema of the values), GET /schema/declaration (the
-// bridge half's declaration). muxRoutes puts every one behind the
+// bridge half's declaration), POST and DELETE /backup/snapshot (the
+// hot backup's snapshots, hotBackup; not served without one). muxRoutes
+// puts every one behind the
 // token, and TestEveryRouteBehindTheToken asks each without it. A nil
 // api is not served, nor /bridge without a default half; /health is
 // healthy when every half served is, and its device_count sums the
 // nodes'.
-func apiRoutes(api *controllerapi.Server, bridges *bridgeRoutes, version string) []route {
+func apiRoutes(api *controllerapi.Server, bridges *bridgeRoutes, backup *hotBackup, version string) []route {
 	var routes []route
+	if backup != nil {
+		routes = append(routes, route{"/backup/snapshot", backup.handler()})
+	}
 	if api != nil {
 		// The OTA upload (decision 76): POST /ota-upload/<upload_id>; the
 		// handler answers a bare /ota-upload 404 and every other method

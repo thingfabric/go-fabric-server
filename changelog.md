@@ -7,7 +7,32 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 go-fabric and go-fabric-ui at their unreleased v0.38.0 state (a `replace`
-in `go.mod` until they are tagged).
+in `go.mod` until they are tagged). The add-on's backups are hot: a
+nightly backup no longer restarts it.
+
+### Added
+
+- **Hot backups (#134).** `POST /backup/snapshot` writes a consistent
+  snapshot of every store under `--storage-path` (`bridge.db` →
+  `bridge.snapshot`; go-fabric's `Controller.SnapshotStore` and
+  `Node.SnapshotStore`, a store no running node holds copied closed), all
+  or nothing; `DELETE /backup/snapshot` deletes them. A start adopts a
+  snapshot whose store is missing (a restore) and removes one beside its
+  live store; an erase and a registry node's deletion take the node's
+  snapshot with its store. `--snapshot-on-stop` copies the closed stores
+  at the end of a run. The add-on is backed up `hot`: `backup_pre` and
+  `backup_post` (`/usr/bin/fabric-server-backup-pre` and `-post`,
+  `script/backup-hook.sh`) ask the daemon for the snapshots and delete
+  them, `backup_exclude` leaves `*.db` and its journal, WAL and shared
+  memory out, and `run.sh` sets `--snapshot-on-stop`, since the
+  Supervisor runs no hook for a stopped add-on. docs/operations.md, Hot
+  backup.
+
+### Fixed
+
+- A stop that came before the API server began serving left its
+  listener open, so a Unix socket's file outlived the run and the next
+  instance could not bind the path; `Run` closes it after the shutdown.
 
 ### Changed
 

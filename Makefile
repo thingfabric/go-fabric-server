@@ -78,7 +78,7 @@ action-pins: ## fail on a workflow action not pinned by commit SHA with its tag 
 # The shell scripts: the add-on entrypoint, the compat job, the checks.
 # The lint job installs the pinned shellcheck (ci.yml); locally a missing
 # shellcheck is reported and skipped.
-SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh
+SHELL_SCRIPTS := script/run.sh script/backup-hook.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh
 
 shellcheck: ## shellcheck the shell scripts (the add-on's run.sh, the compat job, the checks)
 	@if command -v shellcheck >/dev/null; then shellcheck $(SHELL_SCRIPTS) && echo "shellcheck: clean"; \

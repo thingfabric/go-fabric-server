@@ -267,8 +267,8 @@ var hostAddrs = func() ([]netip.Addr, error) {
 // and, on a tokenless TCP listener, behind the Host check
 // (protocol.AllowHosts, decision 17: loopback names and IP literals and
 // --listen-allowed-hosts), which runs first, on every route.
-func apiHandler(c Config, l protocol.Listen, api *controllerapi.Server, routes *bridgeRoutes) (http.Handler, error) {
-	h := muxRoutes(api, routes, c.Token, version.Version)
+func apiHandler(c Config, l protocol.Listen, api *controllerapi.Server, routes *bridgeRoutes, backup *hotBackup) (http.Handler, error) {
+	h := muxRoutes(api, routes, backup, c.Token, version.Version)
 	if c.Token != "" || l.Network != "tcp" {
 		return h, nil
 	}

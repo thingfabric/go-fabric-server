@@ -45,9 +45,18 @@ daemon's ([operations.md](operations.md#a-node-without-a-network-bluetooth-and-w
 
 The controller's database and the server's settings live under `/data`
 (`fabric-server.db`, `server.json`, `bridge.db`, `api_token`, with
-**bridge** `bridge-credentials.json`, the OTA image store `ota/`); a cold
-backup stops the add-on first. `ota/` is `backup_exclude` (D6 of brief
-S17): ledger images are fetched again, uploaded ones uploaded again.
+**bridge** `bridge-credentials.json`, the OTA image store `ota/`). The
+backup is hot (#134, `backup: hot`): the Supervisor runs
+`/usr/bin/fabric-server-backup-pre` in the running container before the
+copy and `/usr/bin/fabric-server-backup-post` after it
+(`script/backup-hook.sh`, one script under two names), which ask the
+daemon for the snapshots and delete them
+([operations.md, Hot backup](operations.md#hot-backup)); `*.db` and its
+`-journal`, `-wal` and `-shm` are `backup_exclude`, so the backup holds
+the snapshots and not the live stores. A stopped add-on runs no hook: the
+daemon copied its closed stores at its stop (`--snapshot-on-stop`, which
+`run.sh` sets). `ota/` is `backup_exclude` too (D6 of brief S17): ledger
+images are fetched again, uploaded ones uploaded again.
 
 ## Network and Ingress
 

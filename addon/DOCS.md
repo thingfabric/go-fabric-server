@@ -114,8 +114,15 @@ although the devices stay paired in the add-on.
 An unknown extension, level or profile stops the add-on; its log lists the
 known values.
 
-The database and settings are under `/data`; a backup stops the add-on
-first. The add-on's web UI (Ingress) shows the controller's pages — the
+The database and settings are under `/data`. A backup does not stop the
+add-on: just before the copy, the add-on writes a consistent snapshot of
+each database (`<name>.snapshot`) and the backup holds those instead of
+the live files; right after it, the snapshots are deleted. Restoring the
+backup brings the databases back as of that moment — the fabrics, keys
+and endpoint numbers, so the controllers do not pair again. A stopped
+add-on wrote the snapshots at its stop. If a backup reports that the
+add-on's pre-backup command failed, the add-on's part of that backup is
+missing: look at its log. The add-on's web UI (Ingress) shows the controller's pages — the
 commissioned nodes, commissioning, the Wi-Fi and Thread credentials, the
 fabric label — and the bridge node's pages when **bridge** is on; it
 answers the Ingress proxy only: the proxy's address is the admission, so

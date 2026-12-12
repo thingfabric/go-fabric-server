@@ -73,6 +73,7 @@ daemon into a probe or make it print its version and exit.
 | `--controller-diagnostics-capacity` | `0` (go-fabric's `256`) | the events the controller's diagnostic trace keeps, the oldest dropped first (the controller pages' Diagnostics tab, [The pages](#the-pages)); `0` is go-fabric's `diag.DefaultDiagnosticsCapacity`; a negative value stops the start. No add-on option |
 | `--bridge-node`, `--node-default` | — | removed: further device nodes are created in the pages; either flag (or its environment variable) stops the start with that message |
 | `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart. OTA then also asks the test-net ledger and offers its test images; uploaded images are offered without it ([OTA](#ota)) |
+| `--snapshot-on-stop` | `false` | at the end of a run, once every store closed, copy each store under `--storage-path` (`*.db`) to its backup snapshot `<name>.snapshot`, for a backup that leaves the live stores out ([Hot backup](#hot-backup)); a store with its journal beside it is left out with `fabricserver.backup.stop_snapshot_failed`; the next start removes the snapshots; the add-on sets it |
 | `--disable-ota` | `false` | turn the OTA push off: no update manager, no OTA provider, no `/ota-upload` route; the OTA commands answer "OTA is disabled"; add-on option `disable_ota` |
 | `--dcl-offline` | `false` | ask no CSA ledger: OTA offers the stored images only, `get_vendor_names` answers from the embedded snapshot; add-on option `dcl_offline` |
 | `--ota-upload-max-in-flight` | `5` | the upload ids `initiate_ota_upload` has issued and not yet finished at once; `0` is the default, negative stops the start |
@@ -295,14 +296,57 @@ synced, renamed into place and the directory synced.
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |
 | `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
+| `<name>.snapshot` | a store's backup snapshot (`bridge.snapshot` of `bridge.db`): only while a hot backup runs, or with `--snapshot-on-stop` while the daemon is stopped; a start adopts one whose store is missing and removes the others ([Hot backup](#hot-backup)) |
 | `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `ota/` (mode 0700) | without `--disable-ota`: the OTA image store, files of mode 0600 — `<vid hex>.<pid hex>.<mode>.<version>` per image (`prod`, `test` or `local`) with its `.meta` and `.origin` records; `ota/uploads/` stages the uploads. Not sealed: firmware images are no secrets ([OTA](#ota)) |
 
-Back up the whole directory with the daemon stopped (or with
-`sqlite3 fabric-server.db .backup`). Losing `fabric-server.db` loses the
-fabric: every node must be commissioned again. With `--seal-key-file`, the
-key file is backed up separately, not with the directory
-([Sealing at rest](#sealing-at-rest)).
+Back up the whole directory with the daemon stopped, or hot as below.
+Losing `fabric-server.db` loses the fabric: every node must be
+commissioned again. With `--seal-key-file`, the key file is backed up
+separately, not with the directory ([Sealing at rest](#sealing-at-rest)).
+
+### Hot backup
+
+A running daemon writes a consistent copy of every store (`*.db`) under
+`--storage-path` on `POST /backup/snapshot` and deletes the copies on
+`DELETE /backup/snapshot`; both are behind the token like every route, and
+answer `{"files": [...]}` with the snapshot names, or 500 with the error.
+The copy of `bridge.db` is `bridge.snapshot`, of `fabric-server.db`
+`fabric-server.snapshot`. This is go-fabric's recipe
+(`docs/guides/persistence.md`, "Hot backup of a running node", at
+v0.38.0):
+
+- **What is copied.** The controller's database through
+  `controller.Controller.SnapshotStore`, a running device node's store
+  through `node.Node.SnapshotStore` — each one read transaction, its
+  writers waiting under the busy timeout instead of failing, the copy
+  compacted, a sealed store sealed in the copy, written atomically. A
+  store no running node holds (the bridge half off, a node that did not
+  start, a store no node names) is closed and copied as it is; one with a
+  journal or write-ahead log beside it fails the request. The request is
+  all or nothing: on a failure the copies already written are removed.
+  The daemon writes one backup's copies at a time; take one per backup.
+- **Leave the live files out.** The backup excludes `*.db`,
+  `*.db-journal`, `*.db-wal` and `*.db-shm` and keeps the `.snapshot`
+  files; then delete them (`DELETE`), so no copy of the keys stays beside
+  the stores.
+- **Restore.** Put the backed-up directory in place without the live
+  stores. At its start, before any store opens, the daemon renames each
+  snapshot whose store is missing onto the store's name
+  (`fabricserver.backup.adopted`), removing that store's stale companions
+  first, and the controller and the nodes start with the fabrics, keys and
+  endpoint numbers of the snapshot. A snapshot beside its live store is
+  not adopted but removed (`fabricserver.backup.snapshot_dropped`), as is
+  a temporary file of an interrupted snapshot.
+- **While stopped.** With `--snapshot-on-stop` the daemon copies every
+  closed store to its snapshot at the end of each run, so a backup that
+  excludes the live stores holds them while the daemon is stopped; the
+  next start removes them.
+- **Resetting by hand.** A snapshot is a copy outside the erase promise:
+  an erase in the pages and the deletion of a registry node delete the
+  node's snapshot with its store, but whoever removes a store file by
+  hand removes its `.snapshot` too — a snapshot left without its store is
+  adopted at the next start and brings the old fabric back.
 
 **The stores upgrade one way.** The first start on go-fabric v0.25.0 or
 later (this server from 0.10.0, upgrading from 0.9.3) upgrades the device
@@ -403,7 +447,8 @@ file.
   `internal/daemon/sealkey_test.go`, `TestSealedNodeStore`).
 
 A lost key loses the sealed secrets: remove the stores (`fabric-server.db`
-with its `-wal` and `-shm`, `bridge*.db`) and commission every device
+with its `-wal` and `-shm`, `bridge*.db`, and every `*.snapshot`, which
+a start would adopt in their place) and commission every device
 again — a device node whose sealed store does not open is erased by
 removing its file, and the next start is uncommissioned (go-fabric
 `docs/security.md:174-179` at v0.32.0).
@@ -526,6 +571,7 @@ never sealed (`store/seal.go:122-126` at v0.32.0, `:137-138` at v0.32.0).
 | `GET /metrics` | the daemon's expvar variables — those under `fabricserver.` and the Go runtime's `memstats`, nothing else (not expvar's `cmdline`, which would publish `--token` and `--bridge-passcode` given as flags): `fabricserver.ws.connections`, `fabricserver.ws.queued_bytes`, `fabricserver.ws.dropped`, `fabricserver.ws.closed_overflow`; the controller's (go-fabric `controller.Config.Metrics`) under `fabricserver.controller.`: `sessions.open` (a gauge), `mrp.retransmits`, `pair.failures`, `case.unresponsive`, `reachability.probes`, `icd.checkins_missed` (counters) — the expvar adapter publishes every go-fabric metric name under the prefix, the others stay `0` on the controller; the bridge nodes' under `fabricserver.bridge.`; the Go runtime's `memstats` |
 | `GET /schema` | the JSON Schema of the node data values; header `X-Go-Fabric-Version` |
 | `GET /schema/declaration` | the JSON Schema of the bridge half's declaration and patches |
+| `POST /backup/snapshot`, `DELETE /backup/snapshot` | the hot backup's snapshots of the stores: written, `{"files": [...]}`, or deleted ([Hot backup](#hot-backup)); another method 405 |
 
 ## Container
 

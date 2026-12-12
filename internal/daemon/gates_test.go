@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -219,7 +220,7 @@ func TestIngressSpoofedHeaders(t *testing.T) {
 // against rebinding forms — case, trailing dots, ports, IPv6 literals,
 // look-alike names, an empty Host — on /ws, /bridge and /health.
 func TestAPIHostRules(t *testing.T) {
-	h, err := apiHandler(Config{}, mustListen(t, "127.0.0.1:5580"), nil, newBridgeRoutes())
+	h, err := apiHandler(Config{}, mustListen(t, "127.0.0.1:5580"), nil, newBridgeRoutes(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +258,7 @@ func TestAPIHostRules(t *testing.T) {
 // ?token= is not read, and every route (the status route too) needs it.
 func TestTokenForms(t *testing.T) {
 	const tok = "right"
-	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), nil, newBridgeRoutes())
+	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), nil, newBridgeRoutes(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,12 +312,13 @@ func TestEveryRouteBehindTheToken(t *testing.T) {
 	}
 	srv := bridgeapi.New(bridgeapi.Options{})
 	routes := newBridgeRoutes(routeHalf{Key: fabricui.DefaultNodeKey, Server: srv}, routeHalf{Key: "second", Server: srv})
-	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), api, routes)
+	backup := &hotBackup{dir: t.TempDir(), log: slog.New(slog.DiscardHandler)}
+	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), api, routes, backup)
 	if err != nil {
 		t.Fatal(err)
 	}
 	patterns := map[string]bool{}
-	for _, r := range apiRoutes(api, routes, "test") {
+	for _, r := range apiRoutes(api, routes, backup, "test") {
 		method, path, ok := strings.Cut(r.pattern, " ")
 		if !ok {
 			method, path = http.MethodGet, r.pattern
@@ -354,7 +356,7 @@ func TestEveryRouteBehindTheToken(t *testing.T) {
 	}
 	// The bite line: with both halves served the table holds them, so a
 	// table that lost a half is not asked by the loop above.
-	for _, p := range []string{"/ws", "/ota-upload", "/ota-upload/", "/bridge", "/bridge/{key}", "/health", "/metrics", "/schema", "/schema/declaration"} {
+	for _, p := range []string{"/ws", "/ota-upload", "/ota-upload/", "/bridge", "/bridge/{key}", "/health", "/metrics", "/schema", "/schema/declaration", "/backup/snapshot"} {
 		if !patterns[p] {
 			t.Errorf("apiRoutes has no %s with both halves served", p)
 		}

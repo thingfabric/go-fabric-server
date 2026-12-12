@@ -219,6 +219,9 @@ type nodeLifecycle struct {
 	start  startFunc
 	routes *bridgeRoutes
 	log    *slog.Logger
+	// dir is --storage-path, where an erased store's backup snapshot is
+	// deleted (removeSnapshotOf); "" (a test's lifecycle) deletes none.
+	dir string
 
 	mu     sync.Mutex
 	halves []*bridgeHalf // started and not ended, the default first
@@ -372,6 +375,11 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 		h.fail(restartFailedCode, err, time.Now())
 		log.Error("fabricserver.node.restart_failed", slog.Any("error", err))
 		return fmt.Errorf("%s: erased, not restarted: %w", nodeName(key), err)
+	}
+	if l.dir != "" {
+		if err := removeSnapshotOf(l.dir, h.spec.Store); err != nil {
+			log.Warn("fabricserver.backup.snapshot_not_removed", slog.Any("error", err))
+		}
 	}
 	l.routes.replace(key, run.srv)
 	h.cur.Store(&run)

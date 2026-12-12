@@ -51,6 +51,7 @@ sed "${sed_expr[@]}" "$root/script/run.sh" >"$work/run.sh"
 cat >"$work/bashio.sh" <<'EOF'
 bashio::log.info() { echo "INFO: $*"; }
 bashio::log.warning() { echo "WARN: $*"; }
+bashio::log.error() { echo "ERROR: $*"; }
 bashio::exit.nok() { echo "NOK: $*"; exit 1; }
 bashio::config() {
 	local v
@@ -418,8 +419,82 @@ grep -q '^FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=' "$work/sealkeep/daemon.env" && 
 grep -q '^FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=' "$work/sealkeep/daemon.env" && fail "sealkeep: the previous key's removal asked without a previous key"
 grep -q '^WARN:' "$work/sealkeep/out" && fail "sealkeep: a warning without seal.key.previous"
 
+# 26. The hot backup (#134): the daemon copies its stores at the stop.
+grep -qxF 'FABRIC_SERVER_SNAPSHOT_ON_STOP=true' "$work/first/daemon.env" || fail "first start: FABRIC_SERVER_SNAPSHOT_ON_STOP"
+
+# The backup hooks (script/backup-hook.sh) under their two names, with
+# the stub bashio and a stub curl that records its arguments and the
+# header it reads on its standard input, and answers $T/curl.status.
+for anchor in '/data/api_token' 'rm -f /data/*.snapshot'; do
+	grep -qF -- "$anchor" "$root/script/backup-hook.sh" || {
+		echo "backup-hook.sh no longer contains $anchor: update test/addon/run_test.sh"
+		exit 1
+	}
+done
+for name in fabric-server-backup-pre fabric-server-backup-post; do
+	# shellcheck disable=SC2016 # ${T} is expanded in the copy, not here
+	sed -e 's|/data/|${T}/data/|g' "$root/script/backup-hook.sh" >"$work/$name"
+done
+hook() {
+	status=0
+	PATH="$T/path:$PATH" bash -c 'set -e; source "$1"; source "$2"' _ "$work/bashio.sh" "$work/$1" >"$T/out" 2>&1 || status=$?
+}
+new_hook_case() {
+	new_case "$1"
+	printf '%064d\n' 0 | tr 0 b >"$T/data/api_token"
+	echo 0 >"$T/curl.status"
+	cat >"$T/path/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$T/curl.args"
+cat >"$T/curl.stdin"
+s=$(cat "$T/curl.status")
+if [[ $s -eq 0 ]]; then echo '{"files":["bridge.snapshot"]}'; else echo "curl: (22) The requested URL returned error: 500"; fi
+exit "$s"
+EOF
+	chmod +x "$T/path/curl"
+}
+tok=$(printf '%064d' 0 | tr 0 b)
+
+# 27. The pre hook asks for the snapshots, the token on curl's stdin only.
+new_hook_case hookpre
+hook fabric-server-backup-pre
+[[ $status -eq 0 ]] || fail "hookpre: status $status: $(cat "$T/out")"
+grep -qxF POST "$T/curl.args" || fail "hookpre: not a POST: $(cat "$T/curl.args")"
+grep -qxF 'http://127.0.0.1:5580/backup/snapshot' "$T/curl.args" || fail "hookpre: the URL: $(cat "$T/curl.args")"
+grep -qxF "Authorization: Bearer $tok" "$T/curl.stdin" || fail "hookpre: the token header on stdin"
+grep -qF "$tok" "$T/curl.args" && fail "hookpre: the token is on curl's command line"
+grep -qF "$tok" "$T/out" && fail "hookpre: the token is in the log"
+
+# 28. A pre hook the daemon refuses fails the backup.
+new_hook_case hookprefail
+echo 22 >"$T/curl.status"
+hook fabric-server-backup-pre
+[[ $status -ne 0 ]] || fail "hookprefail: a refused snapshot did not fail the hook"
+
+# 29. The post hook deletes them through the daemon …
+new_hook_case hookpost
+touch "$T/data/bridge.snapshot" "$T/data/bridge.db"
+hook fabric-server-backup-post
+[[ $status -eq 0 ]] || fail "hookpost: status $status: $(cat "$T/out")"
+grep -qxF DELETE "$T/curl.args" || fail "hookpost: not a DELETE: $(cat "$T/curl.args")"
+
+# 30. … and itself when the daemon does not answer, the live stores kept.
+new_hook_case hookpostgone
+touch "$T/data/bridge.snapshot" "$T/data/fabric-server.snapshot" "$T/data/bridge.db"
+echo 7 >"$T/curl.status"
+hook fabric-server-backup-post
+[[ $status -eq 0 ]] || fail "hookpostgone: status $status: $(cat "$T/out")"
+[[ -e "$T/data/bridge.snapshot" || -e "$T/data/fabric-server.snapshot" ]] && fail "hookpostgone: a snapshot is left"
+[[ -e "$T/data/bridge.db" ]] || fail "hookpostgone: the live store was removed"
+
+# 31. Under another name the script does nothing.
+new_hook_case hookname
+cp "$work/fabric-server-backup-pre" "$work/backup-hook.sh"
+hook backup-hook.sh
+[[ $status -ne 0 && ! -e "$T/curl.args" ]] || fail "hookname: ran under another name"
+
 if [[ $failures -ne 0 ]]; then
 	echo "run.sh: $failures failure(s)"
 	exit 1
 fi
-echo "run.sh: token drawn, kept, redrawn and refused; options mapped; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (24 cases)"
+echo "run.sh: token drawn, kept, redrawn and refused; options mapped; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous; the backup hooks (31 cases)"
