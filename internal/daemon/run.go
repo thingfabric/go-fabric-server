@@ -496,7 +496,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		central, err := bleCentral(c, log)
+		central, err := bleCentral(ctx, c, log)
 		if err != nil {
 			return err
 		}
@@ -1138,13 +1138,20 @@ func trustStore(c Config) (attestation.PAAStore, error) {
 }
 
 // newCentral opens a BlueZ central; a variable so a test can stand in
-// for the system bus (no BLE in CI).
-var newCentral = bluez.NewCentral
+// for the system bus (no BLE in CI). ctx bounds the opening only
+// (bluez.NewCentral): the central lives until its Close.
+var newCentral = func(ctx context.Context, adapter string) (ble.Central, error) {
+	c, err := bluez.NewCentral(ctx, adapter)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
 
 // newProxyCentral opens the central over ESPHome Bluetooth proxies; a
 // variable so a test can stand in for the proxies' sockets.
-var newProxyCentral = func(proxies []esphome.Proxy, opts esphome.Options) (ble.Central, error) {
-	c, err := esphome.NewCentral(proxies, opts)
+var newProxyCentral = func(ctx context.Context, proxies []esphome.Proxy, opts esphome.Options) (ble.Central, error) {
+	c, err := esphome.NewCentral(ctx, proxies, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1185,19 +1192,19 @@ func proxyAddrs(proxies []esphome.Proxy) []string {
 // --bluetooth-adapter, or nil without either; both is a start-up error
 // (one BLE backend; matterjs-server instead prefers --ble-proxy with a
 // warning, MatterServer.ts:88-91, but its proxy is a different mechanism).
-func bleCentral(c Config, log *slog.Logger) (ble.Central, error) {
+func bleCentral(ctx context.Context, c Config, log *slog.Logger) (ble.Central, error) {
 	if len(c.BluetoothProxies) > 0 {
 		if c.BluetoothAdapter != "" {
 			return nil, errors.New("--bluetooth-adapter and --bluetooth-proxy: one BLE backend, not both")
 		}
 		log.Info("fabricserver.ble_proxies", slog.Any("proxies", proxyAddrs(c.BluetoothProxies)))
-		central, err := newProxyCentral(c.BluetoothProxies, esphome.Options{Logger: log})
+		central, err := newProxyCentral(ctx, c.BluetoothProxies, esphome.Options{Logger: log})
 		if err != nil {
 			return nil, fmt.Errorf("--bluetooth-proxy: %w", err)
 		}
 		return central, nil
 	}
-	return adapterCentral(c.BluetoothAdapter)
+	return adapterCentral(ctx, c.BluetoothAdapter)
 }
 
 // adapterCentral is the BlueZ central of --bluetooth-adapter
@@ -1205,11 +1212,11 @@ func bleCentral(c Config, log *slog.Logger) (ble.Central, error) {
 // takes matterjs-server's HCI id ("0" is hci0); an adapter name (hci1) is
 // passed as it is. Opening fails without system-bus rights to org.bluez or
 // on a platform without BlueZ.
-func adapterCentral(adapter string) (ble.Central, error) {
+func adapterCentral(ctx context.Context, adapter string) (ble.Central, error) {
 	if adapter == "" {
 		return nil, nil //nolint:nilnil // no adapter is no central and no error
 	}
-	central, err := newCentral(adapterName(adapter))
+	central, err := newCentral(ctx, adapterName(adapter))
 	if err != nil {
 		return nil, fmt.Errorf("--bluetooth-adapter %s: %w", adapter, err)
 	}

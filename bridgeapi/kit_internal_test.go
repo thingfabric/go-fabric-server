@@ -98,7 +98,7 @@ func TestDecodePatch(t *testing.T) {
 // property names, nested lists of structs included, and an absent
 // optional member left out (SR-P1-brdg-81, decision 27, #93).
 func TestWireNames(t *testing.T) {
-	k := kits[epmdef.ClusterID].(*kit[epmdef.Patch, epmdef.State, epmdef.Declare, *epmdef.Server])
+	k := kits[epmdef.ClusterID].(*kit[epmdef.Patch, epmdef.State, epmdef.Declare, *epmdef.State])
 	pct := uint16(50)
 	got, err := k.attributeValue(epmdef.State{Accuracy: []epmdef.MeasurementAccuracyStruct{{
 		MeasurementType: 5, Measured: true, MinMeasuredValue: -1, MaxMeasuredValue: 9,
@@ -117,7 +117,7 @@ func TestWireNames(t *testing.T) {
 // TestNullableFieldOut (#93): a nullable command field that is null goes
 // to the host as null, not as {"Null":true,"Value":0}.
 func TestNullableFieldOut(t *testing.T) {
-	k := kits[lcdef.ClusterID].(*kit[lcdef.Patch, lcdef.State, lcdef.Declare, *lcdef.Server])
+	k := kits[lcdef.ClusterID].(*kit[lcdef.Patch, lcdef.State, lcdef.Declare, *lcdef.State])
 	req, _ := k.commandFields(lcdef.CmdMoveToLevel)
 	r := lcdef.MoveToLevelRequest{Level: 7}
 	r.TransitionTime.Null = true
@@ -134,7 +134,7 @@ func TestNullableFieldOut(t *testing.T) {
 // TestNullResponseMemberIn (#93): a null member of the host's response
 // decodes as null, not as a zero value.
 func TestNullResponseMemberIn(t *testing.T) {
-	k := kits[dldef.ClusterID].(*kit[dldef.Patch, dldef.State, dldef.Declare, *dldef.Server])
+	k := kits[dldef.ClusterID].(*kit[dldef.Patch, dldef.State, dldef.Declare, *dldef.State])
 	_, resp := k.commandFields(dldef.CmdGetUser)
 	if resp == nil {
 		t.Fatal("GetUser has no response field")
@@ -155,7 +155,7 @@ func TestNullResponseMemberIn(t *testing.T) {
 // TestPatchWithNull (#93): a schema-valid patch whose struct member is
 // null decodes, the member null; the same value renders back unchanged.
 func TestPatchWithNull(t *testing.T) {
-	k := kits[sadef.ClusterID].(*kit[sadef.Patch, sadef.State, sadef.Declare, *sadef.Server])
+	k := kits[sadef.ClusterID].(*kit[sadef.Patch, sadef.State, sadef.Declare, *sadef.State])
 	in := `[{"areaId":1,"areaInfo":{"landmarkInfo":null,"locationInfo":null},"mapId":null}]`
 	p, err := k.decodePatch(json.RawMessage(`{"supportedAreas":`+in+`}`), "initial")
 	if err != nil {
@@ -187,5 +187,37 @@ func TestHookWithoutHost(t *testing.T) {
 	h := &hooks{s: s, device: "d", cluster: "OnOff", writes: true}
 	if err := h.write(context.Background(), 0, true); err != errNoHost { //nolint:errorlint // the sentinel itself
 		t.Fatalf("write without a host: %v", err)
+	}
+}
+
+// TestNullableAttributeKit: a nullable attribute's Patch field is a
+// *spec.Nullable[T] since go-fabric v0.38.0 (review finding #46): a
+// patch's null decodes as its null and a value as its value, and a
+// State's nil renders as null, a value as the value.
+func TestNullableAttributeKit(t *testing.T) {
+	k := kits[lcdef.ClusterID].(*kit[lcdef.Patch, lcdef.State, lcdef.Declare, *lcdef.State])
+	if !k.nullable[lcdef.AttrOnLevel] || k.nullable[lcdef.AttrMinLevel] {
+		t.Fatalf("nullable %v", k.nullable)
+	}
+	p, err := k.decodePatch(json.RawMessage(`{"onLevel":null,"currentLevel":5}`), "patch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lp := p.(lcdef.Patch)
+	if lp.OnLevel == nil || !lp.OnLevel.Null || lp.CurrentLevel == nil || lp.CurrentLevel.Null || lp.CurrentLevel.Value != 5 {
+		t.Fatalf("decoded %+v", lp)
+	}
+	five := uint8(5)
+	for _, c := range []struct {
+		st   lcdef.State
+		want string
+	}{{lcdef.State{}, "null"}, {lcdef.State{OnLevel: &five}, "5"}} {
+		got, err := k.attributeValue(c.st, lcdef.AttrOnLevel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := json.Marshal(got); string(b) != c.want {
+			t.Errorf("onLevel %s, want %s", b, c.want)
+		}
 	}
 }

@@ -29,7 +29,15 @@ import (
 
 // newPeripheral opens the BlueZ peripheral of --bridge-bluetooth-adapter;
 // a variable so a test can stand in for the system bus (no BLE in CI).
-var newPeripheral = bluez.NewPeripheral
+// ctx bounds the opening only (bluez.NewPeripheral): the peripheral lives
+// until its Close.
+var newPeripheral = func(ctx context.Context, o bluez.PeripheralOptions) (contract.GATTPeripheral, error) {
+	p, err := bluez.NewPeripheral(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
 
 // wifiPort is a Wi-Fi driver the daemon closes at its stop
 // (wpasupplicant.Driver).
@@ -121,7 +129,7 @@ func openNodeRadio(ctx context.Context, c Config, log *slog.Logger) (*nodeRadio,
 	r := &nodeRadio{}
 	if c.BridgeBluetoothAdapter != "" {
 		name := adapterName(c.BridgeBluetoothAdapter)
-		p, err := newPeripheral(name) //nolint:contextcheck // the constructor takes no context; the radio lives until close
+		p, err := newPeripheral(ctx, bluez.PeripheralOptions{Adapter: name, Logger: log})
 		if err != nil {
 			return nil, fmt.Errorf("--bridge-bluetooth-adapter %s: %w", c.BridgeBluetoothAdapter, err)
 		}

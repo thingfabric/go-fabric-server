@@ -446,7 +446,7 @@ func cmdRemoveMatterFabric(ctx context.Context, s *Server, c *call) (any, *proto
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
-	if _, err := n.Invoke(ctx, client.CommandAt(0, datatype.ClusterID(opCreds.ID), datatype.CommandID(cmdRemoveFabricC.ID)), payload, client.InvokeOptions{}); err != nil {
+	if _, err := n.Invoke(ctx, 0, payload, client.InvokeOptions{}); err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
 	return struct{}{}, nil

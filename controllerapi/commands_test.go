@@ -648,9 +648,10 @@ func (r *configRefuser) PairDiscovered(context.Context, client.Device, uint32, c
 
 // TestCommissionConfigurationErrors is SR-P4-adpt-192: only the invalid
 // passcode is error 8 with invalid-payload; go-fabric's other
-// ErrConfiguration refusals of a pairing — a closed controller, a
-// discovered device without an address or with one without IP or port,
-// BLE without a network — are NodeCommissionFailed with reason other, as
+// ErrConfiguration refusals of a pairing — a discovered device without an
+// address or with one without IP or port, BLE without a network — and a
+// closed controller (controller.ErrClosed since go-fabric v0.38.0, review
+// finding #152) are NodeCommissionFailed with reason other, as
 // matterjs-server's commissionFailureOf answers a failure it does not
 // classify (ControllerCommandHandler.ts:320-346 at 0bd06f22).
 func TestCommissionConfigurationErrors(t *testing.T) {
@@ -659,20 +660,20 @@ func TestCommissionConfigurationErrors(t *testing.T) {
 		rec.Backend = b
 		return rec
 	}})
-	for _, refusal := range []string{
-		"the controller is closed",
-		"the discovered device has no address",
-		"the discovered device's address [::]:0 has no IP or no port",
-		"pairing over BLE needs PairOptions.WiFi or Thread: a device on BLE has no network yet",
+	for _, refusal := range []error{
+		controller.ErrClosed,
+		fmt.Errorf("%w: the discovered device has no address", controller.ErrConfiguration),
+		fmt.Errorf("%w: the discovered device's address [::]:0 has no IP or no port", controller.ErrConfiguration),
+		fmt.Errorf("%w: pairing over BLE needs PairOptions.WiFi or Thread: a device on BLE has no network yet", controller.ErrConfiguration),
 	} {
-		rec.err = fmt.Errorf("%w: %s", controller.ErrConfiguration, refusal)
+		rec.err = refusal
 		_, err := e.client.CommissionOnNetwork(e.ctx, e.dev.Passcode(), 2, uint64(e.dev.Discriminator()), "")
-		pe := wantCode(t, err, protocol.NodeCommissionFailed, refusal)
+		pe := wantCode(t, err, protocol.NodeCommissionFailed, refusal.Error())
 		if pe.Reason == nil || *pe.Reason != protocol.ReasonOther {
 			t.Errorf("commission_on_network, %s: reason %v", refusal, pe.Reason)
 		}
 		_, err = e.client.CommissionWithCode(e.ctx, "MT:Y.K90Q1212-10648G00", true)
-		pe = wantCode(t, err, protocol.NodeCommissionFailed, refusal)
+		pe = wantCode(t, err, protocol.NodeCommissionFailed, refusal.Error())
 		if pe.Reason == nil || *pe.Reason != protocol.ReasonOther {
 			t.Errorf("commission_with_code, %s: reason %v", refusal, pe.Reason)
 		}

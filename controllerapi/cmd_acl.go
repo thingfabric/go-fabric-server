@@ -223,7 +223,7 @@ func DCLVendors(ledger *dcl.Client) VendorSource {
 	base := map[datatype.VendorID]string{}
 	if snap, err := snapshot.Embedded(); err == nil && snap != nil {
 		for _, v := range snap.Vendors() {
-			base[v.ID] = v.Name
+			base[v.VendorID] = v.VendorName
 		}
 	}
 	return cachedVendors(base, func(ctx context.Context) (map[datatype.VendorID]string, error) {

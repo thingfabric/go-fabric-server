@@ -442,7 +442,7 @@ func wireSignal(sig controller.CameraSignal, key string) webrtcCallbackData {
 		out.Data.ICECandidates = &list
 	case controller.CameraSignalEnd:
 		out.EventType = "end"
-		r := sig.Reason
+		r := uint8(sig.Reason)
 		out.Data.Reason = &r
 	case controller.CameraSignalRefused:
 		// Never passed: go-fabric hands a refusal to the observer alone
@@ -653,6 +653,26 @@ func (a *cameraArgs) strings(key, field string) ([]string, *protocol.Error) {
 		return nil, protocol.Errorf(protocol.InvalidArguments, "%s must be an array of strings", field)
 	}
 	return nonNil(out), nil
+}
+
+// codecs reads an optional list of codec names, each in its wire
+// spelling or decimal (camera.VideoCodecByName, AudioCodecByName); a name
+// neither spells is refused, since go-fabric takes the codecs typed since
+// its review finding #37 and no longer passes a name through.
+func codecs[T any](a *cameraArgs, key, field string, byName func(string) (T, bool)) ([]T, *protocol.Error) {
+	names, perr := a.strings(key, field)
+	if perr != nil || names == nil {
+		return nil, perr
+	}
+	out := make([]T, 0, len(names))
+	for _, name := range names {
+		c, ok := byName(name)
+		if !ok {
+			return nil, protocol.Errorf(protocol.InvalidArguments, "%s: unknown codec %q", field, name)
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }
 
 // object reads an optional object field strictly: its keys must be

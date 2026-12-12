@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -227,5 +228,20 @@ func TestCameraArgs(t *testing.T) {
 	}
 	if _, perr := a.str("b", "b"); perr == nil {
 		t.Error("1 as a string")
+	}
+	// Codecs typed (go-fabric review finding #37): a wire name in any
+	// case or a decimal parses, any other name is refused.
+	c, _ := decodeCameraArgs("c", json.RawMessage(`{"v":["h264","H265","4"],"a":["opus"],"x":["H264","VP8"]}`), "v", "a", "x")
+	if v, perr := codecs(c, "v", "video.codecs", camera.VideoCodecByName); perr != nil || !slices.Equal(v, []csdef.VideoCodecEnum{csdef.VideoCodecH264, csdef.VideoCodecHevc, 4}) {
+		t.Errorf("video codecs %v %v", v, perr)
+	}
+	if v, perr := codecs(c, "a", "audio.codecs", camera.AudioCodecByName); perr != nil || !slices.Equal(v, []csdef.AudioCodecEnum{csdef.AudioCodecOpus}) {
+		t.Errorf("audio codecs %v %v", v, perr)
+	}
+	if _, perr := codecs(c, "x", "video.codecs", camera.VideoCodecByName); perr == nil || perr.Details != `video.codecs: unknown codec "VP8"` {
+		t.Errorf("VP8: %v", perr)
+	}
+	if v, perr := codecs(c, "none", "video.codecs", camera.VideoCodecByName); v != nil || perr != nil {
+		t.Errorf("absent codecs %v %v", v, perr)
 	}
 }

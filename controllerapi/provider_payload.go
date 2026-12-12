@@ -16,6 +16,7 @@ import (
 
 	"thingfabric.dev/go-fabric/cluster/spec"
 	wpdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportprovider"
+	"thingfabric.dev/go-fabric/schema"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -134,14 +135,14 @@ type fieldsContract struct {
 // list whose first M comes before any P.
 func isMandatory(c spec.Conformance) bool {
 	switch c.Op {
-	case spec.ConfMandatory:
+	case schema.ConfMandatory:
 		return true
-	case spec.ConfOtherwise:
+	case schema.ConfOtherwise:
 		for _, clause := range c.Args {
 			switch clause.Op {
-			case spec.ConfProvisional:
+			case schema.ConfProvisional:
 				return false
-			case spec.ConfMandatory:
+			case schema.ConfMandatory:
 				return true
 			default:
 			}

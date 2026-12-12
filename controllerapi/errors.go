@@ -65,8 +65,8 @@ func nodeError(command string, err error) *protocol.Error {
 // (commissioner.ErrAttestationRejected, go-fabric v0.12.1), a code the
 // decoder refuses InvalidArguments with invalid-payload. Every other
 // failure — go-fabric's controller.ErrConfiguration refusals among them (a
-// closed controller, a discovered device without a usable address, BLE
-// without a network) — is NodeCommissionFailed with reason other, as
+// discovered device without a usable address, BLE without a network), and
+// a closed controller's controller.ErrClosed — is NodeCommissionFailed with reason other, as
 // commissionFailureOf answers what it does not classify (:346). A
 // passcode the setup codes refuse never gets here: commission_on_network
 // refuses it before the search (controller.ValidatePasscode, decision 64,

@@ -135,8 +135,8 @@ type readArgs struct {
 // (docs/websockets_api.md:636-655): strict paths, at least one path,
 // event_min only with event paths, version filters only with attribute
 // paths.
-func (a *readArgs) request(command string) (client.ReadPaths, *protocol.Error) {
-	var r client.ReadPaths
+func (a *readArgs) request(command string) (client.ReadRequest, *protocol.Error) {
+	var r client.ReadRequest
 	for _, p := range a.AttributePaths {
 		wp, err := parsePath(p, 3, true)
 		if err != nil {
@@ -249,7 +249,8 @@ func cmdRead(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if perr != nil {
 		return nil, perr
 	}
-	rep, err := n.Read(ctx, client.ReadRequest{ReadRequest: paths, IncludeKnownVersions: true})
+	paths.IncludeKnownVersions = true
+	rep, err := n.Read(ctx, paths)
 	if err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
@@ -398,7 +399,7 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 		if req, ok := endSessionOf(a.Payload); ok {
 			p, err := svc.Provider(n, endpoint)
 			if err == nil {
-				err = p.EndSession(ctx, req, c.conn.id)
+				err = p.EndSession(ctx, req, c.conn.owner())
 			}
 			if err != nil {
 				return nil, cameraError(c.req.Command, err)
@@ -407,7 +408,7 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 		}
 	}
 	opts := client.InvokeOptions{Timed: timed > 0 || cmd.Timed, TimedTimeout: timed, ExpectedProcessingTime: processing}
-	res, err := n.Invoke(ctx, client.CommandAt(endpoint, clusterID, datatype.CommandID(cmd.ID)), payload, opts)
+	res, err := n.Invoke(ctx, endpoint, payload, opts)
 	if err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
@@ -480,7 +481,7 @@ func cmdBatchedDeviceCommands(ctx context.Context, s *Server, c *call) (any, *pr
 			out[i].ClusterStatus = &cs
 		}
 		if r.HasFields {
-			out[i].Response = responseJSON(reqs[i].Path.Cluster, r.Command, r.Fields)
+			out[i].Response = responseJSON(reqs[i].Path().Cluster, r.Command, r.Fields)
 		}
 	}
 	return out, nil
@@ -514,12 +515,12 @@ func batchRequests(command string, raw []json.RawMessage) (reqs []client.Command
 		if cmd == nil {
 			return nil, false, invalidArgs(command, "command %d: Command \"%s\" does not exist on cluster \"%s\"", i, *e.CommandName, cl.Name)
 		}
-		fields, err := encodeCommand(datatype.ClusterID(cl.ID), datatype.CommandID(cmd.ID), e.Payload)
+		req, err := encodeCommand(datatype.ClusterID(cl.ID), datatype.CommandID(cmd.ID), e.Payload)
 		if err != nil {
 			return nil, false, invalidArgs(command, "command %d: Invalid command fields: %v", i, err)
 		}
 		anyTimed = anyTimed || cmd.Timed
-		reqs = append(reqs, client.CommandRequest{Path: client.CommandAt(datatype.EndpointNumber(*e.EndpointID), datatype.ClusterID(cl.ID), datatype.CommandID(cmd.ID)), Fields: fields})
+		reqs = append(reqs, client.CommandRequest{Endpoint: datatype.EndpointNumber(*e.EndpointID), Request: req})
 	}
 	return reqs, anyTimed, nil
 }

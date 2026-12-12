@@ -245,9 +245,9 @@ func cmdCameraStopStream(ctx context.Context, s *Server, c *call) (any, *protoco
 		err   error
 	)
 	if ref.key != "" {
-		ended, err = svc.StopByKey(ctx, n, ep, c.conn.id, ref.key)
+		ended, err = svc.StopByKey(ctx, n, ep, camera.SessionRef{Owner: c.conn.owner(), Key: ref.key})
 	} else {
-		ended, err = svc.StopSession(ctx, n, ep, ref.id, c.conn.id)
+		ended, err = svc.StopSession(ctx, n, ep, ref.id, c.conn.owner())
 	}
 	if err != nil {
 		return nil, cameraError(c.req.Command, err)
@@ -335,7 +335,7 @@ func cmdCameraStartStream(ctx context.Context, s *Server, c *call) (any, *protoc
 	if perr != nil {
 		return nil, perr
 	}
-	req.Node, req.Endpoint, req.Owner = n, ep, c.conn.id
+	req.Node, req.Endpoint, req.Owner = n, ep, c.conn.owner()
 	st := c.conn.beginStart(datatype.NodeID(*id), ep, req.Key)
 	c.ready()
 	var sess *camera.Session
@@ -382,7 +382,7 @@ func (a *cameraArgs) startRequest() (camera.StartRequest, *protocol.Error) {
 		if p == nil || *p == "" {
 			return req, protocol.Errorf(protocol.InvalidArguments, "ice_transport_policy must be a non-empty string")
 		}
-		req.ICETransportPolicy = *p
+		req.ICETransportPolicy = camera.ICETransportPolicy(*p)
 	}
 	metadata, perr := a.boolean("metadata_enabled", "metadata_enabled")
 	if perr != nil {
@@ -407,14 +407,26 @@ func (a *cameraArgs) startRequest() (camera.StartRequest, *protocol.Error) {
 		return req, protocol.Errorf(protocol.InvalidArguments, "talkback: true requires sdp; without it the answer decides talkback")
 	}
 	if string(bytes.TrimSpace(a.raw("video"))) == "false" {
-		req.DeclineVideo = true
-	} else if req.Video, perr = a.videoBounds(); perr != nil {
-		return req, perr
+		req.Video = camera.DeclineVideo()
+	} else {
+		b, perr := a.videoBounds()
+		if perr != nil {
+			return req, perr
+		}
+		if b != nil {
+			req.Video = camera.DemandVideo(*b)
+		}
 	}
 	if string(bytes.TrimSpace(a.raw("audio"))) == "false" {
-		req.DeclineAudio = true
-	} else if req.Audio, perr = a.audioBounds(); perr != nil {
-		return req, perr
+		req.Audio = camera.DeclineAudio()
+	} else {
+		b, perr := a.audioBounds()
+		if perr != nil {
+			return req, perr
+		}
+		if b != nil {
+			req.Audio = camera.DemandAudio(*b)
+		}
 	}
 	return req, nil
 }
@@ -426,7 +438,7 @@ func (a *cameraArgs) videoBounds() (*camera.VideoBounds, *protocol.Error) {
 		return nil, perr
 	}
 	b := &camera.VideoBounds{}
-	if b.Codecs, perr = h.strings("codecs", "video.codecs"); perr != nil {
+	if b.Codecs, perr = codecs(h, "codecs", "video.codecs", camera.VideoCodecByName); perr != nil {
 		return nil, perr
 	}
 	if b.MinResolution, perr = h.resolution("min_resolution", "video.min_resolution"); perr != nil {
@@ -463,7 +475,7 @@ func (a *cameraArgs) audioBounds() (*camera.AudioBounds, *protocol.Error) {
 		return nil, perr
 	}
 	b := &camera.AudioBounds{}
-	if b.Codecs, perr = h.strings("codecs", "audio.codecs"); perr != nil {
+	if b.Codecs, perr = codecs(h, "codecs", "audio.codecs", camera.AudioCodecByName); perr != nil {
 		return nil, perr
 	}
 	if b.ChannelCount, perr = stated[uint8](h, "channel_count", "audio.channel_count"); perr != nil {

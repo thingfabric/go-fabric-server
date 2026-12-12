@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"thingfabric.dev/go-fabric/cluster/spec"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
 
@@ -250,8 +251,9 @@ func encodeAttribute(cluster datatype.ClusterID, attribute datatype.AttributeID,
 // encodeCommand encodes a request command's payload, an object of its
 // fields by name or decimal id; nil, empty or null is the empty payload,
 // and a mandatory field left out takes matter.js's fallback
-// (client.EncodeJSON).
-func encodeCommand(cluster datatype.ClusterID, command datatype.CommandID, raw json.RawMessage) (client.Encodable, error) {
+// (client.EncodeJSON). The result names its command
+// (spec.CustomRequest), so it goes to Invoke with the endpoint alone.
+func encodeCommand(cluster datatype.ClusterID, command datatype.CommandID, raw json.RawMessage) (spec.CustomRequest, error) {
 	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
 		raw = json.RawMessage("{}")
 	}
@@ -259,7 +261,11 @@ func encodeCommand(cluster datatype.ClusterID, command datatype.CommandID, raw j
 	if c := schema.ClusterByID(uint32(cluster)).Command(uint32(command)); c != nil {
 		t = structOf(c.Fields)
 	}
-	return encodeBy(client.CommandField(cluster, command), t, raw)
+	fields, err := encodeBy(client.CommandField(cluster, command), t, raw)
+	if err != nil {
+		return spec.CustomRequest{}, err
+	}
+	return spec.CustomRequest{Cluster: cluster, Command: command, Fields: fields}, nil
 }
 
 // decodeAny reads a rendered value back as a Go value, numbers as

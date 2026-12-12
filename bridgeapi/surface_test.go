@@ -70,7 +70,7 @@ func TestSurfaceExtensionRefused(t *testing.T) {
 		}
 	}
 	rep := surfaceReport(t, e)
-	if rep.Level != surface.PinLevel() || rep.LevelOrigin != "pin" || len(rep.Extensions) != 0 {
+	if rep.Level != surface.PinLevel() || rep.LevelOrigin.Kind != surface.LevelOriginPin || len(rep.Extensions) != 0 {
 		t.Fatalf("report level %q (%s), extensions %v", rep.Level, rep.LevelOrigin, rep.Extensions)
 	}
 }
@@ -177,7 +177,7 @@ func TestSurfaceWithheld(t *testing.T) {
 		t.Errorf("node_info keys %v, want [l]", keys)
 	}
 	rep := surfaceReport(t, e)
-	if rep.Level != "1.4.2" || rep.LevelOrigin != "explicit" {
+	if rep.Level != "1.4.2" || rep.LevelOrigin.Kind != surface.LevelOriginExplicit {
 		t.Fatalf("report level %q (%s)", rep.Level, rep.LevelOrigin)
 	}
 	if withheld, served := withheldAt(rep, "c"); !withheld || served {

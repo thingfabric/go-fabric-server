@@ -23752,7 +23752,7 @@
  ],
  "title": "go-fabric-server bridge declaration",
  "type": "object",
- "x-go-fabric-version": "v0.37.0",
+ "x-go-fabric-version": "(devel)",
  "x-matter-revision": "1.6.1",
  "x-matter-source-commit": "db91886cbe742f28d2d6ae513dfc33988436bf02"
 }

@@ -171,7 +171,7 @@ func (s *Server) cameraReleased(ctx context.Context, conn *wsConn) {
 		// go-fabric v0.36.0 returns the EndSessions that failed
 		// (controller/camera/service.go:476-484 at v0.36.0): the sessions
 		// are released either way, so the failure is logged only.
-		if err := svc.Release(ctx, conn.id); err != nil {
+		if err := svc.Release(ctx, conn.owner()); err != nil {
 			s.log.Warn("fabricserver.camera.release_failed", slog.String("connection", conn.id), slog.Any("error", err))
 		}
 	}
@@ -213,15 +213,15 @@ func (s *Server) cameraSessionEnded(e camera.SessionEnd) {
 	if e.Cause == camera.EndReleased {
 		return
 	}
-	if e.Owner == "" {
+	if e.Owner.IsZero() {
 		frame := protocol.MustEncode(protocol.Event{Event: "camera_session_ended", Data: wireSessionEnded(e)})
-		for _, c := range s.cameraConns(func(c *wsConn) bool { return c.cam.camera.Load() && c.id != e.RequestedBy }) {
+		for _, c := range s.cameraConns(func(c *wsConn) bool { return c.cam.camera.Load() && c.owner() != e.RequestedBy }) {
 			c.send.SendReliable(frame)
 		}
 		return
 	}
 	s.camMu.Lock()
-	c := s.camConns[e.Owner]
+	c := s.camConns[e.Owner.Name()]
 	s.camMu.Unlock()
 	if c != nil {
 		c.sessionEnded(e)
@@ -275,8 +275,12 @@ func (c *wsConn) startReturned(st *pendingStart, id uint16) {
 	c.cam.mu.Unlock()
 }
 
+// owner is the connection as the camera service's owner of the sessions
+// it starts (camera.Owner, go-fabric review finding #161): its id.
+func (c *wsConn) owner() camera.Owner { return camera.OwnerOf(c.id) }
+
 func (c *wsConn) sendSessionEnded(e camera.SessionEnd) {
-	if e.RequestedBy == c.id {
+	if e.RequestedBy == c.owner() {
 		return
 	}
 	c.send.SendReliable(protocol.MustEncode(protocol.Event{Event: "camera_session_ended", Data: wireSessionEnded(e)}))

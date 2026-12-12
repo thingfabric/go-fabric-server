@@ -53,7 +53,13 @@ var facade = map[string]bool{
 	// table): a Go signature that passes them on must name the type, as
 	// bdx below. The generated <cluster>def packages' signatures name
 	// cluster/spec's types too.
-	"cluster/spec":            true,
+	"cluster/spec": true,
+	// The typed server's methods on a server held without its device
+	// (specserver.SetPatch, StateOf): bridgeapi's kit sets a patch and
+	// reads a state through them since go-fabric v0.38.0 removed the
+	// generated Wrap (CHANGELOG, review finding #102, which names these
+	// free functions as the migration).
+	"cluster/specserver":      true,
 	"parity":                  true,
 	"schema":                  true,
 	"controller":              true,

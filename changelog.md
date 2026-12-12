@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+go-fabric and go-fabric-ui at their unreleased v0.38.0 state (a `replace`
+in `go.mod` until they are tagged).
+
+### Changed
+
+- go-fabric v0.38.0 (#131, #133, #135, #136; unreleased, `replace`):
+  - `/ws` `camera_start_stream`: a refusal of a value past its bounds
+    names go-fabric's Go field (`Video.MinFrameRate`) rather than the
+    WebSocket key (go-fabric finding #37); `video.codecs` and
+    `audio.codecs` are parsed here into go-fabric's typed codecs (wire
+    name in any case, or decimal), and a name that is neither is
+    refused, `InvalidArguments` `video.codecs: unknown codec "VP8"`,
+    where go-fabric passed it on before.
+  - `/bridge` `surface`: go-fabric's report has one nested JSON form
+    (`level_origin`, a decision's `reason`, a change's `before`/`after`
+    as objects; go-fabric finding #127), passed through as before.
+  - The camera sessions' owner is a `camera.Owner` and a key a
+    `camera.SessionRef` (finding #161), the reads one `ReadRequest`
+    (#81), an invoke `Invoke(ep, req)` with a `spec.CustomRequest`
+    (#48, #104), the conformance constants `schema.Conf…` (charge 3), the
+    vendor snapshot `dcl.VendorInfo` (#87), the BlueZ and ESPHome
+    constructors take a context (#44, #24): no wire change.
+  - `bridgeapi`: the generated `Wrap` is gone (#102); the kit sets and
+    reads a server through `specserver.SetPatch` and `StateOf`. A
+    nullable attribute's `Patch` field is a `*spec.Nullable[T]` (#46): a
+    JSON `null` in a `set` or an `initial` decodes into it, so it is
+    applied, not refused as "not nullable" (which a build on v0.38.0
+    without this change would have answered).
+  - A closed controller's pairing refusal is go-fabric's
+    `controller.ErrClosed` (#152): still `NodeCommissionFailed` with
+    reason `other`.
+
 ## [0.14.0] - 2026-12-10
 
 go-fabric `v0.37.0` and go-fabric-ui `v0.21.0`. The bridge protocol

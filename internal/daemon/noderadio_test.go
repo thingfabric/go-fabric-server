@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/ble/bluez"
 	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/ble/bletest"
@@ -54,8 +55,8 @@ func stubNodeRadio(t *testing.T, p contract.GATTPeripheral, perr error, w wifiPo
 	t.Helper()
 	var a, i []string
 	prevP, prevW := newPeripheral, newWiFiDriver
-	newPeripheral = func(name string) (contract.GATTPeripheral, error) {
-		a = append(a, name)
+	newPeripheral = func(_ context.Context, o bluez.PeripheralOptions) (contract.GATTPeripheral, error) {
+		a = append(a, o.Adapter)
 		if perr != nil {
 			return nil, perr
 		}
