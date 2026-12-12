@@ -442,7 +442,7 @@ func wireSignal(sig controller.CameraSignal, key string) webrtcCallbackData {
 		out.Data.ICECandidates = &list
 	case controller.CameraSignalEnd:
 		out.EventType = "end"
-		r := sig.Reason
+		r := uint8(sig.Reason)
 		out.Data.Reason = &r
 	case controller.CameraSignalRefused:
 		// Never passed: go-fabric hands a refusal to the observer alone

@@ -54,7 +54,7 @@ func stubNodeRadio(t *testing.T, p contract.GATTPeripheral, perr error, w wifiPo
 	t.Helper()
 	var a, i []string
 	prevP, prevW := newPeripheral, newWiFiDriver
-	newPeripheral = func(name string) (contract.GATTPeripheral, error) {
+	newPeripheral = func(_ context.Context, name string, _ *slog.Logger) (contract.GATTPeripheral, error) {
 		a = append(a, name)
 		if perr != nil {
 			return nil, perr

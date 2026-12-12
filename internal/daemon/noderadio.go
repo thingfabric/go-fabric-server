@@ -27,9 +27,21 @@ import (
 // built without them (docs/by_design.md B24) — and live as long as the
 // daemon: an erase hands the same ones to the node it brings back.
 
-// newPeripheral opens the BlueZ peripheral of --bridge-bluetooth-adapter;
-// a variable so a test can stand in for the system bus (no BLE in CI).
-var newPeripheral = bluez.NewPeripheral
+// newPeripheral opens the BlueZ peripheral of --bridge-bluetooth-adapter,
+// its diagnostics on log; a variable so a test can stand in for the
+// system bus (no BLE in CI). The interface result keeps a failed open nil.
+var newPeripheral = func(ctx context.Context, adapter string, log *slog.Logger) (contract.GATTPeripheral, error) {
+	p, err := bluez.NewPeripheral(ctx, bluez.PeripheralOptions{Adapter: adapter, Logger: log})
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// The peripheral is closed through io.Closer (nodeRadio.close): a
+// compile-time check, so a changed Close signature fails the build
+// instead of silently skipping the close.
+var _ io.Closer = (*bluez.Peripheral)(nil)
 
 // wifiPort is a Wi-Fi driver the daemon closes at its stop
 // (wpasupplicant.Driver).
@@ -121,7 +133,7 @@ func openNodeRadio(ctx context.Context, c Config, log *slog.Logger) (*nodeRadio,
 	r := &nodeRadio{}
 	if c.BridgeBluetoothAdapter != "" {
 		name := adapterName(c.BridgeBluetoothAdapter)
-		p, err := newPeripheral(name) //nolint:contextcheck // the constructor takes no context; the radio lives until close
+		p, err := newPeripheral(ctx, name, log)
 		if err != nil {
 			return nil, fmt.Errorf("--bridge-bluetooth-adapter %s: %w", c.BridgeBluetoothAdapter, err)
 		}
