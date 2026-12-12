@@ -43,10 +43,11 @@ const (
 	// live files' patterns (*.db and its companions), so a backup that
 	// leaves those out keeps the snapshot.
 	snapshotSuffix = ".snapshot"
-	// snapshotTmpInfix is the infix of a snapshot's temporary file: go-fabric's
-	// store.Snapshot writes <snapshot>.tmp-<digits> (store/snapshot.go:86
-	// at v0.38.0), writeFileAtomic <snapshot>.tmp-<random>; SQLite may
-	// keep a journal beside the first while it writes.
+	// snapshotTmpInfix is the infix of a snapshot's temporary file:
+	// store.Snapshot writes <snapshot>.tmp-<digits>
+	// (go-fabric store/snapshot.go:86 at v0.38.0), writeFileAtomic
+	// <snapshot>.tmp-<random>; SQLite may keep a journal beside the first
+	// while it writes.
 	snapshotTmpInfix = snapshotSuffix + ".tmp-"
 	// backupPath is the route on the backup socket: POST writes the
 	// snapshots, DELETE removes them.
