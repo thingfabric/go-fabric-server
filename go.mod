@@ -33,9 +33,9 @@ require (
 )
 
 replace (
-	thingfabric.dev/go-fabric => /Users/markus/Documents/GitHub/go-fabric
+	thingfabric.dev/go-fabric => /Users/markus/Documents/GitHub/go-fabric/.claude/worktrees/charge6
 	thingfabric.dev/go-fabric-ui => /Users/markus/Documents/GitHub/go-fabric-ui-038
-	thingfabric.dev/go-fabric/ble/bluez => /Users/markus/Documents/GitHub/go-fabric/ble/bluez
-	thingfabric.dev/go-fabric/ble/esphome => /Users/markus/Documents/GitHub/go-fabric/ble/esphome
-	thingfabric.dev/go-fabric/wifi/wpasupplicant => /Users/markus/Documents/GitHub/go-fabric/wifi/wpasupplicant
+	thingfabric.dev/go-fabric/ble/bluez => /Users/markus/Documents/GitHub/go-fabric/.claude/worktrees/charge6/ble/bluez
+	thingfabric.dev/go-fabric/ble/esphome => /Users/markus/Documents/GitHub/go-fabric/.claude/worktrees/charge6/ble/esphome
+	thingfabric.dev/go-fabric/wifi/wpasupplicant => /Users/markus/Documents/GitHub/go-fabric/.claude/worktrees/charge6/wifi/wpasupplicant
 )

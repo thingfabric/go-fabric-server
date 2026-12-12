@@ -71,7 +71,7 @@ func asStatus(err error) error {
 	case errors.Is(err, errTimeout):
 		return contract.StatusError{Status: contract.StatusTimeout, Message: err.Error()}
 	case errors.As(err, &he) && he.status != nil && *he.status >= 0 && *he.status <= 0xFF:
-		se := contract.StatusError{Status: uint8(*he.status), Message: he.Error()} //nolint:gosec // range checked
+		se := contract.StatusError{Status: contract.Status(*he.status), Message: he.Error()} //nolint:gosec // range checked
 		if he.clusterStatus != nil && *he.clusterStatus >= 0 && *he.clusterStatus <= 0xFF {
 			cs := uint8(*he.clusterStatus) //nolint:gosec // range checked
 			se.ClusterStatus = &cs
