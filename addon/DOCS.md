@@ -116,7 +116,7 @@ known values.
 
 The database and settings are under `/data`. A backup does not stop the
 add-on: just before the copy, the add-on writes a consistent snapshot of
-each database (`<name>.snapshot`) and the backup holds those instead of
+each database (`bridge.db.snapshot` of `bridge.db`) and the backup holds those instead of
 the live files; right after it, the snapshots are deleted. Restoring the
 backup brings the databases back as of that moment — the fabrics, keys
 and endpoint numbers, so the controllers do not pair again. A stopped

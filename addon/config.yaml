@@ -45,7 +45,7 @@ host_network: true
 # nightly backup costs the controllers no session and no subscription.
 # Before the copy the Supervisor runs backup_pre in the running container,
 # which asks the daemon for a consistent snapshot of every store
-# (<name>.snapshot: go-fabric's node and controller SnapshotStore, one read
+# (<store file>.snapshot, bridge.db.snapshot: go-fabric's node and controller SnapshotStore, one read
 # transaction each); after it, backup_post deletes them. A hook that exits
 # non-zero fails the add-on's backup; neither runs for a stopped add-on
 # (supervisor apps/app.py begin_backup, end_backup, _backup_command at

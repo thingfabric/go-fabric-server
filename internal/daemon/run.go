@@ -264,7 +264,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.HealthCheck, "health-check", "", "probe this /health URL and exit 0 when healthy, instead of running")
 	fs.BoolVar(&c.EnableTestNetDCL, "enable-test-net-dcl", false, "trust the CSA test roots besides the production DCL (as --trust development); OTA also asks the test-net DCL and offers its test images")
 	fs.BoolVar(&c.DisableOTA, "disable-ota", false, "turn the OTA push off: no update manager, no OTA provider, no /ota-upload route; check_node_update, update_node and initiate_ota_upload answer \"OTA is disabled\"")
-	fs.BoolVar(&c.SnapshotOnStop, "snapshot-on-stop", false, "at the end of a run, copy every store under --storage-path to its backup snapshot (<name>.snapshot), for a backup that leaves the live stores out (the add-on's hot backup); the next start removes them")
+	fs.BoolVar(&c.SnapshotOnStop, "snapshot-on-stop", false, "at the end of a run, copy every store under --storage-path to its backup snapshot (<store file>.snapshot, bridge.db.snapshot), for a backup that leaves the live stores out (the add-on's hot backup); the next start removes them")
 	fs.BoolVar(&c.DCLOffline, "dcl-offline", false, "ask no DCL ledger: OTA offers the stored images only, get_vendor_names answers from the embedded snapshot")
 	fs.IntVar(&c.OTAUploadMaxInFlight, "ota-upload-max-in-flight", controllerapi.DefaultOTAUploadsInFlight, "the OTA upload ids issued and not yet finished at once; 0 is the default")
 	fs.IntVar(&c.OTAUploadMaxSizeMB, "ota-upload-max-size-mb", controllerapi.DefaultOTAUploadSize>>20, "the largest OTA image an upload accepts, in MiB; 0 is the default")

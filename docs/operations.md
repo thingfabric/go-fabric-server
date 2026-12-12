@@ -73,7 +73,7 @@ daemon into a probe or make it print its version and exit.
 | `--controller-diagnostics-capacity` | `0` (go-fabric's `256`) | the events the controller's diagnostic trace keeps, the oldest dropped first (the controller pages' Diagnostics tab, [The pages](#the-pages)); `0` is go-fabric's `diag.DefaultDiagnosticsCapacity`; a negative value stops the start. No add-on option |
 | `--bridge-node`, `--node-default` | — | removed: further device nodes are created in the pages; either flag (or its environment variable) stops the start with that message |
 | `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart. OTA then also asks the test-net ledger and offers its test images; uploaded images are offered without it ([OTA](#ota)) |
-| `--snapshot-on-stop` | `false` | at the end of a run, once every store closed, copy each store under `--storage-path` (`*.db`) to its backup snapshot `<name>.snapshot`, for a backup that leaves the live stores out ([Hot backup](#hot-backup)); a store with its journal beside it is left out with `fabricserver.backup.stop_snapshot_failed`; the next start removes the snapshots; the add-on sets it |
+| `--snapshot-on-stop` | `false` | at the end of a run, once every store closed, copy each store under `--storage-path` (`*.db`) to its backup snapshot `<store file>.snapshot`, for a backup that leaves the live stores out ([Hot backup](#hot-backup)); a store with its journal beside it is left out with `fabricserver.backup.stop_snapshot_failed`; the next start removes the snapshots; the add-on sets it |
 | `--disable-ota` | `false` | turn the OTA push off: no update manager, no OTA provider, no `/ota-upload` route; the OTA commands answer "OTA is disabled"; add-on option `disable_ota` |
 | `--dcl-offline` | `false` | ask no CSA ledger: OTA offers the stored images only, `get_vendor_names` answers from the embedded snapshot; add-on option `dcl_offline` |
 | `--ota-upload-max-in-flight` | `5` | the upload ids `initiate_ota_upload` has issued and not yet finished at once; `0` is the default, negative stops the start |
@@ -296,7 +296,7 @@ synced, renamed into place and the directory synced.
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |
 | `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
-| `<name>.snapshot` | a store's backup snapshot (`bridge.snapshot` of `bridge.db`): only while a hot backup runs, or with `--snapshot-on-stop` while the daemon is stopped; a start adopts one whose store is missing and removes the others ([Hot backup](#hot-backup)) |
+| `<store file>.snapshot` | a store's backup snapshot (`bridge.db.snapshot` of `bridge.db`): only while a hot backup runs, or with `--snapshot-on-stop` while the daemon is stopped; a start adopts one whose store is missing and removes the others ([Hot backup](#hot-backup)) |
 | `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `ota/` (mode 0700) | without `--disable-ota`: the OTA image store, files of mode 0600 — `<vid hex>.<pid hex>.<mode>.<version>` per image (`prod`, `test` or `local`) with its `.meta` and `.origin` records; `ota/uploads/` stages the uploads. Not sealed: firmware images are no secrets ([OTA](#ota)) |
 
@@ -311,8 +311,9 @@ A running daemon writes a consistent copy of every store (`*.db`) under
 `--storage-path` on `POST /backup/snapshot` and deletes the copies on
 `DELETE /backup/snapshot`; both are behind the token like every route, and
 answer `{"files": [...]}` with the snapshot names, or 500 with the error.
-The copy of `bridge.db` is `bridge.snapshot`, of `fabric-server.db`
-`fabric-server.snapshot`. This is go-fabric's recipe
+The copy of `bridge.db` is `bridge.db.snapshot`, of `fabric-server.db`
+`fabric-server.db.snapshot`: the store's file name with `.snapshot`
+appended. This is go-fabric's recipe
 (`docs/guides/persistence.md`, "Hot backup of a running node", at
 v0.38.0):
 

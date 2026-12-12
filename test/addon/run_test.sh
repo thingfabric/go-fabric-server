@@ -448,7 +448,7 @@ new_hook_case() {
 printf '%s\n' "$@" >"$T/curl.args"
 cat >"$T/curl.stdin"
 s=$(cat "$T/curl.status")
-if [[ $s -eq 0 ]]; then echo '{"files":["bridge.snapshot"]}'; else echo "curl: (22) The requested URL returned error: 500"; fi
+if [[ $s -eq 0 ]]; then echo '{"files":["bridge.db.snapshot"]}'; else echo "curl: (22) The requested URL returned error: 500"; fi
 exit "$s"
 EOF
 	chmod +x "$T/path/curl"
@@ -473,18 +473,18 @@ hook fabric-server-backup-pre
 
 # 29. The post hook deletes them through the daemon …
 new_hook_case hookpost
-touch "$T/data/bridge.snapshot" "$T/data/bridge.db"
+touch "$T/data/bridge.db.snapshot" "$T/data/bridge.db"
 hook fabric-server-backup-post
 [[ $status -eq 0 ]] || fail "hookpost: status $status: $(cat "$T/out")"
 grep -qxF DELETE "$T/curl.args" || fail "hookpost: not a DELETE: $(cat "$T/curl.args")"
 
 # 30. … and itself when the daemon does not answer, the live stores kept.
 new_hook_case hookpostgone
-touch "$T/data/bridge.snapshot" "$T/data/fabric-server.snapshot" "$T/data/bridge.db"
+touch "$T/data/bridge.db.snapshot" "$T/data/fabric-server.db.snapshot" "$T/data/bridge.db"
 echo 7 >"$T/curl.status"
 hook fabric-server-backup-post
 [[ $status -eq 0 ]] || fail "hookpostgone: status $status: $(cat "$T/out")"
-[[ -e "$T/data/bridge.snapshot" || -e "$T/data/fabric-server.snapshot" ]] && fail "hookpostgone: a snapshot is left"
+[[ -e "$T/data/bridge.db.snapshot" || -e "$T/data/fabric-server.db.snapshot" ]] && fail "hookpostgone: a snapshot is left"
 [[ -e "$T/data/bridge.db" ]] || fail "hookpostgone: the live store was removed"
 
 # 31. Under another name the script does nothing.

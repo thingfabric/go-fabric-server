@@ -14,7 +14,7 @@ nightly backup no longer restarts it.
 
 - **Hot backups (#134).** `POST /backup/snapshot` writes a consistent
   snapshot of every store under `--storage-path` (`bridge.db` →
-  `bridge.snapshot`; go-fabric's `Controller.SnapshotStore` and
+  `bridge.db.snapshot`, the store's file name with `.snapshot` appended; go-fabric's `Controller.SnapshotStore` and
   `Node.SnapshotStore`, a store no running node holds copied closed), all
   or nothing; `DELETE /backup/snapshot` deletes them. A start adopts a
   snapshot whose store is missing (a restore) and removes one beside its

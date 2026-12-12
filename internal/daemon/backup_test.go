@@ -42,12 +42,14 @@ func exists(dir, name string) bool {
 // temporary file of an interrupted snapshot goes; nothing else is touched.
 func TestAdoptSnapshots(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, dir, "bridge.snapshot", "restored")
+	writeFile(t, dir, "bridge.db.snapshot", "restored")
 	writeFile(t, dir, "bridge.db-journal", "stale journal")
 	writeFile(t, dir, "fabric-server.db", "live")
-	writeFile(t, dir, "fabric-server.snapshot", "leftover")
-	writeFile(t, dir, "bridge-x.snapshot.tmp-123", "interrupted")
+	writeFile(t, dir, "fabric-server.db.snapshot", "leftover")
+	writeFile(t, dir, "bridge-x.db.snapshot.tmp-123", "interrupted")
 	writeFile(t, dir, "server.json", "{}")
+	// Not a store's snapshot (<store file>.snapshot): untouched.
+	writeFile(t, dir, "bridge.snapshot", "other")
 	if err := adoptSnapshots(dir, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
@@ -57,13 +59,15 @@ func TestAdoptSnapshots(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "fabric-server.db")); string(b) != "live" {
 		t.Fatalf("fabric-server.db %q, want the live store kept", b)
 	}
-	for _, gone := range []string{"bridge.snapshot", "bridge.db-journal", "fabric-server.snapshot", "bridge-x.snapshot.tmp-123"} {
+	for _, gone := range []string{"bridge.db.snapshot", "bridge.db-journal", "fabric-server.db.snapshot", "bridge-x.db.snapshot.tmp-123"} {
 		if exists(dir, gone) {
 			t.Errorf("%s is still there", gone)
 		}
 	}
-	if !exists(dir, "server.json") {
-		t.Error("server.json was removed")
+	for _, kept := range []string{"server.json", "bridge.snapshot"} {
+		if !exists(dir, kept) {
+			t.Errorf("%s was removed", kept)
+		}
 	}
 }
 
@@ -118,21 +122,21 @@ func TestHotBackupSnapshot(t *testing.T) {
 	}
 
 	code, files := call(http.MethodPost)
-	if want := []string{"bridge-off.snapshot", "bridge.snapshot", "fabric-server.snapshot"}; code != http.StatusOK || !slices.Equal(files, want) {
+	if want := []string{"bridge-off.db.snapshot", "bridge.db.snapshot", "fabric-server.db.snapshot"}; code != http.StatusOK || !slices.Equal(files, want) {
 		t.Fatalf("POST: %d %v, want %v", code, files, want)
 	}
-	for _, name := range []string{"bridge.snapshot", "fabric-server.snapshot"} {
+	for _, name := range []string{"bridge.db.snapshot", "fabric-server.db.snapshot"} {
 		if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !bytes.HasPrefix(b, sqliteHeader) {
 			t.Errorf("%s: not a SQLite database (%v)", name, err)
 		}
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "bridge-off.snapshot")); string(b) != "a stopped node's store" {
-		t.Errorf("bridge-off.snapshot %q", b)
+	if b, _ := os.ReadFile(filepath.Join(dir, "bridge-off.db.snapshot")); string(b) != "a stopped node's store" {
+		t.Errorf("bridge-off.db.snapshot %q", b)
 	}
 	if code, files := call(http.MethodDelete); code != http.StatusOK || len(files) != 3 {
 		t.Fatalf("DELETE: %d %v", code, files)
 	}
-	for _, name := range []string{"bridge.snapshot", "fabric-server.snapshot", "bridge-off.snapshot"} {
+	for _, name := range []string{"bridge.db.snapshot", "fabric-server.db.snapshot", "bridge-off.db.snapshot"} {
 		if exists(dir, name) {
 			t.Errorf("%s after DELETE", name)
 		}
@@ -167,7 +171,7 @@ func TestRegistryRemoveStoreTakesTheSnapshot(t *testing.T) {
 	if err := r.removeStore("k"); err != nil {
 		t.Fatal(err)
 	}
-	if exists(dir, registryStore("k")) || exists(dir, "bridge-k.snapshot") {
+	if exists(dir, registryStore("k")) || exists(dir, "bridge-k.db.snapshot") {
 		t.Fatal("the store or its snapshot is still there")
 	}
 }
@@ -183,19 +187,19 @@ func TestSnapshotAtStop(t *testing.T) {
 	writeFile(t, dir, "bridge-j.db", "torn")
 	writeFile(t, dir, "bridge-j.db-journal", "journal")
 	snapshotAtStop(dir, slog.New(slog.DiscardHandler))
-	for name, want := range map[string]string{"bridge.snapshot": "node", "fabric-server.snapshot": "controller"} {
+	for name, want := range map[string]string{"bridge.db.snapshot": "node", "fabric-server.db.snapshot": "controller"} {
 		if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != want {
 			t.Errorf("%s %q %v, want %q", name, b, err, want)
 		}
 	}
-	if exists(dir, "bridge-j.snapshot") {
+	if exists(dir, "bridge-j.db.snapshot") {
 		t.Error("a store with its journal beside it was copied")
 	}
 	// The next start keeps the live stores and drops the snapshots.
 	if err := adoptSnapshots(dir, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatal(err)
 	}
-	if exists(dir, "bridge.snapshot") || exists(dir, "fabric-server.snapshot") {
+	if exists(dir, "bridge.db.snapshot") || exists(dir, "fabric-server.db.snapshot") {
 		t.Error("a snapshot beside its live store survived the start")
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "bridge.db")); string(b) != "node" {

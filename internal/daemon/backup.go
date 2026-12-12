@@ -33,13 +33,18 @@ import (
 // leaves. The add-on wires it (addon/config.yaml backup: hot,
 // backup_pre, backup_post, backup_exclude; script/backup-hook.sh).
 
-// storeSuffix and snapshotSuffix name a store file and its snapshot:
-// bridge.db and bridge.snapshot. A snapshot's name lies outside the
-// backup's exclusion of the live files (*.db and its companions).
+// storeSuffix and snapshotSuffix name a store file and its snapshot,
+// the store's file name with snapshotSuffix appended: bridge.db and
+// bridge.db.snapshot (the family's one rule for a hot backup's snapshot,
+// <store file>.snapshot). A snapshot's name lies outside the backup's
+// exclusion of the live files (*.db and its companions).
 const (
 	storeSuffix    = ".db"
 	snapshotSuffix = ".snapshot"
 )
+
+// snapshotFileSuffix ends every snapshot of a store: *.db.snapshot.
+const snapshotFileSuffix = storeSuffix + snapshotSuffix
 
 // storeCompanions are the files SQLite keeps beside a store: a hot
 // journal or a write-ahead log belongs to the file of the same name.
@@ -50,7 +55,7 @@ const controllerStore = "fabric-server.db"
 
 // snapshotName is the snapshot of the store file name.
 func snapshotName(store string) string {
-	return strings.TrimSuffix(store, storeSuffix) + snapshotSuffix
+	return store + snapshotSuffix
 }
 
 // snapshotTimeout bounds one backup's snapshots: each waits for a
@@ -178,7 +183,7 @@ func storeFiles(dir string) ([]string, error) {
 // of one (go-fabric's <name>.tmp-<digits>, writeFileAtomic's
 // <name>.tmp-*).
 func isSnapshotFile(name string) bool {
-	return strings.HasSuffix(name, snapshotSuffix) || strings.Contains(name, snapshotSuffix+".tmp-")
+	return strings.HasSuffix(name, snapshotFileSuffix) || strings.Contains(name, snapshotFileSuffix+".tmp-")
 }
 
 func removeSnapshots(dir string) ([]string, error) {
@@ -251,13 +256,13 @@ func adoptSnapshots(dir string, log *slog.Logger) error {
 			continue
 		}
 		path := filepath.Join(dir, name)
-		if !strings.HasSuffix(name, snapshotSuffix) || name == snapshotSuffix {
+		if !strings.HasSuffix(name, snapshotFileSuffix) || name == snapshotFileSuffix {
 			if err := os.Remove(path); err != nil {
 				errs = append(errs, err)
 			}
 			continue
 		}
-		store := strings.TrimSuffix(name, snapshotSuffix) + storeSuffix
+		store := strings.TrimSuffix(name, snapshotSuffix)
 		live := filepath.Join(dir, store)
 		switch _, err := os.Lstat(live); {
 		case err == nil:
