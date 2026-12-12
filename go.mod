@@ -4,11 +4,11 @@ go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.15
-	thingfabric.dev/go-fabric v0.37.0
-	thingfabric.dev/go-fabric-ui v0.21.0
-	thingfabric.dev/go-fabric/ble/bluez v0.37.0
-	thingfabric.dev/go-fabric/ble/esphome v0.37.0
-	thingfabric.dev/go-fabric/wifi/wpasupplicant v0.37.0
+	thingfabric.dev/go-fabric v0.37.1-0.20261212094746-ba0c3604386d
+	thingfabric.dev/go-fabric-ui v0.21.1-0.20261212100459-0c28a3f0cf39
+	thingfabric.dev/go-fabric/ble/bluez v0.37.1-0.20261212094746-ba0c3604386d
+	thingfabric.dev/go-fabric/ble/esphome v0.37.1-0.20261212094746-ba0c3604386d
+	thingfabric.dev/go-fabric/wifi/wpasupplicant v0.37.1-0.20261212094746-ba0c3604386d
 )
 
 require (
@@ -30,12 +30,4 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 	modernc.org/sqlite v1.64.0 // indirect
-)
-
-replace (
-	thingfabric.dev/go-fabric => /Users/markus/Documents/GitHub/go-fabric/.claude/worktrees/charge6
-	thingfabric.dev/go-fabric-ui => /Users/markus/Documents/GitHub/go-fabric-ui-038
-	thingfabric.dev/go-fabric/ble/bluez => /Users/markus/Documents/GitHub/go-fabric/.claude/worktrees/charge6/ble/bluez
-	thingfabric.dev/go-fabric/ble/esphome => /Users/markus/Documents/GitHub/go-fabric/.claude/worktrees/charge6/ble/esphome
-	thingfabric.dev/go-fabric/wifi/wpasupplicant => /Users/markus/Documents/GitHub/go-fabric/.claude/worktrees/charge6/wifi/wpasupplicant
 )

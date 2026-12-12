@@ -20697,7 +20697,7 @@
  "description": "The attribute values of a node's data (MatterNodeData.attributes) for every cluster of the Matter 1.6.1 model: the node data keys a value by \"endpoint/cluster/attribute\"; $defs/cluster.<cluster id> types the values of one cluster by attribute id. Structs are keyed by field id, bytes are base64, enums and bitmaps numbers, epoch times Unix-based. A value of a cluster or attribute outside this model is sent as decoded from the TLV.",
  "title": "go-fabric-server node data values",
  "type": "object",
- "x-go-fabric-version": "(devel)",
+ "x-go-fabric-version": "v0.37.1-0.20261212094746-ba0c3604386d",
  "x-matter-revision": "1.6.1",
  "x-matter-source-commit": "db91886cbe742f28d2d6ae513dfc33988436bf02"
 }
