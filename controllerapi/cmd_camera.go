@@ -245,9 +245,9 @@ func cmdCameraStopStream(ctx context.Context, s *Server, c *call) (any, *protoco
 		err   error
 	)
 	if ref.key != "" {
-		ended, err = svc.StopByKey(ctx, n, ep, c.conn.id, ref.key)
+		ended, err = svc.StopByKey(ctx, n, ep, camera.SessionRef{Owner: camera.OwnerOf(c.conn.id), Key: ref.key})
 	} else {
-		ended, err = svc.StopSession(ctx, n, ep, ref.id, c.conn.id)
+		ended, err = svc.StopSession(ctx, n, ep, ref.id, camera.OwnerOf(c.conn.id))
 	}
 	if err != nil {
 		return nil, cameraError(c.req.Command, err)
@@ -335,7 +335,7 @@ func cmdCameraStartStream(ctx context.Context, s *Server, c *call) (any, *protoc
 	if perr != nil {
 		return nil, perr
 	}
-	req.Node, req.Endpoint, req.Owner = n, ep, c.conn.id
+	req.Node, req.Endpoint, req.Owner = n, ep, camera.OwnerOf(c.conn.id)
 	st := c.conn.beginStart(datatype.NodeID(*id), ep, req.Key)
 	c.ready()
 	var sess *camera.Session
@@ -382,7 +382,7 @@ func (a *cameraArgs) startRequest() (camera.StartRequest, *protocol.Error) {
 		if p == nil || *p == "" {
 			return req, protocol.Errorf(protocol.InvalidArguments, "ice_transport_policy must be a non-empty string")
 		}
-		req.ICETransportPolicy = *p
+		req.ICETransportPolicy = camera.ICETransportPolicy(*p)
 	}
 	metadata, perr := a.boolean("metadata_enabled", "metadata_enabled")
 	if perr != nil {
@@ -407,14 +407,18 @@ func (a *cameraArgs) startRequest() (camera.StartRequest, *protocol.Error) {
 		return req, protocol.Errorf(protocol.InvalidArguments, "talkback: true requires sdp; without it the answer decides talkback")
 	}
 	if string(bytes.TrimSpace(a.raw("video"))) == "false" {
-		req.DeclineVideo = true
-	} else if req.Video, perr = a.videoBounds(); perr != nil {
+		req.Video = camera.DeclineVideo()
+	} else if b, perr := a.videoBounds(); perr != nil {
 		return req, perr
+	} else if b != nil {
+		req.Video = camera.DemandVideo(*b)
 	}
 	if string(bytes.TrimSpace(a.raw("audio"))) == "false" {
-		req.DeclineAudio = true
-	} else if req.Audio, perr = a.audioBounds(); perr != nil {
+		req.Audio = camera.DeclineAudio()
+	} else if b, perr := a.audioBounds(); perr != nil {
 		return req, perr
+	} else if b != nil {
+		req.Audio = camera.DemandAudio(*b)
 	}
 	return req, nil
 }
@@ -426,7 +430,7 @@ func (a *cameraArgs) videoBounds() (*camera.VideoBounds, *protocol.Error) {
 		return nil, perr
 	}
 	b := &camera.VideoBounds{}
-	if b.Codecs, perr = h.strings("codecs", "video.codecs"); perr != nil {
+	if b.Codecs, perr = codecs(h, "video.codecs", camera.VideoCodecByName); perr != nil {
 		return nil, perr
 	}
 	if b.MinResolution, perr = h.resolution("min_resolution", "video.min_resolution"); perr != nil {
@@ -463,7 +467,7 @@ func (a *cameraArgs) audioBounds() (*camera.AudioBounds, *protocol.Error) {
 		return nil, perr
 	}
 	b := &camera.AudioBounds{}
-	if b.Codecs, perr = h.strings("codecs", "audio.codecs"); perr != nil {
+	if b.Codecs, perr = codecs(h, "audio.codecs", camera.AudioCodecByName); perr != nil {
 		return nil, perr
 	}
 	if b.ChannelCount, perr = stated[uint8](h, "channel_count", "audio.channel_count"); perr != nil {
@@ -603,4 +607,24 @@ func providerResponseJSON(v any) any {
 	}
 	cluster, command := r.ResponseCommand()
 	return responseJSON(cluster, command, value)
+}
+
+// codecs reads a hint's codec names into go-fabric's codec enum through
+// byName (camera.VideoCodecByName, camera.AudioCodecByName): a member name
+// in any case or a decimal; another name is refused, as the typed bounds
+// cannot carry it. nil when the hint states no codecs.
+func codecs[E any](h *cameraArgs, field string, byName func(string) (E, bool)) ([]E, *protocol.Error) {
+	names, perr := h.strings("codecs", field)
+	if perr != nil || names == nil {
+		return nil, perr
+	}
+	out := make([]E, 0, len(names))
+	for _, n := range names {
+		c, ok := byName(n)
+		if !ok {
+			return nil, protocol.Errorf(protocol.InvalidArguments, "%s: unknown codec %q", field, n)
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }

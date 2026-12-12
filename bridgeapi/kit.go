@@ -42,12 +42,13 @@ type clusterKit interface {
 	// declare is the package's Declare: the patch as its Initial, the
 	// feature selection, and the host's hooks.
 	declare(patch any, features uint32, h *hooks) (device.Declaration, error)
-	// set applies a patch through the typed server's Set.
-	set(srv contract.ClusterServer, patch any) error
+	// set applies a patch through the typed server's Set, the typed
+	// server of d's cluster.
+	set(d *device.Device, patch any) error
 	// state is the typed server's state in wire form: served attributes
 	// by property name; an attribute that does not encode is null there
 	// and named in the error.
-	state(srv contract.ClusterServer) (map[string]any, error)
+	state(d *device.Device) (map[string]any, error)
 	// hasFeatures reports whether the Declare takes a feature selection.
 	hasFeatures() bool
 	// handles reports whether the Declare has a handler field for the
@@ -76,14 +77,15 @@ type typedServer[P, S any] interface {
 // AttributeValues), the State field of the same name, and the Declare's
 // Initial, Features, OnWrite and Handle<Command> fields.
 type kit[P, S any, D device.Declaration, T typedServer[P, S]] struct {
-	cl   *schema.Cluster
-	wrap func(contract.ClusterServer) T
-	bad  error
+	cl *schema.Cluster
+	// typed is the generated device.ServerOf[<cluster>def.Server]: a
+	// typed server comes from its device only.
+	typed func(*device.Device) (T, error)
+	bad   error
 
 	patchField map[datatype.AttributeID]int    // attribute → Patch field index
 	stateField map[datatype.AttributeID]int    // attribute → State field index
 	byKey      map[string]datatype.AttributeID // lower-cased Go field and property name → attribute
-	nullField  int                             // the Patch's Null field, -1 when it has none
 	attrs      []datatype.AttributeID
 
 	initialField  int
@@ -92,10 +94,10 @@ type kit[P, S any, D device.Declaration, T typedServer[P, S]] struct {
 	handlers      map[datatype.CommandID]int
 }
 
-func newKit[P, S any, D device.Declaration, T typedServer[P, S]](name string, wrap func(contract.ClusterServer) T) clusterKit {
+func newKit[P, S any, D device.Declaration, T typedServer[P, S]](name string, typed func(*device.Device) (T, error)) clusterKit {
 	k := &kit[P, S, D, T]{
-		wrap: wrap, patchField: map[datatype.AttributeID]int{}, stateField: map[datatype.AttributeID]int{}, byKey: map[string]datatype.AttributeID{},
-		nullField: -1, initialField: -1, featuresField: -1, onWriteField: -1, handlers: map[datatype.CommandID]int{},
+		typed: typed, patchField: map[datatype.AttributeID]int{}, stateField: map[datatype.AttributeID]int{}, byKey: map[string]datatype.AttributeID{},
+		initialField: -1, featuresField: -1, onWriteField: -1, handlers: map[datatype.CommandID]int{},
 	}
 	k.cl = schema.ClusterByName(name)
 	if k.cl == nil {
@@ -117,10 +119,6 @@ func (k *kit[P, S, D, T]) read() error {
 	pt := reflect.TypeFor[P]()
 	for i := range pt.NumField() {
 		f := pt.Field(i)
-		if f.Name == "Null" {
-			k.nullField = i
-			continue
-		}
 		if f.Type.Kind() != reflect.Pointer {
 			return fmt.Errorf("%s: Patch field %s is not a pointer", k.cl.Name, f.Name)
 		}
@@ -234,7 +232,6 @@ func (k *kit[P, S, D, T]) decodePatch(raw json.RawMessage, path string) (any, er
 	}
 	sort.Strings(keys)
 	pv := reflect.ValueOf(&p).Elem()
-	var nulls []datatype.AttributeID
 	seen := map[datatype.AttributeID]string{}
 	for _, key := range keys {
 		at := path + "." + key
@@ -247,14 +244,14 @@ func (k *kit[P, S, D, T]) decodePatch(raw json.RawMessage, path string) (any, er
 		}
 		seen[id] = key
 		val := bytes.TrimSpace(m[key])
+		f := pv.Field(k.patchField[id])
+		// A nullable attribute's Patch field is a *spec.Nullable[T]; the
+		// codec decodes a JSON null into it as spec.NullOf.
 		if string(val) == "null" {
-			if a := k.cl.Attribute(uint32(id)); a == nil || !a.Nullable || k.nullField < 0 {
+			if _, ok := nullableValue(f.Type().Elem()); !ok {
 				return nil, fmt.Errorf("%s: the attribute is not nullable", at)
 			}
-			nulls = append(nulls, id)
-			continue
 		}
-		f := pv.Field(k.patchField[id])
 		v, err := k.decodeAttribute(id, val, f.Type().Elem())
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", at, err)
@@ -262,10 +259,6 @@ func (k *kit[P, S, D, T]) decodePatch(raw json.RawMessage, path string) (any, er
 		ptr := reflect.New(f.Type().Elem())
 		ptr.Elem().Set(v)
 		f.Set(ptr)
-	}
-	if len(nulls) > 0 {
-		slices.Sort(nulls)
-		pv.Field(k.nullField).Set(reflect.ValueOf(nulls))
 	}
 	return p, nil
 }
@@ -467,16 +460,24 @@ func decodeResponse(f *spec.Field, raw json.RawMessage, dst any) error {
 	return nil
 }
 
-func (k *kit[P, S, D, T]) set(srv contract.ClusterServer, patch any) error {
+func (k *kit[P, S, D, T]) set(d *device.Device, patch any) error {
 	p, ok := patch.(P)
 	if !ok {
 		return fmt.Errorf("%s: the patch is a %T", k.cl.Name, patch)
 	}
-	return k.wrap(srv).Set(p)
+	t, err := k.typed(d)
+	if err != nil {
+		return err
+	}
+	return t.Set(p)
 }
 
-func (k *kit[P, S, D, T]) state(srv contract.ClusterServer) (map[string]any, error) {
-	return k.wireState(k.wrap(srv).Get(), served(srv))
+func (k *kit[P, S, D, T]) state(d *device.Device) (map[string]any, error) {
+	t, err := k.typed(d)
+	if err != nil {
+		return nil, err
+	}
+	return k.wireState(t.Get(), served(d.Server(datatype.ClusterID(k.cl.ID))))
 }
 
 // served is the attributes srv serves, as its description lists them
@@ -532,7 +533,25 @@ func (k *kit[P, S, D, T]) attributeValue(st S, id datatype.AttributeID) (any, er
 	sv := reflect.ValueOf(st).Field(idx)
 	var p P
 	pf := reflect.ValueOf(&p).Elem().Field(k.patchField[id])
-	if sv.Type() == pf.Type() {
+	if x, ok := nullableValue(pf.Type().Elem()); ok {
+		// A State holds a nullable attribute behind a pointer, nil the
+		// null; its Patch field is a *spec.Nullable[T]
+		// (spec.NullableOf).
+		n := reflect.New(pf.Type().Elem())
+		switch {
+		case sv.Kind() == reflect.Pointer && sv.Type().Elem() == x:
+			if sv.IsNil() {
+				n.Elem().FieldByName("Null").SetBool(true)
+			} else {
+				n.Elem().FieldByName("Value").Set(sv.Elem())
+			}
+		case sv.Type() == x:
+			n.Elem().FieldByName("Value").Set(sv)
+		default:
+			return nil, fmt.Errorf("attribute 0x%04X: a State %s does not fill a %s", id, sv.Type(), pf.Type().Elem())
+		}
+		pf.Set(n)
+	} else if sv.Type() == pf.Type() {
 		pf.Set(sv)
 	} else {
 		ptr := reflect.New(sv.Type())
@@ -584,4 +603,20 @@ func kitByName(name string) (clusterKit, error) {
 		return nil, err
 	}
 	return k, nil
+}
+
+// nullableType is the generic type spec.Nullable, by package and name.
+var nullableType = reflect.TypeFor[spec.Nullable[bool]]()
+
+// nullableValue reports whether t is a spec.Nullable[X], the form of a
+// nullable attribute's Patch field, and X.
+func nullableValue(t reflect.Type) (reflect.Type, bool) {
+	if t.Kind() != reflect.Struct || t.PkgPath() != nullableType.PkgPath() || !strings.HasPrefix(t.Name(), "Nullable[") {
+		return nil, false
+	}
+	f, ok := t.FieldByName("Value")
+	if !ok {
+		return nil, false
+	}
+	return f.Type, true
 }

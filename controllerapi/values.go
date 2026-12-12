@@ -248,10 +248,10 @@ func encodeAttribute(cluster datatype.ClusterID, attribute datatype.AttributeID,
 }
 
 // encodeCommand encodes a request command's payload, an object of its
-// fields by name or decimal id; nil, empty or null is the empty payload,
-// and a mandatory field left out takes matter.js's fallback
-// (client.EncodeJSON).
-func encodeCommand(cluster datatype.ClusterID, command datatype.CommandID, raw json.RawMessage) (client.Encodable, error) {
+// fields by name or decimal id, as the request that names its command;
+// nil, empty or null is the empty payload, and a mandatory field left out
+// takes matter.js's fallback (client.EncodeJSON).
+func encodeCommand(cluster datatype.ClusterID, command datatype.CommandID, raw json.RawMessage) (client.CustomRequest, error) {
 	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
 		raw = json.RawMessage("{}")
 	}
@@ -259,7 +259,11 @@ func encodeCommand(cluster datatype.ClusterID, command datatype.CommandID, raw j
 	if c := schema.ClusterByID(uint32(cluster)).Command(uint32(command)); c != nil {
 		t = structOf(c.Fields)
 	}
-	return encodeBy(client.CommandField(cluster, command), t, raw)
+	fields, err := encodeBy(client.CommandField(cluster, command), t, raw)
+	if err != nil {
+		return client.CustomRequest{}, err
+	}
+	return client.CustomRequest{Cluster: cluster, Command: command, Fields: fields}, nil
 }
 
 // decodeAny reads a rendered value back as a Go value, numbers as

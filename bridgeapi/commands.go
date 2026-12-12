@@ -81,7 +81,7 @@ func (s *Server) follow(b *bridged) {
 					names = append(names, at.Property)
 				}
 			}
-			st, err := k.state(srv)
+			st, err := k.state(b.dev)
 			if err != nil {
 				s.encodeFailed(b.key, cl.Name, err)
 			}
@@ -486,7 +486,7 @@ func cmdSet(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
-	if err := k.set(srv, p); err != nil {
+	if err := k.set(b.dev, p); err != nil {
 		return nil, invalidArgs(c.req.Command, "%s: %v", k.cluster().Name, err)
 	}
 	return struct{}{}, nil
@@ -780,7 +780,7 @@ func (s *Server) dumpLocked() []map[string]any {
 		clusters := map[string]any{}
 		for _, srv := range b.dev.Servers() {
 			if k, ok := kits[srv.MatterDescribe().ID]; ok && k.err() == nil {
-				st, err := k.state(srv)
+				st, err := k.state(b.dev)
 				if err != nil {
 					s.encodeFailed(b.key, k.cluster().Name, err)
 				}
