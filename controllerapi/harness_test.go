@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +116,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
+	watchStall(t)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: logger(), Loopback: o.camera})
 	light, err := device.NewOnOffLight(ctx, device.Options{StableKey: device.StringKey("light:1"), Name: "light"},
 		onoffdef.Declare{Initial: onoffdef.Patch{OnOff: new(false)}})
@@ -343,4 +345,24 @@ func decode(t *testing.T, raw json.RawMessage, v any) {
 	if err := dec.Decode(v); err != nil {
 		t.Fatalf("decode %s: %v", raw, err)
 	}
+}
+
+// stallDump is how long an environment may live before watchStall writes
+// every goroutine to stderr. A test on the simulated site takes seconds;
+// in CI a commissioning occasionally runs into the environment's
+// two-minute deadline (#140), which was never reproduced locally. The
+// dump is taken while the stalled goroutines still wait, before the
+// deadline unwinds them.
+var stallDump = 60 * time.Second
+
+// watchStall arms the stall dump for t's environment; t's end disarms it.
+func watchStall(t *testing.T) {
+	t.Helper()
+	name := t.Name()
+	timer := time.AfterFunc(stallDump, func() {
+		_, _ = os.Stderr.WriteString("=== stall dump " + name + " begin\n")
+		_ = pprof.Lookup("goroutine").WriteTo(os.Stderr, 2)
+		_, _ = os.Stderr.WriteString("=== stall dump " + name + " end\n")
+	})
+	t.Cleanup(func() { timer.Stop() })
 }
