@@ -57,6 +57,15 @@ if [ -d /config ] && ! cmp -s "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token; t
     bashio::log.info "Copied the API token to the add-on config folder (app_configs/<slug>/api_token)."
 fi
 export FABRIC_SERVER_STORAGE_PATH="/data"
+# The hot backup (#134, addon/config.yaml backup: hot): backup_pre and
+# backup_post reach the daemon on this socket, inside the container, with
+# the path on their own command line (the Supervisor's exec gets the
+# image's environment, not this script's). The Supervisor runs no
+# pre-backup hook while the add-on is stopped, and its backup leaves the
+# live stores out either way, so the daemon copies them to their
+# snapshots at its stop; the next start removes them.
+export FABRIC_SERVER_BACKUP_SOCKET="/run/fabric-server/backup.sock"
+export FABRIC_SERVER_SNAPSHOT_ON_STOP="true"
 
 # --- Sealing at rest (seal_databases, #84, decisions 51 and 57) ---
 # The key lives in the add-on config folder (/config/seal.key,

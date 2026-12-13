@@ -6,6 +6,47 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Hot backup** (#134): `--backup-socket` serves a consistent snapshot
+  of every store on a Unix socket (`<store>.snapshot`; go-fabric's
+  `Controller.SnapshotStore` and `Node.SnapshotStore`, a closed store
+  copied as it is); `--backup snapshot` and `--backup remove` are a host's
+  pre- and post-backup hooks; a start adopts a snapshot whose store is
+  missing (a restore) and removes one beside its live store;
+  `--snapshot-on-stop` writes them at the stop. An erase and a node's
+  deletion remove the node's snapshot. The add-on is backed up `hot`: a
+  nightly backup no longer restarts it.
+
+### Changed
+
+- go-fabric `v0.38.1` and go-fabric-ui `v0.23.0`.
+  - go-fabric v0.38.1: a store transaction that reads before it writes now
+    takes SQLite's write lock at its begin, so it waits out `busy_timeout`
+    for a concurrent writer instead of failing with `SQLITE_BUSY`
+    (go-fabric#778). That `SQLITE_BUSY` was why a commissioning stalled
+    until its two-minute deadline (issue #140).
+  - go-fabric-ui v0.23.0 adds the pending node state (contract 0.23.0,
+    additive).
+- go-fabric `v0.38.0` (with `ble/bluez`, `ble/esphome` and
+  `wifi/wpasupplicant` at `v0.38.0`) and go-fabric-ui `v0.22.0`
+  (issue #131). A bridged cluster's typed server comes from its device
+  (`device.ServerOf`); a nullable attribute of a patch decodes into
+  go-fabric's `spec.Nullable` (the wire is unchanged: `null` is the
+  null). The BlueZ central and peripheral and the ESPHome central open
+  under the daemon's context; the node's BlueZ peripheral logs to the
+  daemon's log.
+- **`/bridge`:** `surface` passes go-fabric's report through, whose JSON
+  is now one nested form (go-fabric review finding #127): `level_origin`,
+  a decision's `reason` and a change's `before` and `after` are objects
+  where they were text. The shape is go-fabric's `surface.Report`.
+- **`/ws`:** `camera_start_stream` refuses a codec name go-fabric's codec
+  enums do not carry (`video.codecs`, `audio.codecs`; a member name in
+  any case or a decimal is taken) with `InvalidArguments`; such a name
+  reached the camera's codec check before. A start's refusals from
+  go-fabric name its Go field (`ICETransportPolicy`, `Video.MinFrameRate`,
+  …) instead of the WebSocket key.
+
 ## [0.14.0] - 2026-12-10
 
 go-fabric `v0.37.0` and go-fabric-ui `v0.21.0`. The bridge protocol

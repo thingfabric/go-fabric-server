@@ -484,6 +484,10 @@ func TestCameraStartRefusals(t *testing.T) {
 		// does, cameraCommands.ts:378-382 at 0bd06f2).
 		{"stream_usage": "LiveView", "sdp": testOffer, "video": map[string]any{"min_frame_rate": 0}},
 		{"stream_usage": "LiveView", "sdp": testOffer, "audio": map[string]any{"channel_count": 0}},
+		// A codec name go-fabric's codec enums do not carry
+		// (camera.VideoCodecByName, AudioCodecByName).
+		{"stream_usage": "LiveView", "sdp": testOffer, "video": map[string]any{"codecs": []string{"VP8"}}},
+		{"stream_usage": "LiveView", "sdp": testOffer, "audio": map[string]any{"codecs": []string{"MP3"}}},
 		{"stream_usage": "LiveView", "ice_servers": []any{map[string]any{"urls": 1}}},
 		{"stream_usage": "LiveView", "ice_transport_policy": ""},
 		{"stream_usage": "LiveView", "client_session_key": ""},

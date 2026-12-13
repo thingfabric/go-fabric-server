@@ -677,11 +677,12 @@ func (r *nodeRegistry) save(entries []registryEntry, removing []removal) error {
 }
 
 // removeStore deletes the store files of the node key: the SQLite
-// database and its journal files.
+// database, its journal files and a backup's snapshot of it, whose
+// fabrics and keys would otherwise survive the deletion.
 func (r *nodeRegistry) removeStore(key string) error {
 	var errs []error
 	base := filepath.Join(r.dir, registryStore(key))
-	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal", snapshotSuffix} {
 		if err := os.Remove(base + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}

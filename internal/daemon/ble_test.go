@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"testing"
@@ -22,7 +23,7 @@ func stubCentral(t *testing.T, c ble.Central, err error) *[]string {
 	t.Helper()
 	var asked []string
 	prev := newCentral
-	newCentral = func(name string) (ble.Central, error) {
+	newCentral = func(_ context.Context, name string) (ble.Central, error) {
 		asked = append(asked, name)
 		return c, err
 	}
@@ -36,14 +37,14 @@ func TestBluetoothAdapterWired(t *testing.T) {
 	fake := &fakeCentral{}
 	asked := stubCentral(t, fake, nil)
 
-	if c, err := adapterCentral(""); c != nil || err != nil {
+	if c, err := adapterCentral(t.Context(), ""); c != nil || err != nil {
 		t.Fatalf("no adapter: %v %v", c, err)
 	}
 	if len(*asked) != 0 {
 		t.Fatalf("no adapter opened %v", *asked)
 	}
 	for _, adapter := range []string{"0", "hci1"} {
-		c, err := adapterCentral(adapter)
+		c, err := adapterCentral(t.Context(), adapter)
 		if err != nil || c != fake {
 			t.Fatalf("%s: %v %v", adapter, c, err)
 		}
@@ -52,7 +53,7 @@ func TestBluetoothAdapterWired(t *testing.T) {
 		t.Fatalf("adapters %v, want [hci0 hci1]", got)
 	}
 
-	c, err := adapterCentral("0")
+	c, err := adapterCentral(t.Context(), "0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestBluetoothAdapterWired(t *testing.T) {
 	}
 
 	stubCentral(t, nil, errors.New("bluez: no such adapter"))
-	if _, err := adapterCentral("7"); err == nil || err.Error() != "--bluetooth-adapter 7: bluez: no such adapter" {
+	if _, err := adapterCentral(t.Context(), "7"); err == nil || err.Error() != "--bluetooth-adapter 7: bluez: no such adapter" {
 		t.Fatalf("refusal: %v", err)
 	}
 }

@@ -64,9 +64,10 @@ func newLifeRigWith(t *testing.T, top fabrictest.Topology) *lifeRig {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: logger()})
+	siteLog := watchStall(t)
+	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: siteLog})
 	dev := site.AddDevice(top)
-	db := site.ControllerConfig(fabrictest.ControllerOptions{Logger: logger()}).DB
+	db := site.ControllerConfig(fabrictest.ControllerOptions{Logger: siteLog}).DB
 	return &lifeRig{t: t, ctx: ctx, site: site, dev: dev, db: db, storage: t.TempDir()}
 }
 

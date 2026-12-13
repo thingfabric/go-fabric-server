@@ -34,7 +34,7 @@ func stubProxyCentral(t *testing.T, c ble.Central, err error) *[][]esphome.Proxy
 	t.Helper()
 	var asked [][]esphome.Proxy
 	prev := newProxyCentral
-	newProxyCentral = func(proxies []esphome.Proxy, _ esphome.Options) (ble.Central, error) {
+	newProxyCentral = func(_ context.Context, proxies []esphome.Proxy, _ esphome.Options) (ble.Central, error) {
 		asked = append(asked, proxies)
 		return c, err
 	}
@@ -80,7 +80,7 @@ func TestBluetoothProxyWired(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	proxies := []esphome.Proxy{{Addr: "a.local", Key: testKey}, {Addr: "b.local:6054"}}
 
-	c, err := bleCentral(Config{BluetoothProxies: proxies}, log)
+	c, err := bleCentral(t.Context(), Config{BluetoothProxies: proxies}, log)
 	if err != nil || c != fake {
 		t.Fatalf("proxies: %v %v", c, err)
 	}
@@ -95,7 +95,7 @@ func TestBluetoothProxyWired(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := bleCentral(Config{BluetoothProxies: proxies, BluetoothAdapter: "0"}, log); err == nil || !strings.Contains(err.Error(), "one BLE backend") {
+	if _, err := bleCentral(t.Context(), Config{BluetoothProxies: proxies, BluetoothAdapter: "0"}, log); err == nil || !strings.Contains(err.Error(), "one BLE backend") {
 		t.Fatalf("both backends: %v", err)
 	}
 	if len(*asked) != 1 || len(*adapters) != 0 {
@@ -103,7 +103,7 @@ func TestBluetoothProxyWired(t *testing.T) {
 	}
 
 	stubProxyCentral(t, nil, esphome.ErrInvalidKey)
-	if _, err := bleCentral(Config{BluetoothProxies: proxies}, log); !errors.Is(err, esphome.ErrInvalidKey) || !strings.HasPrefix(err.Error(), "--bluetooth-proxy: ") {
+	if _, err := bleCentral(t.Context(), Config{BluetoothProxies: proxies}, log); !errors.Is(err, esphome.ErrInvalidKey) || !strings.HasPrefix(err.Error(), "--bluetooth-proxy: ") {
 		t.Fatalf("refusal: %v", err)
 	}
 }
@@ -151,7 +151,7 @@ func proxyCentral(t *testing.T, dev *fabrictest.Device) ble.Central {
 		t.Fatal(err)
 	}
 	t.Cleanup(f.Close)
-	c, err := newProxyCentral([]esphome.Proxy{{Addr: f.Addr(), Key: testKey}}, esphome.Options{Logger: slog.New(slog.DiscardHandler)})
+	c, err := newProxyCentral(t.Context(), []esphome.Proxy{{Addr: f.Addr(), Key: testKey}}, esphome.Options{Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
