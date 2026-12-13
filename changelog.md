@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-13
+
+go-fabric `v0.38.2` and go-fabric-ui `v0.23.0`. A hot add-on backup,
+the add-on's own AppArmor profile and a liveness watchdog, and a device
+node that waits for its bridge client's first declaration.
+
 ### Added
 
 - **Hot backup** (#134): `--backup-socket` serves a consistent snapshot
@@ -55,7 +61,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- go-fabric `v0.38.1` and go-fabric-ui `v0.23.0`.
+- go-fabric `v0.38.2` and go-fabric-ui `v0.23.0`.
+  - go-fabric v0.38.2: `controller.Pair` commissions a device whose node
+    record could not be saved when it looked the device up (go-fabric
+    issue 778); `client.Registry.ForDevice` returns that node with
+    `client.ErrNotPersisted`. No API change here.
   - go-fabric v0.38.1: a store transaction that reads before it writes now
     takes SQLite's write lock at its begin, so it waits out `busy_timeout`
     for a concurrent writer instead of failing with `SQLITE_BUSY`
