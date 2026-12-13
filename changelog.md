@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Hot backup** (#134): `--backup-socket` serves a consistent snapshot
+  of every store on a Unix socket (`<store>.snapshot`; go-fabric's
+  `Controller.SnapshotStore` and `Node.SnapshotStore`, a closed store
+  copied as it is); `--backup snapshot` and `--backup remove` are a host's
+  pre- and post-backup hooks; a start adopts a snapshot whose store is
+  missing (a restore) and removes one beside its live store;
+  `--snapshot-on-stop` writes them at the stop. An erase and a node's
+  deletion remove the node's snapshot. The add-on is backed up `hot`: a
+  nightly backup no longer restarts it.
+
 ### Changed
 
 - go-fabric `v0.38.1` and go-fabric-ui `v0.23.0`.

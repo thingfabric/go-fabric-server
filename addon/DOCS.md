@@ -114,8 +114,15 @@ although the devices stay paired in the add-on.
 An unknown extension, level or profile stops the add-on; its log lists the
 known values.
 
-The database and settings are under `/data`; a backup stops the add-on
-first. The add-on's web UI (Ingress) shows the controller's pages — the
+The database and settings are under `/data`. A backup does not stop the
+add-on: before Home Assistant copies `/data`, the add-on writes a
+consistent copy of each database beside it (`*.db.snapshot`), the backup
+holds these copies instead of the live databases, and they are removed
+again after the backup; a stopped add-on wrote them when it stopped. After
+a restore, the add-on starts from the copies, with the fabrics, keys and
+devices of the backup's moment, so the controllers do not pair again. If
+the add-on cannot write the copies, Home Assistant reports the add-on's
+part of the backup as failed rather than store it without its databases. The add-on's web UI (Ingress) shows the controller's pages — the
 commissioned nodes, commissioning, the Wi-Fi and Thread credentials, the
 fabric label — and the bridge node's pages when **bridge** is on; it
 answers the Ingress proxy only: the proxy's address is the admission, so

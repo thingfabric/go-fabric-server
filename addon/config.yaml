@@ -40,20 +40,44 @@ init: false
 # Supervisor's default profile applies (docs/addon.md).
 host_network: true
 
-# The controller's database and the server's settings are SQLite and JSON
-# files under /data; a cold backup stops the add-on first. With
-# seal_databases the key in the config folder is kept in the backup, so a
-# restore (which empties /data and the config folder first) cannot lose
-# the fabric (decision 57; DOCS.md says what that leaves unprotected).
-backup: cold
+# The controller's database and the device nodes' stores are SQLite files
+# under /data, backed up hot (#134): the add-on keeps running, so a
+# nightly backup costs the controllers no session and no subscription.
+# Before the copy the Supervisor runs backup_pre inside the running
+# container: a docker exec of the command string, without a shell, which
+# aiodocker 0.27.0 splits into words with shlex (its containers.py, line 571).
+# It asks the daemon over its backup socket for a consistent snapshot of
+# every store (<store>.snapshot: go-fabric's Controller.SnapshotStore and
+# Node.SnapshotStore); after the copy, backup_post removes them. The
+# socket's path is on the command line, as the exec gets the image's
+# environment and not run.sh's. A pre-backup hook that exits non-zero
+# fails the add-on's part of the backup (supervisor apps/app.py lines 1760-1775
+# at fdf6e2b0); neither hook runs for a stopped add-on, whose daemon
+# copied its stores at the stop (FABRIC_SERVER_SNAPSHOT_ON_STOP,
+# script/run.sh). A restore removes /data and copies the backup back
+# (apps/app.py lines 2049 and 2055 at fdf6e2b0), so the next start finds the
+# snapshots without their stores and adopts them. With seal_databases the
+# key in the config folder is kept in the backup, so a restore cannot
+# lose the fabric (decision 57; DOCS.md says what that leaves
+# unprotected); a snapshot of a sealed store stays sealed.
+backup: hot
+backup_pre: /usr/bin/fabric-server --backup snapshot --backup-socket /run/fabric-server/backup.sock
+backup_post: /usr/bin/fabric-server --backup remove --backup-socket /run/fabric-server/backup.sock
 
-# The OTA image store, /data/ota (brief S17, D6), is left out: a ledger
-# image is fetched again, an uploaded one uploaded again. The patterns are
-# matched from the right against the Supervisor's path of each item, `*`
-# within one component (supervisor apps/app.py:1791-1807 at 2026.12.0,
-# notes/review/2026-11-28/phase-4-r1-verify.md): the store's files and
-# the staged uploads.
+# The patterns are matched from the right against the Supervisor's full
+# path of each item (PurePath.match, supervisor apps/app.py line 1829 at
+# fdf6e2b0), `*` within one component. The live stores and SQLite's
+# companions are left out: the backup holds their snapshots instead,
+# which these patterns do not match; so are the temporary files of a
+# snapshot being written. The OTA image store, /data/ota (brief S17, D6),
+# is left out too: a ledger image is fetched again, an uploaded one
+# uploaded again (the store's files and the staged uploads).
 backup_exclude:
+  - "*.db"
+  - "*.db-journal"
+  - "*.db-wal"
+  - "*.db-shm"
+  - "*.snapshot.tmp-*"
   - ota/*
   - ota/uploads/*
 

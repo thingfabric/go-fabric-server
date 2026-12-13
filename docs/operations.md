@@ -31,11 +31,12 @@ licence texts of every linked module (`licenses/`,
 ## Flags
 
 Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
-`-` as `_`), used when the flag is not given — except `--version` and
-`--health-check`, which are actions, not configuration: the environment
-does not set them (`FABRIC_SERVER_VERSION` and `FABRIC_SERVER_HEALTH_CHECK`
-are ignored), so a variable left in a unit or a container cannot turn the
-daemon into a probe or make it print its version and exit.
+`-` as `_`), used when the flag is not given — except `--version`,
+`--health-check` and `--backup`, which are actions, not configuration: the
+environment does not set them (`FABRIC_SERVER_VERSION`,
+`FABRIC_SERVER_HEALTH_CHECK` and `FABRIC_SERVER_BACKUP` are ignored), so a
+variable left in a unit or a container cannot turn the daemon into a probe
+or a backup hook or make it print its version and exit.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
@@ -87,6 +88,9 @@ daemon into a probe or make it print its version and exit.
 | `--web-allowed-hosts` | — | the DNS names the pages answer under, `name[,name…]`, host names only (no scheme, port, path or wildcard; go-fabric-ui refuses one and the start stops naming the flag). Loopback names and IP addresses always pass; any other `Host` is 403 `host_not_allowed` |
 | `--health-check URL` | — | probe a `/health` URL and exit 0 when healthy, instead of running |
 | `--version` | — | print the version and exit |
+| `--backup` | — | `snapshot` or `remove`: a host's pre- or post-backup hook instead of running — asks the daemon running on `--backup-socket` for the stores' snapshots, or to remove them ([Hot backup](#hot-backup)); `snapshot` waits up to 90 s for the socket and exits 1 on any failure, `remove` exits 0 also when the daemon does not answer |
+| `--backup-socket` | — | the hot backup's Unix socket: the daemon serves the stores' snapshots on it (its directory created 0700, the socket 0600, a socket a former run left replaced, any other file there refused), `--backup` asks it; empty serves none ([Hot backup](#hot-backup)) |
+| `--snapshot-on-stop` | `false` | copy every store to its snapshot (`<store>.snapshot`) once the controller and the device nodes stopped, for a host that backs up a stopped daemon's directory without the live stores; the next start removes them ([Hot backup](#hot-backup)) |
 
 ### The controller's vendor id on paired devices
 
@@ -298,11 +302,54 @@ synced, renamed into place and the directory synced.
 | `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `ota/` (mode 0700) | without `--disable-ota`: the OTA image store, files of mode 0600 — `<vid hex>.<pid hex>.<mode>.<version>` per image (`prod`, `test` or `local`) with its `.meta` and `.origin` records; `ota/uploads/` stages the uploads. Not sealed: firmware images are no secrets ([OTA](#ota)) |
 
-Back up the whole directory with the daemon stopped (or with
-`sqlite3 fabric-server.db .backup`). Losing `fabric-server.db` loses the
-fabric: every node must be commissioned again. With `--seal-key-file`, the
-key file is backed up separately, not with the directory
-([Sealing at rest](#sealing-at-rest)).
+Back up the whole directory with the daemon stopped, or while it runs
+through its hot backup ([Hot backup](#hot-backup)). Losing
+`fabric-server.db` loses the fabric: every node must be commissioned again.
+With `--seal-key-file`, the key file is backed up separately, not with the
+directory ([Sealing at rest](#sealing-at-rest)).
+
+### Hot backup
+
+With `--backup-socket` the daemon writes a consistent copy of every store
+while it runs, go-fabric's recipe (`docs/guides/persistence.md`, "Hot
+backup of a running node", at v0.38.0), in the shape go-ha2fabric's hot
+backup has:
+
+1. **Before the copy**, `fabric-server --backup snapshot --backup-socket
+   <path>` asks the daemon for the snapshots: `<store>.snapshot` beside
+   each store (`fabric-server.db.snapshot`, `bridge.db.snapshot`,
+   `bridge-<key>.db.snapshot`). The running controller's database is copied
+   with go-fabric's `Controller.SnapshotStore`, a running device node's with
+   `Node.SnapshotStore` (one read transaction: rows still in the
+   write-ahead log are in the copy, writers wait under the busy timeout);
+   a store no running node holds (a node an erase stopped, a store no node
+   names) is copied as the closed file it is, and refused when a journal or
+   a write-ahead log lies beside it. One store after the other, one backup
+   at a time, no node created or deleted meanwhile; all or nothing: a
+   failure removes the snapshots written and the hook exits 1. A snapshot
+   of a sealed store stays sealed.
+2. **The copy leaves the live stores out**: `*.db`, `*.db-journal`,
+   `*.db-wal`, `*.db-shm`, and the snapshots' temporary files
+   (`*.snapshot.tmp-*`). The snapshots' names match none of these.
+3. **After the copy**, `fabric-server --backup remove --backup-socket
+   <path>` removes them; it exits 0 also when the daemon does not answer
+   (the next start removes what is left).
+4. **At start**, before any store opens, a snapshot whose store is missing
+   — the state a restore of such a backup leaves — becomes the store (a
+   `-wal`, `-shm` or `-journal` of the missing store is removed first,
+   `fabricserver.backup.orphan_removed`, so no log of another file is
+   played into it), logged as `fabricserver.backup.adopted`. A snapshot beside its live
+   store is removed (`fabricserver.backup.snapshot_dropped`), as are the
+   temporary files of a snapshot that did not finish.
+
+A snapshot is a copy of the keys outside the erase: an erase of a device
+node in the pages and a node's deletion remove its snapshot with its
+store; the controller has no erase of its own here. Deleting only the live
+store files by hand while a snapshot lies beside them brings the old
+fabric back at the next start, which adopts the snapshot as after a
+restore. `--snapshot-on-stop` writes the snapshots at every stop, for a
+host whose backup of a stopped daemon still leaves the live stores out
+(the Home Assistant add-on's); the next start removes them.
 
 **The stores upgrade one way.** The first start on go-fabric v0.25.0 or
 later (this server from 0.10.0, upgrading from 0.9.3) upgrades the device

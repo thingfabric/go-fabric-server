@@ -54,7 +54,7 @@ func primaryNode(c Config) nodeSpec {
 		Key: fabricui.DefaultNodeKey, Listen: c.BridgeListen, Label: c.BridgeLabel,
 		Passcode: c.BridgePasscode, Discriminator: c.BridgeDiscriminator,
 		VendorID: c.BridgeVendorID, ProductID: c.BridgeProductID,
-		Store: "bridge.db", Serial: "FABRIC-SERVER-BRIDGE",
+		Store: primaryStore, Serial: "FABRIC-SERVER-BRIDGE",
 	}
 }
 
@@ -69,6 +69,9 @@ func registrySpec(primary nodeSpec, e *registryEntry) nodeSpec {
 		Store: registryStore(e.Key), Serial: "FSB-" + e.Key,
 	}
 }
+
+// primaryStore is the default node's store file under --storage-path.
+const primaryStore = "bridge.db"
 
 // registryStore is a registry node's store file under --storage-path.
 func registryStore(key string) string { return "bridge-" + key + ".db" }
@@ -219,6 +222,9 @@ type nodeLifecycle struct {
 	start  startFunc
 	routes *bridgeRoutes
 	log    *slog.Logger
+	// dir is --storage-path, where an erase removes the store's backup
+	// snapshot (removeSnapshot); empty removes none.
+	dir string
 
 	mu     sync.Mutex
 	halves []*bridgeHalf // started and not ended, the default first
@@ -350,6 +356,11 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 	old := h.live()
 	old.srv.Shutdown(ctx)
 	err := resetNode(old.node, ctx)
+	if err == nil {
+		// The store's snapshot, if a backup left one, goes with the
+		// erase: its fabrics and keys would survive it.
+		err = removeSnapshot(l.dir, h.spec.Store)
+	}
 	if err == nil {
 		// A stop that outlived the erase's budget may still hold the
 		// node's host ports: go-fabric's StopBLE waits only until ctx ends

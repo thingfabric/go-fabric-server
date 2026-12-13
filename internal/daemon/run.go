@@ -136,6 +136,16 @@ type Config struct {
 	// when it answers 200 (the image's HEALTHCHECK; distroless has no
 	// shell or curl).
 	HealthCheck string
+	// Backup, when set, is a host's backup hook instead of running:
+	// snapshot or remove, asked of the running daemon on BackupSocket
+	// (backupHook).
+	Backup string
+	// BackupSocket is the hot backup's Unix socket: the daemon serves
+	// the snapshots on it, the hooks call it. Empty serves none.
+	BackupSocket string
+	// SnapshotOnStop copies every store to its backup snapshot once the
+	// controller and the nodes stopped (snapshotAtStop).
+	SnapshotOnStop bool
 	// EnableTestNetDCL trusts the CSA test roots as well (matterjs-server's
 	// --enable-test-net-dcl): --trust development; and the OTA push asks
 	// the test-net ledger too and offers its test images
@@ -212,7 +222,7 @@ func env(flagName string) string {
 // FABRIC_SERVER_VERSION left in a unit's environment would otherwise stop
 // the daemon (a parse error) or make it exit 0, which Restart=on-failure
 // does not restart.
-var actionFlags = map[string]bool{"version": true, "health-check": true}
+var actionFlags = map[string]bool{"version": true, "health-check": true, "backup": true}
 
 // ParseFlags reads the flags; an environment variable FABRIC_SERVER_<FLAG>
 // supplies a flag that is not given, except the actionFlags.
@@ -257,6 +267,9 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.BoolVar(&c.SealKeyPreviousRemove, "seal-key-previous-remove", false, "remove the --seal-key-previous-file file once everything in --storage-path is under --seal-key-file's key (every store file opened in this start, every sealed settings file opens under the key), before serving; kept otherwise, with the reasons logged; needs --seal-key-previous-file")
 	fs.BoolVar(&c.ShowVersion, "version", false, "print the version and exit")
 	fs.StringVar(&c.HealthCheck, "health-check", "", "probe this /health URL and exit 0 when healthy, instead of running")
+	fs.StringVar(&c.Backup, "backup", "", "snapshot or remove: ask the daemon running on --backup-socket for the hot backup's store snapshots, or to remove them, and exit instead of running (a host's pre- and post-backup hook); remove exits 0 also when the daemon does not answer")
+	fs.StringVar(&c.BackupSocket, "backup-socket", "", "the hot backup's Unix socket (directory created 0700, socket 0600): the daemon serves the store snapshots on it, --backup asks it; empty serves none")
+	fs.BoolVar(&c.SnapshotOnStop, "snapshot-on-stop", false, "copy every store to its backup snapshot (<store>.snapshot) when the daemon stops, for a host that backs up a stopped daemon's directory without its live stores; the next start removes them")
 	fs.BoolVar(&c.EnableTestNetDCL, "enable-test-net-dcl", false, "trust the CSA test roots besides the production DCL (as --trust development); OTA also asks the test-net DCL and offers its test images")
 	fs.BoolVar(&c.DisableOTA, "disable-ota", false, "turn the OTA push off: no update manager, no OTA provider, no /ota-upload route; check_node_update, update_node and initiate_ota_upload answer \"OTA is disabled\"")
 	fs.BoolVar(&c.DCLOffline, "dcl-offline", false, "ask no DCL ledger: OTA offers the stored images only, get_vendor_names answers from the embedded snapshot")
@@ -337,6 +350,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		return probe(ctx, c.HealthCheck, token)
 	}
+	if c.Backup != "" {
+		return backupHook(ctx, c, stderr)
+	}
 	lvl := new(slog.LevelVar)
 	l, ok := levels[strings.ToLower(c.LogLevel)]
 	if !ok {
@@ -360,6 +376,24 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	if err := prepareStorage(c.StoragePath, log); err != nil {
 		return err
+	}
+	// A hot backup's snapshot is adopted, or one beside its live store
+	// removed, before any store opens (go-fabric
+	// docs/guides/persistence.md, "Hot backup of a running node", step 4,
+	// at v0.38.0).
+	if err := adoptSnapshots(c.StoragePath, log); err != nil {
+		return err
+	}
+	// The stores' snapshots at the stop run last, after every store
+	// closed (the deferred stops below run before this one), and only
+	// after a start that served.
+	var serving bool
+	if c.SnapshotOnStop {
+		defer func() {
+			if serving {
+				snapshotAtStop(c.StoragePath, log)
+			}
+		}()
 	}
 	token, tokenCreated, err := apiToken(c, true)
 	if err != nil {
@@ -523,7 +557,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := seal.checkFile(filepath.Join(c.StoragePath, controllerapi.SettingsFile)); err != nil {
 			return seal.explain(err)
 		}
-		dbPath := filepath.Join(c.StoragePath, "fabric-server.db")
+		dbPath := filepath.Join(c.StoragePath, controllerStore)
 		_, statErr := os.Stat(dbPath)
 		db, err := controller.OpenDB(dbPath)
 		if err != nil {
@@ -653,6 +687,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		defer radio.close()
 		life = newNodeLifecycle(ctx, nodeStarter(c, radio, seal, log), routes, log)
+		life.dir = c.StoragePath
 		lifecycleCreated(life)
 		def, err = life.startHalf(spec)
 		if err != nil {
@@ -707,6 +742,27 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	// file goes when asked (decision 60), if nothing else in the storage
 	// directory still needs it (SR-P4-seal-190).
 	seal.removePrevious()
+	if c.BackupSocket != "" {
+		// The hot backup's socket, once every store is open: a snapshot
+		// never meets a store's start; the hook waits for the socket. It
+		// ends before the controller and the nodes stop (deferred after
+		// their stops, so it runs first).
+		if bl, err := listenBackup(ctx, c.BackupSocket); err != nil {
+			log.Error("fabricserver.backup.listen_failed", slog.String("socket", c.BackupSocket), slog.Any("error", err),
+				slog.String("reason", "the daemon serves no hot backup: a backup hook fails until the socket opens"))
+		} else {
+			hb := &hotBackup{dir: c.StoragePath, ctrl: ctrl, life: life, reg: reg, log: log}
+			bctx, bcancel := context.WithCancel(ctx)
+			backupDone := make(chan struct{})
+			go func() {
+				defer close(backupDone)
+				if err := serveBackup(bctx, bl, c.BackupSocket, hb); err != nil {
+					log.Error("fabricserver.backup.serve", slog.Any("error", err))
+				}
+			}()
+			defer func() { bcancel(); <-backupDone }()
+		}
+	}
 	handler, err := apiHandler(c, listen, api, routes)
 	if err != nil {
 		return err
@@ -715,6 +771,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	served := make(chan error, 1)
 	go func() { served <- serveAPI(srv, ln) }()
 	log.Info("fabricserver.listening", slog.String("listen", listen.String()))
+	serving = true
 	// A listener that fails ends the daemon like a signal, through the
 	// same shutdown, and Run returns its error after it (SR-P4-err-111).
 	var serveErr error

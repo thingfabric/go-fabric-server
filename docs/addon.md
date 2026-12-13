@@ -45,8 +45,12 @@ daemon's ([operations.md](operations.md#a-node-without-a-network-bluetooth-and-w
 
 The controller's database and the server's settings live under `/data`
 (`fabric-server.db`, `server.json`, `bridge.db`, `api_token`, with
-**bridge** `bridge-credentials.json`, the OTA image store `ota/`); a cold
-backup stops the add-on first. `ota/` is `backup_exclude` (D6 of brief
+**bridge** `bridge-credentials.json`, the OTA image store `ota/`). The
+add-on is backed up hot (#134): `backup_pre` and `backup_post` run
+`fabric-server --backup snapshot|remove` against the daemon's backup socket
+`/run/fabric-server/backup.sock`, `backup_exclude` leaves the live stores
+out and keeps their snapshots, and a stopped add-on's daemon wrote them at
+its stop (`--snapshot-on-stop`; operations.md, Hot backup). `ota/` is `backup_exclude` (D6 of brief
 S17): ledger images are fetched again, uploaded ones uploaded again.
 
 ## Network and Ingress
