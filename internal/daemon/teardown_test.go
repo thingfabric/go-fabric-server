@@ -128,7 +128,7 @@ func TestStopBoundedWhileAnEraseRuns(t *testing.T) {
 			mk := func() liveNode {
 				return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Logger: log})}
 			}
-			start := func(context.Context, nodeSpec) (liveNode, error) { return mk(), nil }
+			start := func(context.Context, nodeSpec, func()) (liveNode, error) { return mk(), nil }
 			life := newNodeLifecycle(context.Background(), start, newBridgeRoutes(), log)
 			first := mk()
 			h := &bridgeHalf{spec: nodeSpec{Key: "default"}, sw: fabricui.NewNodeSwitch(first.node)}

@@ -96,9 +96,12 @@ func removalKeyed(removing []removal, key string) bool {
 	return slices.ContainsFunc(removing, func(m removal) bool { return m.Key == key })
 }
 
-// startFunc builds and starts one device node with its bridge half
-// (startBridge in the daemon; a test's site device in multinode_test.go).
-type startFunc func(ctx context.Context, s nodeSpec) (liveNode, error)
+// startFunc builds one device node with its bridge half bound to it
+// (startBridge in the daemon; a test's site device in multinode_test.go),
+// primed the half's Options.Primed. The lifecycle starts the node
+// (nodeLifecycle.launch): Start on a node a test's site started already
+// does nothing (go-fabric node/node.go:1477-1497 at v0.38.1).
+type startFunc func(ctx context.Context, s nodeSpec, primed func()) (liveNode, error)
 
 // nodeRegistry is fabricui.NodeRegistry over nodes.json (go-fabric-ui
 // contract 0.6.0): the device nodes beside the default node, which the
@@ -478,6 +481,9 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("node registry: no node %q", key)
 	}
 	if h := r.running[key]; h != nil {
+		if h.pending() {
+			return fmt.Errorf("node registry: %s: %w", key, errNodePending)
+		}
 		err := r.end(ctx, h, true)
 		delete(r.running, key)
 		if err != nil {

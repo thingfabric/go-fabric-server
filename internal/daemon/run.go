@@ -956,11 +956,12 @@ const (
 	bridgeProductName = "fabric-server bridge"
 )
 
-// nodeStarter is the lifecycle's startFunc: each device node built and
-// started by startBridge, the first one on radio.
+// nodeStarter is the lifecycle's startFunc: each device node built by
+// startBridge with its bridge half bound, the first one on radio; the
+// lifecycle starts it (nodeLifecycle.launch).
 func nodeStarter(c Config, radio *nodeRadio, seal *sealing, log *slog.Logger) startFunc {
-	return func(ctx context.Context, s nodeSpec) (liveNode, error) {
-		br, n, err := startBridge(ctx, c, s, radio, seal, log)
+	return func(ctx context.Context, s nodeSpec, primed func()) (liveNode, error) {
+		br, n, err := startBridge(ctx, c, s, primed, radio, seal, log)
 		if err != nil {
 			return liveNode{}, err
 		}
@@ -1026,10 +1027,12 @@ func mdnsInterfaces(value string) []string {
 	return out
 }
 
-// startBridge builds one device node with its bridge half's observers,
-// starts it and binds the half to it. With --seal-key-previous-file its
-// store is resealed first, once per run.
-func startBridge(ctx context.Context, c Config, s nodeSpec, radio *nodeRadio, seal *sealing, log *slog.Logger) (*bridgeapi.Server, *node.Node, error) {
+// startBridge builds one device node with its bridge half's observers and
+// binds the half to it, the node not started: the lifecycle starts it
+// (nodeLifecycle.launch), and primed is the half's Options.Primed, called
+// when the client's first declaration is applied. With
+// --seal-key-previous-file its store is resealed first, once per run.
+func startBridge(ctx context.Context, c Config, s nodeSpec, primed func(), radio *nodeRadio, seal *sealing, log *slog.Logger) (*bridgeapi.Server, *node.Node, error) {
 	if s.Key != fabricui.DefaultNodeKey {
 		log = log.With(slog.String("node", s.Key))
 	}
@@ -1047,7 +1050,7 @@ func startBridge(ctx context.Context, c Config, s nodeSpec, radio *nodeRadio, se
 		Logger: log, Metrics: expvarmetrics.New(bridgeMetricsPrefix(s.Key)),
 		// The node's policies: the half builds every declared device under
 		// them (node.ErrPolicyMismatch otherwise).
-		Surface: cfg.Surface, Node: s.Key,
+		Surface: cfg.Surface, Node: s.Key, Primed: primed,
 	})
 	// The node pages' event stream observes the node itself (go-fabric-ui
 	// v0.1.2: the handler's Node.Observe), so only the half's observers go
@@ -1058,18 +1061,10 @@ func startBridge(ctx context.Context, c Config, s nodeSpec, radio *nodeRadio, se
 		return nil, nil, fmt.Errorf("%s: %w", nodeName(s.Key), err)
 	}
 	seal.storeOpened(storePath)
-	if err := n.Start(ctx); err != nil {
-		_ = n.Stop(context.WithoutCancel(ctx))
-		return nil, nil, fmt.Errorf("%s: %w", nodeName(s.Key), err)
-	}
 	if err := br.Start(ctx, n); err != nil {
 		_ = n.Stop(context.WithoutCancel(ctx))
 		return nil, nil, err
 	}
-	// The pairing codes carry the passcode: never in the log (brief S3,
-	// hard rule 4). A client reads them with pairing_codes on /bridge, an
-	// admin on the node pages.
-	log.Info("fabricserver.bridge.ready")
 	return br, n, nil
 }
 

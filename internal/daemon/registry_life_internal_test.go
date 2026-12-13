@@ -68,7 +68,7 @@ func lifeRegistry(t *testing.T) (*nodeRegistry, context.Context) {
 	t.Cleanup(cancel)
 	log := slog.New(slog.DiscardHandler)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: log})
-	start := func(_ context.Context, s nodeSpec) (liveNode, error) {
+	start := func(_ context.Context, s nodeSpec, _ func()) (liveNode, error) {
 		return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Logger: log, Node: s.Key})}, nil
 	}
 	life := newNodeLifecycle(ctx, start, newBridgeRoutes(), log)
@@ -439,14 +439,14 @@ func TestRegistryLoadsWithoutTombstones(t *testing.T) {
 func storeWriting(ctx context.Context, r *nodeRegistry, failing bool) *syncBuffer {
 	var log syncBuffer
 	start := r.start
-	r.nodeLifecycle = newNodeLifecycle(ctx, func(c context.Context, s nodeSpec) (liveNode, error) {
+	r.nodeLifecycle = newNodeLifecycle(ctx, func(c context.Context, s nodeSpec, primed func()) (liveNode, error) {
 		if err := os.WriteFile(filepath.Join(r.dir, registryStore(s.Key)), []byte("fabric"), 0o600); err != nil {
 			return liveNode{}, err
 		}
 		if failing {
 			return liveNode{}, errors.New("start: the port is taken")
 		}
-		return start(c, s)
+		return start(c, s, primed)
 	}, newBridgeRoutes(), slog.New(slog.NewTextHandler(&log, nil)))
 	return &log
 }

@@ -128,7 +128,57 @@ type bridgeHalf struct {
 	// ended (under mu): the half is stopped or deleted for good, and an
 	// erase no longer brings it back.
 	ended bool
+
+	// ph guards phase, where the run cur points at stands, and unwait,
+	// which ends that run's wait for its first declaration. It is a lock
+	// of its own: an erase and a stop hold mu while they wait on the
+	// node, and primed, which takes ph, runs under the half's declaration
+	// lock.
+	ph     sync.Mutex
+	phase  runPhase
+	unwait context.CancelFunc
 }
+
+// runPhase is where a run of a device node stands (nodeLifecycle.launch).
+type runPhase uint8
+
+const (
+	// phaseRunning: the node started; the zero phase, a half around a
+	// node started by its maker.
+	phaseRunning runPhase = iota
+	// phasePending: the node is built, its half bound and serving its
+	// client, the node not started; it waits for the client's first
+	// declaration, at most primeBound.
+	phasePending
+	// phaseFailed: the node's start after its pending failed; the node is
+	// stopped (node_start_failed).
+	phaseFailed
+	// phaseEnded: the half stopped, ended or erased the run.
+	phaseEnded
+)
+
+// enter moves the current run to p and ends its wait once it left
+// pending; h.ph is held.
+func (h *bridgeHalf) enter(p runPhase) {
+	h.phase = p
+	if p != phasePending && h.unwait != nil {
+		h.unwait()
+		h.unwait = nil
+	}
+}
+
+// pending reports whether the current run waits for its first
+// declaration, its start under way included.
+func (h *bridgeHalf) pending() bool {
+	h.ph.Lock()
+	defer h.ph.Unlock()
+	return h.cur.Load() != nil && h.phase == phasePending
+}
+
+// errNodePending is an erase's and a Delete's answer while the node is
+// pending: both act on a node that ran (or whose start failed), and a
+// pending node starts within primeBound.
+var errNodePending = errors.New("the node has not started yet: it waits for its bridge client's first declaration; try again once it runs")
 
 // eraseFailure is an erase that did not bring the node back: its warning
 // code (eraseFailedCode, restartFailedCode), the error, and when the host
@@ -153,8 +203,9 @@ func (h *bridgeHalf) rename(ctx context.Context, label string) error {
 	return nil
 }
 
-// fail records an erase's failure; a failure of the same kind again keeps
-// its first sighting. h.mu is held.
+// fail records an erase's failure, or a start's after its pending; a
+// failure of the same kind again keeps its first sighting. h.mu is held,
+// or h.ph while the run is pending (an erase refuses a pending node).
 func (h *bridgeHalf) fail(code string, err error, now time.Time) {
 	if prev := h.failed.Load(); prev != nil && prev.code == code {
 		now = prev.since
@@ -182,6 +233,7 @@ func (h *bridgeHalf) stop(ctx context.Context, log *slog.Logger) bool {
 	}
 	defer h.mu.Unlock()
 	h.ended = true
+	h.leave()
 	if err := stopNode(h.live().node, ctx); err != nil {
 		log.Warn("fabricserver.node.stop_failed", slog.String("node", h.spec.Key), slog.Any("error", err))
 		return false
@@ -189,12 +241,27 @@ func (h *bridgeHalf) stop(ctx context.Context, log *slog.Logger) bool {
 	return true
 }
 
-// resetNode and stopNode are node.FactoryReset and node.Stop; variables
-// so a test can make them fail or hang.
+// leave ends the current run's phase: a pending one stops waiting, and a
+// start under way finds it ended (primed), so its node is the caller's to
+// stop.
+func (h *bridgeHalf) leave() {
+	h.ph.Lock()
+	defer h.ph.Unlock()
+	h.enter(phaseEnded)
+}
+
+// resetNode, stopNode and startNode are node.FactoryReset, node.Stop and
+// node.Start; variables so a test can make them fail or hang.
 var (
 	resetNode = (*node.Node).FactoryReset
 	stopNode  = (*node.Node).Stop
+	startNode = (*node.Node).Start
 )
+
+// primeBound bounds how long a device node with fabrics stays pending for
+// its bridge client's first declaration before it starts without it
+// (nodeLifecycle.launch). A variable so a test can shorten it.
+var primeBound = 2 * time.Minute
 
 // eraseTimeout bounds an erase, as the registry's Delete: a page that goes
 // away does not leave a node half erased.
@@ -202,10 +269,12 @@ const eraseTimeout = 30 * time.Second
 
 // The pages' warning codes of a node an erase did not bring back
 // (fabricui.Warning.Code): the erase failed (node.FactoryReset; the node
-// is not restarted), or the new node did not start.
+// is not restarted), or the new node did not start; and of a node whose
+// start after its pending failed.
 const (
 	eraseFailedCode   = "node_erase_failed"
 	restartFailedCode = "node_restart_failed"
+	startFailedCode   = "node_start_failed"
 )
 
 // nodeLifecycle starts, erases and ends the device nodes — the default
@@ -280,20 +349,181 @@ func lockWithin(ctx context.Context, mu *sync.Mutex) bool {
 	}
 }
 
-// startHalf starts the node of s with its bridge half and serves the half
-// at /bridge/<key> (and /bridge for the first).
+// startHalf builds the node of s with its bridge half, launches it
+// (launch) and serves the half at /bridge/<key> (and /bridge for the
+// first).
 func (l *nodeLifecycle) startHalf(s nodeSpec) (*bridgeHalf, error) {
-	run, err := l.start(l.ctx, s)
+	h := &bridgeHalf{spec: s}
+	run, err := l.start(l.ctx, s, func() { l.primed(l.ctx, h) })
 	if err != nil {
 		return nil, err
 	}
-	h := &bridgeHalf{spec: s, sw: fabricui.NewNodeSwitch(run.node)}
-	h.cur.Store(&run)
+	if err := l.launch(l.ctx, h, &run); err != nil {
+		return nil, err
+	}
 	l.routes.add(routeHalf{Key: s.Key, Server: run.srv})
 	l.mu.Lock()
 	l.halves = append(l.halves, h)
 	l.mu.Unlock()
 	return h, nil
+}
+
+// launch makes run h's current run and starts its node, or makes it
+// pending. Start re-establishes the controllers' former subscriptions
+// (go-fabric node/node.go:1477, :1613 at v0.38.1), and each priming
+// report reads the tree present at that moment, so a host whose devices
+// arrive asynchronously applies its first batch before node.Start
+// (go-fabric docs/guides/embed-in-a-daemon.md:170-180 at v0.38.1). A
+// bridge client connects only after the daemon serves, so:
+//
+//   - a node without a fabric starts at once, as before: no controller
+//     holds anything of it to prime, and a start that fails is the
+//     caller's error (the default node's ends the daemon's start);
+//   - a node with fabrics is pending: its half serves its client, the
+//     pages show the node pending (fabricui.NodeSwitch), and it starts
+//     when the client's first declaration is applied (the half's
+//     Options.Primed, primed), or after primeBound without one
+//     (awaitPrime). A start that fails then is the node's state
+//     (node_start_failed), not the daemon's.
+//
+// A node whose fabrics cannot be read starts at once too: its start
+// reads the same store and reports what fails. ctx is the node's
+// lifetime, the daemon's.
+func (l *nodeLifecycle) launch(ctx context.Context, h *bridgeHalf, run *liveNode) error {
+	fabrics, err := run.node.FabricInfos(ctx)
+	if err != nil || len(fabrics) == 0 {
+		if err := startNode(run.node, ctx); err != nil {
+			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), halfShutdownBudget)
+			run.srv.Shutdown(sctx)
+			_ = stopNode(run.node, sctx)
+			cancel()
+			return fmt.Errorf("%s: %w", nodeName(h.spec.Key), err)
+		}
+		h.ph.Lock()
+		h.cur.Store(run)
+		h.enter(phaseRunning)
+		h.show(run.node)
+		h.ph.Unlock()
+		l.ready(h)
+		return nil
+	}
+	l.pend(h, run, len(fabrics)) //nolint:contextcheck // the wait ends with the daemon's stop (l.done), which ends before ctx
+	return nil
+}
+
+// pend makes run h's current run, pending: the pages' switch pending with
+// the reason, and awaitPrime armed. fabrics is the count it waits for.
+func (l *nodeLifecycle) pend(h *bridgeHalf, run *liveNode, fabrics int) {
+	wait, unwait := context.WithCancel(l.done)
+	bound := primeBound
+	p := fabricui.NodePending{
+		Reason: "waiting for the bridge client's first declaration, which the node starts with; without one it starts after " + bound.String(),
+		Since:  time.Now(),
+	}
+	h.ph.Lock()
+	h.cur.Store(run)
+	h.enter(phasePending)
+	h.unwait = unwait
+	if h.sw == nil {
+		h.sw = fabricui.NewPendingNodeSwitch(p)
+	} else {
+		h.sw.SetPending(p)
+	}
+	h.ph.Unlock()
+	l.log.Info("fabricserver.node.pending", slog.String("node", h.spec.Key), slog.Int("fabrics", fabrics), slog.Duration("bound", bound))
+	go l.awaitPrime(wait, h, run, bound)
+}
+
+// show points the pages' switch at n; h.ph is held.
+func (h *bridgeHalf) show(n *node.Node) {
+	if h.sw == nil {
+		h.sw = fabricui.NewNodeSwitch(n)
+		return
+	}
+	h.sw.Set(n)
+}
+
+// ready logs a started node. The pairing codes carry the passcode: never
+// in the log (brief S3, hard rule 4). A client reads them with
+// pairing_codes on /bridge, an admin on the node pages.
+func (l *nodeLifecycle) ready(h *bridgeHalf) {
+	log := l.log
+	if h.spec.Key != fabricui.DefaultNodeKey {
+		log = log.With(slog.String("node", h.spec.Key))
+	}
+	log.Info("fabricserver.bridge.ready")
+}
+
+// awaitPrime starts a pending run's node without its first declaration
+// once bound (primeBound when it was armed) ran out: through the half's Prime, so the start runs
+// under its declaration lock, as a declaration's does (primed). It ends
+// with wait: the run left pending, the half stopped, or the daemon's
+// stop began.
+func (l *nodeLifecycle) awaitPrime(wait context.Context, h *bridgeHalf, run *liveNode, bound time.Duration) {
+	t := time.NewTimer(bound)
+	defer t.Stop()
+	select {
+	case <-wait.Done():
+		return
+	case <-t.C:
+	}
+	h.ph.Lock()
+	pending := h.cur.Load() == run && h.phase == phasePending
+	h.ph.Unlock()
+	if !pending {
+		return
+	}
+	l.log.Warn("fabricserver.node.start_undeclared", slog.String("node", h.spec.Key), slog.Duration("waited", bound),
+		slog.String("hint", "no bridge client declared its devices in time, so the node starts without them: each controller's re-established subscription is primed with an Aggregator PartsList without the bridged devices, which reach it as a PartsList change once the client declares them, and a controller such as Apple Home may take that as the devices removed and added again"))
+	run.srv.Prime()
+}
+
+// primed is the half's Options.Primed: the client's first declaration is
+// applied, or awaitPrime's bound ran out. It runs under the half's
+// declaration lock, so no batch runs beside the start. It starts the
+// current run's node while that run is pending; a run the half's stop,
+// end or erase ended meanwhile is left to them, which stop its node. ctx
+// is the node's lifetime, the daemon's.
+func (l *nodeLifecycle) primed(ctx context.Context, h *bridgeHalf) {
+	h.ph.Lock()
+	run := h.cur.Load()
+	pending := run != nil && h.phase == phasePending
+	h.ph.Unlock()
+	if !pending {
+		return
+	}
+	err := startNode(run.node, ctx)
+	if err != nil && (ctx.Err() != nil || errors.Is(err, node.ErrStopped)) {
+		// The daemon's stop, or a stop of the half, overtook the start:
+		// the stopper stops the node.
+		return
+	}
+	h.ph.Lock()
+	if h.cur.Load() != run || h.phase != phasePending {
+		h.ph.Unlock()
+		return
+	}
+	if err == nil {
+		h.enter(phaseRunning)
+		h.show(run.node)
+		h.ph.Unlock()
+		l.ready(h)
+		return
+	}
+	// The pages read what the stopped node answers, beside the warning;
+	// the half keeps its client, whose calls the stopped node refuses.
+	// Erase or a restart of the daemon brings the node back.
+	h.enter(phaseFailed)
+	h.fail(startFailedCode, err, time.Now())
+	h.show(run.node)
+	h.ph.Unlock()
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), halfShutdownBudget)
+	if serr := stopNode(run.node, sctx); serr != nil {
+		err = errors.Join(err, fmt.Errorf("stop: %w", serr))
+	}
+	cancel()
+	l.log.Error("fabricserver.node.start_failed", slog.String("node", h.spec.Key), slog.Any("error", err),
+		slog.String("hint", "the node did not start after its pending; the daemon runs on: Erase the node, or restart the daemon"))
 }
 
 // end ends h for good: its route is gone, its client receives
@@ -307,6 +537,7 @@ func (l *nodeLifecycle) end(ctx context.Context, h *bridgeHalf, reset bool) erro
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.ended = true
+	h.leave()
 	l.mu.Lock()
 	l.halves = slices.DeleteFunc(l.halves, func(o *bridgeHalf) bool { return o == h })
 	l.mu.Unlock()
@@ -352,6 +583,9 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 	if l.stopped() {
 		return fmt.Errorf("%s: the daemon is stopping", nodeName(key))
 	}
+	if h.pending() {
+		return fmt.Errorf("%s: %w", nodeName(key), errNodePending)
+	}
 	log := l.log.With(slog.String("node", key))
 	old := h.live()
 	old.srv.Shutdown(ctx)
@@ -376,17 +610,20 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 		log.Error("fabricserver.node.erase_failed", slog.Any("error", err))
 		return fmt.Errorf("%s: erase: %w", nodeName(key), err)
 	}
+	h.leave()
 	// The node lives as long as the daemon, not as the request that
-	// erased it.
-	run, err := l.start(l.ctx, h.spec) //nolint:contextcheck // the daemon's context, above
+	// erased it. On the erased store it holds no fabric, so it starts at
+	// once (launch).
+	run, err := l.start(l.ctx, h.spec, func() { l.primed(l.ctx, h) }) //nolint:contextcheck // the daemon's context, above
+	if err == nil {
+		err = l.launch(l.ctx, h, &run) //nolint:contextcheck // as above
+	}
 	if err != nil {
 		h.fail(restartFailedCode, err, time.Now())
 		log.Error("fabricserver.node.restart_failed", slog.Any("error", err))
 		return fmt.Errorf("%s: erased, not restarted: %w", nodeName(key), err)
 	}
 	l.routes.replace(key, run.srv)
-	h.cur.Store(&run)
-	h.sw.Set(run.node)
 	h.failed.Store(nil)
 	log.Info("fabricserver.node.erased")
 	return nil
