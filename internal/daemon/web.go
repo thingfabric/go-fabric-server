@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -109,13 +110,57 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 	// the listener is on the LAN too, and every other source is refused
 	// (the add-on's form, go-ha2fabric's WEB_ALLOW).
 	src, _ := netip.ParseAddr(c.WebAdminSource) // checked by webAdmin
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return livez(src, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !fromAddr(r, src) {
 			http.Error(w, "the pages answer the Ingress proxy only", http.StatusForbidden)
 			return
 		}
 		h.ServeHTTP(w, r)
-	}), nil
+	})), nil
+}
+
+// LivePath is the pages' liveness route: 200 "ok" whenever the pages'
+// server serves, whatever the controller, the API halves or the device
+// nodes report. The add-on's Supervisor watchdog asks it
+// (addon/config.yaml watchdog), so a controller that is not yet healthy
+// does not restart the add-on; GET /health on the API keeps its meaning.
+const LivePath = "/livez"
+
+// livez answers GET and HEAD of LivePath with 200 "ok" to src (the
+// --web-admin-source, the add-on's 172.30.32.2) under a Host that is the
+// IP address the connection arrived at — what an HTTP client asking
+// http://<address>:<port>/livez sends, the Supervisor's watchdog among
+// them, and what the Ingress, which forwards the browser's Host, does
+// not. Every other request goes to next unchanged, so another client is
+// still refused and the Ingress gets the pages' answer.
+func livez(src netip.Addr, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != LivePath || r.Method != http.MethodGet && r.Method != http.MethodHead || !fromAddr(r, src) || !localHost(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "ok\n")
+	})
+}
+
+// localHost reports whether r's Host, its port stripped, is the IP literal
+// of the local address the connection arrived at.
+func localHost(r *http.Request) bool {
+	local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	} else if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.Unmap() == local.AddrPort().Addr().Unmap()
 }
 
 // apiSecrets is Options.HostSecrets (go-fabric-ui 0.17.0, issue 100;

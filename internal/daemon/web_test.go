@@ -215,3 +215,72 @@ func TestWebAdminSecret(t *testing.T) {
 		t.Fatalf("the status without the secret carries the token: %s", rec.Body)
 	}
 }
+
+// TestWebLivez: in the add-on's shape GET /livez answers 200 "ok" to the
+// admin source whose Host is the listener's own address — the
+// Supervisor's watchdog asking http://172.30.32.1:8099/livez — with no
+// controller, node or API behind the pages; the same request from another
+// client is refused 403, and under a name or another address as the Host,
+// or without a known local address, it gets the pages' answer. Without
+// --web-admin-source the daemon serves no /livez.
+func TestWebLivez(t *testing.T) {
+	ops, log := testOps()
+	probe := func(h http.Handler, method, peer, host string, local net.Addr) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, LivePath, http.NoBody)
+		req.RemoteAddr, req.Host = peer, host
+		if local != nil {
+			req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, local))
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	gateway := &net.TCPAddr{IP: net.ParseIP("172.30.32.1"), Port: 8099}
+	ing, err := webHandler(Config{WebAdminSource: "172.30.32.2", WebProxySource: "172.30.32.2"}, nil, nil, nil, nil, ops, log, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"172.30.32.1:8099", "172.30.32.1"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			rec := probe(ing, method, "172.30.32.2:41000", host, gateway)
+			if rec.Code != http.StatusOK || method == http.MethodGet && rec.Body.String() != "ok\n" {
+				t.Fatalf("the watchdog's %s, Host %s: %d %q", method, host, rec.Code, rec.Body)
+			}
+		}
+	}
+	if rec := probe(ing, http.MethodGet, "192.168.1.9:41000", "172.30.32.1:8099", gateway); rec.Code != http.StatusForbidden {
+		t.Fatalf("another client: %d %q", rec.Code, rec.Body)
+	}
+	for _, c := range []struct {
+		host  string
+		local net.Addr
+	}{
+		{"homeassistant.local:8123", gateway},
+		{"192.0.2.1:8099", gateway},
+		{"172.30.32.1:8099", nil},
+	} {
+		if rec := probe(ing, http.MethodGet, "172.30.32.2:41000", c.host, c.local); rec.Body.String() == "ok\n" {
+			t.Fatalf("Host %s, local %v got the live answer: %d", c.host, c.local, rec.Code)
+		}
+	}
+	if rec := probe(ing, http.MethodPost, "172.30.32.2:41000", "172.30.32.1:8099", gateway); rec.Body.String() == "ok\n" {
+		t.Fatalf("a POST got the live answer: %d", rec.Code)
+	}
+	// An IPv6 listener, its address in brackets as the Host.
+	v6, err := webHandler(Config{WebAdminSource: "fd00::2", WebProxySource: "fd00::2"}, nil, nil, nil, nil, ops, log, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"[fd00::1]:8099", "[fd00::1]"} {
+		if rec := probe(v6, http.MethodGet, "[fd00::2]:41000", host, &net.TCPAddr{IP: net.ParseIP("fd00::1"), Port: 8099}); rec.Code != http.StatusOK {
+			t.Fatalf("IPv6, Host %s: %d %q", host, rec.Code, rec.Body)
+		}
+	}
+	plain, err := webHandler(Config{}, nil, nil, nil, nil, ops, log, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := probe(plain, http.MethodGet, "127.0.0.1:41000", "127.0.0.1:8099", &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 8099}); rec.Body.String() == "ok\n" {
+		t.Fatalf("without --web-admin-source the daemon served /livez: %d", rec.Code)
+	}
+}

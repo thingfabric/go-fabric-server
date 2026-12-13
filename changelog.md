@@ -17,6 +17,22 @@ All notable changes to this project are documented here. The format follows
   `--snapshot-on-stop` writes them at the stop. An erase and a node's
   deletion remove the node's snapshot. The add-on is backed up `hot`: a
   nightly backup no longer restarts it.
+- **Add-on: its own AppArmor profile** (#143, `addon/apparmor.txt`,
+  `apparmor: true`): s6-overlay, `run.sh` and the daemon, the host's
+  network (UDP, TCP, mDNS multicast, netlink), Unix sockets with the hot
+  backup's, read of the image, writes under `/data` and the config
+  folder (and `/run`, `/tmp` for s6-overlay and bashio) only. Parsed, not
+  yet enforced on a real Supervisor.
+- **Add-on: the Supervisor's watchdog** (#143): `watchdog:
+  "http://[HOST]:[PORT:8099]/livez"`. The pages' listener answers
+  `GET /livez` with `200` whenever it serves, independent of the
+  controller and the nodes, to the `--web-admin-source` (the Ingress
+  proxy's `172.30.32.2`) under a `Host` that is the listener's own IP
+  address; every other client is still refused. `/health` keeps its
+  meaning. The daemon stays root inside the container, by decision: the
+  Supervisor creates its API socket root-owned with mode `0600` and lets
+  the mount decide who reaches it (supervisor `supervisor/api/sockets.py`
+  lines 79-80 at 35a0ef4; `docs/addon.md`).
 
 ### Fixed
 
