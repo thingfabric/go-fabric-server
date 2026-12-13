@@ -4,14 +4,18 @@
 package controllerapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -115,7 +119,8 @@ func newEnv(t *testing.T, o envOptions) *env {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: logger(), Loopback: o.camera})
+	siteLog := watchStall(t)
+	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: siteLog, Loopback: o.camera})
 	light, err := device.NewOnOffLight(ctx, device.Options{StableKey: device.StringKey("light:1"), Name: "light"},
 		onoffdef.Declare{Initial: onoffdef.Patch{OnOff: new(false)}})
 	if err != nil {
@@ -168,7 +173,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	// DNS-SD and clock, the server's observers on the registry before the
 	// nodes start (ManualStart, Registry().Start after api.Start), the
 	// camera side with outgoing TCP (brief S8 §1).
-	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: logger()})
+	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: siteLog})
 	cfg.ManualStart = true
 	if o.configure != nil {
 		o.configure(&cfg)
@@ -343,4 +348,53 @@ func decode(t *testing.T, raw json.RawMessage, v any) {
 	if err := dec.Decode(v); err != nil {
 		t.Fatalf("decode %s: %v", raw, err)
 	}
+}
+
+// stallDump is how long an environment may live before watchStall writes
+// every goroutine and the site's debug log to stderr. A test on the simulated site takes seconds;
+// in CI a commissioning occasionally runs into the environment's
+// two-minute deadline (#140), which was never reproduced locally. The
+// dump is taken while the stalled goroutines still wait, before the
+// deadline unwinds them.
+var stallDump = 60 * time.Second
+
+// watchStall arms the stall dump for t's environment and returns the
+// logger the environment's site and controller log to: at debug level
+// into a buffer the dump prints, so a stalled commissioning shows what
+// discovery and the device did, while a passing test prints nothing.
+// FABRIC_SERVER_TEST_LOG keeps logger's live output. t's end disarms it.
+func watchStall(t *testing.T) *slog.Logger {
+	t.Helper()
+	if os.Getenv("FABRIC_SERVER_TEST_LOG") != "" {
+		return logger()
+	}
+	name := t.Name()
+	buf := &lockedBuffer{}
+	timer := time.AfterFunc(stallDump, func() {
+		_, _ = os.Stderr.WriteString("=== stall dump " + name + " begin\n")
+		_ = pprof.Lookup("goroutine").WriteTo(os.Stderr, 2)
+		_, _ = os.Stderr.WriteString("=== stall log " + name + "\n")
+		buf.writeTo(os.Stderr)
+		_, _ = os.Stderr.WriteString("=== stall dump " + name + " end\n")
+	})
+	t.Cleanup(func() { timer.Stop() })
+	return slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}
+
+// lockedBuffer is a log buffer several goroutines write to.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) writeTo(w io.Writer) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_, _ = b.buf.WriteTo(w)
 }
