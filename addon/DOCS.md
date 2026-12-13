@@ -130,6 +130,27 @@ the pages answer under the name your browser uses. A reverse proxy in
 front of Home Assistant must forward the `Host` header unchanged, or the
 web UI refuses changes (`origin_not_allowed`).
 
+## Security and watchdog
+
+The add-on runs under its own AppArmor profile (`apparmor.txt`), which
+lets it write under `/data` and its config folder only. Inside the
+container the daemon runs as root, by decision: Home Assistant's
+Supervisor creates its API socket root-owned with mode `0600` and leaves
+access to the mount ("Mounts decide who can reach it, keep the mode
+strict like Core's", supervisor `supervisor/api/sockets.py` lines 79-80 at
+35a0ef4), so the add-on family keeps one shape that can reach it; the
+confinement is the AppArmor profile and the watchdog. The profile is
+enforced only on a Supervisor with AppArmor and has not yet been tested
+on one: if the add-on stops at start with `apparmor="DENIED"` in the
+host's log, report it.
+
+Turn on the add-on's **Watchdog** switch to have the Supervisor restart
+the add-on when it stops answering: the Supervisor asks the add-on's
+liveness route (`/livez` on the web UI's port) every two minutes, and two
+failed answers in a row restart it. The route answers as long as the
+add-on runs, whatever the controller or a device reports, so a device
+that is offline does not restart the add-on.
+
 ## Firmware updates
 
 The add-on updates Matter devices over the air (OTA). Home Assistant's

@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 SukramJ.
+#
+# AppArmor profile of the go-fabric-server add-on (#143). The Supervisor
+# loads apparmor.txt from the add-on's folder at install, update and
+# rebuild, requires exactly one `profile` line in it, and renames that
+# profile to the installed slug, so the name below is free (supervisor
+# utils/apparmor.py lines 11-82, apps/app.py lines 1506-1541,
+# apps/model.py lines 763-765 at 35a0ef4); a profile it cannot load fails
+# the install. The manifest's `apparmor: true` (the default,
+# apps/validate.py line 528) then starts the container under it
+# (docker/app.py lines 333-344).
+#
+# Enforcement can only be tested on a real Supervisor with AppArmor: off
+# one, the file can only be parsed (apparmor_parser -QK -T, syntax only).
+# A denial shows in the host's kernel log as `apparmor="DENIED"` with the
+# profile's name.
+#
+# What the add-on does, and so what the profile allows:
+# - s6-overlay as PID 1 (/init, /package, /command, /etc/s6-overlay, its
+#   state under /run) runs /run.sh (script/run.sh) with bashio, which
+#   exec's the daemon /usr/bin/fabric-server as root; the TERM of a stop
+#   reaches it through s6-overlay's signal forwarder (addon/Dockerfile).
+#   The Supervisor's backup_pre and backup_post run the same binary in the
+#   container (addon/config.yaml).
+# - The daemon is on the host's network (host_network: true): the
+#   controller's and the device nodes' Matter traffic over UDP, IPv4 and
+#   IPv6; mDNS on UDP 5353 with multicast; the API on loopback and the
+#   pages on the hassio gateway over TCP; the CSA ledger, firmware
+#   downloads and ESPHome Bluetooth proxies over TCP; the hot backup's
+#   Unix socket /run/fabric-server/backup.sock; netlink to enumerate the
+#   host's interfaces (run.sh's `ip` and the daemon). It uses no Supervisor
+#   API and no socket under /run/supervisor.
+# - It reads the image, and writes its stores, the API token, the OTA
+#   store and the snapshots under /data, and the token's copy and the seal
+#   key under the add-on config folder /config only; s6-overlay and bashio
+#   write under /run and /tmp.
+
+#include <tunables/global>
+
+profile go-fabric-server flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  # s6-overlay's init, fix-attrs and signal forwarding run as root.
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability fsetid,
+  capability kill,
+  capability setgid,
+  capability setuid,
+  signal (send, receive),
+
+  network inet dgram,
+  network inet6 dgram,
+  network inet stream,
+  network inet6 stream,
+  network unix stream,
+  network unix dgram,
+  network netlink raw,
+
+  # Read of the image.
+  / r,
+  /** r,
+
+  # s6-overlay, run.sh, bashio and the daemon.
+  /init ix,
+  /bin/** ix,
+  /sbin/** ix,
+  /usr/bin/** ix,
+  /usr/sbin/** ix,
+  /usr/lib/bashio/** ix,
+  /package/** ix,
+  /command/** ix,
+  /etc/s6-overlay/** ix,
+  /run.sh ix,
+  /usr/bin/fabric-server ix,
+
+  # s6-overlay's state, its scripts under /run included, and the hot
+  # backup's socket.
+  /run/** rwkix,
+  /tmp/** rwk,
+  /dev/tty rw,
+
+  # The add-on's persistent data and its config folder: the only places
+  # the daemon and run.sh write.
+  /data/ r,
+  /data/** rwk,
+  /config/ r,
+  /config/** rwk,
+}

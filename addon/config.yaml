@@ -36,9 +36,28 @@ init: false
 # (script/run.sh, DOCS.md), copied into the add-on config folder below. The pages (the controller's, and the bridge
 # node's with `bridge`) listen on the hassio gateway 172.30.32.1 when the
 # host has it, else on every interface; the daemon answers only the Ingress
-# proxy (172.30.32.2). No AppArmor profile of the add-on's own yet: the
-# Supervisor's default profile applies (docs/addon.md).
+# proxy (172.30.32.2).
 host_network: true
+
+# The add-on runs under its own AppArmor profile, addon/apparmor.txt,
+# which the Supervisor loads under the installed slug; true is the
+# Supervisor's default (apps/validate.py line 528, apps/model.py lines
+# 466-473 at 35a0ef4) and is stated so that the profile's presence is the
+# switch. The daemon stays root inside the container (docs/addon.md).
+apparmor: true
+
+# The Supervisor's application watchdog, when the user turns it on for
+# the add-on: every 120 s it asks GET /livez on the add-on's address
+# (with host_network the Supervisor network's gateway, 172.30.32.1) and
+# port 8099, healthy below 300; two failures in a row restart the add-on
+# (supervisor apps/app.py lines 1104-1145, docker/app.py lines 191-194,
+# misc/tasks.py lines 47, 94 and 338-365 at 35a0ef4). The API listens on
+# loopback only, so the probe lands on the pages' listener, which
+# run.sh binds to that gateway. The daemon answers 200 there whenever the
+# pages' server serves, whatever the controller and the nodes report
+# (internal/daemon/web.go, livez): a restart does not heal a device the
+# controller cannot reach. GET /health on the API keeps its meaning.
+watchdog: "http://[HOST]:[PORT:8099]/livez"
 
 # The controller's database and the device nodes' stores are SQLite files
 # under /data, backed up hot (#134): the add-on keeps running, so a
