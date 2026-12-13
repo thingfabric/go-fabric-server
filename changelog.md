@@ -8,6 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- go-fabric `v0.38.1` and go-fabric-ui `v0.23.0`.
+  - go-fabric v0.38.1: a store transaction that reads before it writes now
+    takes SQLite's write lock at its begin, so it waits out `busy_timeout`
+    for a concurrent writer instead of failing with `SQLITE_BUSY`
+    (go-fabric#778). That `SQLITE_BUSY` was why a commissioning stalled
+    until its two-minute deadline (issue #140).
+  - go-fabric-ui v0.23.0 adds the pending node state (contract 0.23.0,
+    additive).
 - go-fabric `v0.38.0` (with `ble/bluez`, `ble/esphome` and
   `wifi/wpasupplicant` at `v0.38.0`) and go-fabric-ui `v0.22.0`
   (issue #131). A bridged cluster's typed server comes from its device
