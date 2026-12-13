@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.16
-	thingfabric.dev/go-fabric v0.38.1
+	thingfabric.dev/go-fabric v0.38.2
 	thingfabric.dev/go-fabric-ui v0.23.0
 	thingfabric.dev/go-fabric/ble/bluez v0.38.0
 	thingfabric.dev/go-fabric/ble/esphome v0.38.0

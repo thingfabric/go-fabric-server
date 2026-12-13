@@ -71,9 +71,9 @@ type Options struct {
 	// subscriptions, whose priming reports read the tree present at that
 	// moment, so a host with an asynchronous device source applies its
 	// first batch before node.Start (go-fabric
-	// docs/guides/embed-in-a-daemon.md:170-180 at v0.38.1), and the
+	// docs/guides/embed-in-a-daemon.md:170-180 at v0.38.2), and the
 	// answer carries the endpoint numbers the start assigns (an endpoint
-	// has none before, go-fabric device/lifecycle.go:210-214 at v0.38.1).
+	// has none before, go-fabric device/lifecycle.go:210-214 at v0.38.2).
 	Primed func()
 }
 

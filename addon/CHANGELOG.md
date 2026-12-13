@@ -3,6 +3,17 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.15.0
+
+- Updated libraries (go-fabric 0.38.2, go-fabric-ui 0.23.0).
+- Backups are taken **hot**: the add-on is no longer restarted by the
+  nightly backup.
+- The add-on runs under its own AppArmor profile and the Supervisor
+  watches it through a liveness check.
+- A device node waits for its bridge client's first declaration before
+  it starts, so a controller such as Apple Home no longer sees the
+  bridged devices removed after a restart.
+
 ## 0.14.0
 
 - Updated libraries (go-fabric 0.37.0, go-fabric-ui 0.21.0). The

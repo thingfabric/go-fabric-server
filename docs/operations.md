@@ -132,7 +132,7 @@ The declared devices are not stored, so after a restart a device node has
 them only once its client declared them again. A controller's subscription
 is re-established by the node's start, and its first report names the
 devices the node serves at that moment (go-fabric
-`docs/guides/embed-in-a-daemon.md:170-180` at v0.38.1): a node that started
+`docs/guides/embed-in-a-daemon.md:170-180` at v0.38.2): a node that started
 before its client declared would tell every controller that it bridges no
 device, which a controller such as Apple Home may take as every device
 removed (go-fabric#754, #132). So a device node waits for its client:

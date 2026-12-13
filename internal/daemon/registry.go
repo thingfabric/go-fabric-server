@@ -100,7 +100,7 @@ func removalKeyed(removing []removal, key string) bool {
 // (startBridge in the daemon; a test's site device in multinode_test.go),
 // primed the half's Options.Primed. The lifecycle starts the node
 // (nodeLifecycle.launch): Start on a node a test's site started already
-// does nothing (go-fabric node/node.go:1477-1497 at v0.38.1).
+// does nothing (go-fabric node/node.go:1477-1497 at v0.38.2).
 type startFunc func(ctx context.Context, s nodeSpec, primed func()) (liveNode, error)
 
 // nodeRegistry is fabricui.NodeRegistry over nodes.json (go-fabric-ui

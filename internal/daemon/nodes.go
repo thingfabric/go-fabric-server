@@ -370,10 +370,10 @@ func (l *nodeLifecycle) startHalf(s nodeSpec) (*bridgeHalf, error) {
 
 // launch makes run h's current run and starts its node, or makes it
 // pending. Start re-establishes the controllers' former subscriptions
-// (go-fabric node/node.go:1477, :1613 at v0.38.1), and each priming
+// (go-fabric node/node.go:1477, :1613 at v0.38.2), and each priming
 // report reads the tree present at that moment, so a host whose devices
 // arrive asynchronously applies its first batch before node.Start
-// (go-fabric docs/guides/embed-in-a-daemon.md:170-180 at v0.38.1). A
+// (go-fabric docs/guides/embed-in-a-daemon.md:170-180 at v0.38.2). A
 // bridge client connects only after the daemon serves, so:
 //
 //   - a node without a fabric starts at once, as before: no controller

@@ -34,7 +34,7 @@ import (
 // The node is pending until the client's first declaration is applied and
 // starts then (nodeLifecycle.launch, primed), as go-fabric's cookbook
 // orders an asynchronous device source (docs/guides/embed-in-a-daemon.md:170-180
-// at v0.38.1); go-fabric's own test of both orders is fabrictest's
+// at v0.38.2); go-fabric's own test of both orders is fabrictest's
 // TestRestartPrimesPartsListFromTheTreeBuiltBeforeStart.
 //
 // The device is a fabrictest site device, which builds and starts its node
