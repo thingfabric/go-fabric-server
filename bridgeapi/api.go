@@ -62,6 +62,19 @@ type Options struct {
 	// node); server_info reports it as node, so a client sees
 	// which node it feeds. Empty reports "default".
 	Node string
+	// Primed, when set, is called once per server: after the first
+	// declare's batch was applied to the node and before that declare's
+	// answer is built, or by [Server.Prime], whichever comes first. It
+	// runs under the declaration lock, so no declare, remove, forget, set
+	// or host runs beside it. The daemon starts a node bound before its
+	// start in it: Start re-establishes the controllers' former
+	// subscriptions, whose priming reports read the tree present at that
+	// moment, so a host with an asynchronous device source applies its
+	// first batch before node.Start (go-fabric
+	// docs/guides/embed-in-a-daemon.md:170-180 at v0.38.1), and the
+	// answer carries the endpoint numbers the start assigns (an endpoint
+	// has none before, go-fabric device/lifecycle.go:210-214 at v0.38.1).
+	Primed func()
 }
 
 // Server is the bridge half. Its methods are safe for concurrent use.
@@ -102,8 +115,11 @@ type Server struct {
 	refusedLogged atomic.Int64
 	refusedQuiet  atomic.Int64
 	started       atomic.Bool
-	stop          chan struct{}
-	done          chan struct{}
+	// primed is set once Options.Primed ran or was due; declMu
+	// (write-locked) guards it.
+	primed bool
+	stop   chan struct{}
+	done   chan struct{}
 }
 
 // New returns a server.
@@ -154,6 +170,26 @@ func (s *Server) Start(_ context.Context, n *node.Node) error {
 	s.started.Store(true)
 	go s.poll()
 	return nil
+}
+
+// Prime calls Options.Primed now unless it ran: the node starts without
+// the client's first declaration. It waits for a declaration in flight,
+// which primes the node itself; a later declare no longer calls Primed.
+func (s *Server) Prime() {
+	s.declMu.Lock()
+	defer s.declMu.Unlock()
+	s.primeLocked()
+}
+
+// primeLocked calls Options.Primed once; declMu is write-locked.
+func (s *Server) primeLocked() {
+	if s.primed {
+		return
+	}
+	s.primed = true
+	if s.opts.Primed != nil {
+		s.opts.Primed()
+	}
 }
 
 // poll reads the node's subscription count and sends the subscriptions

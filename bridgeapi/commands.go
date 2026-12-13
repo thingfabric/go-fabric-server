@@ -287,6 +287,10 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		}
 		return nil
 	})
+	// The first declaration is applied: a node bound before its start
+	// starts now (Options.Primed), so the devices below read the endpoint
+	// numbers the start assigns.
+	s.primeLocked()
 	withheldAtCommit, refusals, other := commitErrors(batchErr)
 	other = append(forgetErrs, other...)
 	// served by the device, not by the node.Endpoint: a host's endpoint

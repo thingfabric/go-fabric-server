@@ -25,7 +25,7 @@ import (
 // not be reached.
 func testRegistry(t *testing.T, limit int, primary nodeSpec) *nodeRegistry {
 	t.Helper()
-	life := newNodeLifecycle(context.Background(), func(context.Context, nodeSpec) (liveNode, error) {
+	life := newNodeLifecycle(context.Background(), func(context.Context, nodeSpec, func()) (liveNode, error) {
 		return liveNode{}, errors.New("no start in this test")
 	}, newBridgeRoutes(), slog.New(slog.DiscardHandler))
 	r, err := openRegistry(registryOptions{dir: t.TempDir(), limit: limit, primary: primary, life: life})
@@ -207,7 +207,7 @@ func TestEraseRestartFailed(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: log})
 	fail := false
-	start := func(_ context.Context, s nodeSpec) (liveNode, error) {
+	start := func(_ context.Context, s nodeSpec, _ func()) (liveNode, error) {
 		if fail {
 			return liveNode{}, errors.New("listen: address in use")
 		}
@@ -293,7 +293,7 @@ func TestDeleteResetFailed(t *testing.T) {
 	t.Cleanup(cancel)
 	log := slog.New(slog.DiscardHandler)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: log})
-	start := func(_ context.Context, s nodeSpec) (liveNode, error) {
+	start := func(_ context.Context, s nodeSpec, _ func()) (liveNode, error) {
 		return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Logger: log, Node: s.Key})}, nil
 	}
 	life := newNodeLifecycle(ctx, start, newBridgeRoutes(), log)

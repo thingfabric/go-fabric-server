@@ -721,6 +721,14 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   seconds with the count not logged).
 - Events reach the client after its `start_listening` was answered;
   `server_shutdown` reaches it either way.
+- A node that holds a fabric is pending after the daemon's start until
+  its client's first `declare` is applied (operations, *A device node's
+  start*): the node starts with that declaration, so the subscriptions it
+  re-establishes are primed with the declared devices, and the `declare`
+  answers once it runs, with the endpoint numbers. Until then the client
+  is served as usual, but `node_info` lists no device and no window (the
+  node serves no topology before its start). Without a `declare` the node
+  starts after 2 minutes.
 
 ## Commands (host → node)
 

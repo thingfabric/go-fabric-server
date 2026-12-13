@@ -55,7 +55,7 @@ func TestTwoNodes(t *testing.T) {
 	}
 	var halvesMu sync.Mutex
 	var halves []startedNode
-	start := func(ctx context.Context, s nodeSpec) (liveNode, error) {
+	start := func(ctx context.Context, s nodeSpec, _ func()) (liveNode, error) {
 		br := bridgeapi.New(bridgeapi.Options{Version: "test", GoFabricVersion: "v-test", Logger: log, SubscriptionPoll: 50 * time.Millisecond, Node: s.Key})
 		dev := site.AddDevice(fabrictest.Topology{Configure: func(cfg *node.Config) {
 			cfg.Observers = br.Observers()

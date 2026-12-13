@@ -42,10 +42,14 @@ func backupSocketPath(t *testing.T) string {
 }
 
 // testLifecycle is a node lifecycle whose nodes are built and not
-// started (no socket, no mDNS): a snapshot runs on a built node.
+// started (no socket, no mDNS): a snapshot runs on a built node. The
+// lifecycle's start of a node without a fabric does nothing here.
 func testLifecycle(t *testing.T, dir string) *nodeLifecycle {
 	t.Helper()
-	start := func(ctx context.Context, s nodeSpec) (liveNode, error) {
+	saved := startNode
+	startNode = func(*node.Node, context.Context) error { return nil }
+	t.Cleanup(func() { startNode = saved })
+	start := func(ctx context.Context, s nodeSpec, _ func()) (liveNode, error) {
 		cfg, err := bridgeConfig(Config{StoragePath: dir}, s, nil, nil, discard())
 		if err != nil {
 			return liveNode{}, err

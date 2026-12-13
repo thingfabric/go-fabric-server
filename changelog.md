@@ -18,6 +18,25 @@ All notable changes to this project are documented here. The format follows
   deletion remove the node's snapshot. The add-on is backed up `hot`: a
   nightly backup no longer restarts it.
 
+### Fixed
+
+- **A device node is primed with its bridged devices after a restart**
+  (#132). A device node that holds a fabric no longer starts before its
+  bridge client declared its devices: it is **pending** — its half serves
+  the client at `/bridge`, the pages show the node pending with the reason,
+  its node routes answer `503 node_pending` — and starts when the client's
+  first `declare` is applied, so every subscription the node re-establishes
+  is primed with an Aggregator PartsList that names the declared devices
+  (go-fabric#754; before, it named none until the client declared, which a
+  controller such as Apple Home may take as every device removed). That
+  first `declare` answers once the node started, with the endpoint numbers.
+  Without a declaration the node starts after 2 minutes, as before
+  (`fabricserver.node.start_undeclared`). A node without a fabric starts at
+  once. A pending node is not erased or deleted, and a
+  start that fails after the pending keeps the daemon running with the
+  warning `node_start_failed`. `/health` stays `200` while a node is
+  pending.
+
 ### Changed
 
 - go-fabric `v0.38.1` and go-fabric-ui `v0.23.0`.

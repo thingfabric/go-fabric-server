@@ -62,7 +62,7 @@ func freshWindow(t *testing.T, order []string, discoverFirst bool) {
 	t.Cleanup(cancel)
 	log := freshWindowLogger()
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: log})
-	start := func(ctx context.Context, s nodeSpec) (liveNode, error) {
+	start := func(ctx context.Context, s nodeSpec, _ func()) (liveNode, error) {
 		br := bridgeapi.New(bridgeapi.Options{Version: "test", GoFabricVersion: "v-test", Logger: log, SubscriptionPoll: 50 * time.Millisecond, Node: s.Key})
 		dev := site.AddDevice(fabrictest.Topology{Configure: func(cfg *node.Config) {
 			cfg.Observers = br.Observers()

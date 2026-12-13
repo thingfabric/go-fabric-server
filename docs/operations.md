@@ -126,6 +126,36 @@ them after every connect, and each keeps its endpoint number under its key.
 On a host with more than one network, `--bridge-mdns-interfaces` names the
 interfaces the device nodes advertise on ([Ports and network](#ports-and-network)).
 
+### A device node's start
+
+The declared devices are not stored, so after a restart a device node has
+them only once its client declared them again. A controller's subscription
+is re-established by the node's start, and its first report names the
+devices the node serves at that moment (go-fabric
+`docs/guides/embed-in-a-daemon.md:170-180` at v0.38.1): a node that started
+before its client declared would tell every controller that it bridges no
+device, which a controller such as Apple Home may take as every device
+removed (go-fabric#754, #132). So a device node waits for its client:
+
+- **Without a fabric** it starts with the daemon, as nothing of it is held
+  by a controller. A default node that fails to start then fails the
+  daemon's start; a registry node is listed not enabled.
+- **With a fabric** it is **pending** from the daemon's start on: its
+  `/bridge` path serves the client, the pages show the node pending with
+  the reason (its node routes answer `503 node_pending`), and
+  `fabricserver.node.pending` is logged. It starts when the client's first
+  `declare` is applied; that `declare` answers once the node runs, with
+  the endpoint numbers. A client that does not declare within **2
+  minutes** does not hold the node back: it starts without the devices
+  (`fabricserver.node.start_undeclared`), and the controllers then see the
+  Aggregator without them until the client declares, as before.
+- A start that fails after the pending keeps the daemon running: the
+  node is stopped, the pages carry the warning `node_start_failed`, and
+  **Erase** or a restart of the daemon brings it back.
+- A pending node is not erased or deleted (the pages answer that it has not
+  started yet); `/health` stays `200` while a node is pending, because the
+  daemon serves.
+
 ### Several device nodes
 
 The first node is configuration: the `--bridge-*` flags configure the
