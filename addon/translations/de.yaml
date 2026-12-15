@@ -15,6 +15,14 @@ configuration:
   log_level:
     name: Log-Stufe
     description: critical, error, warning, notice, info oder debug.
+  issue_url:
+    name: Issue-Formular für Diagnoseberichte
+    description: >-
+      Wohin „Issue öffnen“ in der Weboberfläche ein Issue zu einem
+      Diagnosebericht schickt: eine http- oder https-URL, in der {title} und
+      {body} für den Titel und die öffentliche Fassung des Berichts stehen
+      (jede Kennung gehasht). Entfernt bietet die Seite nur „Issue-Text
+      kopieren“.
   enable_test_net_dcl:
     name: Test-Zertifikatswurzeln vertrauen
     description: >-

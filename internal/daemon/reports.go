@@ -74,12 +74,15 @@ func nodeReports(n fabricui.NodeSource, srv *serverReports) fabricui.DiagnosticR
 
 // controllerDiagnose cuts the controller's on-demand reports:
 // Controller.DiagnoseStartup, and DiagnoseReachability and DiagnoseUpdate
-// of a commissioned node (go-fabric controller/diagreport_startup.go:93,
-// diagreport_reach_report.go:41, diagreport_ota.go:218 at v0.41.0) — the
-// kinds and refusals of go-fabric-ui's adapter
-// (fabricui/gofabric/reports.go:31-55 at v0.24.1), whose source the
-// daemon builds only with --web; the node is looked up as /ws looks one
-// up (Server.node).
+// of a commissioned node (go-fabric v0.41.0
+// controller/diagreport_startup.go:93,
+// controller/diagreport_reach_report.go:41,
+// controller/diagreport_ota.go:218); the node is looked up as /ws looks
+// one up (Server.node).
+//
+// The kinds and refusals are those of go-fabric-ui's adapter (go-fabric-ui
+// v0.24.1 fabricui/gofabric/reports.go:32-55), whose source the daemon
+// builds only with --web, so /ws without the pages answers the same.
 func controllerDiagnose(ctrl *controller.Controller) func(context.Context, fabricui.DiagnoseRequest) (*diagreport.Report, error) {
 	return func(ctx context.Context, req fabricui.DiagnoseRequest) (*diagreport.Report, error) {
 		if req.Kind == fabricui.DiagnoseStartup {
@@ -222,7 +225,7 @@ func wireError(err error) error {
 	default:
 		return err
 	}
-	return fmt.Errorf("%w (%v)", to, err)
+	return fmt.Errorf("%w (%w)", to, err)
 }
 
 // wireDoc is a report document in the halves' terms.

@@ -15,10 +15,12 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -552,4 +554,33 @@ func newHTTPServer(h http.Handler) *http.Server {
 		Handler: h, ReadHeaderTimeout: serverTimeouts.header,
 		ReadTimeout: serverTimeouts.read, IdleTimeout: serverTimeouts.idle,
 	}
+}
+
+// DefaultIssueURL is where the pages file an issue about a diagnostic
+// report unless --issue-url says otherwise: this project's issue form.
+const DefaultIssueURL = "https://github.com/thingfabric/go-fabric-server/issues/new?title={title}&body={body}"
+
+// IssueURLOff is the --issue-url that offers no issue link, only the
+// copy of the issue text.
+const IssueURLOff = "off"
+
+// checkIssueURL is --issue-url as go-fabric-ui's Options.IssueURL takes
+// it: an http or https URL with a host and no credentials, the shape the
+// pages open in a new tab; "off" or blank is "" (no link). A refused
+// value is not echoed: one refused for its credentials would print them,
+// so the error names its redacted form.
+func checkIssueURL(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" || v == IssueURLOff {
+		return "", nil
+	}
+	u, err := url.Parse(v)
+	if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil {
+		return v, nil
+	}
+	got := "a value that is not a URL"
+	if err == nil {
+		got = strconv.Quote(u.Redacted())
+	}
+	return "", fmt.Errorf("--issue-url must be an http or https URL with a host and no credentials, or %s, got %s", IssueURLOff, got)
 }

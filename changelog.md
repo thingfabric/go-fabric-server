@@ -6,6 +6,46 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Diagnostic reports** (go-fabric concept v14, wave G): the reports
+  go-fabric v0.40.0 keeps of a pairing, a node's reachability, a device
+  node's composition and commands, an update, a camera session and a
+  start, with a diagnosis, guided steps and a full and a public variant.
+  `/ws` serves the controller's, `/bridge/<key>` that device node's, both
+  with the same three commands — `get_diagnostic_reports` (heads, newest
+  first, filtered by `kind`, `node_id`, `fabric_index`, `endpoint`,
+  `limit`), `get_diagnostic_report` (`variant` public by default or full,
+  `format` json or markdown) and `diagnose` (an on-demand report) — and
+  the event `diagnostic_report` to a connection that issued one of them
+  (an opt-in: a client that does not know the event never gets it). All
+  additive: `/ws` stays at schema 14, `/bridge` at schema 2. The
+  controller pages read the same source.
+- **The server's own report kind, `server`**: the server's and its
+  libraries' versions, both halves' protocol numbers, the consumers
+  connected with their `User-Agent`, and how every connection of both
+  halves ended (closed, closed with an error, dropped, terminated by the
+  server, shut down); cut on demand and when a connection drops or is
+  terminated (at most once per 10 minutes), the newest 20 kept in memory,
+  a client's address hashed in the public variant. Every report go-fabric
+  keeps carries a `go-fabric-server` section with the versions and the
+  consumers connected.
+- `--issue-url` (`FABRIC_SERVER_ISSUE_URL`, add-on option `issue_url`):
+  where the pages' **Open issue** files an issue about a diagnostic report,
+  this project's issue form by default; `off` offers only the copy. A URL
+  of another scheme, without a host or with credentials stops the start.
+
+### Changed
+
+- go-fabric `v0.41.0` (and `ble/bluez`, `ble/esphome`,
+  `wifi/wpasupplicant` `v0.41.0`), go-fabric-ui `v0.24.1`. go-fabric now
+  takes an instance lock on every store (`<store>.lock`, beside
+  `<store>.pid`): a second process on the same `--storage-path` fails at
+  start, and a store written by a newer release is refused
+  (`store.ErrSchemaNewer`) — a downgrade needs the backup taken before the
+  update. Deleting a device node removes its store's `.lock` and `.pid`
+  with it.
+
 ## [0.15.0] - 2026-12-13
 
 go-fabric `v0.38.2` and go-fabric-ui `v0.23.0`. A hot add-on backup,

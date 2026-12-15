@@ -17,6 +17,13 @@ configuration:
   log_level:
     name: Log level
     description: critical, error, warning, notice, info or debug.
+  issue_url:
+    name: Issue form for diagnostic reports
+    description: >-
+      Where the web UI's "Open issue" files an issue about a diagnostic
+      report: an http or https URL in which {title} and {body} stand for the
+      issue's title and the report's public variant (every identifier
+      hashed). Removed, the page offers only "Copy issue text".
   enable_test_net_dcl:
     name: Trust the test certificate roots
     description: >-

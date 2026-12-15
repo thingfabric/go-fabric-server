@@ -43,6 +43,13 @@ type wsConn struct {
 
 	// cam is the connection's camera events and sessions (camera_events.go).
 	cam connCamera
+
+	// reports is set once the connection issued a report command: it
+	// gets diagnostic_report from then on (reports.go).
+	reports atomic.Bool
+	// lastRead is the error the last read returned, for the end of the
+	// connection the server's report records.
+	lastRead atomic.Pointer[error]
 }
 
 // run sends server_info, then reads requests until the connection ends
@@ -65,7 +72,18 @@ func (c *wsConn) run(ctx context.Context) {
 
 func (c *wsConn) read(ctx context.Context) ([]byte, error) {
 	_, data, err := c.ws.Read(ctx)
+	if err != nil {
+		c.lastRead.Store(&err)
+	}
 	return data, err
+}
+
+// readErr is the error the last read returned, nil for none.
+func (c *wsConn) readErr() error {
+	if p := c.lastRead.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // reply sends the response v to the request id; one that does not encode

@@ -623,7 +623,7 @@ type storeFile struct {
 // cannot be read is an error.
 func (r *nodeRegistry) storeFiles(key string) ([]storeFile, error) {
 	var out []storeFile
-	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+	for _, suffix := range storeFileSuffixes {
 		name := registryStore(key) + suffix
 		fi, err := os.Lstat(filepath.Join(r.dir, name))
 		switch {
@@ -682,13 +682,21 @@ func (r *nodeRegistry) save(entries []registryEntry, removing []removal) error {
 	return nil
 }
 
+// storeFileSuffixes are the files of a node's store beside its name: the
+// SQLite database, its journal files, and go-fabric's instance lock
+// (<store>.lock) with the pid file naming its holder (<store>.pid;
+// store.OpenSQLite since go-fabric v0.40.0), which stay after the store
+// closed.
+var storeFileSuffixes = []string{"", "-wal", "-shm", "-journal", ".lock", ".pid"}
+
 // removeStore deletes the store files of the node key: the SQLite
-// database, its journal files and a backup's snapshot of it, whose
-// fabrics and keys would otherwise survive the deletion.
+// database, its journal files, its instance lock and pid file, and a
+// backup's snapshot of it, whose fabrics and keys would otherwise survive
+// the deletion.
 func (r *nodeRegistry) removeStore(key string) error {
 	var errs []error
 	base := filepath.Join(r.dir, registryStore(key))
-	for _, suffix := range []string{"", "-wal", "-shm", "-journal", snapshotSuffix} {
+	for _, suffix := range append(slices.Clone(storeFileSuffixes), snapshotSuffix) {
 		if err := os.Remove(base + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}

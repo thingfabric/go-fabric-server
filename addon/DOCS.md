@@ -73,6 +73,13 @@ although the devices stay paired in the add-on.
   integration's update entities then show no update.
 - **dcl_offline** (false): ask no CSA ledger: firmware updates offer the
   stored images only, and vendor names come from the built-in list.
+- **issue_url** (this project's issue form): where the web UI's **Open
+  issue** files an issue about a diagnostic report — an `http` or `https`
+  URL in which `{title}` and `{body}` stand for the issue's title and the
+  report's public variant (every identifier hashed). Removed, the page
+  offers only **Copy issue text**. The Diagnostics pages list the
+  reports of a failed pairing, a node's reachability, an update, a start
+  and of the server's own connections, and download them.
 - **keep_onboarding_codes** (false): keep the pairing code of each
   device the add-on pairs in its own commissioning mode (not one shared
   from another controller) and show it in the web UI's onboarding inventory

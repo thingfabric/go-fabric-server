@@ -137,7 +137,7 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 		t.Fatal(err)
 	}
 	ws := httptest.NewServer(Mux(api, nil, ""))
-	src := controllerSource(ctrl, topo, api, hooks, ota.imageStore(), c.ControllerKeepOnboardingCodes, log)
+	src := controllerSource(ctrl, topo, api, hooks, ota.imageStore(), c.ControllerKeepOnboardingCodes, nil, log)
 	if err := ctrl.Registry().Start(ctx); err != nil { // as Run, once every observer is registered
 		t.Fatal(err)
 	}

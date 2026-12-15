@@ -105,6 +105,9 @@ type Options struct {
 	// BLE is the Bluetooth LE central commission_with_code finds a device
 	// on BLE through (--bluetooth-adapter or --bluetooth-proxy); nil commissions over DNS-SD only.
 	BLE ble.Central
+	// Connections hears every /ws connection open and end, for the
+	// server's own diagnostic report (kind server); nil hears none.
+	Connections protocol.ConnObserver
 }
 
 // Server is the controller half. Its methods are safe for concurrent use.
@@ -186,10 +189,11 @@ type Server struct {
 }
 
 type backendRef struct {
-	b    Backend
-	topo *topology.Service
-	cam  *camera.Service
-	ota  *otaService
+	b       Backend
+	topo    *topology.Service
+	cam     *camera.Service
+	ota     *otaService
+	reports protocol.ReportSource
 }
 
 // Services are the controller's services the server answers from, each
@@ -215,6 +219,12 @@ type Services struct {
 	// disabled. The server follows its manager (Manager.Observe) until
 	// Shutdown.
 	OTA *OTA
+	// Reports are the diagnostic reports /ws serves (go-fabric concept
+	// v14): the controller's, which go-fabric keeps, and the server's own
+	// kind; get_diagnostic_reports, get_diagnostic_report and diagnose
+	// answer from it, and diagnostic_report follows it. Nil leaves the
+	// three commands out of capabilities.
+	Reports protocol.ReportSource
 }
 
 // DefaultMaxConnections is Options.MaxConnections' default: well above
@@ -322,7 +332,7 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 		s.started.Store(false)
 		return err
 	}
-	ref := &backendRef{b: b, topo: topo, cam: svc.Camera}
+	ref := &backendRef{b: b, topo: topo, cam: svc.Camera, reports: svc.Reports}
 	if svc.OTA != nil {
 		ref.ota = newOTAService(*svc.OTA, s.log)
 	}
@@ -335,6 +345,11 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 	}
 	s.recountLocked()
 	s.topoStop = []func(){topo.OnChanged(s.topologyChanged), topo.AddSource(testNodeSource{s})}
+	if svc.Reports != nil {
+		// Released with the topology's at Shutdown: no diagnostic_report
+		// after server_shutdown.
+		s.topoStop = append(s.topoStop, svc.Reports.OnReport(s.reportKept))
+	}
 	s.mu.Unlock()
 	go s.loop()
 	s.applyMu.Lock()
@@ -485,7 +500,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// camera sessions keeps its values, not its end.
 	defer c.closeSubs()
 	defer c.close(context.WithoutCancel(r.Context()), websocket.StatusNormalClosure, "")
+	rec := protocol.ConnRecord{Half: "/ws", ID: c.id, Remote: r.RemoteAddr, UserAgent: protocol.UserAgentOf(r.Header.Get("User-Agent")), Opened: time.Now()}
+	if obs := s.opts.Connections; obs != nil {
+		obs.ConnOpened(rec)
+	}
 	c.run(r.Context())
+	if obs := s.opts.Connections; obs != nil {
+		// The server closed it when close ran before run returned
+		// (Shutdown) or the half is shutting down.
+		s.mu.Lock()
+		closing := s.closing
+		s.mu.Unlock()
+		obs.ConnClosed(rec, protocol.EndOf(time.Now(), c.readErr(), c.send.Terminated(), closing || c.closed.Load()))
+	}
 }
 
 // newConn registers a connection over ws; nil once Shutdown began, which

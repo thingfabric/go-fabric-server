@@ -34,7 +34,11 @@ import (
 // the images uploaded over /ota-upload (go-fabric-ui 0.19.0,
 // capabilities.update_images); nil without OTA (--disable-ota), where the
 // tab hides its images section.
-func controllerSource(ctrl *controller.Controller, topo *topology.Service, api *controllerapi.Server, hooks *gofabric.Hooks, images *softwareupdate.Images, codes bool, log *slog.Logger) fabricui.ControllerSource {
+//
+// reports is the controller's diagnostic report source /ws serves too
+// (controllerReports): the pages list and cut the same reports, the
+// server's own kind among them.
+func controllerSource(ctrl *controller.Controller, topo *topology.Service, api *controllerapi.Server, hooks *gofabric.Hooks, images *softwareupdate.Images, codes bool, reports fabricui.DiagnosticReportSource, log *slog.Logger) fabricui.ControllerSource {
 	src := gofabric.ControllerOf(ctrl, gofabric.ControllerOptions{
 		Hooks:           hooks,
 		Credentials:     credentialStore{api},
@@ -44,7 +48,7 @@ func controllerSource(ctrl *controller.Controller, topo *topology.Service, api *
 		OnboardingCodes: codes,
 		Images:          images,
 	})
-	return labelled{ControllerSource: src, api: api}
+	return labelled{ControllerSource: src, api: api, reports: reports}
 }
 
 // labelled is the adapter with the controller half's fabric label (every
@@ -54,7 +58,17 @@ func controllerSource(ctrl *controller.Controller, topo *topology.Service, api *
 // pinned --default-fabric-label refuses it (409).
 type labelled struct {
 	fabricui.ControllerSource
-	api *controllerapi.Server
+	api     *controllerapi.Server
+	reports fabricui.DiagnosticReportSource
+}
+
+// DiagnosticReports is the daemon's controller report source, in place of
+// the adapter's: the one /ws answers from, with the server's own kind.
+func (l labelled) DiagnosticReports() fabricui.DiagnosticReportSource {
+	if l.reports == nil {
+		return l.ControllerSource.DiagnosticReports()
+	}
+	return l.reports
 }
 
 func (l labelled) SetFabricLabel(ctx context.Context, label string) error {

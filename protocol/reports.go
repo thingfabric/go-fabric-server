@@ -173,14 +173,16 @@ func ListReports(command string, src ReportSource, args json.RawMessage) (any, *
 		return nil, Errorf(InvalidArguments, "%s: limit must not be negative", command)
 	}
 	out := []ReportSummary{}
-	for _, s := range src.Reports(strings.TrimSpace(a.Kind)) {
+	heads := src.Reports(strings.TrimSpace(a.Kind))
+	for i := range heads {
+		s := &heads[i]
 		switch {
 		case a.NodeID != nil && s.NodeID != uint64(*a.NodeID),
 			a.FabricIndex != nil && s.FabricIndex != *a.FabricIndex,
 			a.Endpoint != nil && (s.Endpoint == nil || *s.Endpoint != *a.Endpoint):
 			continue
 		}
-		out = append(out, s)
+		out = append(out, *s)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Start.After(out[j].Start) })
 	if a.Limit != nil && *a.Limit > 0 && len(out) > *a.Limit {

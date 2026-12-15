@@ -75,6 +75,15 @@ type Options struct {
 	// answer carries the endpoint numbers the start assigns (an endpoint
 	// has none before, go-fabric device/lifecycle.go:210-214 at v0.38.2).
 	Primed func()
+	// Reports, when set, is the diagnostic report source of the node the
+	// server binds to, built by Start from the node: get_diagnostic_reports,
+	// get_diagnostic_report and diagnose answer from it, and
+	// diagnostic_report follows it (go-fabric concept v14). Nil answers
+	// the three commands InvalidCommand.
+	Reports func(*node.Node) protocol.ReportSource
+	// Connections hears every client connection open and end, for the
+	// server's own diagnostic report (kind server); nil hears none.
+	Connections protocol.ConnObserver
 }
 
 // Server is the bridge half. Its methods are safe for concurrent use.
@@ -120,6 +129,11 @@ type Server struct {
 	primed bool
 	stop   chan struct{}
 	done   chan struct{}
+
+	// reports is Options.Reports of the bound node, set by Start before
+	// started; unreport ends its subscription at Shutdown.
+	reports  protocol.ReportSource
+	unreport func()
 }
 
 // New returns a server.
@@ -166,6 +180,14 @@ func (s *Server) Start(_ context.Context, n *node.Node) error {
 	// and its commands use the node.
 	if !s.node.CompareAndSwap(nil, n) {
 		return errors.New("bridgeapi: already started")
+	}
+	if s.opts.Reports != nil {
+		if src := s.opts.Reports(n); src != nil {
+			s.mu.Lock()
+			s.reports = src
+			s.unreport = src.OnReport(s.reportKept)
+			s.mu.Unlock()
+		}
 	}
 	s.started.Store(true)
 	go s.poll()
@@ -248,7 +270,12 @@ func (s *Server) Shutdown(ctx context.Context) {
 		c.send.SendReliable(protocol.MustEncode(protocol.Event{Event: "server_shutdown", Data: struct{}{}}))
 	}
 	s.failPendingLocked()
+	unreport := s.unreport
+	s.unreport = nil
 	s.mu.Unlock()
+	if unreport != nil {
+		unreport()
+	}
 	if c != nil {
 		_ = c.send.Flush(ctx)
 		c.close(websocket.StatusGoingAway, "server shutting down")
@@ -337,7 +364,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	release()
 	s.log.Info("fabricserver.bridge.connected", slog.String("conn", id), slog.String("remote", r.RemoteAddr))
 	defer c.close(websocket.StatusNormalClosure, "")
+	rec := protocol.ConnRecord{Half: "/bridge/" + s.nodeKey(), ID: id, Remote: r.RemoteAddr, UserAgent: protocol.UserAgentOf(r.Header.Get("User-Agent")), Opened: c.since}
+	if obs := s.opts.Connections; obs != nil {
+		obs.ConnOpened(rec)
+	}
 	c.run(r.Context())
+	if obs := s.opts.Connections; obs != nil {
+		s.mu.Lock()
+		closing := s.closing
+		s.mu.Unlock()
+		obs.ConnClosed(rec, protocol.EndOf(time.Now(), c.readErr(), c.send.Terminated(), closing || c.closed.Load()))
+	}
 }
 
 // admit starts c's send path and makes c the client unless one holds

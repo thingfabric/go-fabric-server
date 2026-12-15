@@ -4,7 +4,6 @@
 package bridgeapi
 
 import (
-	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -35,7 +34,7 @@ func (s *Server) serverInfo() serverInfoData {
 		BridgeSchemaVersion: BridgeSchemaVersion,
 		SDKVersion:          fmt.Sprintf("go-fabric-server/%s (go-fabric/%s)", s.opts.Version, s.opts.GoFabricVersion),
 		Capabilities:        Capabilities(),
-		Node:                cmp.Or(s.opts.Node, "default"),
+		Node:                s.nodeKey(),
 	}
 }
 

@@ -115,6 +115,8 @@ grep -qxF "FABRIC_SERVER_TOKEN_FILE=$T/data/api_token" "$T/daemon.env" || fail "
 grep -qxF 'FABRIC_SERVER_LISTEN=127.0.0.1:5580' "$T/daemon.env" || fail "first start: FABRIC_SERVER_LISTEN"
 grep -qxF 'FABRIC_SERVER_DISABLE_OTA=false' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DISABLE_OTA"
 grep -qxF 'FABRIC_SERVER_DCL_OFFLINE=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DCL_OFFLINE"
+# No issue_url in the options (removed): only the copy is offered.
+grep -qxF 'FABRIC_SERVER_ISSUE_URL=off' "$T/daemon.env" || fail "first start: FABRIC_SERVER_ISSUE_URL without issue_url"
 grep -qxF 'FABRIC_SERVER_BRIDGE_EXTENSIONS=BD-chip-Thermostat-Events,BD-chip-Valve-RulesInServer' "$T/daemon.env" ||
 	fail "first start: the last list entry is lost (#45): $(grep EXTENSIONS "$T/daemon.env")"
 grep -qxF 'FABRIC_SERVER_WEB=0.0.0.0:8099' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB without the hassio gateway"
@@ -135,8 +137,10 @@ printf '%064d\n' 0 | tr 0 a >"$T/data/api_token"
 chmod 600 "$T/data/api_token"
 echo stale >"$T/config/api_token"
 before=$(cat "$T/data/api_token")
+echo 'issue_url=https://example.org/new?t={title}&b={body}' >>"$T/options"
 run
 [[ $status -eq 0 ]] || fail "keep: status $status: $(cat "$T/out")"
+grep -qxF 'FABRIC_SERVER_ISSUE_URL=https://example.org/new?t={title}&b={body}' "$T/daemon.env" || fail "keep: FABRIC_SERVER_ISSUE_URL not passed"
 [[ $(cat "$T/data/api_token") == "$before" ]] || fail "keep: a valid token was drawn again"
 cmp -s "$T/data/api_token" "$T/config/api_token" || fail "keep: the differing copy was not rewritten"
 

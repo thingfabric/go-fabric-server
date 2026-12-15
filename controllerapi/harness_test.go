@@ -35,6 +35,7 @@ import (
 	"thingfabric.dev/go-fabric-server/controllerapi"
 	"thingfabric.dev/go-fabric-server/internal/daemon"
 	"thingfabric.dev/go-fabric-server/internal/otastore"
+	"thingfabric.dev/go-fabric-server/protocol"
 )
 
 // env is one test's site, server and client.
@@ -106,6 +107,8 @@ type envOptions struct {
 	httpServer func(*http.Server)
 	// device edits the device's node configuration (an OTA requestor).
 	device func(*node.Config)
+	// reports is Services.Reports: the diagnostic report source.
+	reports protocol.ReportSource
 }
 
 func logger() *slog.Logger {
@@ -218,7 +221,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 		topo.Close()
 		_ = ctrl.Close(cctx)
 	})
-	services := controllerapi.Services{Topology: topo, Camera: svc}
+	services := controllerapi.Services{Topology: topo, Camera: svc, Reports: o.reports}
 	if o.noCameraService {
 		services.Camera = nil
 	}

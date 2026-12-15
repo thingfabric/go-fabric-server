@@ -23,6 +23,7 @@ file core@2026.11.0:homeassistant/components/matter/switch.py 613
 file core@2026.11.0:homeassistant/components/matter/update.py 313
 file core@2026.12.0:homeassistant/components/matter/update.py 319
 file go-fabric-ui@v0.17.0:fabricui/options.go 470
+file go-fabric-ui@v0.24.1:fabricui/gofabric/reports.go 55
 file go-fabric-ui@v0.7.1:fabricui/controller.go 803
 file go-fabric-ui@v0.7.1:fabricui/gofabric/gofabric.go 622
 file go-fabric@8feaa508:controller/client/ping.go 82
@@ -98,6 +99,9 @@ file go-fabric@v0.38.0:store/snapshot.go 212
 file go-fabric@v0.38.2:device/lifecycle.go 422
 file go-fabric@v0.38.2:docs/guides/embed-in-a-daemon.md 339
 file go-fabric@v0.38.2:node/node.go 2139
+file go-fabric@v0.41.0:controller/diagreport_ota.go 304
+file go-fabric@v0.41.0:controller/diagreport_reach_report.go 223
+file go-fabric@v0.41.0:controller/diagreport_startup.go 136
 file matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts 1044
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
 file matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
@@ -214,6 +218,7 @@ cite core@2026.12.0:homeassistant/components/matter/update.py:249-252 d177e4edc5
 cite core@2026.12.0:homeassistant/components/matter/update.py:310-316 8ba1f879c67394a1
 cite core@2026.12.0:homeassistant/components/matter/update.py:33-33 94e5c4ee2af6f82e
 cite go-fabric-ui@v0.17.0:fabricui/options.go:333-343 9fc76d3511073d8a
+cite go-fabric-ui@v0.24.1:fabricui/gofabric/reports.go:32-55 2e0900763a2291fb
 cite go-fabric-ui@v0.7.1:fabricui/controller.go:613-616 c3e44f9f39ff448f
 cite go-fabric-ui@v0.7.1:fabricui/gofabric/gofabric.go:259-282 d2360113c5d1b41b
 cite go-fabric@8feaa508:controller/client/ping.go:32-51 06287ca1c6e03913
@@ -345,6 +350,10 @@ cite go-fabric@v0.38.2:docs/guides/embed-in-a-daemon.md:170-180 98cc0665970ca6e3
 cite go-fabric@v0.38.2:node/node.go:1477-1477 693dbd81f8215a49
 cite go-fabric@v0.38.2:node/node.go:1477-1497 0e61c186b467920e
 cite go-fabric@v0.38.2:node/node.go:1613-1613 90873f14f6264ea6
+cite go-fabric@v0.41.0:controller/diagreport_ota.go:218-218 f4a54d1676713914
+cite go-fabric@v0.41.0:controller/diagreport_reach_report.go:41-41 57ac1eacd0b0de11
+cite go-fabric@v0.41.0:controller/diagreport_startup.go:62-77 b941eff3f7c12ea5
+cite go-fabric@v0.41.0:controller/diagreport_startup.go:93-93 ca074ee36e727fce
 cite matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts:462-500 c448dd09404786bf
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:1024-1032 7d2ffd8790f4742e
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:987-992 19c52a13fe5fc03e

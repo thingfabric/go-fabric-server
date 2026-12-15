@@ -184,7 +184,7 @@ func (s *serverReports) buildLocked(trigger string) *diagreport.Report {
 	r.Sections = []diagreport.Section{
 		s.serverSectionLocked(now, trigger),
 		s.consumersSectionLocked(now),
-		s.endsSectionLocked(now),
+		s.endsSectionLocked(),
 	}
 	r.Diagnosis = s.diagnoseLocked(now)
 	if r.Diagnosis.Code != "" {
@@ -230,8 +230,8 @@ func (s *serverReports) consumerLinesLocked(now time.Time) ([]string, []diagrepo
 		recs = append(recs, rec)
 	}
 	sort.Slice(recs, func(i, j int) bool { return recs[i].Opened.Before(recs[j].Opened) })
-	var lines []string
-	var attrs []diagreport.Attr
+	lines := make([]string, 0, len(recs))
+	attrs := make([]diagreport.Attr, 0, len(recs))
 	for _, rec := range recs {
 		lines = append(lines, fmt.Sprintf("%s %s since %s (%s), User-Agent: %s", rec.ID, rec.Half,
 			rec.Opened.UTC().Format(time.RFC3339), now.Sub(rec.Opened).Round(time.Second), orNone(rec.UserAgent)))
@@ -248,19 +248,21 @@ func (s *serverReports) consumersSectionLocked(now time.Time) diagreport.Section
 	return diagreport.Section{Source: sectionSource, Title: "Connected consumers", Text: strings.Join(lines, "\n"), Attrs: attrs}
 }
 
-func (s *serverReports) endsSectionLocked(now time.Time) diagreport.Section {
+func (s *serverReports) endsSectionLocked() diagreport.Section {
 	causes := []string{protocol.EndClosed, protocol.EndClosedError, protocol.EndDropped, protocol.EndTerminated, protocol.EndServer}
 	counts := make([]string, 0, len(causes))
 	for _, c := range causes {
 		counts = append(counts, fmt.Sprintf("%s %d", c, s.counts[c]))
 	}
-	lines := []string{"Since the start: " + strings.Join(counts, ", ")}
 	ends := s.ends
 	if len(ends) > shownConnEnds {
 		ends = ends[len(ends)-shownConnEnds:]
 	}
-	var attrs []diagreport.Attr
-	for _, e := range ends {
+	lines := make([]string, 0, 1+len(ends))
+	lines = append(lines, "Since the start: "+strings.Join(counts, ", "))
+	attrs := make([]diagreport.Attr, 0, len(ends))
+	for i := range ends {
+		e := &ends[i]
 		line := fmt.Sprintf("%s %s %s %s after %s", e.end.Closed.UTC().Format(time.RFC3339), e.rec.ID, e.rec.Half, e.end.Cause,
 			e.end.Closed.Sub(e.rec.Opened).Round(time.Second))
 		if e.end.Code >= 0 {
@@ -281,7 +283,8 @@ func (s *serverReports) endsSectionLocked(now time.Time) diagreport.Section {
 func (s *serverReports) diagnoseLocked(now time.Time) diagreport.Diagnosis {
 	var dropped, terminated int
 	var lastDropped, lastTerminated time.Time
-	for _, e := range s.ends {
+	for i := range s.ends {
+		e := &s.ends[i]
 		if now.Sub(e.end.Closed) > recentEnds {
 			continue
 		}

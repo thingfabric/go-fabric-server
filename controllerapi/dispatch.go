@@ -97,6 +97,9 @@ func init() {
 		"check_node_update":             cmdCheckNodeUpdate,
 		"update_node":                   cmdUpdateNode,
 		"initiate_ota_upload":           cmdInitiateOTAUpload,
+		"get_diagnostic_reports":        cmdGetDiagnosticReports,
+		"get_diagnostic_report":         cmdGetDiagnosticReport,
+		"diagnose":                      cmdDiagnose,
 	}
 }
 
@@ -129,6 +132,9 @@ type gap struct {
 func (s *Server) gapOf(command string) *gap {
 	if cameraCommands[command] && s.cameraService() == nil {
 		return &gap{needs: "a camera service (controllerapi.Services.Camera), which this backend was started without"}
+	}
+	if protocol.IsReportCommand(command) && s.reportSource() == nil {
+		return &gap{needs: "a diagnostic report source (controllerapi.Services.Reports), which this backend was started without"}
 	}
 	return nil
 }
@@ -172,6 +178,9 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, release
 	// The camera's opt-ins come before the command runs: the camera can
 	// answer, end a session or evict a stream while it is in flight.
 	s.cameraOptIn(conn, req.Command)
+	if protocol.IsReportCommand(req.Command) {
+		conn.reports.Store(true)
+	}
 	c := &call{conn: conn, req: req, ready: release}
 	if !preambleCommands[req.Command] {
 		release()

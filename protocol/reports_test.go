@@ -42,18 +42,18 @@ func variantName(full bool) string {
 
 func (f *fakeReports) Reports(kind string) []protocol.ReportSummary {
 	var out []protocol.ReportSummary
-	for _, h := range f.heads {
-		if kind == "" || h.Kind == kind {
-			out = append(out, h)
+	for i := range f.heads {
+		if kind == "" || f.heads[i].Kind == kind {
+			out = append(out, f.heads[i])
 		}
 	}
 	return out
 }
 
 func (f *fakeReports) Report(id string) (protocol.ReportDocument, bool) {
-	for _, h := range f.heads {
-		if h.ID == id {
-			return fakeDoc{h}, true
+	for i := range f.heads {
+		if f.heads[i].ID == id {
+			return fakeDoc{f.heads[i]}, true
 		}
 	}
 	return nil, false
@@ -89,9 +89,9 @@ func ids(t *testing.T, v any) string {
 	if !ok {
 		t.Fatalf("result %T", v)
 	}
-	var out []string
-	for _, h := range heads {
-		out = append(out, h.ID)
+	out := make([]string, 0, len(heads))
+	for i := range heads {
+		out = append(out, heads[i].ID)
 	}
 	return strings.Join(out, ",")
 }
