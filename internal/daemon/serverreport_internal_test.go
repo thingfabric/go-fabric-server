@@ -9,12 +9,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/clock"
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/diagreport"
+	"thingfabric.dev/go-fabric/fabrictest"
 
 	"thingfabric.dev/go-fabric-ui/fabricui"
 
@@ -57,7 +61,7 @@ func TestServerReportConnections(t *testing.T) {
 		t.Fatal("the cut report is not kept")
 	}
 	full := doc.Markdown(fabricui.ReportFull)
-	for _, want := range []string{"ws1 /ws since", "Python/3.13 aiohttp/3.12", "bridge1 /bridge/default dropped after 1h0m0s", "schema_version 14", "bridge_schema_version 2"} {
+	for _, want := range []string{"ws1 /ws since", "Python/3.13 aiohttp/3.12", "bridge1 /bridge dropped after 1h0m0s", "schema_version 14", "bridge_schema_version 2"} {
 		if !strings.Contains(full, want) {
 			t.Errorf("full variant lacks %q:\n%s", want, full)
 		}
@@ -78,6 +82,53 @@ func TestServerReportConnections(t *testing.T) {
 	r, err := diagreport.Parse(b)
 	if err != nil || r.Variant != diagreport.Public || len(r.Salt) != 0 {
 		t.Fatalf("public report %v %+v", err, r)
+	}
+}
+
+// TestServerReportNodeKey: the key of a /bridge/<key> connection is the
+// slug of the user's node label; the public variant names it nowhere,
+// neither in the server's own report nor in the section every go-fabric
+// report carries.
+func TestServerReportNodeKey(t *testing.T) {
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	s := testServerReports(&now)
+	key := testRegistry(t, 8, nodeSpec{Discriminator: 3840}).allocKey("Wohnzimmer Licht")
+	if key != "wohnzimmer-licht" {
+		t.Fatalf("key %q", key)
+	}
+	open := protocol.ConnRecord{Half: "/bridge/" + key, ID: "bridge1", Remote: "192.168.1.30:40000", UserAgent: "loom/1.2", Opened: now}
+	gone := protocol.ConnRecord{Half: "/bridge/" + key, ID: "bridge2", Remote: "192.168.1.30:40001", UserAgent: "loom/1.2", Opened: now}
+	s.ConnOpened(open)
+	s.ConnOpened(gone)
+	now = now.Add(time.Minute)
+	s.ConnClosed(gone, protocol.ConnEnd{Closed: now, Cause: protocol.EndDropped, Code: -1, Detail: "read: connection reset by peer"})
+	heads := s.Reports("")
+	if len(heads) != 1 {
+		t.Fatalf("heads %+v", heads)
+	}
+	doc, _ := s.Report(heads[0].ID)
+	full, err := doc.JSON(fabricui.ReportFull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(full), key) || !strings.Contains(string(full), "bridge1 /bridge since") {
+		t.Errorf("the full variant lost the key or the half:\n%s", full)
+	}
+	pub, err := doc.JSON(fabricui.ReportPublic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(string(pub)), "wohnzimmer") {
+		t.Errorf("the public variant names the node's label:\n%s", pub)
+	}
+	r := &diagreport.Report{Schema: diagreport.SchemaID, ID: "x", Kind: diagreport.KindPairing, Salt: []byte("0123456789abcdef")}
+	r.Sections = s.hostSection(context.Background(), r)
+	section, err := json.Marshal(r.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(string(section)), "wohnzimmer") {
+		t.Errorf("the host section's public variant names the node's label:\n%s", section)
 	}
 }
 
@@ -243,25 +294,83 @@ func TestCheckIssueURL(t *testing.T) {
 	}
 }
 
-// TestRemoveStoreLock: deleting a node removes go-fabric's instance lock
-// and its pid file with the store.
+// TestRemoveStoreLock: deleting a node whose store is known closed
+// removes go-fabric's instance lock and its pid file with the store; one
+// not known closed keeps both.
 func TestRemoveStoreLock(t *testing.T) {
 	r := testRegistry(t, 8, nodeSpec{Discriminator: 3840})
 	base := filepath.Join(r.dir, registryStore("kitchen"))
-	for _, suffix := range []string{"", "-wal", ".lock", ".pid", snapshotSuffix} {
-		if err := os.WriteFile(base+suffix, nil, 0o600); err != nil {
-			t.Fatal(err)
+	write := func() {
+		for _, suffix := range []string{"", "-wal", ".lock", ".pid", snapshotSuffix} {
+			if err := os.WriteFile(base+suffix, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
+	write()
 	files, err := r.storeFiles("kitchen")
 	if err != nil || len(files) != 4 {
 		t.Fatalf("store files %v %v", files, err)
 	}
-	if err := r.removeStore("kitchen"); err != nil {
+	if err := r.removeStore("kitchen", false); err != nil {
 		t.Fatal(err)
 	}
 	left, _ := filepath.Glob(base + "*")
+	slices.Sort(left)
+	if want := []string{base + ".lock", base + ".pid"}; !slices.Equal(left, want) {
+		t.Errorf("not closed: left %v, want %v", left, want)
+	}
+	write()
+	if err := r.removeStore("kitchen", true); err != nil {
+		t.Fatal(err)
+	}
+	left, _ = filepath.Glob(base + "*")
 	if len(left) != 0 {
-		t.Errorf("left %v", left)
+		t.Errorf("closed: left %v", left)
+	}
+}
+
+// TestControllerDiagnose cuts the controller's reports on a real keeper:
+// the startup self-test carries the server's section addSections hooked
+// in, the merged source lists it, and a reachability or update without a
+// commissioned node — node 0 included — is ErrNodeNotFound, as
+// go-fabric-ui's adapter answers (fabricui/gofabric/reports.go:39-41 at
+// v0.24.1).
+func TestControllerDiagnose(t *testing.T) {
+	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: discard()})
+	r := &ctrlRig{t: t, site: site, path: filepath.Join(t.TempDir(), "fabric-server.db")}
+	if err := r.open(nil, false, func(c *controller.Controller) {
+		ctx := context.Background()
+		srv := newServerReports(nil)
+		srv.addSections(c)
+		srv.ConnOpened(protocol.ConnRecord{Half: "/ws", ID: "ws1", Remote: "10.0.0.9:4444", UserAgent: "HomeAssistant/2026.12", Opened: time.Now()})
+		diagnose := controllerDiagnose(c)
+		rep, err := diagnose(ctx, fabricui.DiagnoseRequest{Kind: fabricui.DiagnoseStartup})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(rep.Sections, func(s diagreport.Section) bool {
+			return s.Source == sectionSource && strings.Contains(s.Text, "HomeAssistant/2026.12")
+		}) {
+			t.Errorf("the startup report lacks the server's section: %+v", rep.Sections)
+		}
+		src := controllerReports(c, srv)
+		if !slices.ContainsFunc(src.Reports(string(diagreport.KindStartup)), func(h fabricui.ReportSummary) bool { return h.ID == rep.ID }) {
+			t.Errorf("the merged source does not list %s", rep.ID)
+		}
+		for _, req := range []fabricui.DiagnoseRequest{
+			{Kind: fabricui.DiagnoseReachability},
+			{Kind: fabricui.DiagnoseReachability, Node: 77},
+			{Kind: fabricui.DiagnoseUpdate, Node: 77},
+		} {
+			if _, err := diagnose(ctx, req); !errors.Is(err, fabricui.ErrNodeNotFound) {
+				t.Errorf("%s of node %d: %v", req.Kind, req.Node, err)
+			}
+		}
+		if _, err := diagnose(ctx, fabricui.DiagnoseRequest{Kind: fabricui.DiagnoseComposition}); !errors.Is(err, fabricui.ErrInvalidArgument) {
+			t.Errorf("composition: %v", err)
+		}
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

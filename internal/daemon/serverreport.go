@@ -233,11 +233,26 @@ func (s *serverReports) consumerLinesLocked(now time.Time) ([]string, []diagrepo
 	lines := make([]string, 0, len(recs))
 	attrs := make([]diagreport.Attr, 0, len(recs))
 	for _, rec := range recs {
-		lines = append(lines, fmt.Sprintf("%s %s since %s (%s), User-Agent: %s", rec.ID, rec.Half,
+		half, named := halfOf(rec)
+		lines = append(lines, fmt.Sprintf("%s %s since %s (%s), User-Agent: %s", rec.ID, half,
 			rec.Opened.UTC().Format(time.RFC3339), now.Sub(rec.Opened).Round(time.Second), orNone(rec.UserAgent)))
 		attrs = append(attrs, diagreport.Attr{Key: rec.ID + ".address", Value: remoteHost(rec.Remote)})
+		attrs = append(attrs, named...)
 	}
 	return lines, attrs
+}
+
+// halfOf is rec's half as a report's text names it, and the attribute
+// that carries the node key of a /bridge/<key> connection: the key is the
+// slug of the node's label (allocKey), a name of the user's home, so the
+// text says /bridge and the key is a "name" attribute, hashed in the
+// public variant — and with it every mention of the key in free text.
+func halfOf(rec protocol.ConnRecord) (string, []diagreport.Attr) {
+	key, ok := strings.CutPrefix(rec.Half, "/bridge/")
+	if !ok || key == "" {
+		return rec.Half, nil
+	}
+	return "/bridge", []diagreport.Attr{{Key: rec.ID + ".name", Value: key}}
 }
 
 func (s *serverReports) consumersSectionLocked(now time.Time) diagreport.Section {
@@ -263,7 +278,8 @@ func (s *serverReports) endsSectionLocked() diagreport.Section {
 	attrs := make([]diagreport.Attr, 0, len(ends))
 	for i := range ends {
 		e := &ends[i]
-		line := fmt.Sprintf("%s %s %s %s after %s", e.end.Closed.UTC().Format(time.RFC3339), e.rec.ID, e.rec.Half, e.end.Cause,
+		half, named := halfOf(e.rec)
+		line := fmt.Sprintf("%s %s %s %s after %s", e.end.Closed.UTC().Format(time.RFC3339), e.rec.ID, half, e.end.Cause,
 			e.end.Closed.Sub(e.rec.Opened).Round(time.Second))
 		if e.end.Code >= 0 {
 			line += fmt.Sprintf(", close status %d", e.end.Code)
@@ -274,6 +290,7 @@ func (s *serverReports) endsSectionLocked() diagreport.Section {
 		line += ", User-Agent: " + orNone(e.rec.UserAgent)
 		lines = append(lines, line)
 		attrs = append(attrs, diagreport.Attr{Key: e.rec.ID + ".address", Value: remoteHost(e.rec.Remote)})
+		attrs = append(attrs, named...)
 	}
 	return diagreport.Section{Source: sectionSource, Title: "Connection ends", Text: strings.Join(lines, "\n"), Attrs: attrs}
 }

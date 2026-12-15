@@ -503,16 +503,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rec := protocol.ConnRecord{Half: "/ws", ID: c.id, Remote: r.RemoteAddr, UserAgent: protocol.UserAgentOf(r.Header.Get("User-Agent")), Opened: time.Now()}
 	if obs := s.opts.Connections; obs != nil {
 		obs.ConnOpened(rec)
+		defer func() {
+			// The server closed it when close ran before run returned
+			// (Shutdown) or the half is shutting down.
+			s.mu.Lock()
+			closing := s.closing
+			s.mu.Unlock()
+			obs.ConnClosed(rec, protocol.EndOf(time.Now(), c.readErr(), c.send.Terminated(), closing || c.closed.Load()))
+		}()
 	}
 	c.run(r.Context())
-	if obs := s.opts.Connections; obs != nil {
-		// The server closed it when close ran before run returned
-		// (Shutdown) or the half is shutting down.
-		s.mu.Lock()
-		closing := s.closing
-		s.mu.Unlock()
-		obs.ConnClosed(rec, protocol.EndOf(time.Now(), c.readErr(), c.send.Terminated(), closing || c.closed.Load()))
-	}
 }
 
 // newConn registers a connection over ws; nil once Shutdown began, which

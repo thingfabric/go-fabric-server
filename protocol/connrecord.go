@@ -5,6 +5,8 @@ package protocol
 
 import (
 	"errors"
+	"net"
+	"os"
 	"strings"
 	"time"
 
@@ -30,15 +32,25 @@ type ConnRecord struct {
 // MaxUserAgent bounds a recorded User-Agent.
 const MaxUserAgent = 160
 
-// UserAgentOf is a User-Agent header as [ConnRecord] keeps it.
+// UserAgentOf is a User-Agent header as [ConnRecord] keeps it: its
+// product tokens (name/version) only. A comment in parentheses — the
+// platform, the device, a build — is dropped (RFC 9110 §10.1.5), and so
+// are control characters.
 func UserAgentOf(h string) string {
-	h = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return -1
+	var b strings.Builder
+	depth := 0
+	for _, r := range h {
+		switch {
+		case r == '(':
+			depth++
+		case r == ')' && depth > 0:
+			depth--
+		case depth > 0, r < 0x20, r == 0x7f:
+		default:
+			b.WriteRune(r)
 		}
-		return r
-	}, strings.TrimSpace(h))
-	return Clip(h, MaxUserAgent)
+	}
+	return Clip(strings.Join(strings.Fields(b.String()), " "), MaxUserAgent)
 }
 
 // How a connection ended ([ConnEnd].Cause).
@@ -63,7 +75,10 @@ type ConnEnd struct {
 	Cause  string
 	// Code is the WebSocket close status the client sent, -1 for none.
 	Code int
-	// Detail is the server's reason or the read error, cut.
+	// Detail is the server's reason for a terminated connection, or the
+	// innermost read error of a dropped one, without its addresses
+	// (readDetail), cut. A client's close reason is not kept: it is the
+	// client's free text; Code is.
 	Detail string
 }
 
@@ -92,15 +107,28 @@ func EndOf(at time.Time, readErr error, terminated string, serverClosing bool) C
 		e.Cause = EndClosed
 	case code >= 0:
 		e.Cause = EndClosedError
-		var ce websocket.CloseError
-		if errors.As(readErr, &ce) {
-			e.Detail = Clip(ce.Reason, LoggedInputBytes)
-		}
 	default:
 		e.Cause = EndDropped
-		if readErr != nil {
-			e.Detail = Clip(readErr.Error(), LoggedInputBytes)
-		}
+		e.Detail = Clip(readDetail(readErr), LoggedInputBytes)
 	}
 	return e
+}
+
+// readDetail is a read error's text without the connection's addresses:
+// a *net.OpError's text names both ends ("read tcp 192.0.2.1:5580->…"),
+// so only the error it wraps is kept ("connection reset by peer").
+func readDetail(err error) string {
+	if err == nil {
+		return ""
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && op.Err != nil {
+		inner := op.Err
+		var sys *os.SyscallError
+		if errors.As(inner, &sys) && sys.Err != nil {
+			inner = sys.Err
+		}
+		return op.Op + ": " + inner.Error()
+	}
+	return err.Error()
 }

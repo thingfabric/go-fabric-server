@@ -929,7 +929,8 @@ in three places, from one source per role:
 **The server's own kind, `server`.** The daemon keeps reports of itself:
 its version and go-fabric's and go-fabric-ui's, the protocol numbers of
 both halves (`/ws` schema 14, `/bridge` schema 2), the consumers connected
-now with the `User-Agent` each sent, and how the connections of both
+now with the product tokens of the `User-Agent` each sent (its comments
+in parentheses dropped), and how the connections of both
 halves ended since the start — closed by the client, closed with an error
 status, **dropped** (no close frame: a network, proxy or crashed client),
 **terminated** by the server (a client that stopped reading or answered no
@@ -938,9 +939,12 @@ ping) or closed by the server's shutdown. A report is cut on demand
 terminated, at most once per 10 minutes; the newest 20 are kept in memory
 (a restart starts a new history). Its diagnosis is
 `ws-connections-dropped` or `ws-consumer-unresponsive` when such an end
-happened within the last 24 hours. A client's address is an attribute,
-hashed in the public variant, and any address in a free text is replaced
-there too; the versions and counts stay. The server kind is listed on
+happened within the last 24 hours. A client's close reason text is not
+kept (its status code is), and a dropped connection's read error is kept
+without the connection's addresses. A client's address and a `/bridge`
+node's key (the slug of its label; the text says `/bridge`) are
+attributes, hashed in the public variant, and any mention of either in a
+free text is replaced there too; the versions and counts stay. The server kind is listed on
 `/ws`, on every `/bridge/<key>` and on the controller pages; the device
 node pages list the node's own kinds only.
 

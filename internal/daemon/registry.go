@@ -402,7 +402,7 @@ func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabr
 	// created it (startHalf starts it on the daemon's context).
 	h, err := r.startHalf(registrySpec(r.primary, &e))
 	if err != nil {
-		_ = r.removeRecorded(e.Key)
+		_ = r.removeRecorded(e.Key, false)
 		return fabricui.NodeEntry{}, err
 	}
 	entries := append(slices.Clone(r.entries), e)
@@ -417,7 +417,7 @@ func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabr
 			_ = r.tombstone(e.Key)
 			return fabricui.NodeEntry{}, err
 		}
-		_ = r.removeRecorded(e.Key)
+		_ = r.removeRecorded(e.Key, true)
 		return fabricui.NodeEntry{}, err
 	}
 	r.entries = entries
@@ -480,6 +480,12 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 	if i < 0 {
 		return fmt.Errorf("node registry: no node %q", key)
 	}
+	// closed: the node's store is known closed, so its instance lock is
+	// free and its files go with it. A FactoryReset that returns nil has
+	// stopped the node and closed the store it opened (go-fabric v0.41.0
+	// node/factory_reset.go:91-92, closeOwnedDB); end returns nil only
+	// then. A node in neither map keeps its .lock and .pid (removeStore).
+	closed := false
 	if h := r.running[key]; h != nil {
 		if h.pending() {
 			return fmt.Errorf("node registry: %s: %w", key, errNodePending)
@@ -491,10 +497,12 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 			r.publish()
 			return fmt.Errorf("node registry: %s: reset: %w", key, err)
 		}
+		closed = true
 	} else if h := r.unreset[key]; h != nil {
 		if err := resetNode(h.live().node, ctx); err != nil {
 			return fmt.Errorf("node registry: %s: reset: %w", key, err)
 		}
+		closed = true
 	}
 	delete(r.unreset, key)
 	// The entry goes and the tombstone comes in one save: the store is
@@ -507,7 +515,7 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 		return err
 	}
 	r.entries, r.removing = entries, removing
-	if err := r.removeStore(key); err != nil {
+	if err := r.removeStore(key, closed); err != nil {
 		r.publish()
 		return err
 	}
@@ -557,15 +565,15 @@ func (r *nodeRegistry) clearTombstone(key string) {
 // tombstone first, then the files, then the tombstone again. Without the
 // record nothing is removed (the file stays, named by no entry). r.mu
 // held. Where no store file is there (a node that did not start far
-// enough to make one), nothing is recorded.
-func (r *nodeRegistry) removeRecorded(key string) error {
+// enough to make one), nothing is recorded. closed is removeStore's.
+func (r *nodeRegistry) removeRecorded(key string, closed bool) error {
 	if files, err := r.storeFiles(key); err == nil && len(files) == 0 {
 		return nil
 	}
 	if err := r.tombstone(key); err != nil {
 		return err
 	}
-	if err := r.removeStore(key); err != nil {
+	if err := r.removeStore(key, closed); err != nil {
 		return err
 	}
 	r.clearTombstone(key)
@@ -603,7 +611,10 @@ func (r *nodeRegistry) finishRemovals() {
 			r.clearTombstone(key)
 			continue
 		}
-		if err := r.removeStore(key); err != nil {
+		// Before any registry node starts: no node of this process
+		// holds the store, and the daemon's own store lock refuses a
+		// second daemon on the storage path.
+		if err := r.removeStore(key, true); err != nil {
 			r.log.Warn("fabricserver.registry.removal_failed", slog.String("node", key), slog.Any("error", err))
 			continue
 		}
@@ -687,16 +698,29 @@ func (r *nodeRegistry) save(entries []registryEntry, removing []removal) error {
 // (<store>.lock) with the pid file naming its holder (<store>.pid;
 // store.OpenSQLite since go-fabric v0.40.0), which stay after the store
 // closed.
-var storeFileSuffixes = []string{"", "-wal", "-shm", "-journal", ".lock", ".pid"}
+var storeFileSuffixes = []string{"", "-wal", "-shm", "-journal", lockSuffix, pidSuffix}
+
+// lockSuffix and pidSuffix name go-fabric's instance lock files of a
+// store (go-fabric v0.41.0 store/lock.go:38-41).
+const (
+	lockSuffix = ".lock"
+	pidSuffix  = ".pid"
+)
 
 // removeStore deletes the store files of the node key: the SQLite
-// database, its journal files, its instance lock and pid file, and a
-// backup's snapshot of it, whose fabrics and keys would otherwise survive
-// the deletion.
-func (r *nodeRegistry) removeStore(key string) error {
+// database, its journal files, and a backup's snapshot of it, whose
+// fabrics and keys would otherwise survive the deletion — and, when the
+// store is known closed, its instance lock and pid file. Without closed
+// they stay: removing a lock file a store still holds would let a second
+// opener lock a new file beside it (go-fabric v0.41.0
+// store/lock.go:121-124, why the lock file stays after close).
+func (r *nodeRegistry) removeStore(key string, closed bool) error {
 	var errs []error
 	base := filepath.Join(r.dir, registryStore(key))
 	for _, suffix := range append(slices.Clone(storeFileSuffixes), snapshotSuffix) {
+		if !closed && (suffix == lockSuffix || suffix == pidSuffix) {
+			continue
+		}
 		if err := os.Remove(base + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}

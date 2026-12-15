@@ -314,18 +314,25 @@ passed through unchanged; its meaning is go-fabric's
 - **Refusals**: a kind the side does not cut, a member it does not take, a
   report not kept, an endpoint or fabric the side does not know and an
   update with nothing recorded are `InvalidArguments` (8); a node the
-  controller does not hold is `NodeNotExists` (5); a kind the side keeps
-  no recorder for is `InvalidCommand` (9); without a report source (a
-  test backend) the commands are not in `capabilities` and answer 9.
+  controller does not hold, a missing `node_id` (0) included, is
+  `NodeNotExists` (5). `InvalidCommand` (9) means one of two things: the
+  side has no recorder for the kind asked (an error frame on a command
+  that is in `capabilities`), or it has no report source at all (a test
+  backend: the commands are then not in `capabilities`).
 - **`diagnostic_report`** (`{event, data: summary}`): the head of every
   report kept from then on, to a connection that issued one of the three
   commands — an opt-in, as `get_network_topology`'s, so a client that does
   not know the event never receives it.
 - **The server's kind** records each connection of both halves — its
-  path, the `User-Agent` of its upgrade request (the version a consumer
-  names of itself; cut to 160 bytes, control characters dropped) and how
-  it ended — and lists the server's protocol numbers; a client's address
-  is hashed in the public variant.
+  half (`/ws` or `/bridge`), the product tokens of its upgrade request's
+  `User-Agent` (the name and version a consumer gives of itself; comments
+  in parentheses and control characters dropped, cut to 160 bytes) and
+  how it ended: the close status a client sent (not its reason text), the
+  server's reason for ending it, or the read error of a dropped one
+  without the connection's addresses — and lists the server's protocol
+  numbers. A client's address and a `/bridge` node's key (the slug of its
+  label) are attributes, hashed in the public variant and in its free
+  text.
 
 ## Node data and values
 

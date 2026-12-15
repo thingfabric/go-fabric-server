@@ -23,11 +23,12 @@ All notable changes to this project are documented here. The format follows
   controller pages read the same source.
 - **The server's own report kind, `server`**: the server's and its
   libraries' versions, both halves' protocol numbers, the consumers
-  connected with their `User-Agent`, and how every connection of both
+  connected with their `User-Agent`'s product tokens, and how every connection of both
   halves ended (closed, closed with an error, dropped, terminated by the
   server, shut down); cut on demand and when a connection drops or is
   terminated (at most once per 10 minutes), the newest 20 kept in memory,
-  a client's address hashed in the public variant. Every report go-fabric
+  a client's address and a `/bridge` node's key hashed in the public
+  variant. Every report go-fabric
   keeps carries a `go-fabric-server` section with the versions and the
   consumers connected.
 - `--issue-url` (`FABRIC_SERVER_ISSUE_URL`, add-on option `issue_url`):

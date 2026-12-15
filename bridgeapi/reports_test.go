@@ -82,10 +82,26 @@ func TestBridgeDiagnosticReports(t *testing.T) {
 		}
 	}
 	stub.mu.Lock()
-	bound := stub.bound
+	bound, fn := stub.bound, stub.fn
 	stub.mu.Unlock()
 	if bound == nil {
 		t.Fatal("Start did not hand the node to Options.Reports")
+	}
+	// Before the client issued a report command: no event. server_info
+	// after the report answers after any event queued before it.
+	fn(protocol.ReportSummary{ID: "n0", Kind: "reachability", Start: time.Now()})
+	if err := b.Call(e.ctx, "server_info", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for drained := false; !drained; {
+		select {
+		case ev := <-b.Events():
+			if ev.Event == protocol.EventDiagnosticReport {
+				t.Fatalf("a client that issued no report command received %s: %s", ev.Event, ev.Data)
+			}
+		default:
+			drained = true
+		}
 	}
 	var md struct {
 		Report json.RawMessage `json:"report"`
@@ -104,9 +120,6 @@ func TestBridgeDiagnosticReports(t *testing.T) {
 	if !errors.As(err, &perr) || perr.ErrorCode != protocol.InvalidArguments {
 		t.Errorf("nothing recorded: %v", err)
 	}
-	stub.mu.Lock()
-	fn := stub.fn
-	stub.mu.Unlock()
 	fn(protocol.ReportSummary{ID: "n2", Kind: "reachability", FabricIndex: 1, Start: time.Now()})
 	data := event(t, b.Client, "diagnostic_report", nil)
 	var h protocol.ReportSummary

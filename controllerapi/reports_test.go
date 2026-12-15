@@ -105,12 +105,38 @@ func TestDiagnosticReportCommands(t *testing.T) {
 	if !errors.As(err, &perr) || perr.ErrorCode != protocol.NodeNotExists {
 		t.Errorf("unknown node: %v", err)
 	}
+	// A second connection that never issued a report command: no event.
+	quiet := e.dial(fsclient.Options{})
+	if err := quiet.Call(e.ctx, "get_nodes", nil, nil); err != nil {
+		t.Fatal(err)
+	}
 	src.keep(protocol.ReportSummary{ID: "r2", Kind: "reachability", NodeID: 5, Start: time.Now()})
 	data := e.waitEvent(e.client, "diagnostic_report", nil)
 	var h protocol.ReportSummary
 	decode(t, data, &h)
 	if h.ID != "r2" || h.NodeID != 5 {
 		t.Errorf("event %+v", h)
+	}
+	noReportEvent(e.ctx, t, quiet)
+}
+
+// noReportEvent fails when c received diagnostic_report: a command
+// after the report was kept answers after any event the server queued
+// for c before it.
+func noReportEvent(ctx context.Context, t *testing.T, c *fsclient.Client) {
+	t.Helper()
+	if err := c.Call(ctx, "get_nodes", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case ev := <-c.Events():
+			if ev.Event == protocol.EventDiagnosticReport {
+				t.Fatalf("a connection that issued no report command received %s: %s", ev.Event, ev.Data)
+			}
+		default:
+			return
+		}
 	}
 }
 

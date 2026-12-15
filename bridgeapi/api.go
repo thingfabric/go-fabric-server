@@ -367,14 +367,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rec := protocol.ConnRecord{Half: "/bridge/" + s.nodeKey(), ID: id, Remote: r.RemoteAddr, UserAgent: protocol.UserAgentOf(r.Header.Get("User-Agent")), Opened: c.since}
 	if obs := s.opts.Connections; obs != nil {
 		obs.ConnOpened(rec)
+		defer func() {
+			s.mu.Lock()
+			closing := s.closing
+			s.mu.Unlock()
+			obs.ConnClosed(rec, protocol.EndOf(time.Now(), c.readErr(), c.send.Terminated(), closing || c.closed.Load()))
+		}()
 	}
 	c.run(r.Context())
-	if obs := s.opts.Connections; obs != nil {
-		s.mu.Lock()
-		closing := s.closing
-		s.mu.Unlock()
-		obs.ConnClosed(rec, protocol.EndOf(time.Now(), c.readErr(), c.send.Terminated(), closing || c.closed.Load()))
-	}
 }
 
 // admit starts c's send path and makes c the client unless one holds

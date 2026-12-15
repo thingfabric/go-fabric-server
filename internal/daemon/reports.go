@@ -91,9 +91,6 @@ func controllerDiagnose(ctrl *controller.Controller) func(context.Context, fabri
 		if req.Kind != fabricui.DiagnoseReachability && req.Kind != fabricui.DiagnoseUpdate {
 			return nil, fmt.Errorf("%w: the controller does not cut %q on demand", fabricui.ErrInvalidArgument, req.Kind)
 		}
-		if req.Node == 0 {
-			return nil, fmt.Errorf("%w: %s needs a node", fabricui.ErrInvalidArgument, req.Kind)
-		}
 		f, reg := ctrl.Fabric(), ctrl.Registry()
 		var n *client.Node
 		if f != nil && reg != nil {

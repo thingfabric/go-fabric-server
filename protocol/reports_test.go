@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -217,15 +220,32 @@ func TestEndOf(t *testing.T) {
 			t.Errorf("%s: %+v", tc.name, e)
 		}
 	}
-	if e := protocol.EndOf(at, websocket.CloseError{Code: websocket.StatusPolicyViolation, Reason: "nope"}, "", false); e.Detail != "nope" {
-		t.Errorf("detail %q", e.Detail)
+	// A client's close reason is its free text: only the code is kept.
+	if e := protocol.EndOf(at, websocket.CloseError{Code: websocket.StatusPolicyViolation, Reason: "nope"}, "", false); e.Detail != "" {
+		t.Errorf("close reason kept: %q", e.Detail)
+	}
+	// A dropped connection's read error names both ends: only the error
+	// the *net.OpError wraps is kept.
+	local := &net.TCPAddr{IP: net.IPv4(192, 168, 1, 10), Port: 5580}
+	remote := &net.TCPAddr{IP: net.IPv4(192, 168, 1, 20), Port: 51234}
+	op := &net.OpError{Op: "read", Net: "tcp", Source: local, Addr: remote, Err: os.NewSyscallError("read", syscall.ECONNRESET)}
+	if !strings.Contains(op.Error(), "192.168.1.10:5580") {
+		t.Fatalf("fixture %q", op.Error())
+	}
+	e := protocol.EndOf(at, fmt.Errorf("failed to get reader: %w", op), "", false)
+	if e.Cause != protocol.EndDropped || strings.Contains(e.Detail, "192.168") || !strings.HasPrefix(e.Detail, "read: ") || !strings.Contains(e.Detail, syscall.ECONNRESET.Error()) {
+		t.Errorf("dropped detail %q", e.Detail)
 	}
 }
 
-// TestUserAgentOf drops control characters and cuts a long header.
+// TestUserAgentOf keeps the product tokens only: control characters and
+// comments in parentheses go, a long header is cut.
 func TestUserAgentOf(t *testing.T) {
 	if got := protocol.UserAgentOf(" Python/3.13\r\n aiohttp/3.12 "); got != "Python/3.13 aiohttp/3.12" {
 		t.Errorf("%q", got)
+	}
+	if got := protocol.UserAgentOf("Mozilla/5.0 (X11; Linux x86_64 (host lab-7)) Chrome/140.0 (kiosk)"); got != "Mozilla/5.0 Chrome/140.0" {
+		t.Errorf("comments kept: %q", got)
 	}
 	if got := protocol.UserAgentOf(strings.Repeat("x", 500)); !strings.HasPrefix(got, strings.Repeat("x", protocol.MaxUserAgent)) || len(got) > protocol.MaxUserAgent+20 {
 		t.Errorf("long %d", len(got))
