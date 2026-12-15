@@ -16,7 +16,7 @@ internal/daemon   88
 internal/gen      89
 internal/otastore 79
 internal/sealfile 87
-internal/version  68
+internal/version  73
 protocol          94
 protocol/schema   85
 script/citecheck  69
