@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -136,6 +138,63 @@ func (r *ctrlRig) open(seal *sealing, keep bool, use func(*controller.Controller
 	return c.Close(ctx)
 }
 
+// rows is every row of the database but the diagnostic reports' (keys
+// under controller.diagreport.), as text, table by table.
+func (r *ctrlRig) rows() string {
+	r.t.Helper()
+	db, err := sql.Open("sqlite", r.path)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	names, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var tables []string
+	for names.Next() {
+		var n string
+		if err := names.Scan(&n); err != nil {
+			r.t.Fatal(err)
+		}
+		tables = append(tables, n)
+	}
+	_ = names.Close()
+	var out strings.Builder
+	for _, table := range tables {
+		rows, err := db.Query(`SELECT * FROM "` + table + `"`)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		cols, _ := rows.Columns()
+		var lines []string
+		for rows.Next() {
+			vals := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				r.t.Fatal(err)
+			}
+			for i, v := range vals {
+				if b, ok := v.([]byte); ok {
+					vals[i] = string(b)
+				}
+			}
+			line := fmt.Sprintf("%v", vals)
+			if strings.Contains(line, "diagreport") {
+				continue
+			}
+			lines = append(lines, line)
+		}
+		_ = rows.Close()
+		sort.Strings(lines)
+		fmt.Fprintf(&out, "%s: %s; ", table, strings.Join(lines, " | "))
+	}
+	return out.String()
+}
+
 // stored is the database file and its -wal, as the disk holds them.
 func (r *ctrlRig) stored() []byte {
 	var out []byte
@@ -211,9 +270,12 @@ func TestSealedControllerDatabase(t *testing.T) {
 		t.Fatalf("start without the key: %v", err)
 	}
 
-	// Another key: refused, nothing written; the key file this start
-	// created is removed again (Q2).
-	before := r.stored()
+	// Another key: refused, nothing of the store's own written; the key
+	// file this start created is removed again (Q2). go-fabric keeps the
+	// refused start's diagnostic report in the database since v0.40.0
+	// (controller.finishStart, controller/diagreport_startup.go:62-77 at
+	// v0.41.0), so the rows are compared without the report's.
+	before := r.rows()
 	keyNew := filepath.Join(dir, "new.key")
 	err = r.open(mustSealing(t, Config{SealKeyFile: keyNew}), true, nil)
 	if !errors.Is(err, controller.ErrUnseal) || !strings.Contains(err.Error(), "removed again") {
@@ -222,8 +284,8 @@ func TestSealedControllerDatabase(t *testing.T) {
 	if _, serr := os.Stat(keyNew); !os.IsNotExist(serr) {
 		t.Fatalf("the created key file stays: %v", serr)
 	}
-	if !bytes.Equal(before, r.stored()) {
-		t.Fatal("a start under another key changed the file")
+	if after := r.rows(); before != after {
+		t.Fatalf("a start under another key changed the store:\nbefore %s\nafter  %s", before, after)
 	}
 	keyB := filepath.Join(dir, "b.key")
 	writeKey(t, keyB, 2)

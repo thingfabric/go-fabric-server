@@ -4,11 +4,11 @@ go 1.27.5
 
 require (
 	github.com/coder/websocket v1.8.16
-	thingfabric.dev/go-fabric v0.38.2
-	thingfabric.dev/go-fabric-ui v0.23.0
-	thingfabric.dev/go-fabric/ble/bluez v0.38.0
-	thingfabric.dev/go-fabric/ble/esphome v0.38.0
-	thingfabric.dev/go-fabric/wifi/wpasupplicant v0.38.0
+	thingfabric.dev/go-fabric v0.41.0
+	thingfabric.dev/go-fabric-ui v0.24.1
+	thingfabric.dev/go-fabric/ble/bluez v0.41.0
+	thingfabric.dev/go-fabric/ble/esphome v0.41.0
+	thingfabric.dev/go-fabric/wifi/wpasupplicant v0.41.0
 )
 
 require (
@@ -21,9 +21,9 @@ require (
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/miekg/dns v1.1.74 // indirect
 	github.com/ncruces/go-strftime v1.2.0 // indirect
-	github.com/oapi-codegen/runtime v1.9.1 // indirect
+	github.com/oapi-codegen/runtime v1.10.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	modernc.org/libc v1.80.1 // indirect
