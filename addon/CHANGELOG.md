@@ -3,6 +3,13 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.18.0
+
+- Updated libraries (go-fabric-ui 0.26.0).
+- Schema 15: atomic attribute writes (for example a thermostat's presets),
+  as Home Assistant's Matter client 1.6.1 can send them.
+- The Diagnostics pages can run the server's own report on demand.
+
 ## 0.17.0
 
 - Updated libraries (go-fabric-ui 0.25.0).
