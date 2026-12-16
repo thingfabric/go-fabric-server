@@ -11,10 +11,10 @@ import (
 )
 
 // Schema numbers of the controller half (/ws): the matterjs-server
-// contract, packages/ws-controller/src/server/WebSocketControllerHandler.ts:114
-// (SCHEMA_VERSION = 14) and :119 (MIN_SUPPORTED_SCHEMA_VERSION = 11).
+// contract, packages/ws-controller/src/server/WebSocketControllerHandler.ts:115
+// (SCHEMA_VERSION = 15) and :120 (MIN_SUPPORTED_SCHEMA_VERSION = 11).
 const (
-	SchemaVersion             = 14
+	SchemaVersion             = 15
 	MinSupportedSchemaVersion = 11
 )
 
@@ -58,7 +58,7 @@ const (
 // Commissioning failure reasons — the reason field of a
 // NodeCommissionFailed error (docs/websockets_api.md:66-74 of
 // matterjs-server; CommissionFailureReason,
-// packages/ws-client/src/models/model.ts:1757).
+// packages/ws-client/src/models/model.ts:1795).
 const (
 	ReasonNotDiscovered       = "not-discovered"
 	ReasonPasscodeMismatch    = "passcode-mismatch" //nolint:gosec // a reason name, not a credential
@@ -71,7 +71,7 @@ const (
 // MessageID is a request's message_id as the client sent it: a JSON
 // string, or a JSON number, which is answered as the same number literal
 // — matterjs-server echoes the parsed value (WebSocketControllerHandler.ts
-// :939, :1142, :1152 at 0bd06f22), so a client comparing ids by type and
+// :939, :1142, :1152 at 8ceddf9a), so a client comparing ids by type and
 // value matches its answer. The zero value is the empty string, the id of
 // a frame that stated none (matterjs-server's `messageId ?? ""`).
 type MessageID struct {
@@ -179,7 +179,7 @@ func (e *Error) WithStatus(status int, cluster *int) *Error {
 	return e
 }
 
-// Event is a server push: {event, data} (docs/websockets_api.md:2002-2012).
+// Event is a server push: {event, data} (docs/websockets_api.md:2102-2112).
 type Event struct {
 	Event string `json:"event"`
 	Data  any    `json:"data"`

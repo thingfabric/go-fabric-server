@@ -3,7 +3,7 @@
 
 // Command fabric-server is the go-fabric-server daemon: a WebSocket/JSON
 // API over go-fabric. The controller half at /ws is wire-compatible with
-// matterjs-server (schema 14); the bridge half at /bridge serves the
+// matterjs-server (schema 15); the bridge half at /bridge serves the
 // device nodes to their host (docs/protocol.md). Run with -h for the flags;
 // docs/operations.md describes files, ports and the token.
 package main

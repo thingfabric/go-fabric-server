@@ -309,6 +309,9 @@ func (g *gen) goSource() ([]byte, error) {
 			if a.Effective.Access.Timed {
 				cl.WriteString(", Timed: true")
 			}
+			if a.Effective.Quality.Atomic {
+				cl.WriteString(", Atomic: true")
+			}
 			if a.Effective.Secret {
 				cl.WriteString(", Secret: true")
 			}
@@ -364,6 +367,26 @@ func (g *gen) goSource() ([]byte, error) {
 		fmt.Fprintf(&b, "{ID: %d, Name: %q},\n", id, globals[id])
 	}
 	b.WriteString("}\n\n")
+	// Every global datatype, also one no element's type names: the
+	// snapshot types AtomicRequest's RequestType as a bare enum8 and its
+	// answer's AttributeStatus entries as a bare struct, and the global
+	// AtomicRequestTypeEnum and AtomicAttributeStatusStruct name them.
+	var enums, structs []string
+	for i := range g.s.GlobalDatatypes {
+		dt := &g.s.GlobalDatatypes[i]
+		name := "dtGlobal_" + ident(dt.Name)
+		switch dt.Metatype {
+		case "enum":
+			enums = append(enums, fmt.Sprintf("%q: %s,\n", dt.Name, name))
+		case "object":
+			structs = append(structs, fmt.Sprintf("%q: %s,\n", dt.Name, name))
+		default:
+			continue
+		}
+		g.emitDatatype(dt, name, nil)
+	}
+	b.WriteString("var globalEnums = map[string]*Enum{\n" + strings.Join(enums, "") + "}\n\n")
+	b.WriteString("var globalStructs = map[string]*Struct{\n" + strings.Join(structs, "") + "}\n\n")
 	b.Write(g.vars.Bytes())
 	out, err := format.Source(b.Bytes())
 	if err != nil {

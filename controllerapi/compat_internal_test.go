@@ -128,6 +128,7 @@ var typed = map[string]func(*testing.T, []byte) []byte{
 	"get_loglevel.response.json":                roundTrip[result[logLevelData]],
 	"set_loglevel.response.json":                roundTrip[result[logLevelData]],
 	"write_attribute.value.json":                roundTrip[[]writeResult],
+	"write_atomic_attribute.value.json":         roundTrip[[]writeResult],
 	"subscriptions_and_generic_read.value.json": roundTrip[reportData],
 	"read.response.json":                        roundTrip[result[reportData]],
 	"subscribe.response.json":                   roundTrip[result[subscriptionResult]],

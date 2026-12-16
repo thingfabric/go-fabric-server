@@ -662,7 +662,7 @@ func (r *configRefuser) PairDiscovered(context.Context, client.Device, uint32, c
 // without IP or port, BLE without a network — are NodeCommissionFailed
 // with reason other, as
 // matterjs-server's commissionFailureOf answers a failure it does not
-// classify (ControllerCommandHandler.ts:320-346 at 0bd06f22).
+// classify (ControllerCommandHandler.ts:446-472 at 8ceddf9a).
 func TestCommissionConfigurationErrors(t *testing.T) {
 	rec := &configRefuser{}
 	e := newEnv(t, envOptions{backend: func(b controllerapi.Backend) controllerapi.Backend {

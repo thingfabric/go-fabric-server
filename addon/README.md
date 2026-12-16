@@ -3,7 +3,7 @@
 This add-on runs [go-fabric-server](https://github.com/thingfabric/go-fabric-server)
 inside Home Assistant: a Matter controller server on go-fabric that Home
 Assistant's Matter integration uses in place of the official Matter Server
-(wire-compatible with matterjs-server, schema 14). Uncertified.
+(wire-compatible with matterjs-server, schema 15). Uncertified.
 
 ## Installation
 

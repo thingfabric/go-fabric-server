@@ -28,7 +28,7 @@ import (
 
 // The upload of an OTA image (decision 76), as matterjs-server's
 // OtaUploadRegistry (packages/ws-controller/src/controller/OtaUploadRegistry.ts
-// at 0bd06f22) runs it: initiate_ota_upload issues a single-use id bound
+// at 8ceddf9a) runs it: initiate_ota_upload issues a single-use id bound
 // to the client that asked, the POST of /ota-upload/<id> (OTAUploadHandler)
 // streams the body into a staging file named after the id, the file is
 // stored as a local image, and the staged file is removed either way.
@@ -37,7 +37,7 @@ import (
 // RESERVATION_TTL_MS (OtaUploadRegistry.ts:22).
 const otaReservationTTL = 60 * time.Second
 
-// otaReservation is one issued id — Reservation (OtaUploadRegistry.ts:80-85).
+// otaReservation is one issued id — Reservation (OtaUploadRegistry.ts:82-87).
 type otaReservation struct {
 	expires  time.Time
 	path     string
@@ -45,7 +45,7 @@ type otaReservation struct {
 	peer     string
 }
 
-// otaTicket is OtaUploadTicket (packages/ws-client/src/models/model.ts:1807-1811).
+// otaTicket is OtaUploadTicket (packages/ws-client/src/models/model.ts:1845-1849).
 type otaTicket struct {
 	UploadID  string `json:"upload_id"`
 	ExpiresIn int    `json:"expires_in"`
@@ -54,7 +54,7 @@ type otaTicket struct {
 
 // normalizePeer is the client an id is bound to: the address without its
 // port, every loopback address one client — normalizePeer
-// (OtaUploadRegistry.ts:91-97), as a WebSocket and the POST after it may
+// (OtaUploadRegistry.ts:93-99), as a WebSocket and the POST after it may
 // resolve localhost to different address families. A Unix socket's
 // clients have no address and are one client.
 func normalizePeer(remote string) string {
@@ -77,7 +77,7 @@ func errOTAUpload(format string, args ...any) *protocol.Error {
 	return protocol.Errorf(protocol.OtaUploadError, format, args...)
 }
 
-// initiate is initiateOtaUpload (OtaUploadRegistry.ts:138-168): the expired
+// initiate is initiateOtaUpload (OtaUploadRegistry.ts:140-175): the expired
 // ids are dropped, the staging directory checked, a slot taken.
 func (o *otaService) initiate(peer string) (otaTicket, *protocol.Error) {
 	o.sweepExpired()
@@ -103,7 +103,7 @@ func (o *otaService) initiate(peer string) (otaTicket, *protocol.Error) {
 }
 
 // claim binds a POST to its id and returns the file to stream into — claim
-// (OtaUploadRegistry.ts:175-192): an id is spent once, before its expiry,
+// (OtaUploadRegistry.ts:182-199): an id is spent once, before its expiry,
 // by the client it was issued to.
 func (o *otaService) claim(id, peer string) (string, *protocol.Error) {
 	o.mu.Lock()
@@ -125,7 +125,7 @@ func (o *otaService) claim(id, peer string) (string, *protocol.Error) {
 }
 
 // complete stores the staged file as a local image — completeOtaUpload
-// (OtaUploadRegistry.ts:198-230): its header read
+// (OtaUploadRegistry.ts:205-237): its header read
 // (softwareupdate.UpdateInfoFromImage), the file checked and kept by the
 // image store, the cached updates of its product dropped; the answer is
 // the image's MatterSoftwareVersion with its own applicable range.
@@ -178,7 +178,7 @@ func (o *otaService) store(ctx context.Context, path string) (softwareupdate.Upd
 }
 
 // release frees the id's slot and removes its staged file, partial or
-// stored — release (OtaUploadRegistry.ts:233-244).
+// stored — release (OtaUploadRegistry.ts:240-251).
 func (o *otaService) release(id string) {
 	o.mu.Lock()
 	r := o.uploads[id]
@@ -193,7 +193,7 @@ func (o *otaService) release(id string) {
 }
 
 // sweepExpired drops the ids whose POST never started — sweepExpired
-// (OtaUploadRegistry.ts:247-254).
+// (OtaUploadRegistry.ts:254-261).
 func (o *otaService) sweepExpired() {
 	now := o.now()
 	o.mu.Lock()
@@ -214,7 +214,7 @@ func (o *otaService) sweepExpired() {
 var absolutePath = regexp.MustCompile(`(?:[A-Za-z]:)?[\\/][^\s'"]*[\\/][^\s'"]*`)
 
 // sanitize keeps the file system's layout out of an answer — #sanitize
-// (OtaUploadRegistry.ts:304-307).
+// (OtaUploadRegistry.ts:311-314).
 func (o *otaService) sanitize(msg string) string {
 	if o.cfg.UploadDir != "" {
 		msg = strings.ReplaceAll(msg, o.cfg.UploadDir, "<staged upload>")

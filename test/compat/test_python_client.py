@@ -5,8 +5,9 @@
 matterjs-server's python client at the version Home Assistant's Matter
 integration pins (matter-python-client==1.6.1, core 2026.12.0) against a
 running fabric-server: the calls the integration makes after connect, the
-camera commands its camera platform calls, and the commands of schema 14
-the client has no method for, sent through its generic send_command.
+camera commands its camera platform calls, the commands of schema 14 the
+client has no method for, sent through its generic send_command, and schema
+15's write_atomic_attribute on the device's thermostat.
 FABRIC_SERVER_URL names the server, with the add-on's ?token= query
 (the client hands the URL to aiohttp verbatim, so the query reaches the
 upgrade); FABRIC_SERVER_URL_NO_TOKEN the same without it, which the server
@@ -31,7 +32,7 @@ import pytest
 import pytest_asyncio
 from chip.clusters import Objects as Clusters
 from matter_server.client import MatterClient
-from matter_server.client.exceptions import CannotConnect, ServerVersionTooOld
+from matter_server.client.exceptions import CannotConnect
 from matter_server.common.errors import (
     InvalidArguments,
     InvalidCommand,
@@ -130,10 +131,10 @@ async def test_token_required():
 
 @pytest.mark.asyncio
 async def test_server_info(client):
-    """Schema 14, minimum 11: the numbers the client and the integration check."""
+    """Schema 15, minimum 11: the numbers the client and the integration check."""
     info = client.server_info
     assert info is not None
-    assert info.schema_version == 14
+    assert info.schema_version == 15
     assert info.min_supported_schema_version == 11
     assert info.sdk_version.startswith("go-fabric-server/")
     assert info.fabric_id > 0
@@ -318,13 +319,35 @@ async def test_ota_upload_without_the_token(client):
 
 
 @pytest.mark.asyncio
-async def test_write_atomic_attribute_needs_schema_15(client):
-    """write_atomic_attribute, new in 1.6.1 (MatterClient in
-    matter_server/client/client.py), sends require_schema=15; against this
-    server's schema 14 the client refuses it itself, before anything reaches
-    the server. Home Assistant core 2026.12.0 does not call it."""
-    with pytest.raises(ServerVersionTooOld):
-        await client.write_atomic_attribute(1, "1/513/80", 0, None, skip_data_version_check=True)
+async def test_write_atomic_attribute_refusals(client):
+    """write_atomic_attribute (schema 15, matter_server/client/client.py:961-1002
+    in 1.6.1) reaches the server, which checks its arguments before the node:
+    an attribute without the Atomic quality and a missing data version are
+    InvalidArguments. Home Assistant core 2026.12.0 does not call it."""
+    with pytest.raises(InvalidArguments):
+        await client.write_atomic_attribute(1, "1/6/0", False, 1)
+    with pytest.raises(InvalidArguments):
+        await client.write_atomic_attribute(1, "1/513/80", [], None)
+
+
+async def atomic_leg(client, node_id, attributes):
+    """write_atomic_attribute on the reference bridge's thermostat, whose
+    Presets go only inside an atomic write: the list written back with the
+    cluster's data version from read commits (0); with a stale version the
+    device refuses the write (146) and the server rolls back; without a
+    version check it commits."""
+    endpoint = min(int(p.split("/")[0]) for p in attributes if p.split("/")[1:] == ["513", "80"])
+    path, cluster = f"{endpoint}/513/80", f"{endpoint}/513"
+    report = await client.read(node_id, [path])
+    presets, version = report.attributes[path], report.data_versions[cluster]
+    assert presets
+    result = await client.write_atomic_attribute(node_id, path, presets, version)
+    assert result[0]["Status"] == 0, result
+    assert result[0]["Path"] == {"EndpointId": endpoint, "ClusterId": 513, "AttributeId": 80}
+    result = await client.write_atomic_attribute(node_id, path, presets, (version - 1) % 2**32)
+    assert result[0]["Status"] == 146, result
+    result = await client.write_atomic_attribute(node_id, path, presets, None, skip_data_version_check=True)
+    assert result[0]["Status"] == 0, result
 
 
 @pytest.mark.asyncio
@@ -332,7 +355,7 @@ async def test_server_diagnostics(client):
     """get_diagnostics, as the integration's diagnostics download: the
     client parses ServerDiagnostics whole."""
     diag = await client.get_diagnostics()
-    assert diag.info.schema_version == 14
+    assert diag.info.schema_version == 15
     assert isinstance(diag.nodes, list)
     assert isinstance(diag.events, list)
 
@@ -427,6 +450,8 @@ async def test_commission_a_device(client, session):
     assert await client.check_node_update(node_id) is None
     with pytest.raises(UpdateError):
         await client.update_node(node_id, 2)
+
+    await atomic_leg(client, node_id, data["attributes"])
 
     other = await listening(session)
     try:

@@ -23,7 +23,7 @@
 //
 // which reads every cited range at its pin — go-fabric and go-fabric-ui
 // from the module cache (or the clones ../go-fabric and ../go-fabric-ui),
-// matterjs-server from ../matterjs-server (the python client 1.5.5 is its
+// matterjs-server from ../matterjs-server (the python client 1.6.1 is its
 // python_client/ at the pin, byte-identical), core from ../core, matter.js
 // from ../matter.js, coder/websocket from the module cache — and rewrites
 // the table. The hash is what a reader checked: -verify recomputes every
@@ -33,7 +33,8 @@
 // (the nearest version token: v1.2.3 for the Go modules and matter.js, a
 // commit for matter.js, a core tag 2026.11.0), else the source's default:
 // core 2026.11.0 (decision 12), coder/websocket the go.mod pin.
-// matterjs-server is always 0bd06f22 (decision 12). go-fabric and
+// matterjs-server is always 8ceddf9a, v1.6.1 (decision 12; lifted from
+// 0bd06f22 for schema 15 on 2026-12-16). go-fabric and
 // go-fabric-ui have no default. A paragraph is a run of lines up to a
 // blank one; in a Go file, a run of comment lines (a code line, or a
 // comment line that is "//" alone, ends it).
@@ -92,7 +93,7 @@ var (
 var sources = []source{
 	// matterjs-server has one pin (decision 12): a citation at another
 	// commit would be stale by definition.
-	{name: "matterjs-server", hints: []string{"matterjs-server", "python client", "python_client", "matter-python-client"}, version: never, def: "0bd06f22"},
+	{name: "matterjs-server", hints: []string{"matterjs-server", "python client", "python_client", "matter-python-client"}, version: never, def: "8ceddf9a"},
 	{name: "go-fabric-ui", hints: []string{"go-fabric-ui", "fabricui"}, version: semOrHex},
 	{name: "go-fabric", hints: []string{"go-fabric"}, version: semOrHex},
 	// Home Assistant core's files are the Matter integration's, named by
@@ -564,7 +565,7 @@ func pinOf(c citation, s *source) string {
 		if !strings.HasPrefix(v, "v") && !strings.ContainsAny(v, "abcdef.") {
 			continue // a number, not a commit
 		}
-		if s.name != "matterjs-server" && strings.HasPrefix(v, "0bd06f2") {
+		if s.name != "matterjs-server" && strings.HasPrefix(v, "8ceddf9a") {
 			continue // matterjs-server's pin, not this source's
 		}
 		switch d := m[0] - c.pos; {

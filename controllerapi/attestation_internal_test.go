@@ -9,7 +9,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/attestation"
 )
 
-// attestationRefusalOf is matterjs-server's (ControllerCommandHandler.ts:305-314).
+// attestationRefusalOf is matterjs-server's (ControllerCommandHandler.ts:378-393).
 func TestAttestationRefusalOf(t *testing.T) {
 	info := attestation.Finding{Level: attestation.LevelInfo, Check: attestation.CertificationTypeTest, Message: "Certification Declaration has certification_type=0 (test)"}
 	warn := attestation.Finding{Level: attestation.LevelWarning, Check: attestation.CertificationTypeProvisional, Message: "provisional"}

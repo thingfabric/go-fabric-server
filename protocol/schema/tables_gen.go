@@ -3034,8 +3034,8 @@ var clusters = []*Cluster{
 			{ID: 77, Name: "NumberOfScheduleTransitionPerDay", Property: "numberOfScheduleTransitionPerDay", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}, Nullable: true},
 			{ID: 78, Name: "ActivePresetHandle", Property: "activePresetHandle", Type: Type{Name: "octstr", Meta: MetaBytes}, Nullable: true},
 			{ID: 79, Name: "ActiveScheduleHandle", Property: "activeScheduleHandle", Type: Type{Name: "octstr", Meta: MetaBytes}, Nullable: true},
-			{ID: 80, Name: "Presets", Property: "presets", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "PresetStruct", Meta: MetaStruct, Struct: dt0201_PresetStruct}}, Writable: true},
-			{ID: 81, Name: "Schedules", Property: "schedules", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "ScheduleStruct", Meta: MetaStruct, Struct: dt0201_ScheduleStruct}}, Writable: true},
+			{ID: 80, Name: "Presets", Property: "presets", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "PresetStruct", Meta: MetaStruct, Struct: dt0201_PresetStruct}}, Writable: true, Atomic: true},
+			{ID: 81, Name: "Schedules", Property: "schedules", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "ScheduleStruct", Meta: MetaStruct, Struct: dt0201_ScheduleStruct}}, Writable: true, Atomic: true},
 			{ID: 82, Name: "SetpointHoldExpiryTimestamp", Property: "setpointHoldExpiryTimestamp", Type: Type{Name: "epoch-s", Meta: MetaUint, Bits: 32}, Nullable: true},
 			{ID: 83, Name: "MaxThermostatSuggestions", Property: "maxThermostatSuggestions", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}},
 			{ID: 84, Name: "ThermostatSuggestions", Property: "thermostatSuggestions", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "ThermostatSuggestionStruct", Meta: MetaStruct, Struct: dt0201_ThermostatSuggestionStruct}}},
@@ -5061,6 +5061,33 @@ var deviceTypes = []DeviceType{
 var globalAttributes = []GlobalAttribute{
 	{ID: 65532, Name: "FeatureMap"},
 	{ID: 65533, Name: "ClusterRevision"},
+}
+
+var globalEnums = map[string]*Enum{
+	"AtomicRequestTypeEnum":                  dtGlobal_AtomicRequestTypeEnum,
+	"CertificationTypeEnum":                  dtGlobal_CertificationTypeEnum,
+	"MeasurementTypeEnum":                    dtGlobal_MeasurementTypeEnum,
+	"namespace":                              dtGlobal_namespace,
+	"PowerThresholdSourceEnum":               dtGlobal_PowerThresholdSourceEnum,
+	"priority":                               dtGlobal_priority,
+	"SoftwareVersionCertificationStatusEnum": dtGlobal_SoftwareVersionCertificationStatusEnum,
+	"status":                                 dtGlobal_status,
+	"StreamUsageEnum":                        dtGlobal_StreamUsageEnum,
+	"TariffPriceTypeEnum":                    dtGlobal_TariffPriceTypeEnum,
+	"TariffUnitEnum":                         dtGlobal_TariffUnitEnum,
+	"ThreeLevelAutoEnum":                     dtGlobal_ThreeLevelAutoEnum,
+}
+
+var globalStructs = map[string]*Struct{
+	"AtomicAttributeStatusStruct":    dtGlobal_AtomicAttributeStatusStruct,
+	"currency":                       dtGlobal_currency,
+	"locationdesc":                   dtGlobal_locationdesc,
+	"MeasurementAccuracyRangeStruct": dtGlobal_MeasurementAccuracyRangeStruct,
+	"MeasurementAccuracyStruct":      dtGlobal_MeasurementAccuracyStruct,
+	"PowerThresholdStruct":           dtGlobal_PowerThresholdStruct,
+	"price":                          dtGlobal_price,
+	"semtag":                         dtGlobal_semtag,
+	"ViewportStruct":                 dtGlobal_ViewportStruct,
 }
 
 var dt0003_IdentifyTypeEnum = &Enum{Name: "IdentifyTypeEnum", Values: []EnumValue{
@@ -9606,4 +9633,39 @@ var dt0B06_MeterTypeEnum = &Enum{Name: "MeterTypeEnum", Values: []EnumValue{
 var dt0B07_MeteredQuantityStruct = &Struct{Name: "MeteredQuantityStruct", Fields: []Field{
 	{ID: 0, Name: "TariffComponentIds", Property: "tariffComponentIds", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "uint32", Meta: MetaUint, Bits: 32}}, Mandatory: true},
 	{ID: 1, Name: "Quantity", Property: "quantity", Type: Type{Name: "int64", Meta: MetaInt, Bits: 64}, Mandatory: true},
+}}
+
+var dtGlobal_AtomicAttributeStatusStruct = &Struct{Name: "AtomicAttributeStatusStruct", Fields: []Field{
+	{ID: 0, Name: "AttributeId", Property: "attributeId", Type: Type{Name: "attrib-id", Meta: MetaUint, Bits: 32}, Mandatory: true},
+	{ID: 1, Name: "StatusCode", Property: "statusCode", Type: Type{Name: "status", Meta: MetaEnum, Bits: 8, Enum: dtGlobal_status}, Mandatory: true},
+}}
+
+var dtGlobal_AtomicRequestTypeEnum = &Enum{Name: "AtomicRequestTypeEnum", Values: []EnumValue{
+	{Value: 0, Name: "BeginWrite"},
+	{Value: 1, Name: "CommitWrite"},
+	{Value: 2, Name: "RollbackWrite"},
+}}
+
+var dtGlobal_CertificationTypeEnum = &Enum{Name: "CertificationTypeEnum", Values: []EnumValue{
+	{Value: 0, Name: "DeviceAttestationPki"},
+	{Value: 1, Name: "OperationalPki"},
+	{Value: 2, Name: "VidSignerPki"},
+}}
+
+var dtGlobal_price = &Struct{Name: "price", Fields: []Field{
+	{ID: 0, Name: "Amount", Property: "amount", Type: Type{Name: "money", Meta: MetaInt, Bits: 64}, Mandatory: true},
+	{ID: 1, Name: "Currency", Property: "currency", Type: Type{Name: "currency", Meta: MetaStruct, Struct: dtGlobal_currency}, Mandatory: true},
+}}
+
+var dtGlobal_priority = &Enum{Name: "priority", Values: []EnumValue{
+	{Value: 0, Name: "Debug"},
+	{Value: 1, Name: "Info"},
+	{Value: 2, Name: "Critical"},
+}}
+
+var dtGlobal_SoftwareVersionCertificationStatusEnum = &Enum{Name: "SoftwareVersionCertificationStatusEnum", Values: []EnumValue{
+	{Value: 0, Name: "DevTest"},
+	{Value: 1, Name: "Provisional"},
+	{Value: 2, Name: "Certified"},
+	{Value: 3, Name: "Revoked"},
 }}

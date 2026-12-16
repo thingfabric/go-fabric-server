@@ -138,7 +138,7 @@ func (c *Cluster) command(id uint32, request bool) *Command {
 // CommandByName is the cluster's request command with name, compared
 // without regard to case ("on", "On", "moveToLevelWithOnOff"), or nil —
 // matterjs-server camelizes command_name and looks it up the same way
-// (WebSocketControllerHandler.ts:1781 at 0bd06f22).
+// (WebSocketControllerHandler.ts:1863 at 8ceddf9a).
 func (c *Cluster) CommandByName(name string) *Command {
 	if c == nil {
 		return nil
@@ -160,6 +160,40 @@ func (c *Cluster) Event(id uint32) *Event {
 	for i := range c.Events {
 		if c.Events[i].ID == id {
 			return &c.Events[i]
+		}
+	}
+	return nil
+}
+
+// GlobalEnum is the global enum datatype the snapshot names name
+// ("AtomicRequestTypeEnum"), or nil.
+func GlobalEnum(name string) *Enum { return globalEnums[name] }
+
+// GlobalStruct is the global struct datatype the snapshot names name
+// ("AtomicAttributeStatusStruct"), or nil.
+func GlobalStruct(name string) *Struct { return globalStructs[name] }
+
+// Value is the value of the enum's member name, false when it has none.
+func (e *Enum) Value(name string) (uint64, bool) {
+	if e == nil {
+		return 0, false
+	}
+	for _, v := range e.Values {
+		if v.Name == name {
+			return v.Value, true
+		}
+	}
+	return 0, false
+}
+
+// Field is the struct's field name, or nil.
+func (s *Struct) Field(name string) *Field {
+	if s == nil {
+		return nil
+	}
+	for i := range s.Fields {
+		if s.Fields[i].Name == name {
+			return &s.Fields[i]
 		}
 	}
 	return nil

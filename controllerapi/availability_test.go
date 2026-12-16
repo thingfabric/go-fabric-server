@@ -11,8 +11,8 @@ import (
 // TestAvailableAtCommissioning: go-fabric starts a commissioned node before
 // the commissioning returns (controller/client/fabricops.go:277 at
 // v0.28.0), so it is Reconnecting or Connected — available in the answer,
-// as matterjs-server answers (WebSocketControllerHandler.ts:1348-1357,
-// ControllerCommandHandler.ts:2106-2120 at 0bd06f22) (#81). node_added goes
+// as matterjs-server answers (WebSocketControllerHandler.ts:1346-1355,
+// ControllerCommandHandler.ts:2587-2601 at 8ceddf9a) (#81). node_added goes
 // out with the node's first cache entry, measured here while the node is
 // not yet started (Disconnected, available false); a node_updated with
 // available true follows.

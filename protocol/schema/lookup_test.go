@@ -124,3 +124,50 @@ func TestBitmapBitsMatchTables(t *testing.T) {
 		t.Fatalf("%d bitmaps, %d multi-bit members checked: the walk found nothing to hold", checked, multi)
 	}
 }
+
+// TestAtomicAndGlobalDatatypes pins what write_atomic_attribute reads from
+// the snapshot: the Atomic quality on the Thermostat's Presets and
+// Schedules only, and the global AtomicRequestTypeEnum and
+// AtomicAttributeStatusStruct by name.
+func TestAtomicAndGlobalDatatypes(t *testing.T) {
+	var atomic []string
+	for _, c := range schema.Clusters() {
+		for _, a := range c.Attributes {
+			if a.Atomic {
+				atomic = append(atomic, c.Name+"."+a.Name)
+			}
+		}
+	}
+	if len(atomic) != 2 || atomic[0] != "Thermostat.Presets" || atomic[1] != "Thermostat.Schedules" {
+		t.Errorf("atomic attributes %v", atomic)
+	}
+	e := schema.GlobalEnum("AtomicRequestTypeEnum")
+	if e == nil {
+		t.Fatal("AtomicRequestTypeEnum unknown")
+	}
+	for name, want := range map[string]uint64{"BeginWrite": 0, "CommitWrite": 1, "RollbackWrite": 2} {
+		if v, ok := e.Value(name); !ok || v != want {
+			t.Errorf("%s: %d %v, want %d", name, v, ok, want)
+		}
+	}
+	if _, ok := e.Value("Unknown"); ok {
+		t.Error("an unknown member has a value")
+	}
+	s := schema.GlobalStruct("AtomicAttributeStatusStruct")
+	if s == nil {
+		t.Fatal("AtomicAttributeStatusStruct unknown")
+	}
+	if f := s.Field("AttributeId"); f == nil || f.ID != 0 {
+		t.Errorf("AttributeId %+v", f)
+	}
+	if f := s.Field("StatusCode"); f == nil || f.ID != 1 {
+		t.Errorf("StatusCode %+v", f)
+	}
+	if s.Field("Unknown") != nil || schema.GlobalEnum("Unknown") != nil || schema.GlobalStruct("Unknown") != nil {
+		t.Error("an unknown name was found")
+	}
+	var none *schema.Enum
+	if _, ok := none.Value("BeginWrite"); ok || (*schema.Struct)(nil).Field("StatusCode") != nil {
+		t.Error("a nil datatype answered")
+	}
+}

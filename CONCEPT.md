@@ -10,7 +10,7 @@ decides and this file is corrected.
 
 - **Both roles from the start (0.3).** go-fabric-server is (a) a
   **controller server** wire-compatible with matterjs-server's WebSocket API
-  (schema 14, the python-matter-server contract), so that Home Assistant's
+  (schema 15, the python-matter-server contract), so that Home Assistant's
   Matter integration uses it as a drop-in; and (b) a **device-side server**
   with a remote API (declaration, state deltas, commands) for hosts that are
   not written in Go. The controller side of cameras is included since S8
@@ -59,7 +59,7 @@ controller's `fabric-server.db`, the bridge node's `bridge.db`).
   (compatibility); `/bridge` uses the same form.
 - **Numbers:** 64-bit ids as JSON numbers (compatibility); Go encodes `uint64`
   natively, the decoder uses `json.Number`.
-- **Schema number:** on `/ws` `schema_version` 14 and
+- **Schema number:** on `/ws` `schema_version` 15 and
   `min_supported_schema_version` 11 (the Home Assistant contract); a command
   not implemented yet answers `InvalidCommand` (9) with `details` naming the
   bundle that brings it. A `capabilities` list in `server_info` (clients ignore

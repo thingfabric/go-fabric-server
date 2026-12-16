@@ -16,7 +16,7 @@ import (
 )
 
 // subKey names a subscription: an id is only unique per node
-// (docs/websockets_api.md:774-776).
+// (docs/websockets_api.md:865-867).
 type subKey struct {
 	node datatype.NodeID
 	id   uint32
@@ -59,7 +59,7 @@ func (o *ownedSub) onReport(rep *client.Report) error {
 }
 
 // sendReportLocked sends subscription_report, droppable under
-// backpressure (docs/websockets_api.md:2143-2147).
+// backpressure (docs/websockets_api.md:2243-2247).
 func (o *ownedSub) sendReportLocked(rep *client.Report) {
 	if o.ended {
 		return
@@ -88,7 +88,7 @@ func (o *ownedSub) respondedNow() {
 
 // onClosed is the subscription's end: one the connection did not ask for
 // is announced with subscription_ended, never dropped
-// (docs/websockets_api.md:2145, :2149-2158).
+// (docs/websockets_api.md:2245, :2249-2258).
 func (o *ownedSub) onClosed() {
 	o.mu.Lock()
 	if o.ended {
@@ -145,7 +145,7 @@ func (s *Server) endNodeSubscriptions(nodeID datatype.NodeID) {
 }
 
 // cmdSubscribe opens a subscription owned by the connection
-// (docs/websockets_api.md:730-793); only with --disable-auto-subscription.
+// (docs/websockets_api.md:821-884); only with --disable-auto-subscription.
 func cmdSubscribe(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if !s.opts.DisableAutoSubscription {
 		return nil, invalidArgs(c.req.Command, "only available with the server running with --disable-auto-subscription")
@@ -164,7 +164,7 @@ func cmdSubscribe(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 		return nil, perr
 	}
 	// The server's own subscription of the node (enable_auto_subscription)
-	// does not keep other subscriptions (docs/websockets_api.md:854-858).
+	// does not keep other subscriptions (docs/websockets_api.md:945-949).
 	if n.AutoSubscribe() {
 		return nil, invalidArgs(c.req.Command, "node %d has the server's own subscription (enable_auto_subscription); disable it first", nodeID)
 	}
@@ -213,7 +213,7 @@ func cmdSubscribe(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 
 // cmdUnsubscribe ends a subscription of this connection; Matter has no
 // unsubscribe message, the device ends it at its next report
-// (docs/websockets_api.md:795-810).
+// (docs/websockets_api.md:886-901).
 func cmdUnsubscribe(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if !s.opts.DisableAutoSubscription {
 		return nil, invalidArgs(c.req.Command, "only available with the server running with --disable-auto-subscription")

@@ -64,7 +64,7 @@ func TestICDCommands(t *testing.T) {
 	}
 	ctx := e.ctx
 	// A node without ICD Management: not supported, not an error
-	// (ControllerCommandHandler.ts:2581-2594).
+	// (ControllerCommandHandler.ts:3062-3075).
 	var st icdState
 	if err := e.client.Call(ctx, "get_icd_state", map[string]any{"node_id": light.NodeID}, &st); err != nil || st.Supported || st.OperatingMode != nil {
 		t.Fatalf("the light: %+v %v", st, err)
@@ -132,7 +132,7 @@ func waitFor(t *testing.T, ok func() bool) {
 }
 
 // testDump is a Home Assistant diagnostics dump of one node
-// (TestNodeCommandHandler.ts:117-140: data.node).
+// (TestNodeCommandHandler.ts:118-141: data.node).
 const testDump = `{"data":{"node":{"node_id":5,"date_commissioned":"2026-01-01T00:00:00.000000","last_interview":"2026-01-01T00:00:00.000000","interview_version":6,"available":true,"is_bridge":false,` +
 	`"attributes":{"0/40/1":"Vendor","1/6/0":true,"1/8/0":128,"0/49/65532":4},"attribute_subscriptions":[],"endpoint_parents":null}}}`
 
@@ -165,6 +165,12 @@ func TestImportTestNode(t *testing.T) {
 		t.Fatalf("write_attribute %v %v", w, err)
 	}
 	wantCode(t, e.client.Call(ctx, "write_attribute", map[string]any{"node_id": id, "attribute_path": "*/6/0", "value": false}, nil), protocol.InvalidArguments, "needs a specific endpoint")
+	// write_atomic_attribute is checked as for a node, then answered
+	// success without a write (TestNodeCommandHandler.ts:205-211).
+	if err := e.client.Call(ctx, "write_atomic_attribute", map[string]any{"node_id": id, "attribute_path": "1/513/80", "value": []any{}, "skip_data_version_check": true}, &w); err != nil || len(w) != 1 || fmt.Sprint(w[0]["Status"]) != "0" {
+		t.Fatalf("write_atomic_attribute %v %v", w, err)
+	}
+	wantCode(t, e.client.Call(ctx, "write_atomic_attribute", map[string]any{"node_id": id, "attribute_path": "1/6/0", "value": false, "data_version": 1}, nil), protocol.InvalidArguments, "OnOff.OnOff does not require atomic writes")
 	if raw, err := e.client.CallRaw(ctx, "device_command", map[string]any{"node_id": id, "endpoint_id": 1, "cluster_id": 6, "command_name": "On"}); err != nil || string(raw) != "null" {
 		t.Fatalf("device_command %s %v", raw, err)
 	}

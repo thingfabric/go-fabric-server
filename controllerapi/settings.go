@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"thingfabric.dev/go-fabric/controller/commissioner"
@@ -29,7 +30,7 @@ import (
 const defaultCredentialID = "default"
 
 // defaultFabricLabel is matterjs-server's default label
-// (packages/ws-controller/src/server/ConfigStorage.ts:58).
+// (packages/ws-controller/src/server/ConfigStorage.ts:41).
 const defaultFabricLabel = "HomeAssistant"
 
 type wifiCredential struct {
@@ -55,7 +56,7 @@ func (t *threadCredential) bytes() ([]byte, error) {
 // settingsData is server.json: the server's own settings, which are not
 // the controller's (the fabric, the CA and the nodes live in the
 // controller's database) — matterjs-server's ConfigStorage
-// (ConfigStorage.ts:29-61).
+// (ConfigStorage.ts:29-75).
 type settingsData struct {
 	FabricLabel string             `json:"fabric_label"`
 	Wifi        []wifiCredential   `json:"wifi"`
@@ -252,21 +253,19 @@ func (s *settingsStore) label() string {
 	return s.data.FabricLabel
 }
 
-// normalizeLabel is matterjs-server's label rule (WebSocketControllerHandler.ts:201,
-// :1227-1262): trimmed, empty is "HomeAssistant", cut to the maximum —
-// which matterjs-server counts in characters and go-fabric in bytes
-// (commissioner.MaxLabelLength, 32 bytes since v0.25.0: a longer label
-// fails the fabric's creation and SetLabel; since v0.26.0 a stored one is
-// cut at load, CHANGELOG.md:149 at v0.26.0). So the label is cut
-// to commissioner.MaxLabelLength bytes on a rune boundary; an ASCII label
-// is cut as matterjs-server cuts it (docs/protocol.md, Deliberate
-// differences).
+// normalizeLabel is matterjs-server's label rule (normalizeFabricLabel,
+// ConfigStorage.ts:50-53, called at WebSocketControllerHandler.ts:1234):
+// trimmed, empty is "HomeAssistant", cut to 32 UTF-8 bytes without
+// splitting a code point, and trimmed at its end again — the maximum
+// go-fabric counts too (commissioner.MaxLabelLength, 32 bytes since
+// v0.25.0: a longer label fails the fabric's creation and SetLabel; since
+// v0.26.0 a stored one is cut at load, CHANGELOG.md:209 at v0.26.0).
 func normalizeLabel(label string) string {
 	label = strings.TrimSpace(label)
 	if label == "" {
 		return defaultFabricLabel
 	}
-	return cutLabel(label)
+	return strings.TrimRightFunc(cutLabel(label), unicode.IsSpace)
 }
 
 // cutLabel is label cut to commissioner.MaxLabelLength bytes on a rune
@@ -462,7 +461,7 @@ func (s *settingsStore) summaries() (wifi, threads []map[string]any) {
 // dataset's network name and extended PAN id (uppercase hex) when it
 // decodes (thread.DecodeDatasetHex, go-fabric's port of
 // matter.js OperationalDataset.ts) — matterjs-server's
-// WebSocketControllerHandler.ts:2250-2302. The secrets are never returned.
+// WebSocketControllerHandler.ts:2332-2384. The secrets are never returned.
 func threadSummary(e threadCredential) map[string]any {
 	m := map[string]any{"id": e.ID}
 	ds, err := thread.DecodeDatasetHex(e.Dataset)

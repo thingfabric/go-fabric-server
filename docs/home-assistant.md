@@ -1,7 +1,7 @@
 # Home Assistant's Matter integration
 
 go-fabric-server's `/ws` speaks the WebSocket API of matterjs-server at
-schema 14, the contract the Matter integration of Home Assistant (core
+schema 15, the contract the Matter integration of Home Assistant (core
 `2026.12.0`, `homeassistant/components/matter/`; its camera platform since
 core 2026.11) speaks through `matter-python-client==1.6.1` (its
 `manifest.json:13` at `2026.12.0`). The integration is pointed at the server by

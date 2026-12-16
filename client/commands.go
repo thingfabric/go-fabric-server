@@ -6,6 +6,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 // GetNodes is get_nodes.
@@ -63,6 +64,56 @@ type WriteResult struct {
 // WriteAttribute is write_attribute.
 func (c *Client) WriteAttribute(ctx context.Context, nodeID uint64, path string, value any) ([]WriteResult, error) {
 	return call[[]WriteResult](ctx, c, "write_attribute", map[string]any{"node_id": nodeID, "attribute_path": path, "value": value})
+}
+
+// WriteAtomicOptions are write_atomic_attribute's options. Exactly one
+// of DataVersion and SkipDataVersionCheck is given.
+type WriteAtomicOptions struct {
+	// DataVersion is the cluster's data version as read reports it in
+	// data_versions; the device refuses the write with 146
+	// (DATA_VERSION_MISMATCH) when the cluster changed since.
+	DataVersion *uint32
+	// SkipDataVersionCheck writes without a data version.
+	SkipDataVersionCheck bool
+	// IgnoreDataVersionMismatch writes again without the data version, in
+	// the same atomic write, when the device refused it with 146.
+	IgnoreDataVersionMismatch bool
+	// TimedRequestTimeout sends the write timed; 0 is untimed (unless the
+	// attribute requires timed writes). Sent in milliseconds, rounded up.
+	TimedRequestTimeout time.Duration
+	// AtomicTimeout is how long the device holds the pending write; 0 is
+	// the server's default (30 s). Sent in milliseconds, rounded up.
+	AtomicTimeout time.Duration
+}
+
+// WriteAtomicAttribute is write_atomic_attribute (schema 15): the server
+// writes the attribute with the Atomic quality inside one atomic write —
+// BeginWrite, the write, CommitWrite or RollbackWrite. The result is one
+// entry; Status 0 once the device committed the value.
+func (c *Client) WriteAtomicAttribute(ctx context.Context, nodeID uint64, path string, value any, o WriteAtomicOptions) ([]WriteResult, error) {
+	args := map[string]any{"node_id": nodeID, "attribute_path": path, "value": value}
+	if o.DataVersion != nil {
+		args["data_version"] = *o.DataVersion
+	}
+	if o.SkipDataVersionCheck {
+		args["skip_data_version_check"] = true
+	}
+	if o.IgnoreDataVersionMismatch {
+		args["ignore_data_version_mismatch"] = true
+	}
+	if o.TimedRequestTimeout > 0 {
+		args["timed_request_timeout_ms"] = ceilMillis(o.TimedRequestTimeout)
+	}
+	if o.AtomicTimeout > 0 {
+		args["atomic_timeout_ms"] = ceilMillis(o.AtomicTimeout)
+	}
+	return call[[]WriteResult](ctx, c, "write_atomic_attribute", args)
+}
+
+// ceilMillis is d in whole milliseconds, rounded up: a positive duration
+// below a millisecond is 1, never the 0 the server reads as not given.
+func ceilMillis(d time.Duration) int64 {
+	return int64((d + time.Millisecond - 1) / time.Millisecond)
 }
 
 // DeviceCommand is device_command; the result is the response payload,

@@ -38,16 +38,16 @@ type nodeState struct {
 	available bool
 	// primed is set once the node was Connected since the server started —
 	// matterjs-server's change bus latching the peer as reporting from its
-	// first established subscription (PeerChangeBus.ts:57-63, :113-115,
-	// :118-129 at 0bd06f22). Before, a change is sent as node_updated only,
+	// first established subscription (PeerChangeBus.ts:60-66, :115-117,
+	// :118-129 at 8ceddf9a). Before, a change is sent as node_updated only,
 	// as the values of a first report are not sent as attribute_updated
-	// (docs/websockets_api.md:2065). go-fabric's Connected additionally
+	// (docs/websockets_api.md:2165). go-fabric's Connected additionally
 	// needs a session (controller/client/network.go:668 at v0.28.0): an
 	// approximation of the latch, stated.
 	primed bool
 	// restored is set for an entry built at Start from the stored nodes
 	// (matterjs-server registers those with restored=true,
-	// ControllerCommandHandler.ts:1127, a commissioned one with false,
+	// ControllerCommandHandler.ts:1269, a commissioned one with false,
 	// :2114); such a node is not available before it is primed.
 	restored      bool
 	commissioned  time.Time
@@ -152,10 +152,10 @@ func (st *nodeState) setState(state client.ConnectionState) {
 }
 
 // availableFor is matterjs-server's availability of a node
-// (Nodes.ts:122-137 at 0bd06f22): its connection state is Connected or
+// (Nodes.ts:122-137 at 8ceddf9a): its connection state is Connected or
 // Reconnecting (:127-129), and it does not wait for its first report
 // (:135-137) — only a restored node waits, until it is primed
-// (ControllerCommandHandler.ts:949-951).
+// (ControllerCommandHandler.ts:1091-1093).
 func availableFor(state client.ConnectionState, restored, primed bool) bool {
 	if state != client.Connected && state != client.Reconnecting {
 		return false
@@ -178,7 +178,7 @@ type nodeData struct {
 }
 
 // interviewVersion is matterjs-server's constant
-// (ControllerCommandHandler.ts:1264).
+// (ControllerCommandHandler.ts:1406).
 const interviewVersion = 6
 
 func (st *nodeState) data() nodeData {
@@ -211,7 +211,7 @@ func (st *nodeState) data() nodeData {
 // dateString is matterjs-server's getDateAsString (Converters.ts:657-668):
 // local time, milliseconds and three zero microsecond digits, no zone. A
 // zero time is the current one, as getNodeDetails falls back to Date.now()
-// (ControllerCommandHandler.ts:1261-1263).
+// (ControllerCommandHandler.ts:1403-1405).
 func dateString(t time.Time) string {
 	if t.IsZero() {
 		t = time.Now()
@@ -241,7 +241,7 @@ func (st *nodeState) isBridge() bool {
 }
 
 // matterVersion is matterjs-server's determineMatterVersion
-// (ControllerCommandHandler.ts:193-215): the SpecificationVersion as
+// (ControllerCommandHandler.ts:203-225): the SpecificationVersion as
 // major.minor.patch (its top three bytes), else an estimate from
 // DataModelRevision. The bytes are go-fabric's client.SpecVersionOf; the
 // string keeps matterjs-server's three components (the reserved byte is
@@ -381,7 +381,7 @@ func (s *Server) refreshAll() {
 // attribute_updated for changed and removed values, node_updated for a
 // change of structure, availability or the set of attributes, then
 // endpoint_added / endpoint_removed (a node_updated carrying an added
-// endpoint goes first, WebSocketControllerHandler.ts:501-509,
+// endpoint goes first, WebSocketControllerHandler.ts:496-504,
 // called at :630), node_added
 // for a node new to the cache and node_removed for one that left it.
 func (s *Server) refresh(id string) {
@@ -442,7 +442,7 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 				continue
 			}
 			// Attributes of an endpoint the device no longer has are not
-			// sent this way (docs/websockets_api.md:2065).
+			// sent this way (docs/websockets_api.md:2165).
 			if ep, err := strconv.ParseUint(k[:strings.IndexByte(k, '/')], 10, 16); err == nil && !st.endpoints[datatype.EndpointNumber(ep)] {
 				continue
 			}
@@ -488,7 +488,7 @@ func (s *Server) emitLocked(send func(c *wsConn)) {
 }
 
 // attributeUpdatedLocked is attribute_updated, coalesced per node and path
-// under backpressure (WebSocketControllerHandler.ts:541-569).
+// under backpressure (WebSocketControllerHandler.ts:536-564).
 func (s *Server) attributeUpdatedLocked(nodeID datatype.NodeID, key string, value any) {
 	frame := protocol.MustEncode(protocol.Event{Event: "attribute_updated", Data: []any{nodeID, key, value}})
 	coalesce := "attr:" + strconv.FormatUint(uint64(nodeID), 10) + "/" + key
@@ -496,7 +496,7 @@ func (s *Server) attributeUpdatedLocked(nodeID datatype.NodeID, key string, valu
 }
 
 // nodeUpdatedLocked is node_updated, coalesced per node under
-// backpressure (WebSocketControllerHandler.ts:472-476): a later
+// backpressure (WebSocketControllerHandler.ts:467-471): a later
 // node_updated of the node replaces a queued one, so the frame sent holds
 // the state of the latest change.
 func (s *Server) nodeUpdatedLocked(st *nodeState) {

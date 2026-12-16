@@ -5,6 +5,17 @@ package controllerapi
 
 import "thingfabric.dev/go-fabric/datatype"
 
+// OpenAtomicWrite takes the server's atomic write lock of the endpoint's
+// cluster, as a write_atomic_attribute in flight holds it; the returned
+// function releases it.
+func (s *Server) OpenAtomicWrite(nodeID datatype.NodeID, cluster datatype.ClusterID, ep datatype.EndpointNumber) (release func()) {
+	k := atomicKey{node: nodeID, cluster: cluster}
+	if !s.atomicWrites.acquire(k, ep) {
+		panic("an atomic write of the cluster is open")
+	}
+	return func() { s.atomicWrites.release(k, ep) }
+}
+
 // LabelPushes is the number of fabric-label pushes started so far — a test
 // seam for set_default_fabric_label's "unchanged label tells no node".
 func (s *Server) LabelPushes() int64 { return s.labelPushes.Load() }

@@ -214,8 +214,8 @@ drain:
 // stores nothing from an interaction whose fabric filter differs from the
 // cache's (controller/client/structure.go:368-370 at v0.32.0, matter.js
 // #mutateAttribute) — so get_node keeps the old value. matterjs-server
-// reads unfiltered by default too (ControllerCommandHandler.ts:1278-1292 at
-// 0bd06f22) over the same matter.js rule: parity, not a finding. It logs.
+// reads unfiltered by default too (ControllerCommandHandler.ts:1420-1434 at
+// 8ceddf9a) over the same matter.js rule: parity, not a finding. It logs.
 func TestUnfilteredReadLeavesTheCache(t *testing.T) {
 	e := newEnv(t, envOptions{server: controllerapi.Options{DisableAutoSubscription: true}})
 	n := e.commission()

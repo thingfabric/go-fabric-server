@@ -18,7 +18,7 @@ func cmdServerInfo(_ context.Context, s *Server, _ *call) (any, *protocol.Error)
 	return s.serverInfo(), nil
 }
 
-// cmdDiagnostics is {info, nodes, events} (WebSocketControllerHandler.ts:1052-1058).
+// cmdDiagnostics is {info, nodes, events} (WebSocketControllerHandler.ts:1050-1056).
 func cmdDiagnostics(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {
 	info := s.serverInfo()
 	s.mu.Lock()
@@ -27,7 +27,7 @@ func cmdDiagnostics(_ context.Context, s *Server, _ *call) (any, *protocol.Error
 	return map[string]any{"info": info, "nodes": s.nodeListLocked(false), "events": events}, nil
 }
 
-// The log level names of get_loglevel/set_loglevel (packages/ws-client/src/models/model.ts:1457-1473).
+// The log level names of get_loglevel/set_loglevel (packages/ws-client/src/models/model.ts:1495-1511).
 var levelNames = []struct {
 	name  string
 	level slog.Level
@@ -153,7 +153,7 @@ func cmdSetThreadDataset(_ context.Context, s *Server, c *call) (any, *protocol.
 	}
 	// The dataset must also read as MeshCoP TLVs (go-fabric thread, the
 	// port of matter.js OperationalDataset.ts): matterjs-server checks the
-	// hex only (WebSocketControllerHandler.ts:2173-2200), a dataset no
+	// hex only (WebSocketControllerHandler.ts:2255-2282), a dataset no
 	// device could join is refused here (report S3, by_design candidate).
 	if _, err := thread.DecodeDatasetHex(*a.Dataset); err != nil {
 		return nil, invalidArgs(c.req.Command, "Invalid Thread operational dataset: %v", err)
@@ -226,13 +226,13 @@ func isHex(s string) bool {
 
 // cmdSetDefaultFabricLabel stores the label (null or empty resets it to
 // "HomeAssistant"; the argument itself is required,
-// docs/websockets_api.md:2517). The first connection that sets it
+// docs/websockets_api.md:2618). The first connection that sets it
 // owns it until it disconnects; a pinned --default-fabric-label ignores
 // every request. The label is stored for the next start, set on our
 // fabric, and pushed to every connected node in the background
 // (client.Registry.SetFabricLabel, go-fabric v0.12.1; a node offline gets
 // it at its next connection), as matterjs-server pushes it
-// (ControllerCommandHandler.ts:1562-1631 at 0bd06f22); a newer label
+// (ControllerCommandHandler.ts:1704-1773 at 8ceddf9a); a newer label
 // cancels the push of an older one, and the answer does not wait for it.
 // A label the store and the fabric already hold tells no node
 // (matterjs-server #1227, :1565-1567): Home Assistant sends its label on

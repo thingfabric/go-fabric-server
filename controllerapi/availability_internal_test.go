@@ -17,7 +17,7 @@ import (
 )
 
 // TestAvailableFor is matterjs-server's rule (Nodes.ts:122-137 at
-// 0bd06f22): Connected or Reconnecting, and a restored node only once it
+// 8ceddf9a): Connected or Reconnecting, and a restored node only once it
 // reported (#81).
 func TestAvailableFor(t *testing.T) {
 	states := []client.ConnectionState{client.Connected, client.Reconnecting, client.WaitingForDeviceDiscovery, client.Disconnected}
@@ -121,7 +121,7 @@ func wantNodeUpdated(t *testing.T, frames []string, available bool) {
 
 // A restored node that is Reconnecting at Start waits for its first
 // report: unavailable, left out of only_available, and one node_updated
-// with available true on Connected (ControllerCommandHandler.ts:949-951,
+// with available true on Connected (ControllerCommandHandler.ts:1091-1093,
 // :637-667).
 func TestRestoredNodeWaitsForFirstReport(t *testing.T) {
 	r := newCacheRig(t, true, client.Reconnecting)
@@ -135,7 +135,7 @@ func TestRestoredNodeWaitsForFirstReport(t *testing.T) {
 }
 
 // A commissioned node is available while Reconnecting; its first
-// Connected primes it with one node_updated (ControllerCommandHandler.ts:654-655).
+// Connected primes it with one node_updated (ControllerCommandHandler.ts:787-788).
 func TestCommissionedNodeAvailableWhileReconnecting(t *testing.T) {
 	r := newCacheRig(t, false, client.Reconnecting)
 	if !r.cur.available || r.cur.primed {
@@ -148,7 +148,7 @@ func TestCommissionedNodeAvailableWhileReconnecting(t *testing.T) {
 }
 
 // Connected -> Reconnecting -> Connected of a primed node changes nothing
-// on the wire (ControllerCommandHandler.ts:1039-1058); Reconnecting ->
+// on the wire (ControllerCommandHandler.ts:1181-1200); Reconnecting ->
 // WaitingForDeviceDiscovery makes it unavailable.
 func TestPrimedNodeReconnecting(t *testing.T) {
 	r := newCacheRig(t, true, client.Connected)

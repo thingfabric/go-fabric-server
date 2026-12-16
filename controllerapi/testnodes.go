@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller/topology"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -20,12 +21,12 @@ import (
 // Test nodes are node dumps imported with import_test_node, answered from
 // the server's memory without a network peer — matterjs-server's
 // TestNodeCommandHandler (packages/ws-controller/src/controller/TestNodeCommandHandler.ts
-// at 0bd06f22). go-fabric's registry has no import route, and a test node
+// at 8ceddf9a). go-fabric's registry has no import route, and a test node
 // is not a node of our fabric, so they live here, in memory only, lost on
 // a restart as there.
 
 // The Temporary Local node id range test nodes take
-// (packages/ws-client/src/models/model.ts:1896-1907).
+// (packages/ws-client/src/models/model.ts:1934-1945).
 const (
 	testNodeStart uint64 = 0xFFFF_FFFE_0000_0000
 	testNodeEnd   uint64 = testNodeStart + (1 << 32) - 1
@@ -49,11 +50,11 @@ type testNode struct {
 }
 
 // testNodeAddresses are the addresses matterjs-server answers for a test
-// node (TestNodeCommandHandler.ts:228-241).
+// node (TestNodeCommandHandler.ts:238-251).
 var testNodeAddresses = []string{"0.0.0.0", "0000:1111:2222:3333:4444"}
 
 // cmdImportTestNode imports the nodes of a diagnostics dump: data.node
-// (one node), data.server.nodes or data.nodes (TestNodeCommandHandler.ts:117-185),
+// (one node), data.server.nodes or data.nodes (TestNodeCommandHandler.ts:118-186),
 // each under the next free test node id, node_added for each.
 func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
@@ -131,8 +132,8 @@ func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Er
 
 // testNodeSource is the imported test nodes as a source of the topology
 // service (go-fabric topology.Source): matterjs-server's #testNodeSource,
-// which its get_network_topology adds (WebSocketControllerHandler.ts:2220-2230,
-// TestNodeCommandHandler.ts at 0bd06f22). Its images are build inputs
+// which its get_network_topology adds (WebSocketControllerHandler.ts:2302-2312,
+// TestNodeCommandHandler.ts at 8ceddf9a). Its images are build inputs
 // only; Service.Refresh never reads a test node.
 type testNodeSource struct{ s *Server }
 
@@ -201,7 +202,7 @@ func (s *Server) testNodeListLocked() []*testNode {
 }
 
 // testCommands are the node commands a test node answers itself
-// (WebSocketControllerHandler.ts:331-333 #handlerFor and its callers);
+// (WebSocketControllerHandler.ts:326-328 #handlerFor and its callers);
 // every other node command takes the registry's route, where the node
 // does not exist.
 var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *protocol.Error){
@@ -255,10 +256,19 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 			return nil, protocol.Errorf(protocol.InvalidArguments, "write_attribute to a test node needs a specific endpoint")
 		}
 		// Not written: matterjs-server answers success
-		// (TestNodeCommandHandler.ts:190-202).
+		// (TestNodeCommandHandler.ts:191-203).
 		var r writeResult
 		r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = *wp.Endpoint, *wp.Cluster, *wp.Element
 		return []writeResult{r}, nil
+	},
+	// Checked as for a node, then not written: matterjs-server answers
+	// success (TestNodeCommandHandler.ts:205-211 at 8ceddf9a).
+	"write_atomic_attribute": func(_ *Server, c *call, _ *testNode) (any, *protocol.Error) {
+		_, w, perr := atomicWriteOf(c)
+		if perr != nil {
+			return nil, perr
+		}
+		return []writeResult{w.result(contract.StatusSuccess, nil)}, nil
 	},
 	"device_command": func(*Server, *call, *testNode) (any, *protocol.Error) { return nil, nil },
 	"batched_device_commands": func(_ *Server, c *call, _ *testNode) (any, *protocol.Error) {
@@ -319,7 +329,7 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		}
 		cp := *n
 		// matterjs-server's form: ISO time, "Z" replaced by "000"
-		// (WebSocketControllerHandler.ts:2093).
+		// (WebSocketControllerHandler.ts:2175).
 		cp.LastInterview, _ = json.Marshal(strings.Replace(time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), "Z", "000", 1))
 		n = &cp
 		s.testNodes[n.NodeID] = n

@@ -43,9 +43,12 @@ type env struct {
 	t     *testing.T
 	site  *fabrictest.Site
 	light *device.OnOffLight
-	dev   *fabrictest.Device
-	api   *controllerapi.Server
-	url   string
+	// thermostat is the site's thermostat with Presets, with
+	// envOptions.thermostat.
+	thermostat *device.Thermostat
+	dev        *fabrictest.Device
+	api        *controllerapi.Server
+	url        string
 	// httpURL is the API listener's (daemon.Mux).
 	httpURL string
 	ctx     context.Context
@@ -109,6 +112,9 @@ type envOptions struct {
 	device func(*node.Config)
 	// reports is Services.Reports: the diagnostic report source.
 	reports protocol.ReportSource
+	// thermostat adds a thermostat with Presets (PRES) beside the light:
+	// a device that takes atomic writes (go-fabric cluster/thermo).
+	thermostat bool
 }
 
 func logger() *slog.Logger {
@@ -130,6 +136,11 @@ func newEnv(t *testing.T, o envOptions) *env {
 		t.Fatal(err)
 	}
 	top := fabrictest.Topology{Bridged: []node.Endpoint{light}}
+	var thermostat *device.Thermostat
+	if o.thermostat {
+		thermostat = presetThermostat(ctx, t)
+		top.Bridged = append(top.Bridged, thermostat)
+	}
 	var (
 		cam  *cameratest.Camera
 		port *cameratest.Port
@@ -255,7 +266,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 		api.Shutdown(sctx)
 		srv.Close()
 	})
-	e := &env{t: t, site: site, light: light, dev: dev, api: api, ctrl: ctrl, cam: svc, camera: cam, port: port, url: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", httpURL: srv.URL, ctx: ctx, subscribed: !o.server.DisableAutoSubscription, otaImages: otaImages}
+	e := &env{t: t, site: site, light: light, thermostat: thermostat, dev: dev, api: api, ctrl: ctrl, cam: svc, camera: cam, port: port, url: "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws", httpURL: srv.URL, ctx: ctx, subscribed: !o.server.DisableAutoSubscription, otaImages: otaImages}
 	if otaStore != nil {
 		e.uploadDir = otaStore.UploadDir()
 	}
@@ -300,7 +311,7 @@ func (e *env) commission() fsclient.Node {
 // already available then (Reconnecting counts, #81), but a change it
 // reports before the server saw it Connected is sent as node_updated only,
 // never as attribute_updated (cache.go nodeState.primed,
-// docs/websockets_api.md:2065), so a test that waits for attribute_updated
+// docs/websockets_api.md:2165), so a test that waits for attribute_updated
 // first waits for this (#78). get_node refreshes the node's entry, so the
 // poll also primes it.
 func (e *env) waitPrimed(nodeID uint64) {
@@ -316,6 +327,16 @@ func (e *env) waitPrimed(nodeID uint64) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// thermostatEndpoint is the thermostat's endpoint number on the site
+// device.
+func (e *env) thermostatEndpoint() uint16 {
+	ep, ok := e.thermostat.EndpointNumber()
+	if !ok {
+		e.t.Fatal("the thermostat has no endpoint")
+	}
+	return uint16(ep)
 }
 
 // lightEndpoint is the light's endpoint number on the site device.

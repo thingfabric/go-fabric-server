@@ -14,7 +14,7 @@ import (
 
 // Backpressure and keepalive defaults — matterjs-server's
 // WebSocketConnection (packages/ws-controller/src/server/WebSocketConnection.ts:64-71
-// at 0bd06f22): DEFAULT_HIGH_WATER 1 MiB, DEFAULT_HIGH_WATER_CEILING 50 MiB,
+// at 8ceddf9a): DEFAULT_HIGH_WATER 1 MiB, DEFAULT_HIGH_WATER_CEILING 50 MiB,
 // DEFAULT_CAP_BASE 1000, DEFAULT_CAP_PER_NODE 20, DEFAULT_WATCHDOG 5 min,
 // DEFAULT_KEEPALIVE 30 s, MAX_UNANSWERED_PINGS 3.
 const (

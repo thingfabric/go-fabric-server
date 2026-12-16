@@ -61,7 +61,7 @@ func TestServerReportConnections(t *testing.T) {
 		t.Fatal("the cut report is not kept")
 	}
 	full := doc.Markdown(fabricui.ReportFull)
-	for _, want := range []string{"ws1 /ws since", "Python/3.13 aiohttp/3.12", "bridge1 /bridge dropped after 1h0m0s", "schema_version 14", "bridge_schema_version 2"} {
+	for _, want := range []string{"ws1 /ws since", "Python/3.13 aiohttp/3.12", "bridge1 /bridge dropped after 1h0m0s", "schema_version 15", "bridge_schema_version 2"} {
 		if !strings.Contains(full, want) {
 			t.Errorf("full variant lacks %q:\n%s", want, full)
 		}

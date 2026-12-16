@@ -98,7 +98,7 @@ func newOTAService(cfg OTA, log *slog.Logger) *otaService {
 
 // observe follows the manager: the cache as matterjs-server keeps it
 // (filled on updateAvailable, cleared on updateDone,
-// packages/ws-controller/src/controller/ControllerCommandHandler.ts:701-713),
+// packages/ws-controller/src/controller/ControllerCommandHandler.ts:834-846),
 // and one log line per state change of an update (decision D4: progress
 // reaches clients as the requestor's attributes, not as an event).
 func (o *otaService) observe(ev softwareupdate.UpdateEvent) {
@@ -181,7 +181,7 @@ func (o *otaService) remember(nodeID datatype.NodeID, info softwareupdate.Softwa
 
 // invalidate drops the cached updates of a product, so a newly stored
 // image is seen by the next check — invalidateAvailableUpdates
-// (ControllerCommandHandler.ts:2817-2823).
+// (ControllerCommandHandler.ts:3293-3299).
 func (o *otaService) invalidate(vid datatype.VendorID, pid uint16) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -223,7 +223,7 @@ func (s *Server) otaService() *otaService {
 }
 
 // softwareVersion is matterjs-server's MatterSoftwareVersion
-// (packages/ws-client/src/models/model.ts:1791-1801): firmware_information
+// (packages/ws-client/src/models/model.ts:1829-1839): firmware_information
 // is never sent, release_notes_url only when known.
 type softwareVersion struct {
 	VID                          uint16 `json:"vid"`
@@ -237,7 +237,7 @@ type softwareVersion struct {
 }
 
 // wireUpdate is #convertToMatterSoftwareVersion
-// (ControllerCommandHandler.ts:2828-2844): the minimum applicable version
+// (ControllerCommandHandler.ts:3304-3320): the minimum applicable version
 // 0, the maximum the version below the update's, the source main-net-dcl,
 // test-net-dcl or local.
 func wireUpdate(info softwareupdate.SoftwareUpdateInfo) softwareVersion {
@@ -248,7 +248,7 @@ func wireUpdate(info softwareupdate.SoftwareUpdateInfo) softwareVersion {
 	}
 }
 
-// updateSource is UpdateSource (packages/ws-client/src/models/model.ts:1785-1789)
+// updateSource is UpdateSource (packages/ws-client/src/models/model.ts:1823-1827)
 // of a go-fabric source.
 func updateSource(source string) string {
 	switch source {

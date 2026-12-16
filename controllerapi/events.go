@@ -15,10 +15,10 @@ import (
 )
 
 // eventHistorySize is matterjs-server's EVENT_HISTORY_SIZE
-// (WebSocketControllerHandler.ts:112), the events diagnostics returns.
+// (WebSocketControllerHandler.ts:113), the events diagnostics returns.
 const eventHistorySize = 25
 
-// nodeEventData is MatterNodeEvent (packages/ws-client/src/models/model.ts:1504-1514).
+// nodeEventData is MatterNodeEvent (packages/ws-client/src/models/model.ts:1542-1552).
 type nodeEventData struct {
 	NodeID        uint64 `json:"node_id"`
 	EndpointID    uint16 `json:"endpoint_id"`
@@ -81,7 +81,7 @@ func (s *Server) nodeEvent(local string, e client.EventData) {
 }
 
 // serverInfoData is ServerInfoMessage
-// (packages/ws-client/src/models/model.ts:1527-1544) with our
+// (packages/ws-client/src/models/model.ts:1565-1582) with our
 // capabilities extension.
 type serverInfoData struct {
 	FabricID                  uint64   `json:"fabric_id"`
@@ -99,7 +99,7 @@ type serverInfoData struct {
 	Capabilities              []string `json:"capabilities"`
 }
 
-// serverInfo builds server_info — WebSocketControllerHandler.ts:1165-1186.
+// serverInfo builds server_info — WebSocketControllerHandler.ts:1163-1184.
 // sdk_version has matterjs-server's form, "<server>/<version> (<stack>/<version>)".
 func (s *Server) serverInfo() serverInfoData {
 	info := serverInfoData{
@@ -108,7 +108,7 @@ func (s *Server) serverInfo() serverInfoData {
 		SDKVersion:                fmt.Sprintf("go-fabric-server/%s (go-fabric/%s)", s.opts.Version, s.opts.GoFabricVersion),
 		Capabilities:              s.Capabilities(),
 		// matterjs-server's commandHandler.bleEnabled: a BLE backend is
-		// configured (WebSocketControllerHandler.ts:1182). ble_proxy_enabled
+		// configured (WebSocketControllerHandler.ts:1180). ble_proxy_enabled
 		// stays false: it is matterjs-server's /ble endpoint, not ours.
 		BluetoothEnabled: s.opts.BLE != nil,
 	}
@@ -137,7 +137,7 @@ func (s *Server) serverInfo() serverInfoData {
 }
 
 // broadcastServerInfo sends server_info_updated to every connection
-// (WebSocketControllerHandler.ts:1190-1217; reliable, not only to the
+// (WebSocketControllerHandler.ts:1188-1215; reliable, not only to the
 // listening ones).
 func (s *Server) broadcastServerInfo() {
 	frame := protocol.MustEncode(protocol.Event{Event: "server_info_updated", Data: s.serverInfo()})

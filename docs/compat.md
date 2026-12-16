@@ -21,7 +21,7 @@ Matter integration pins — `matter-python-client==1.6.1` (core `2026.12.0`,
    plus `get_vendor_names`, `parse_onboarding_payload` (the documented
    examples), `get_fabric_label`, the error classes on a missing node and
    of an unimplemented command, the refusal of a URL without the
-   token, and the client's own refusal of `write_atomic_attribute`
+   token, and `write_atomic_attribute` on the bridge's thermostat
    (below).
 
 ## Home Assistant's path
@@ -64,11 +64,13 @@ this server never states.
 Client 1.6.1 adds `write_atomic_attribute` (`APICommand.WRITE_ATOMIC_ATTRIBUTE`,
 a whole atomic write of an attribute with the Atomic quality, such as the
 Thermostat presets), sent with `require_schema=15`. This server states
-schema 14, the schema of the matterjs-server pin of the `/ws` contract
-([protocol.md](protocol.md)), so the client refuses the call itself with
-`ServerVersionTooOld` before anything is sent; Home Assistant core
-`2026.12.0` does not call it. The job holds that refusal
-(`test_write_atomic_attribute_needs_schema_15`). Every other difference
+schema 15, the schema of the matterjs-server pin of the `/ws` contract
+(1.6.1, [protocol.md](protocol.md#atomic-writes)), and serves the command;
+Home Assistant core `2026.12.0` does not call it. The job checks two
+argument refusals without a device (`test_write_atomic_attribute_refusals`)
+and, on the reference bridge's thermostat, a commit with the data version
+from `read`, a stale version refused with 146 and a commit without the
+version check (`atomic_leg` in `test_commission_a_device`). Every other difference
 between 1.5.5 and 1.6.1 is client-side: typing, docstrings and the
 vendor cluster definitions the client parses attribute values with (the
 Aqara clusters), which the server forwards by numeric path unchanged.
