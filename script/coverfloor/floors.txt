@@ -18,6 +18,6 @@ internal/otastore 79
 internal/sealfile 87
 internal/version  73
 protocol          94
-protocol/schema   85
+protocol/schema   87
 script/citecheck  69
 script/coverfloor 66

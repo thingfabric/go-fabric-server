@@ -183,6 +183,7 @@ func TestControllerCommands(t *testing.T) {
 			"discover_commissionable_nodes": `[{"instance_name":"x"}]`,
 			"read_attribute":                `{"1/6/0":true}`,
 			"write_attribute":               `[{"Path":{"EndpointId":1,"ClusterId":6,"AttributeId":0},"Status":0}]`,
+			"write_atomic_attribute":        `[{"Path":{"EndpointId":1,"ClusterId":513,"AttributeId":80},"Status":0}]`,
 			"device_command":                `{"x":1}`,
 			"read":                          `{"attributes":{"1/6/0":true},"events":[]}`,
 			"subscribe":                     `{"subscription_id":3,"attributes":{}}`,
@@ -275,6 +276,16 @@ func TestControllerCommands(t *testing.T) {
 	if len(wr) != 1 || wr[0].Path.ClusterID != 6 {
 		t.Errorf("write_attribute %+v", wr)
 	}
+	version := uint32(4)
+	wr, err = c.WriteAtomicAttribute(ctx, 7, "1/513/80", []any{}, WriteAtomicOptions{DataVersion: &version})
+	check("write_atomic_attribute", `{"node_id":7,"attribute_path":"1/513/80","value":[],"data_version":4}`, err)
+	if len(wr) != 1 || wr[0].Path.AttributeID != 80 {
+		t.Errorf("write_atomic_attribute %+v", wr)
+	}
+	_, err = c.WriteAtomicAttribute(ctx, 7, "1/513/80", []any{}, WriteAtomicOptions{
+		SkipDataVersionCheck: true, IgnoreDataVersionMismatch: true, TimedRequestTimeout: time.Second, AtomicTimeout: 5 * time.Second,
+	})
+	check("write_atomic_attribute", `{"node_id":7,"attribute_path":"1/513/80","value":[],"skip_data_version_check":true,"ignore_data_version_mismatch":true,"timed_request_timeout_ms":1000,"atomic_timeout_ms":5000}`, err)
 	raw, err := c.DeviceCommand(ctx, 7, 1, 6, "On", nil)
 	check("device_command", `{"node_id":7,"endpoint_id":1,"cluster_id":6,"command_name":"On","payload":{}}`, err)
 	if string(raw) != `{"x":1}` {

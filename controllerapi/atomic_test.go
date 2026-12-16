@@ -223,7 +223,7 @@ func TestWriteAtomicAttribute(t *testing.T) {
 		wantCode(t, call(map[string]any{"skip_data_version_check": true}), protocol.InvalidArguments, "either data_version or skip_data_version_check, not both")
 		wantCode(t, call(map[string]any{"data_version": nil}), protocol.InvalidArguments, "needs data_version")
 		wantCode(t, call(map[string]any{"data_version": -1}), protocol.InvalidArguments, "needs data_version")
-		wantCode(t, call(map[string]any{"data_version": 4294967296}), protocol.InvalidArguments, "needs data_version")
+		wantCode(t, call(map[string]any{"data_version": uint64(4294967296)}), protocol.InvalidArguments, "needs data_version")
 		wantCode(t, call(map[string]any{"atomic_timeout_ms": 0}), protocol.InvalidArguments, "atomic_timeout_ms must be an integer from 1 to 65535")
 		wantCode(t, call(map[string]any{"atomic_timeout_ms": 65536}), protocol.InvalidArguments, "atomic_timeout_ms must be an integer from 1 to 65535")
 		wantCode(t, call(map[string]any{"timed_request_timeout_ms": 1000}), protocol.InvalidArguments, "needs skip_data_version_check instead of data_version")
