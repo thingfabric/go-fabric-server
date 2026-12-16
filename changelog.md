@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-16
+
+The rest of the matterjs-server 1.6.1 pin lift: fabric-scoped list writes
+filtered and refused as matterjs-server does (fail closed), the `/ws` OTA
+cache dropped after a failed update, global attributes in
+`attribute_updated` held by tests.
+
 ### Changed
 
 - **Fabric-scoped lists are written only for our fabric** (`/ws`), as
