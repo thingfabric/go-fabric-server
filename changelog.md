@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-16
+
+Schema 15 on `/ws` with `write_atomic_attribute`, the matterjs-server pin
+1.6.1, the compatibility leg on matter-python-client 1.6.1 (Home
+Assistant 2026.12's), and the pages cut the server's own report on
+demand (go-fabric-ui `v0.26.0`).
+
 ### Added
 
 - **Cut the server's own report on demand from the pages** (`--web`): a
