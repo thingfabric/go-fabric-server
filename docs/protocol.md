@@ -25,7 +25,7 @@ The test `controllerapi/compat_internal_test.go` holds the server's types
 against matterjs-server's documented examples
 (`protocol/testdata/compat/`) and against the shapes of its python client
 (`protocol/testdata/compat/python/`); the CI job `compat-python` runs the
-python client Home Assistant pins (`matter-python-client==1.5.5`) against
+python client Home Assistant pins (`matter-python-client==1.6.1`) against
 the daemon and a commissioned device ([compat.md](compat.md)).
 
 ## Envelope
@@ -191,7 +191,7 @@ store (operations, *OTA*), as matterjs-server's handlers
   nothing for 30 seconds, 400 `{error}` when it ends early. The route sits
   behind the token as every route: a client sends `?token=` or
   `Authorization: Bearer`. The python client's `upload_ota_file`
-  (matter-python-client 1.5.5, `test/compat/requirements.txt:322`) does
+  (matter-python-client 1.6.1, `test/compat/requirements.txt:322`) does
   neither — `ota_upload_url` rebuilds the URL without its query
   (`matter_server/client/connection.py:147-154`) and `post_ota_upload`
   sends no `Authorization` (`:164-169`) — so it is refused with 401 by a
