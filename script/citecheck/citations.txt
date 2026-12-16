@@ -449,6 +449,7 @@ cite matterjs-server@8ceddf9a:docs/websockets_api.md:361-366 51f4c010fd88199c
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:57-74 8f5c02e5b3d8e041
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:594-596 07ee5fa3285878ca
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:608-617 06c1e490f3004267
+cite matterjs-server@8ceddf9a:docs/websockets_api.md:612-617 26933330f28f80fa
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:615-617 48be65eba2d19f01
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:622-624 a150cbfacf4678f4
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:627-627 4fb5d7518fd746ef
@@ -548,6 +549,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:1784-1817 4b593f9b96374e38
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:1797-1817 3ea310afa381dc12
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:1803-1803 af3e326596fc9be0
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:1807-1807 c19e316503aed0cd
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:1819-1836 b1473fe9aab4ff78
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:1838-1870 e2de3b5c97a819a2
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:1849-1862 6d40a1b82322d1fc
@@ -612,6 +614,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:378-393 915243f95ac84335
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:389-391 bfc02336d3d5e6f3
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:400-440 5b6d5921fd02b01e
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:426-426 6346b339b70f4495
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:446-471 5be97ca6d485a352
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:446-472 2bdc4acc754027c8
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:516-519 66dd0269fc08ae6f
