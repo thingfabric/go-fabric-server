@@ -141,6 +141,8 @@ The camera citations on this page are matterjs-server at `0bd06f2`:
 | `camera_provide_answer`, `camera_provide_ice_candidates` | implemented | by id on the provider's raw route (`Provider.ProvideAnswer`, `Provider.ProvideICECandidates`), the id need not be one this server opened; by key to the connection's session, queued while its start is unanswered (at most 64) and sent after the response |
 | `send_webrtc_provider_command` | implemented | the payload's JSON form is this server's, as matterjs-server's `toProviderCommandFields` (webRtcProviderArguments.ts:52-344): keys matched with case and word separators ignored, an unknown key or two spellings of one field refused, `originatingEndpointId` dropped, `null` on an optional field that is not nullable unset, every mandatory field required, each value of its field's JSON type; the request then goes to go-fabric's typed method of the command (`Provider.ProvideOffer`, `SolicitOffer`, `ProvideAnswer`, `ProvideICECandidates`), which holds it to the cluster's model, fills the originating endpoint and registers an offer's session with the controller's requestor. A value past its field's bounds is refused with go-fabric's text, which names the field by its matter.js property (`videoStreams takes 1 to 16 entries`, `iceCandidates[0].sdpMid must be at least 1 characters`), error 8 either way; a JSON refusal names the key the client sent. The response is rendered as `device_command` renders one. `device_command` `EndSession` on a WebRTC provider goes through `Provider.EndSession`, so the camera service's records go with it |
 
+| `get_diagnostic_reports`, `get_diagnostic_report`, `diagnose` | our extension | go-fabric's diagnostic reports of the controller and the server's own; see [Diagnostic reports](#diagnostic-reports) |
+
 The controller pages of `--web` call the same operations: their
 decommission is `remove_node`, and their credential list is the store of
 the credential commands ([operations.md](operations.md#the-pages)).
@@ -270,6 +272,67 @@ client was shown and that is removed before its commissioning's rebuild
 ran is told as removed. The
 same graph serves the controller pages' `/controller/topology`. What
 matterjs-server adds from route tables is left out, in go-fabric too.
+
+### Diagnostic reports
+
+Our extension (go-fabric's concept v14; matterjs-server has no such
+command), the same on `/ws` and on `/bridge/<key>`: `/ws` serves the
+controller's reports, `/bridge/<key>` that device node's, both the
+server's own kind `server` ([operations](operations.md#diagnostic-reports)).
+A report is go-fabric's (schema `go-fabric.diagreport/v1`), its JSON
+passed through unchanged; its meaning is go-fabric's
+(`docs/guides/diagnostic-reports.md` at v0.41.0).
+
+| Command | Args | Result |
+| --- | --- | --- |
+| `get_diagnostic_reports` | `{kind?, node_id?, fabric_index?, endpoint?, limit?}`, each a filter | `[summary]`, newest first; `[]` for none |
+| `get_diagnostic_report` | `{report_id, variant?, format?}` | `{summary, variant, format, report}` |
+| `diagnose` | `{kind, node_id?, fabric_index?, endpoint?, since?, variant?, format?}` | the new report, kept, as `get_diagnostic_report` answers |
+
+- **`summary`**: `{id, kind, role, start, end, outcome, code?,
+  responsibility?, summary?, trigger?, vendor_id?, product_id?, node_id?,
+  fabric_index?, endpoint?}` — go-fabric's `diagreport.Summary`, with
+  what the report concerns flattened: `node_id` an integer as every node
+  id here (the controller's commissioned node; on `/bridge` the requestor
+  of the node's OTA provider), `fabric_index`, `endpoint` (a command
+  report). `kind` is go-fabric's (`pairing`, `reachability`,
+  `composition`, `command`, `ota`, `camera`, `startup`; a later go-fabric
+  may add one) or `server`; `role` is `controller`, `device` or `server`.
+- **`variant`**: `public` (the default: every identifier replaced by a
+  salted hash, fit for a public issue) or `full` (as recorded: every
+  identifier, no secret). **`format`**: `json` (the default: `report` is
+  go-fabric's report object) or `markdown` (`report` is go-fabric's issue
+  text, a string).
+- **`diagnose`'s `kind`**: on `/ws` `startup`, `reachability` and `update`
+  with `node_id`, and `server`; on `/bridge` `startup`, `composition`,
+  `reachability` with `fabric_index`, `command` with `endpoint` and
+  optionally `since` (RFC 3339), `update` — the node's own without
+  members, a requestor's with `node_id` and `fabric_index` — and
+  `server`. The kinds and refusals are go-fabric-ui's report port
+  (`fabricui.NodeReports`, `DiagnosticReportsOf` at v0.24.1), which the
+  pages answer from too.
+- **Refusals**: a kind the side does not cut, a member it does not take, a
+  report not kept, an endpoint or fabric the side does not know and an
+  update with nothing recorded are `InvalidArguments` (8); a node the
+  controller does not hold, a missing `node_id` (0) included, is
+  `NodeNotExists` (5). `InvalidCommand` (9) means one of two things: the
+  side has no recorder for the kind asked (an error frame on a command
+  that is in `capabilities`), or it has no report source at all (a test
+  backend: the commands are then not in `capabilities`).
+- **`diagnostic_report`** (`{event, data: summary}`): the head of every
+  report kept from then on, to a connection that issued one of the three
+  commands — an opt-in, as `get_network_topology`'s, so a client that does
+  not know the event never receives it.
+- **The server's kind** records each connection of both halves — its
+  half (`/ws` or `/bridge`), the product tokens of its upgrade request's
+  `User-Agent` (the name and version a consumer gives of itself; comments
+  in parentheses and control characters dropped, cut to 160 bytes) and
+  how it ended: the close status a client sent (not its reason text), the
+  server's reason for ending it, or the read error of a dropped one
+  without the connection's addresses — and lists the server's protocol
+  numbers. A client's address and a `/bridge` node's key (the slug of its
+  label) are attributes, hashed in the public variant and in its free
+  text.
 
 ## Node data and values
 
@@ -433,6 +496,8 @@ Ignorable by a client that does not know them:
   the snapshot marks secret (matter.js's `isSecret`: a credential, a PIN,
   a key) carries `"x-secret": true`, also in `GET /schema/declaration`;
 - `GET /health`: `{version, node_count, healthy}`;
+- the diagnostic report commands and their event `diagnostic_report`
+  ([Diagnostic reports](#diagnostic-reports)), on both halves;
 - the bearer token (see operations).
 
 Not on `/ws`: the controller's kept onboarding codes
@@ -745,6 +810,7 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 | `pairing_codes` | — | `{qr_code, manual_code, window, generation}`: the codes that pair now — those of the open window (`window`: go-fabric's `WindowKind`, `none`, `own`, `basic`, `enhanced` or `administrator-basic`; `generation`: go-fabric's `WindowSnapshot.Generation`, the last window's while none is open; it counts within one run of the node and starts again after a daemon restart, so a client compares it only within one run), the configured ones while none is open; while one is, the codes go-fabric's node gives for it (`node.Node.WindowCodes`, go-fabric v0.33.0, thingfabric/go-fabric#665): the configured ones for the node's own window and an administrator's basic window, the fresh window's own for a window the pages opened with other credentials (decision 30); `null` codes for an administrator's enhanced window, whose codes the node never has (the passcode is the administrator's; the node holds only its verifier) |
 | `node_info` | — | `{aggregator_endpoint, devices: [{key, endpoint, device_type, name, reachable}], fabrics: [...], commissioning_window: {open, own}, subscriptions}` |
 | `surface` | — | the node's surface report, go-fabric's `surface.Report` (below) |
+| `get_diagnostic_reports`, `get_diagnostic_report`, `diagnose` | as on `/ws` | the node's diagnostic reports and the server's own ([Diagnostic reports](#diagnostic-reports)); `NodeNotReady` (3) before the half is bound to its node |
 
 ### `declare`
 
@@ -951,6 +1017,7 @@ go-fabric to 32 UTF-8 bytes on a rune boundary
 | `commissioning_window` | `{open, own, commissioning_mode, discriminator, window_status, qr_code, manual_code, window, generation}`, the last four as `pairing_codes` answers them for this window (the generation per run, as there) |
 | `subscriptions` | `{count}` when the node's subscription count moved (read every 5 s) |
 | `server_shutdown` | `{}` |
+| `diagnostic_report` | a report's `summary`, once the client issued a report command ([Diagnostic reports](#diagnostic-reports)); additive, so `bridge_schema_version` stays 2 |
 
 `state` is the cluster's served attributes by property name, `attributes`
 the names of those that changed.

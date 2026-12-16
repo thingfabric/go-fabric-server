@@ -21,13 +21,21 @@ var (
 
 // GoFabric is the version of the go-fabric module the binary is built
 // with.
-func GoFabric() string {
+func GoFabric() string { return dependency("thingfabric.dev/go-fabric") }
+
+// GoFabricUI is the version of the go-fabric-ui module the binary is
+// built with.
+func GoFabricUI() string { return dependency("thingfabric.dev/go-fabric-ui") }
+
+// dependency is the version of the module path the binary is built with,
+// "unknown" when the build does not say.
+func dependency(path string) string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "unknown"
 	}
 	for _, d := range info.Deps {
-		if d.Path == "thingfabric.dev/go-fabric" {
+		if d.Path == path {
 			if d.Replace != nil {
 				return d.Replace.Version
 			}

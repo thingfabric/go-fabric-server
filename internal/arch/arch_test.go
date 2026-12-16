@@ -77,6 +77,12 @@ var facade = map[string]bool{
 	// The type of controller.Config.Diagnostics (brief S11 §3, go-fabric
 	// #483): the diagnostic trace's capacity, --controller-diagnostics-capacity.
 	"diag": true,
+	// The diagnostic reports' types (go-fabric concept v14, wave G): the
+	// type package the node and controller facades' report aliases point
+	// at (node.DiagnosticReport = diagreport.Report, AddDiagnosticSection's
+	// diagreport.SectionSource), which the daemon's server report builds
+	// on; go-fabric-ui's import guard admits it for the same reason.
+	"diagreport": true,
 	// The controller's OTA push (brief S17, decision 28): the type of
 	// controller.OTAConfig.Images and of Controller.SoftwareUpdates, the
 	// update manager check_node_update and update_node map onto, and the

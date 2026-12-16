@@ -217,6 +217,10 @@ type Conn struct {
 	done                     chan struct{}
 	cancel                   context.CancelFunc
 	ctx                      context.Context
+
+	// terminated is why the server ended the connection
+	// (terminateLocked); "" while it did not.
+	terminated string
 }
 
 // NewConn starts the send path over sock. Close (or a fatal condition)
@@ -264,6 +268,15 @@ func NewConn(sock Socket, opts ConnOptions) *Conn {
 
 // Done is closed once the send path ended.
 func (c *Conn) Done() <-chan struct{} { return c.done }
+
+// Terminated is why the server ended the connection — a client that read
+// too slowly, answered no ping, or held too many replies — and "" while
+// it did not.
+func (c *Conn) Terminated() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.terminated
+}
 
 // Queued reports whether the connection is in backpressure mode.
 func (c *Conn) Queued() bool {
@@ -573,6 +586,9 @@ func (c *Conn) ping(ctx context.Context) {
 
 func (c *Conn) terminateLocked(reason string) {
 	c.log.Warn("fabricserver.ws.terminate", slog.String("reason", reason))
+	if c.terminated == "" {
+		c.terminated = reason
+	}
 	c.opts.Meter.count(MetricClosedOverflow, 1)
 	c.disposeLocked()
 	go c.sock.Abort(reason)

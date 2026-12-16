@@ -54,6 +54,7 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 	o := fabricui.Options{
 		Logger: log, Controller: ctrl, Operations: ops,
 		ExposureReason: exposureReason, Done: done,
+		IssueURL:     c.IssueURL,
 		AllowedHosts: hostList(c.WebAllowedHosts),
 		// A device node without a fabric opens its own window at start
 		// and go-fabric reopens it after a fresh one closes, so "open a

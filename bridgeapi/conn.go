@@ -33,6 +33,13 @@ type bconn struct {
 	// done is closed once run returned: no call of the client runs any
 	// more.
 	done chan struct{}
+
+	// reports is set once the client issued a report command: it gets
+	// diagnostic_report from then on (reports.go).
+	reports atomic.Bool
+	// lastRead is the error the last read returned, for the end of the
+	// connection the server's report records.
+	lastRead atomic.Pointer[error]
 }
 
 // run sends server_info, then reads requests until the connection ends
@@ -56,7 +63,18 @@ func (c *bconn) run(ctx context.Context) {
 
 func (c *bconn) read(ctx context.Context) ([]byte, error) {
 	_, data, err := c.ws.Read(ctx)
+	if err != nil {
+		c.lastRead.Store(&err)
+	}
 	return data, err
+}
+
+// readErr is the error the last read returned, nil for none.
+func (c *bconn) readErr() error {
+	if p := c.lastRead.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 // reply sends the response v to the request id; one that does not encode
@@ -108,16 +126,19 @@ var handlers map[string]handler
 
 func init() {
 	handlers = map[string]handler{
-		"server_info":   cmdServerInfo,
-		"declare":       cmdDeclare,
-		"set":           cmdSet,
-		"host":          cmdHost,
-		"remove":        cmdRemove,
-		"forget":        cmdForget,
-		"result":        cmdResult,
-		"pairing_codes": cmdPairingCodes,
-		"node_info":     cmdNodeInfo,
-		"surface":       cmdSurface,
+		"server_info":            cmdServerInfo,
+		"declare":                cmdDeclare,
+		"set":                    cmdSet,
+		"host":                   cmdHost,
+		"remove":                 cmdRemove,
+		"forget":                 cmdForget,
+		"result":                 cmdResult,
+		"pairing_codes":          cmdPairingCodes,
+		"node_info":              cmdNodeInfo,
+		"surface":                cmdSurface,
+		"get_diagnostic_reports": cmdGetDiagnosticReports,
+		"get_diagnostic_report":  cmdGetDiagnosticReport,
+		"diagnose":               cmdDiagnose,
 	}
 }
 
@@ -125,6 +146,7 @@ func init() {
 // answers them NodeNotReady while the half is bound to none.
 var nodeCommands = map[string]bool{
 	"declare": true, "remove": true, "forget": true, "pairing_codes": true, "node_info": true, "surface": true,
+	"get_diagnostic_reports": true, "get_diagnostic_report": true, "diagnose": true,
 }
 
 // Capabilities are the commands of the bridge half, sorted.
@@ -148,6 +170,9 @@ func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 	if req.Command == "start_listening" {
 		s.startListening(conn, req)
 		return
+	}
+	if protocol.IsReportCommand(req.Command) {
+		conn.reports.Store(true)
 	}
 	result, err := s.dispatch(ctx, &call{conn: conn, req: req})
 	if err != nil {

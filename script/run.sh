@@ -217,6 +217,16 @@ if bashio::config.has_value 'surface_profiles'; then
     export FABRIC_SERVER_BRIDGE_PROFILE
 fi
 
+# --- Diagnostic reports ---
+# The web UI's "Open issue" target (--issue-url); a removed option offers
+# only "Copy issue text".
+if bashio::config.has_value 'issue_url'; then
+    FABRIC_SERVER_ISSUE_URL="$(bashio::config 'issue_url')"
+else
+    FABRIC_SERVER_ISSUE_URL=off
+fi
+export FABRIC_SERVER_ISSUE_URL
+
 # --- The node pages through Ingress ---
 # On the host's network: listen on ingress_port and answer only the Ingress
 # proxy, which is also the pages' administrator. It forwards the browser's

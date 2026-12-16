@@ -85,6 +85,7 @@ or a backup hook or make it print its version and exit.
 | `--web-admin-unauthenticated` | `false` | accept an admin without a credential: `--web-admin` without an API token (with one it has no effect), where every client that reaches the pages, over plain HTTP, is their admin — every local process on a loopback `--web`, every network client beyond it —, or a `--web-admin-source` every local process shares (loopback, unspecified, an address of this host at start) |
 | `--web-admin-source` | — | answer only requests from this IP address, as an admin (an Ingress proxy: `172.30.32.2` in a Home Assistant add-on); a loopback, unspecified or host address stops the start unless `--web-admin-unauthenticated` accepts it; not with `--web-admin` |
 | `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:333-343` at v0.17.0). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights; a loopback, unspecified or host address stops the start, with no override |
+| `--issue-url` | `https://github.com/thingfabric/go-fabric-server/issues/new?title={title}&body={body}` | where the pages' **Open issue** files an issue about a diagnostic report (go-fabric-ui `Options.IssueURL`): an `http` or `https` URL with a host and no credentials, `{title}` and `{body}` its placeholders, filled with the report's public variant; `off` offers only **Copy issue text**. Another scheme, a URL without a host or with credentials stops the start, the value named in its redacted form ([Diagnostic reports](#diagnostic-reports)); add-on option `issue_url` |
 | `--web-allowed-hosts` | — | the DNS names the pages answer under, `name[,name…]`, host names only (no scheme, port, path or wildcard; go-fabric-ui refuses one and the start stops naming the flag). Loopback names and IP addresses always pass; any other `Host` is 403 `host_not_allowed` |
 | `--health-check URL` | — | probe a `/health` URL and exit 0 when healthy, instead of running |
 | `--version` | — | print the version and exit |
@@ -201,7 +202,8 @@ registry's label and is logged (`fabricserver.registry.rename_label`). **Deletin
 receives `server_shutdown`, `/bridge/<key>` answers 404, the node removes
 every fabric it holds (go-fabric's `node.FactoryReset`: each controller
 that paired it loses it) and stops, and its store files and its entry are
-deleted. The entry's removal and a tombstone for the store (`removing` in
+deleted (the database, its journal files, its instance lock and pid file
+and its backup snapshot). The entry's removal and a tombstone for the store (`removing` in
 `nodes.json`: the key and the time it was saved, the node stopped) are
 saved together before the files go, and the tombstone is cleared once
 they are gone; a removal that failed is finished by the next start,
@@ -329,6 +331,7 @@ synced, renamed into place and the directory synced.
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |
 | `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
+| `<store>.lock`, `<store>.pid` | beside every store (`fabric-server.db`, `bridge.db`, `bridge-<key>.db`): go-fabric's instance lock (`flock`) and the pid of its holder; a second process on the same store fails at start (go-fabric v0.40.0). They stay after a stop; deleting a node removes them with its store |
 | `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `ota/` (mode 0700) | without `--disable-ota`: the OTA image store, files of mode 0600 — `<vid hex>.<pid hex>.<mode>.<version>` per image (`prod`, `test` or `local`) with its `.meta` and `.origin` records; `ota/uploads/` stages the uploads. Not sealed: firmware images are no secrets ([OTA](#ota)) |
 
@@ -901,6 +904,55 @@ The controller pages and `/ws` share the controller half's state:
   so `/ws` keeps its events and the pages get theirs. On shutdown the
   daemon closes the pages' hooks (`gofabric.Hooks.Close`) before it closes
   the controller.
+
+## Diagnostic reports
+
+go-fabric keeps a diagnostic report of an operation that failed or that
+someone asked to explain (go-fabric's concept v14, schema
+`go-fabric.diagreport/v1`, its `docs/guides/diagnostic-reports.md`): a
+pairing, a node's reachability, a device node's composition and
+commands, an update, a camera session, a start — each with a diagnosis
+(a stable code, who acts first, guided steps, the evidence) in a full
+variant (every identifier, no secret) and a public one (every identifier
+replaced by a salted hash, fit for a public issue). The newest 20 of each
+kind are kept in the store and survive a restart. The daemon serves them
+in three places, from one source per role:
+
+- **`/ws`**: the controller's reports (`get_diagnostic_reports`,
+  `get_diagnostic_report`, `diagnose`, the event `diagnostic_report`;
+  [protocol](protocol.md#diagnostic-reports)).
+- **`/bridge/<key>`**: that device node's reports, the same commands.
+- **The pages** (`--web`): the Diagnostics pages of both families list,
+  show and download them, cut one on demand, and open an issue with the
+  public variant's Markdown at `--issue-url`.
+
+**The server's own kind, `server`.** The daemon keeps reports of itself:
+its version and go-fabric's and go-fabric-ui's, the protocol numbers of
+both halves (`/ws` schema 14, `/bridge` schema 2), the consumers connected
+now with the product tokens of the `User-Agent` each sent (its comments
+in parentheses dropped), and how the connections of both
+halves ended since the start — closed by the client, closed with an error
+status, **dropped** (no close frame: a network, proxy or crashed client),
+**terminated** by the server (a client that stopped reading or answered no
+ping) or closed by the server's shutdown. A report is cut on demand
+(`diagnose` with `kind: "server"`) and when a connection drops or is
+terminated, at most once per 10 minutes; the newest 20 are kept in memory
+(a restart starts a new history). Its diagnosis is
+`ws-connections-dropped` or `ws-consumer-unresponsive` when such an end
+happened within the last 24 hours. A client's close reason text is not
+kept (its status code is), and a dropped connection's read error is kept
+without the connection's addresses. A client's address and a `/bridge`
+node's key (the slug of its label; the text says `/bridge`) are
+attributes, hashed in the public variant, and any mention of either in a
+free text is replaced there too; the versions and counts stay. The server kind is listed on
+`/ws`, on every `/bridge/<key>` and on the controller pages; the device
+node pages list the node's own kinds only.
+
+**The server in every report.** Every report go-fabric keeps carries a
+section of the daemon (`go-fabric-server`, go-fabric's
+`AddDiagnosticSection`): the versions and the consumers connected when it
+was cut, so a failed pairing names the client that asked for it and its
+version.
 
 ## Bluetooth through ESPHome proxies
 

@@ -196,6 +196,17 @@ type Config struct {
 	WebAdminSource          string
 	WebAllowedHosts         string
 	WebProxySource          string
+	// IssueURL is where the pages file an issue about a diagnostic
+	// report (--issue-url, go-fabric-ui's Options.IssueURL): an http or
+	// https URL with a host and no credentials, {title} and {body} its
+	// placeholders; "off" offers only the copy (checkIssueURL makes it
+	// empty).
+	IssueURL string
+
+	// reports is the server's own diagnostic report (kind server), set
+	// by Run: it hears both halves' connections and adds its section to
+	// every report go-fabric keeps. Not a flag.
+	reports *serverReports
 
 	// apiAddr is the API listener's bound address, set by Run once it is
 	// open: the pages' admin reads the integration URL from it
@@ -282,6 +293,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.BoolVar(&c.WebAdminUnauthenticated, "web-admin-unauthenticated", false, "accept an admin without a credential: --web-admin (every client that reaches the pages, over plain HTTP — every local process on a loopback --web, every network client beyond it), or a --web-admin-source that is loopback or this host's (every local process)")
 	fs.StringVar(&c.WebAllowedHosts, "web-allowed-hosts", "", "the DNS names the pages answer under, name[,name...] (host names only, no port); loopback names and IP addresses always pass")
 	fs.StringVar(&c.WebProxySource, "web-proxy-source", "", "the IP address of a proxy that forwards the browser's Host unchanged and authenticates the user (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on): its requests pass the pages' host check under any name; never an address a browser connects from (a loopback, unspecified or host address is refused)")
+	fs.StringVar(&c.IssueURL, "issue-url", DefaultIssueURL, "where the pages' \"Open issue\" files an issue about a diagnostic report: an http or https URL with a host and no credentials, {title} and {body} its placeholders (the report's public variant); "+IssueURLOff+" offers only \"Copy issue text\"")
 	fs.StringVar(&c.WebAdminSource, "web-admin-source", "", "admit page requests from this IP address only, as an admin (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on); a loopback, unspecified or host address only with --web-admin-unauthenticated, as every local process shares it")
 	set := map[string]bool{}
 	if err := fs.Parse(args); err != nil {
@@ -371,6 +383,10 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err := checkWebAdmin(c); err != nil {
 		return err
 	}
+	if c.IssueURL, err = checkIssueURL(c.IssueURL); err != nil {
+		return err
+	}
+	c.reports = newServerReports(log)
 	if err := checkSealKeyPlace(c); err != nil {
 		return err
 	}
@@ -570,7 +586,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		// server.json opens under the key (decision 50); a success marks
 		// nothing as opened, since a clear file proves no key.
 		ledger := dclClient(c, log)
-		api, err = controllerapi.New(controllerOptions(c, log, lvl, central, seal, ledger))
+		apiOpts := controllerOptions(c, log, lvl, central, seal, ledger)
+		apiOpts.Connections = connObserver(c.reports)
+		api, err = controllerapi.New(apiOpts)
 		if err != nil {
 			return seal.explain(err)
 		}
@@ -655,11 +673,15 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("camera: %w", err)
 		}
-		if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo, Camera: cam, OTA: ota.services(ctrl)}); err != nil {
+		// The controller's diagnostic reports, one source for /ws and the
+		// pages, with the server's section in each and its own kind.
+		c.reports.addSections(ctrl)
+		reports := controllerReports(ctrl, c.reports)
+		if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo, Camera: cam, OTA: ota.services(ctrl), Reports: wireReports{reports}}); err != nil {
 			return err
 		}
 		if pageHooks != nil {
-			ctrlPages = controllerSource(ctrl, topo, api, pageHooks, ota.imageStore(), c.ControllerKeepOnboardingCodes, log)
+			ctrlPages = controllerSource(ctrl, topo, api, pageHooks, ota.imageStore(), c.ControllerKeepOnboardingCodes, reports, log)
 		}
 		// Every observer is registered: the commissioned nodes start.
 		if err := ctrl.Registry().Start(ctx); err != nil {
@@ -1051,6 +1073,10 @@ func startBridge(ctx context.Context, c Config, s nodeSpec, primed func(), radio
 		// The node's policies: the half builds every declared device under
 		// them (node.ErrPolicyMismatch otherwise).
 		Surface: cfg.Surface, Node: s.Key, Primed: primed,
+		Connections: connObserver(c.reports),
+		// The node's reports, the node pages' source, with the server's
+		// own kind.
+		Reports: func(n *node.Node) protocol.ReportSource { return wireReports{nodeReports(n, c.reports)} },
 	})
 	// The node pages' event stream observes the node itself (go-fabric-ui
 	// v0.1.2: the handler's Node.Observe), so only the half's observers go
@@ -1061,6 +1087,7 @@ func startBridge(ctx context.Context, c Config, s nodeSpec, primed func(), radio
 		return nil, nil, fmt.Errorf("%s: %w", nodeName(s.Key), err)
 	}
 	seal.storeOpened(storePath)
+	c.reports.addSections(n)
 	if err := br.Start(ctx, n); err != nil {
 		_ = n.Stop(context.WithoutCancel(ctx))
 		return nil, nil, err

@@ -145,6 +145,7 @@ options:
   bluetooth_proxies: []
   surface_extensions: []
   surface_profiles: []
+  issue_url: "https://github.com/thingfabric/go-fabric-server/issues/new?title={title}&body={body}"
 
 schema:
   port: port
@@ -176,3 +177,8 @@ schema:
   surface_level: str?
   surface_profiles:
     - str?
+  # Where the web UI's "Open issue" files an issue about a diagnostic
+  # report (--issue-url), passed by run.sh; removed, the page offers only
+  # "Copy issue text" (run.sh passes off). The daemon refuses another
+  # scheme, a URL without a host or with credentials.
+  issue_url: url?
