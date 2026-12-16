@@ -115,6 +115,19 @@ func (w withServer) Diagnose(ctx context.Context, req fabricui.DiagnoseRequest) 
 	return w.src.Diagnose(ctx, req)
 }
 
+// DiagnoseKinds declares the server's kind as one the pages cut on demand
+// (fabricui.HostDiagnoser, go-fabric-ui v0.26.0, contract 0.25.0), so a
+// node's and the controller's Diagnostics pages offer it; serverReports'
+// Diagnose refuses the members it does not take.
+func (w withServer) DiagnoseKinds() []string {
+	if w.srv == nil {
+		return nil
+	}
+	return []string{protocol.ReportKindServer}
+}
+
+var _ fabricui.HostDiagnoser = withServer{}
+
 func (w withServer) OnReport(fn func(fabricui.ReportSummary)) (unsubscribe func()) {
 	stop := w.src.OnReport(fn)
 	if w.srv == nil {
