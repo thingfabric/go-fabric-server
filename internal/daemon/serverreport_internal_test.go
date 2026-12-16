@@ -399,4 +399,11 @@ func TestPageReports(t *testing.T) {
 	if _, ok := src.Report(d.Summary().ID); !ok {
 		t.Error("the pages do not read the server's report by id")
 	}
+	hd, ok := src.(fabricui.HostDiagnoser)
+	if !ok || !slices.Equal(hd.DiagnoseKinds(), []string{protocol.ReportKindServer}) {
+		t.Errorf("the pages are not offered the server's kind to cut: %v", src)
+	}
+	if (withServer{src: src}).DiagnoseKinds() != nil {
+		t.Error("a source without the server's kind declares it")
+	}
 }

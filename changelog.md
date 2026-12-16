@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Cut the server's own report on demand from the pages** (`--web`): a
+  device node's and the controller's Diagnostics pages offer the kind
+  `server` in their run-diagnosis choice (go-fabric-ui `v0.26.0`,
+  contract 0.25.0, `fabricui.HostDiagnoser`), as `diagnose` with kind
+  `server` already did on `/ws` and `/bridge`.
+
+### Changed
+
+- go-fabric-ui `v0.26.0` (was `v0.25.0`).
+
 ### Changed
 
 - The CI job `compat-python` runs `matter-python-client==1.6.1`, the
