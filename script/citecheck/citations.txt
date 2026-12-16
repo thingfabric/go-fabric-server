@@ -104,6 +104,8 @@ file go-fabric@v0.41.0:controller/diagreport_reach_report.go 223
 file go-fabric@v0.41.0:controller/diagreport_startup.go 136
 file go-fabric@v0.41.0:node/factory_reset.go 175
 file go-fabric@v0.41.0:store/lock.go 185
+file go-fabric@v0.41.1:controller/controller.go 1621
+file go-fabric@v0.41.1:diagreport/error.go 57
 file matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts 1044
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
 file matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
@@ -117,6 +119,7 @@ file matterjs-server@0bd06f22:docs/websockets_api.md 2546
 file matterjs-server@0bd06f22:packages/matter-server/src/MatterServer.ts 332
 file matterjs-server@0bd06f22:packages/matter-server/src/ota.ts 61
 file matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts 240
+file matterjs-server@0bd06f22:packages/ws-client/src/client.ts 1161
 file matterjs-server@0bd06f22:packages/ws-client/src/json-utils.ts 158
 file matterjs-server@0bd06f22:packages/ws-client/src/logging-redaction.ts 213
 file matterjs-server@0bd06f22:packages/ws-client/src/models/model.ts 1909
@@ -153,6 +156,7 @@ file matterjs-server@0bd06f22:packages/ws-controller/test/WebRtcProviderArgument
 file matterjs-server@0bd06f22:python_client/matter_server/client/client.py 1596
 file matterjs-server@0bd06f22:python_client/matter_server/client/connection.py 252
 file matterjs-server@0bd06f22:python_client/matter_server/common/errors.py 297
+file matterjs-server@0bd06f22:python_client/matter_server/common/helpers/util.py 396
 file matterjs-server@0bd06f22:python_client/matter_server/common/models.py 944
 cite core@2026.11.0:homeassistant/components/matter/__init__.py:109-109 3b9a54338fd8cf4c
 cite core@2026.11.0:homeassistant/components/matter/__init__.py:184-184 97d21013380b4561
@@ -360,6 +364,8 @@ cite go-fabric@v0.41.0:controller/diagreport_startup.go:93-93 ca074ee36e727fce
 cite go-fabric@v0.41.0:node/factory_reset.go:91-92 281b5595f4f56499
 cite go-fabric@v0.41.0:store/lock.go:121-124 bb6b11940668f6d3
 cite go-fabric@v0.41.0:store/lock.go:38-41 6d7dfe201abf6cdc
+cite go-fabric@v0.41.1:controller/controller.go:1483-1494 a65f84b433edaa59
+cite go-fabric@v0.41.1:diagreport/error.go:26-34 e5040a7e06a34616
 cite matter.js@862ad75f:packages/matter.js/src/CommissioningController.ts:462-500 c448dd09404786bf
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:1024-1032 7d2ffd8790f4742e
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:987-992 19c52a13fe5fc03e
@@ -436,6 +442,7 @@ cite matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler
 cite matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts:156-156 28d18fb8c9071116
 cite matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts:47-239 c4da1c827a8dc2f8
 cite matterjs-server@0bd06f22:packages/matter-server/src/server/OtaUploadHandler.ts:88-96 760313e6074a16af
+cite matterjs-server@0bd06f22:packages/ws-client/src/client.ts:1020-1029 31cf4a96aa37a70d
 cite matterjs-server@0bd06f22:packages/ws-client/src/json-utils.ts:21-52 f03848e4ecdd6aa6
 cite matterjs-server@0bd06f22:packages/ws-client/src/logging-redaction.ts:120-123 29a9af3072c1d87a
 cite matterjs-server@0bd06f22:packages/ws-client/src/logging-redaction.ts:143-148 4f60d8bb8db9c18c
@@ -721,7 +728,10 @@ cite matterjs-server@0bd06f22:python_client/matter_server/client/client.py:333-3
 cite matterjs-server@0bd06f22:python_client/matter_server/client/client.py:437-460 cc29a786dff756a8
 cite matterjs-server@0bd06f22:python_client/matter_server/client/connection.py:147-154 c5a6945fc2600e83
 cite matterjs-server@0bd06f22:python_client/matter_server/client/connection.py:164-169 0be2efb84192eaa9
+cite matterjs-server@0bd06f22:python_client/matter_server/client/connection.py:242-247 34adc6e1d89880cb
 cite matterjs-server@0bd06f22:python_client/matter_server/common/errors.py:133-240 b8dc987b6a23086c
+cite matterjs-server@0bd06f22:python_client/matter_server/common/helpers/util.py:306-339 34d43d794840e64d
+cite matterjs-server@0bd06f22:python_client/matter_server/common/models.py:217-224 f008e670294d259a
 cite matterjs-server@0bd06f22:python_client/matter_server/common/models.py:256-277 cd25096eeb9d77cb
 cite matterjs-server@0bd06f22:python_client/matter_server/common/models.py:280-290 adc72f8f8b115057
 cite matterjs-server@0bd06f22:python_client/matter_server/common/models.py:293-303 dd5832a239772da6

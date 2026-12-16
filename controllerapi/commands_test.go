@@ -25,6 +25,7 @@ import (
 	onoffdef "thingfabric.dev/go-fabric/cluster/spec/onoff"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/diagreport"
 	"thingfabric.dev/go-fabric/node"
 
 	fsclient "thingfabric.dev/go-fabric-server/client"
@@ -679,10 +680,21 @@ func TestCommissionConfigurationErrors(t *testing.T) {
 			t.Errorf("commission_with_code, %s: reason %v", refusal, pe.Reason)
 		}
 	}
+	// A pairing go-fabric kept a report of names it in report_id, on both
+	// commissioning commands.
+	rec.err = &diagreport.Error{ReportID: "pr-7", Err: fmt.Errorf("%w: refused", controller.ErrConfiguration)}
+	_, err := e.client.CommissionOnNetwork(e.ctx, e.dev.Passcode(), 2, uint64(e.dev.Discriminator()), "")
+	if pe := wantCode(t, err, protocol.NodeCommissionFailed, "refused"); pe.ReportID != "pr-7" {
+		t.Errorf("commission_on_network: report_id %q", pe.ReportID)
+	}
+	_, err = e.client.CommissionWithCode(e.ctx, "MT:Y.K90Q1212-10648G00", true)
+	if pe := wantCode(t, err, protocol.NodeCommissionFailed, "refused"); pe.ReportID != "pr-7" {
+		t.Errorf("commission_with_code: report_id %q", pe.ReportID)
+	}
 	// A passcode the setup codes refuse is the caller's argument
 	// (decision 64: before the search, TestCommissionOnNetworkPasscodeFirst).
 	rec.err = fmt.Errorf("%w: invalid passcode", controller.ErrConfiguration)
-	_, err := e.client.CommissionOnNetwork(e.ctx, 11111111, 2, uint64(e.dev.Discriminator()), "")
+	_, err = e.client.CommissionOnNetwork(e.ctx, 11111111, 2, uint64(e.dev.Discriminator()), "")
 	pe := wantCode(t, err, protocol.InvalidArguments, "Invalid passcode")
 	if pe.Reason == nil || *pe.Reason != protocol.ReasonInvalidPayload {
 		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)

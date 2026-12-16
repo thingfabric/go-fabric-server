@@ -34,7 +34,7 @@ the daemon and a commissioned device ([compat.md](compat.md)).
 | --- | --- |
 | request | `{"message_id": "…", "command": "…", "args": {…}}` |
 | success | `{"message_id": "…", "result": …}` |
-| failure | `{"message_id": "…", "error_code": n, "details": "…", "status"?: n, "cluster_status"?: n, "reason"?: "…"}` |
+| failure | `{"message_id": "…", "error_code": n, "details": "…", "status"?: n, "cluster_status"?: n, "reason"?: "…", "report_id"?: "…"}` |
 | event | `{"event": "…", "data": …}` |
 
 - On connect the server sends the bare `server_info` object, before any
@@ -64,7 +64,7 @@ exactly; send ids as integer literals, never in exponent form.
 | Code | Name | Raised by this server for |
 | --- | --- | --- |
 | 0 | UnknownError | a device's status answer (with `status`, `cluster_status`), any unclassified failure; on `/bridge`, a `host` statement go-fabric refuses for another reason than `ErrNotBridged` (the node's store refusing a label), `host: <go-fabric's text>` |
-| 1 | NodeCommissionFailed | a failed commissioning, with `reason` |
+| 1 | NodeCommissionFailed | a failed commissioning, with `reason`, and `report_id` when go-fabric kept a pairing report of it ([Diagnostic reports](#diagnostic-reports)) |
 | 2 | NodeInterviewFailed | `interview_node` failing |
 | 3 | NodeNotReady | a node not commissioned, disabled or closed; a camera command after the server's camera service closed (`<command>: the camera service is closed`, go-fabric `camera.ErrClosed`); `/bridge` `surface` without a bound node |
 | 4 | NodeNotResolving | a node not reached (timeout, network failure) |
@@ -319,6 +319,23 @@ passed through unchanged; its meaning is go-fabric's
   side has no recorder for the kind asked (an error frame on a command
   that is in `capabilities`), or it has no report source at all (a test
   backend: the commands are then not in `capabilities`).
+- **`report_id` on a failed commissioning**: the error frame of a
+  `commission_with_code` or `commission_on_network` whose pairing go-fabric
+  recorded carries `report_id`, the `id` of that pairing report, which
+  `get_diagnostic_report` serves — so a client fetches the report that
+  explains the failure without listing first. A failure go-fabric kept
+  no report of has no `report_id` — among them a passcode refused before
+  the search and a `commission_on_network` whose search found no device,
+  which never reach the pairing. The key is
+  additive, without an opt-in: matter-python-client parses an error frame
+  into its `ErrorResultMessage` with `dataclass_from_dict`, which reads
+  only the dataclass's fields unless `strict` is set, and the connection
+  never sets it (`python_client/matter_server/client/connection.py:242-247`,
+  `python_client/matter_server/common/helpers/util.py:306-339`,
+  `python_client/matter_server/common/models.py:217-224` at `0bd06f22`;
+  the same in the released 1.5.5 and 1.6.1), and matterjs-server's
+  ws-client reads the keys it knows
+  (`packages/ws-client/src/client.ts:1020-1029` at `0bd06f22`).
 - **`diagnostic_report`** (`{event, data: summary}`): the head of every
   report kept from then on, to a connection that issued one of the three
   commands — an opt-in, as `get_network_topology`'s, so a client that does

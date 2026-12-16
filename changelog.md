@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`report_id` on a failed commissioning** (`/ws`): the error frame of a
+  `commission_with_code` or `commission_on_network` whose pairing
+  go-fabric recorded names that pairing report in `report_id`, which
+  `get_diagnostic_report` serves. Additive and without an opt-in: Home
+  Assistant's matter-python-client and matterjs-server's ws-client ignore
+  error-frame keys they do not know (docs/protocol.md §Diagnostic
+  reports). `protocol.Error` gains `ReportID` and `WithReportID`.
+- **Typed client methods for diagnostic reports** (package `client`, both
+  halves): `GetDiagnosticReports` (with `ReportFilter`),
+  `GetDiagnosticReport` and `Diagnose` (with `ReportRendering`, the
+  request a `protocol.DiagnoseRequest`), answering
+  `protocol.ReportSummary` and `protocol.ReportResult`, and
+  `Event.DiagnosticReport` decoding the `diagnostic_report` event.
+
 ## [0.16.0] - 2026-12-16
 
 go-fabric `v0.41.1` and go-fabric-ui `v0.24.1`. Diagnostic reports on
