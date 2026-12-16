@@ -79,10 +79,10 @@ type WriteAtomicOptions struct {
 	// the same atomic write, when the device refused it with 146.
 	IgnoreDataVersionMismatch bool
 	// TimedRequestTimeout sends the write timed; 0 is untimed (unless the
-	// attribute requires timed writes).
+	// attribute requires timed writes). Sent in milliseconds, rounded up.
 	TimedRequestTimeout time.Duration
 	// AtomicTimeout is how long the device holds the pending write; 0 is
-	// the server's default (30 s).
+	// the server's default (30 s). Sent in milliseconds, rounded up.
 	AtomicTimeout time.Duration
 }
 
@@ -102,12 +102,18 @@ func (c *Client) WriteAtomicAttribute(ctx context.Context, nodeID uint64, path s
 		args["ignore_data_version_mismatch"] = true
 	}
 	if o.TimedRequestTimeout > 0 {
-		args["timed_request_timeout_ms"] = o.TimedRequestTimeout.Milliseconds()
+		args["timed_request_timeout_ms"] = ceilMillis(o.TimedRequestTimeout)
 	}
 	if o.AtomicTimeout > 0 {
-		args["atomic_timeout_ms"] = o.AtomicTimeout.Milliseconds()
+		args["atomic_timeout_ms"] = ceilMillis(o.AtomicTimeout)
 	}
 	return call[[]WriteResult](ctx, c, "write_atomic_attribute", args)
+}
+
+// ceilMillis is d in whole milliseconds, rounded up: a positive duration
+// below a millisecond is 1, never the 0 the server reads as not given.
+func ceilMillis(d time.Duration) int64 {
+	return int64((d + time.Millisecond - 1) / time.Millisecond)
 }
 
 // DeviceCommand is device_command; the result is the response payload,

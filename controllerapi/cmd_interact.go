@@ -326,6 +326,11 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
+	// The check and the send are not one step: a write_atomic_attribute
+	// that takes the lock between them is not seen. matterjs-server's
+	// handleWriteAttribute checks the same way (ControllerCommandHandler.ts:1838-1870
+	// at 8ceddf9a); closing the gap would hold every write of the cluster
+	// behind the lock for the whole send.
 	if busy := s.atomicBusy(n, nodeID, wp); len(busy) > 0 {
 		return busy, nil
 	}

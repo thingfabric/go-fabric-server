@@ -166,6 +166,10 @@ func TestWriteAtomicAttribute(t *testing.T) {
 		if after, _ := read(t); len(after) != len(list) {
 			t.Fatalf("presets %v after a refused write, want %d", after, len(list))
 		}
+		// The rollback closed the device's atomic write and the server's
+		// lock: the next atomic write opens and commits.
+		res, err = e.client.WriteAtomicAttribute(ctx, id, presets, list, fsclient.WriteAtomicOptions{SkipDataVersionCheck: true})
+		wantStatus(t, res, err, 0)
 	})
 	t.Run("an atomic write the client holds itself", func(t *testing.T) {
 		// The client opens an atomic write through device_command: the
@@ -178,10 +182,19 @@ func TestWriteAtomicAttribute(t *testing.T) {
 		list, _ := read(t)
 		res, err := e.client.WriteAtomicAttribute(ctx, id, presets, list, fsclient.WriteAtomicOptions{SkipDataVersionCheck: true})
 		wantStatus(t, res, err, 203)
+		// The server's refused BeginWrite rolled nothing back: the
+		// client's atomic write is still open for its own rollback.
 		rollback := map[string]any{"requestType": 2, "attributeRequests": []int{80}}
-		if _, err := e.client.DeviceCommand(ctx, id, ep, 513, "AtomicRequest", rollback); err != nil {
+		raw, err := e.client.DeviceCommand(ctx, id, ep, 513, "AtomicRequest", rollback)
+		if err != nil {
 			t.Fatal(err)
 		}
+		var answer map[string]any
+		if json.Unmarshal(raw, &answer) != nil || fmt.Sprint(answer["statusCode"]) != "0" {
+			t.Fatalf("the client's rollback: %s", raw)
+		}
+		res, err = e.client.WriteAtomicAttribute(ctx, id, presets, list, fsclient.WriteAtomicOptions{SkipDataVersionCheck: true})
+		wantStatus(t, res, err, 0)
 	})
 	t.Run("busy while the server holds an atomic write", func(t *testing.T) {
 		release := e.api.OpenAtomicWrite(datatype.NodeID(id), 513, datatype.EndpointNumber(ep))

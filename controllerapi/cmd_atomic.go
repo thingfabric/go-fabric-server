@@ -92,6 +92,10 @@ func given(raw json.RawMessage) bool {
 // written as a float (5e3) is taken too; either form is parsed with
 // strconv.ParseUint at the bit size, which bounds it.
 func uintArg(raw json.RawMessage, bits int) (uint64, bool) {
+	// json.Number takes a quoted number too; isUint takes numbers only.
+	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] == '"' {
+		return 0, false
+	}
 	var n json.Number
 	if json.Unmarshal(raw, &n) != nil {
 		return 0, false
@@ -186,6 +190,10 @@ func atomicWriteOf(c *call) (atomicArgs, atomicWrite, *protocol.Error) {
 	if w.dataVersion != nil && w.writesTimed() {
 		return a, w, invalidArgs(cmd, "write_atomic_attribute sends a timed write here, which needs skip_data_version_check instead of data_version")
 	}
+	// A missing value is refused before anything is sent. matterjs-server
+	// does not check it and hands the absent value to matter.js after the
+	// BeginWrite (convertWebSocketTagBasedToMatter,
+	// packages/ws-controller/src/server/Converters.ts:135-142 at 8ceddf9a).
 	if len(a.Value) == 0 {
 		return a, w, invalidArgs(cmd, "value is required")
 	}
@@ -203,7 +211,11 @@ func (w *atomicWrite) writesTimed() bool { return w.timed > 0 || w.attr.Timed }
 // (WebSocketControllerHandler.ts:1693-1775,
 // ControllerCommandHandler.ts:1932-2023 at 8ceddf9a): BeginWrite, the
 // write, CommitWrite, or RollbackWrite when the write fails. The answer
-// is one entry in write_attribute's shape.
+// is one entry in write_attribute's shape. The arguments are checked in
+// the order of matterjs-server's WebSocket handler; after them this
+// server checks the value before the node and the endpoint, where
+// matterjs-server converts the value after resolving the node
+// (ControllerCommandHandler.ts:1967) — either way before anything is sent.
 func cmdWriteAtomicAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, w, perr := atomicWriteOf(c)
 	if perr != nil {
@@ -219,27 +231,7 @@ func cmdWriteAtomicAttribute(ctx context.Context, s *Server, c *call) (any, *pro
 	if perr := clusterOnEndpoint(c.req.Command, n, w.endpoint, w.cluster, w.cl.Name); perr != nil {
 		return nil, perr
 	}
-	key := atomicKey{node: nodeID, cluster: w.cluster}
-	if !s.atomicWrites.acquire(key, w.endpoint) {
-		s.log.Info("fabricserver.atomic.busy", slog.Uint64("node", uint64(nodeID)), slog.String("attribute", w.cl.Name+"."+w.attr.Name))
-		return []writeResult{w.result(contract.StatusBusy, nil)}, nil
-	}
-	h := atomicHandshake{s: s, n: n, w: &w, node: nodeID, deviceTimeout: w.timeout}
-	if h.deviceTimeout == 0 {
-		h.deviceTimeout = defaultAtomicTimeout
-	}
-	// The handshake does not end with the client's connection: a write
-	// the device took must be committed or rolled back.
-	res, perr := h.run(context.WithoutCancel(ctx))
-	if h.hold > 0 {
-		s.atomicWrites.holdFor(key, w.endpoint, h.hold)
-	} else {
-		s.atomicWrites.release(key, w.endpoint)
-	}
-	if perr != nil {
-		return nil, perr
-	}
-	return []writeResult{res}, nil
+	return s.atomicWrites.write(ctx, s.log, atomicKey{node: nodeID, cluster: w.cluster}, &w, nodeDevice{n: n, w: &w})
 }
 
 // result is the answer entry for the write's path.
@@ -272,12 +264,28 @@ func clusterOnEndpoint(command string, n *client.Node, ep datatype.EndpointNumbe
 	return invalidArgs(command, "Endpoint %d does not exist", ep)
 }
 
+// atomicStepMargin is what a step after the BeginWrite may take beyond
+// the device's timeout: past it the device discarded the write on its
+// own (§7.15.6.4.1).
+const atomicStepMargin = 5 * time.Second
+
+// atomicDevice is the device side of an atomic write: AtomicRequest and
+// the attribute's write. nodeDevice is the node's; the tests stub it.
+type atomicDevice interface {
+	// request invokes AtomicRequest; a BeginWrite carries timeout.
+	request(ctx context.Context, requestType string, attributes []datatype.AttributeID, timeout time.Duration) (atomicResponse, error)
+	// write sends the attribute's write with version: the first status
+	// that is not Success, nil for none; an error is one the device did
+	// not answer with a status.
+	write(ctx context.Context, version *datatype.DataVersion) (*client.WriteStatus, error)
+}
+
 // atomicHandshake is one atomic write's exchange with the device — the
 // handshake of matterjs-server's #atomicWrite
 // (ControllerCommandHandler.ts:2025-2151 at 8ceddf9a).
 type atomicHandshake struct {
-	s    *Server
-	n    *client.Node
+	log  *slog.Logger
+	dev  atomicDevice
 	w    *atomicWrite
 	node datatype.NodeID
 	// deviceTimeout is the time the device holds the pending write: the
@@ -296,8 +304,11 @@ type atomicHandshake struct {
 type atomicResponse struct {
 	status     contract.Status
 	attributes []atomicAttributeStatus
-	// timeout is the granted timeout of a BeginWrite answer; 0 is none.
-	timeout time.Duration
+	// timeout is the granted timeout of a BeginWrite answer, nil when the
+	// answer has none; a granted 0 is taken (matterjs-server's
+	// `begin.timeout !== undefined`, ControllerCommandHandler.ts:2102-2104
+	// at 8ceddf9a).
+	timeout *time.Duration
 }
 
 type atomicAttributeStatus struct {
@@ -324,9 +335,27 @@ var errNoAtomicResponse = errors.New("the device answered AtomicRequest without 
 // run is the handshake: its answer, or the error of a step the device did
 // not answer with a status. h.hold is set when the device may keep the
 // atomic write open.
+//
+// The BeginWrite goes on the caller's context: a client gone before it
+// was sent leaves nothing open on the device, and an ICD that does not
+// wake ends with the caller. From the BeginWrite's answer on, the device
+// holds a write the server must commit or roll back, so every later step
+// runs without the caller's cancellation, bounded by the device's
+// timeout plus atomicStepMargin.
+//
+// A status the device answered (go-fabric's client.StatusError, made
+// only from a received CommandStatusIB or StatusResponse —
+// client/interaction/interaction.go:59-64, client/interaction/invoke.go:183, :196 at
+// v0.41.1 — matter.js's ReceivedStatusResponseError) holds nothing:
+// refusing a BeginWrite opened no atomic write, and refusing a CommitWrite
+// discarded it (§7.15.6.4.2) — matterjs-server neither holds nor rolls
+// back there (ControllerCommandHandler.ts:2093-2097, :2141-2148).
 func (h *atomicHandshake) run(ctx context.Context) (writeResult, *protocol.Error) {
 	cmd := "write_atomic_attribute"
-	begin, err := h.request(ctx, atomicBeginWrite, []datatype.AttributeID{h.w.attribute})
+	if err := ctx.Err(); err != nil {
+		return writeResult{}, nodeError(cmd, err)
+	}
+	begin, err := h.dev.request(ctx, atomicBeginWrite, []datatype.AttributeID{h.w.attribute}, h.deviceTimeout)
 	if err != nil {
 		if status, cluster, ok := deviceStatus(err); ok {
 			return h.w.result(status, cluster), nil
@@ -340,8 +369,8 @@ func (h *atomicHandshake) run(ctx context.Context) (writeResult, *protocol.Error
 		return h.w.result(begin.failure(), nil), nil
 	}
 	h.beginAnswered = time.Now()
-	if begin.timeout > 0 {
-		h.deviceTimeout = begin.timeout
+	if begin.timeout != nil {
+		h.deviceTimeout = *begin.timeout
 	}
 	atomicAttributes := []datatype.AttributeID{h.w.attribute}
 	if len(begin.attributes) > 0 {
@@ -350,22 +379,34 @@ func (h *atomicHandshake) run(ctx context.Context) (writeResult, *protocol.Error
 			atomicAttributes = append(atomicAttributes, a.attribute)
 		}
 	}
+	write := func(ctx context.Context, version *datatype.DataVersion) (*client.WriteStatus, error) {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.deviceTimeout+atomicStepMargin)
+		defer cancel()
+		return h.dev.write(sctx, version)
+	}
+	rollback := func(ctx context.Context) {
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.deviceTimeout+atomicStepMargin)
+		defer cancel()
+		h.rollback(sctx, atomicAttributes)
+	}
 
-	failed, err := h.write(ctx, h.w.dataVersion)
+	failed, err := write(ctx, h.w.dataVersion)
 	if err == nil && failed != nil && failed.Status == contract.StatusDataVersionMismatch && h.w.ignoreMismatch {
-		h.s.log.Info("fabricserver.atomic.version_mismatch", slog.Uint64("node", uint64(h.node)), slog.String("attribute", h.w.cl.Name+"."+h.w.attr.Name))
-		failed, err = h.write(ctx, nil)
+		h.log.Info("fabricserver.atomic.version_mismatch", slog.Uint64("node", uint64(h.node)), slog.String("attribute", h.w.cl.Name+"."+h.w.attr.Name))
+		failed, err = write(ctx, nil)
 	}
 	if err != nil {
-		h.rollback(ctx, atomicAttributes)
+		rollback(ctx)
 		return writeResult{}, nodeError(cmd, err)
 	}
 	if failed != nil {
-		h.rollback(ctx, atomicAttributes)
+		rollback(ctx)
 		return h.w.result(failed.Status, failed.ClusterStatus), nil
 	}
 
-	commit, err := h.request(ctx, atomicCommitWrite, atomicAttributes)
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), h.deviceTimeout+atomicStepMargin)
+	defer cancel()
+	commit, err := h.dev.request(sctx, atomicCommitWrite, atomicAttributes, 0)
 	if err != nil {
 		if status, cluster, ok := deviceStatus(err); ok {
 			return h.w.result(status, cluster), nil
@@ -381,42 +422,11 @@ func (h *atomicHandshake) run(ctx context.Context) (writeResult, *protocol.Error
 	return h.w.result(commit.failure(), nil), nil
 }
 
-// write sends the attribute's write with version, chunked as a list
-// needs (go-fabric's default, matter.js's chunkLists); the first status
-// that is not Success, nil for none — #atomicWriteFailure
-// (ControllerCommandHandler.ts:2153-2183 at 8ceddf9a). An error is one
-// the device did not answer with a status.
-func (h *atomicHandshake) write(ctx context.Context, version *datatype.DataVersion) (*client.WriteStatus, error) {
-	value, _, err := encodeAttribute(h.w.cluster, h.w.attribute, h.w.value)
-	if err != nil {
-		return nil, err
-	}
-	path := client.AttributePath{
-		Endpoint: h.w.endpoint, HasEndpoint: true,
-		Cluster: h.w.cluster, HasCluster: true,
-		Attribute: h.w.attribute, HasAttribute: true,
-	}
-	opts := client.WriteOptions{Timed: h.w.writesTimed(), TimedTimeout: h.w.timed}
-	statuses, err := h.n.Write(ctx, []client.WriteRequest{{Path: path, Value: value, DataVersion: version}}, opts)
-	for i := range statuses {
-		if statuses[i].Status != contract.StatusSuccess {
-			return &statuses[i], nil
-		}
-	}
-	if err != nil && len(statuses) == 0 {
-		if status, cluster, ok := deviceStatus(err); ok {
-			return &client.WriteStatus{Status: status, ClusterStatus: cluster}, nil
-		}
-		return nil, err
-	}
-	return nil, nil
-}
-
 // rollback sends RollbackWrite. One the device refuses, other than with
 // INVALID_IN_STATE (no atomic write open), or does not answer, may leave
 // the atomic write open until its timeout.
 func (h *atomicHandshake) rollback(ctx context.Context, attributes []datatype.AttributeID) {
-	r, err := h.request(ctx, atomicRollbackWrite, attributes)
+	r, err := h.dev.request(ctx, atomicRollbackWrite, attributes, 0)
 	var failure error
 	switch {
 	case err == nil && (r.status == contract.StatusSuccess || r.status == contract.StatusInvalidInState):
@@ -441,20 +451,64 @@ func (h *atomicHandshake) holdUntilDeviceTimeout(reason string, cause error) {
 		remaining = max(0, h.deviceTimeout-time.Since(h.beginAnswered))
 	}
 	h.hold = max(remaining, time.Nanosecond)
-	h.s.log.Warn("fabricserver.atomic.hold", slog.Uint64("node", uint64(h.node)), slog.Int("endpoint", int(h.w.endpoint)),
+	h.log.Warn("fabricserver.atomic.hold", slog.Uint64("node", uint64(h.node)), slog.Int("endpoint", int(h.w.endpoint)),
 		slog.String("attribute", h.w.cl.Name+"."+h.w.attr.Name), slog.String("reason", reason),
 		slog.Duration("busy_for", remaining), slog.Any("cause", cause))
 }
 
+// nodeDevice is a node's atomicDevice.
+type nodeDevice struct {
+	n *client.Node
+	w *atomicWrite
+}
+
+// write sends the attribute's write with version, chunked as a list
+// needs (go-fabric's default, matter.js's chunkLists) —
+// #atomicWriteFailure (ControllerCommandHandler.ts:2153-2183 at
+// 8ceddf9a).
+func (d nodeDevice) write(ctx context.Context, version *datatype.DataVersion) (*client.WriteStatus, error) {
+	value, _, err := encodeAttribute(d.w.cluster, d.w.attribute, d.w.value)
+	if err != nil {
+		return nil, err
+	}
+	path := client.AttributePath{
+		Endpoint: d.w.endpoint, HasEndpoint: true,
+		Cluster: d.w.cluster, HasCluster: true,
+		Attribute: d.w.attribute, HasAttribute: true,
+	}
+	opts := client.WriteOptions{Timed: d.w.writesTimed(), TimedTimeout: d.w.timed}
+	statuses, err := d.n.Write(ctx, []client.WriteRequest{{Path: path, Value: value, DataVersion: version}}, opts)
+	return writeFailure(statuses, err)
+}
+
+// writeFailure is a write's first status that is not Success, else the
+// status the error carries, else the error: an error beside statuses
+// that all succeeded is not dropped.
+func writeFailure(statuses client.WriteStatuses, err error) (*client.WriteStatus, error) {
+	for i := range statuses {
+		if statuses[i].Status != contract.StatusSuccess {
+			return &statuses[i], nil
+		}
+	}
+	if err == nil {
+		return nil, nil
+	}
+	if status, cluster, ok := deviceStatus(err); ok && status != contract.StatusSuccess {
+		return &client.WriteStatus{Status: status, ClusterStatus: cluster}, nil
+	}
+	return nil, err
+}
+
 // request invokes the cluster's AtomicRequest with the request type and
-// attributes; a BeginWrite carries the requested timeout. Every id and
-// name is the snapshot's: the command by its name on the attribute's
-// cluster, the request type by its enum's member names.
-func (h *atomicHandshake) request(ctx context.Context, requestType string, attributes []datatype.AttributeID) (atomicResponse, error) {
-	cmd := h.w.cl.CommandByName(atomicRequestCommand)
+// attributes; a BeginWrite carries timeout. Every id and name is the
+// snapshot's: the command by its name on the attribute's cluster, the
+// request type by its enum's member names.
+func (d nodeDevice) request(ctx context.Context, requestType string, attributes []datatype.AttributeID, timeout time.Duration) (atomicResponse, error) {
+	cl := d.w.cl
+	cmd := cl.CommandByName(atomicRequestCommand)
 	typ, ok := schema.GlobalEnum(atomicRequestTypeEnum).Value(requestType)
 	if cmd == nil || !ok || len(cmd.Fields) < 2 {
-		return atomicResponse{}, fmt.Errorf("the model has no %s.%s %s", h.w.cl.Name, atomicRequestCommand, requestType)
+		return atomicResponse{}, fmt.Errorf("the model has no %s.%s %s", cl.Name, atomicRequestCommand, requestType)
 	}
 	ids := make([]uint32, len(attributes))
 	for i, a := range attributes {
@@ -465,24 +519,34 @@ func (h *atomicHandshake) request(ctx context.Context, requestType string, attri
 		fieldID(cmd.Fields, "AttributeRequests"): ids,
 	}
 	if requestType == atomicBeginWrite {
-		fields[fieldID(cmd.Fields, "Timeout")] = uint64(min(h.deviceTimeout/time.Millisecond, math.MaxUint16)) //nolint:gosec // bounded by min
+		fields[fieldID(cmd.Fields, "Timeout")] = uint64(min(timeout/time.Millisecond, math.MaxUint16)) //nolint:gosec // bounded by min
 	}
 	raw, err := json.Marshal(fields)
 	if err != nil {
 		return atomicResponse{}, err
 	}
-	payload, err := encodeCommand(h.w.cluster, datatype.CommandID(cmd.ID), raw)
+	payload, err := encodeCommand(d.w.cluster, datatype.CommandID(cmd.ID), raw)
 	if err != nil {
 		return atomicResponse{}, err
 	}
-	res, err := h.n.Invoke(ctx, h.w.endpoint, payload, client.InvokeOptions{})
+	res, err := d.n.Invoke(ctx, d.w.endpoint, payload, client.InvokeOptions{})
 	if err != nil {
 		return atomicResponse{}, err
 	}
-	if !res.HasFields {
+	var resp *schema.Command
+	for i := range cl.Commands {
+		if c := &cl.Commands[i]; !c.Request && c.Name == cmd.Response {
+			resp = c
+		}
+	}
+	if !res.HasFields || resp == nil || res.Command != datatype.CommandID(resp.ID) {
 		return atomicResponse{}, errNoAtomicResponse
 	}
-	return h.response(cmd.Response, res)
+	b, err := client.DecodeJSON(client.ResponseField(d.w.cluster, res.Command), res.Fields, client.TagBased)
+	if err != nil {
+		return atomicResponse{}, fmt.Errorf("%w: %w", errNoAtomicResponse, err)
+	}
+	return parseAtomicResponse(b, resp)
 }
 
 // fieldID is the decimal id of the named field, the key encodeCommand
@@ -496,25 +560,16 @@ func fieldID(fields []schema.Field, name string) string {
 	return name
 }
 
-// response reads an AtomicResponse by the ids the snapshot gives its
-// fields and the entries' AtomicAttributeStatusStruct.
-func (h *atomicHandshake) response(name string, res client.Result) (atomicResponse, error) {
-	var resp *schema.Command
-	for i := range h.w.cl.Commands {
-		if c := &h.w.cl.Commands[i]; !c.Request && c.Name == name {
-			resp = c
-		}
-	}
+// parseAtomicResponse reads an AtomicResponse in the tag-keyed JSON form
+// by the ids the snapshot gives its fields and the entries'
+// AtomicAttributeStatusStruct; a member that does not read as its type
+// makes the whole answer errNoAtomicResponse, as matterjs-server's
+// atomicResponseOf (ControllerCommandHandler.ts:314-317 at 8ceddf9a).
+func parseAtomicResponse(b []byte, resp *schema.Command) (atomicResponse, error) {
 	entry := schema.GlobalStruct(atomicStatusStruct)
-	if resp == nil || res.Command != datatype.CommandID(resp.ID) || entry == nil {
-		return atomicResponse{}, errNoAtomicResponse
-	}
-	b, err := client.DecodeJSON(client.ResponseField(h.w.cluster, res.Command), res.Fields, client.TagBased)
-	if err != nil {
-		return atomicResponse{}, fmt.Errorf("%w: %w", errNoAtomicResponse, err)
-	}
+	attrKey, statusKey := entry.Field("AttributeId"), entry.Field("StatusCode")
 	var top map[string]json.RawMessage
-	if json.Unmarshal(b, &top) != nil {
+	if attrKey == nil || statusKey == nil || json.Unmarshal(b, &top) != nil {
 		return atomicResponse{}, errNoAtomicResponse
 	}
 	var out atomicResponse
@@ -524,17 +579,21 @@ func (h *atomicHandshake) response(name string, res client.Result) (atomicRespon
 		return atomicResponse{}, errNoAtomicResponse
 	}
 	out.status = contract.Status(status) //nolint:gosec // bounded by uintArg
-	attrKey, statusKey := entry.Field("AttributeId"), entry.Field("StatusCode")
-	if attrKey == nil || statusKey == nil {
-		return atomicResponse{}, errNoAtomicResponse
-	}
 	for _, e := range entries {
-		id, _ := uintArg(e[strconv.FormatUint(uint64(attrKey.ID), 10)], 32)
-		st, _ := uintArg(e[strconv.FormatUint(uint64(statusKey.ID), 10)], 8)
+		id, okID := uintArg(e[strconv.FormatUint(uint64(attrKey.ID), 10)], 32)
+		st, okStatus := uintArg(e[strconv.FormatUint(uint64(statusKey.ID), 10)], 8)
+		if !okID || !okStatus {
+			return atomicResponse{}, errNoAtomicResponse
+		}
 		out.attributes = append(out.attributes, atomicAttributeStatus{attribute: datatype.AttributeID(id), status: contract.Status(st)}) //nolint:gosec // bounded by uintArg
 	}
-	if t, ok := uintArg(top[fieldID(resp.Fields, "Timeout")], 16); ok && given(top[fieldID(resp.Fields, "Timeout")]) {
-		out.timeout = time.Duration(t) * time.Millisecond //nolint:gosec // bounded by uintArg
+	if raw := top[fieldID(resp.Fields, "Timeout")]; given(raw) {
+		t, ok := uintArg(raw, 16)
+		if !ok {
+			return atomicResponse{}, errNoAtomicResponse
+		}
+		d := time.Duration(t) * time.Millisecond //nolint:gosec // bounded by uintArg
+		out.timeout = &d
 	}
 	return out, nil
 }
@@ -571,7 +630,7 @@ type atomicKey struct {
 
 // atomicLocks are the server's open atomic writes, per node cluster and
 // endpoint — matterjs-server's #atomicWrites and #atomicWriteHolds
-// (ControllerCommandHandler.ts:515-519 at 8ceddf9a). The device knows
+// (ControllerCommandHandler.ts:516-519 at 8ceddf9a). The device knows
 // every client of this server as one writer, so the server keeps its own
 // atomic writes apart: while one is open, another one and a
 // write_attribute to an Atomic attribute of the cluster answer BUSY
@@ -581,6 +640,33 @@ type atomicLocks struct {
 	open   map[atomicKey]map[datatype.EndpointNumber]bool
 	holds  map[*time.Timer]struct{}
 	closed bool
+}
+
+// write runs one atomic write under the cluster's lock: BUSY while
+// another is open on the endpoint's cluster, else the handshake on dev.
+// The lock is released, or held for the device's timeout, however the
+// handshake ends — a panic included.
+func (l *atomicLocks) write(ctx context.Context, log *slog.Logger, key atomicKey, w *atomicWrite, dev atomicDevice) ([]writeResult, *protocol.Error) {
+	if !l.acquire(key, w.endpoint) {
+		log.Info("fabricserver.atomic.busy", slog.Uint64("node", uint64(key.node)), slog.String("attribute", w.cl.Name+"."+w.attr.Name))
+		return []writeResult{w.result(contract.StatusBusy, nil)}, nil
+	}
+	h := atomicHandshake{log: log, dev: dev, w: w, node: key.node, deviceTimeout: w.timeout}
+	if h.deviceTimeout == 0 {
+		h.deviceTimeout = defaultAtomicTimeout
+	}
+	defer func() {
+		if h.hold > 0 {
+			l.holdFor(key, w.endpoint, h.hold)
+		} else {
+			l.release(key, w.endpoint)
+		}
+	}()
+	res, perr := h.run(ctx)
+	if perr != nil {
+		return nil, perr
+	}
+	return []writeResult{res}, nil
 }
 
 // acquire takes the lock of the endpoint's cluster; false when an atomic
@@ -642,7 +728,7 @@ func (l *atomicLocks) holdFor(k atomicKey, ep datatype.EndpointNumber, d time.Du
 // cluster answers BUSY for: the endpoint when its atomic write is open;
 // for a wildcard (ep nil) every endpoint in all, when one of the
 // cluster's is open (#endpointsInAtomicWrite,
-// ControllerCommandHandler.ts:1819-1838 at 8ceddf9a).
+// ControllerCommandHandler.ts:1819-1836 at 8ceddf9a).
 func (l *atomicLocks) busy(k atomicKey, ep *datatype.EndpointNumber, all func() []datatype.EndpointNumber) []datatype.EndpointNumber {
 	l.mu.Lock()
 	open := len(l.open[k]) > 0
@@ -690,7 +776,7 @@ func endpointsWith(n *client.Node, cluster datatype.ClusterID) []datatype.Endpoi
 // of the cluster is open and the attribute has the Atomic quality: BUSY
 // for the endpoint, or for every endpoint with the cluster for a
 // wildcard, nothing sent — matterjs-server's handleWriteAttribute
-// (ControllerCommandHandler.ts:1840-1870 at 8ceddf9a; the device would
+// (ControllerCommandHandler.ts:1838-1870 at 8ceddf9a; the device would
 // take the write into the open atomic write, §7.15.3). Nil when the write
 // goes out.
 func (s *Server) atomicBusy(n *client.Node, nodeID datatype.NodeID, wp wirePath) []writeResult {

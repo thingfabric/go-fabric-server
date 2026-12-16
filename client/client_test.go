@@ -283,9 +283,9 @@ func TestControllerCommands(t *testing.T) {
 		t.Errorf("write_atomic_attribute %+v", wr)
 	}
 	_, err = c.WriteAtomicAttribute(ctx, 7, "1/513/80", []any{}, WriteAtomicOptions{
-		SkipDataVersionCheck: true, IgnoreDataVersionMismatch: true, TimedRequestTimeout: time.Second, AtomicTimeout: 5 * time.Second,
+		SkipDataVersionCheck: true, IgnoreDataVersionMismatch: true, TimedRequestTimeout: time.Microsecond, AtomicTimeout: 5*time.Second + time.Microsecond,
 	})
-	check("write_atomic_attribute", `{"node_id":7,"attribute_path":"1/513/80","value":[],"skip_data_version_check":true,"ignore_data_version_mismatch":true,"timed_request_timeout_ms":1000,"atomic_timeout_ms":5000}`, err)
+	check("write_atomic_attribute", `{"node_id":7,"attribute_path":"1/513/80","value":[],"skip_data_version_check":true,"ignore_data_version_mismatch":true,"timed_request_timeout_ms":1,"atomic_timeout_ms":5001}`, err)
 	raw, err := c.DeviceCommand(ctx, 7, 1, 6, "On", nil)
 	check("device_command", `{"node_id":7,"endpoint_id":1,"cluster_id":6,"command_name":"On","payload":{}}`, err)
 	if string(raw) != `{"x":1}` {
