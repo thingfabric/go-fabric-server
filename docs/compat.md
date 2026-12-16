@@ -2,9 +2,8 @@
 
 `compat-python` (`.github/workflows/ci.yml`, required for merge from v0.3.0
 on) runs matterjs-server's python client at the version Home Assistant's
-Matter integration pins — `matter-python-client==1.5.5` (core `2026.11.0`,
-`manifest.json:13`, the first release with the integration's camera
-platform) — against the built daemon:
+Matter integration pins — `matter-python-client==1.6.1` (core `2026.12.0`,
+`manifest.json:13`; 1.5.5 up to core 2026.11) — against the built daemon:
 
 1. `test/compat/requirements.txt` (generated from `requirements.in` with
    `uv pip compile --generate-hashes --python-version 3.13 --no-header`) is installed with `--require-hashes`
@@ -21,13 +20,14 @@ platform) — against the built daemon:
    adapter does and runs Home Assistant's path through the client (below)
    plus `get_vendor_names`, `parse_onboarding_payload` (the documented
    examples), `get_fabric_label`, the error classes on a missing node and
-   of an unimplemented command, and the refusal of a URL without the
-   token.
+   of an unimplemented command, the refusal of a URL without the
+   token, and the client's own refusal of `write_atomic_attribute`
+   (below).
 
 ## Home Assistant's path
 
 `test/compat/ha-commands.txt` lists every client call Home Assistant core
-`2026.11.0`'s Matter integration makes that reaches `/ws`, and every event
+`2026.12.0`'s Matter integration makes that reaches `/ws`, and every event
 it subscribes to, each with its call sites (decision 40). With the bridge
 the job runs all of them and fails when one was not exercised:
 `test/compat/conftest.py` records a call when it returned or the server
@@ -58,6 +58,20 @@ Not on the path: the client's local accessors (`get_node`, `get_nodes`,
 `server_info`, `subscribe_events`), and the `/ble` endpoint the
 integration opens only when `server_info.ble_proxy_enabled` is true, which
 this server never states.
+
+## Schema 15: `write_atomic_attribute`
+
+Client 1.6.1 adds `write_atomic_attribute` (`APICommand.WRITE_ATOMIC_ATTRIBUTE`,
+a whole atomic write of an attribute with the Atomic quality, such as the
+Thermostat presets), sent with `require_schema=15`. This server states
+schema 14, the schema of the matterjs-server pin of the `/ws` contract
+([protocol.md](protocol.md)), so the client refuses the call itself with
+`ServerVersionTooOld` before anything is sent; Home Assistant core
+`2026.12.0` does not call it. The job holds that refusal
+(`test_write_atomic_attribute_needs_schema_15`). Every other difference
+between 1.5.5 and 1.6.1 is client-side: typing, docstrings and the
+vendor cluster definitions the client parses attribute values with (the
+Aqara clusters), which the server forwards by numeric path unchanged.
 
 ## The other `/ws` commands
 

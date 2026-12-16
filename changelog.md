@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The CI job `compat-python` runs `matter-python-client==1.6.1`, the
+  client Home Assistant core 2026.12.0 pins (was 1.5.5, core 2026.11);
+  `test/compat/ha-commands.txt` cites Home Assistant's path at core
+  2026.12.0, whose set of calls and events is unchanged. The server's
+  `/ws` is unchanged: 1.6.1's one new command, `write_atomic_attribute`,
+  needs schema 15, and the client refuses it itself against this server's
+  schema 14, which the job now holds; the rest of 1.6.1 is client-side
+  (docs/compat.md §Schema 15).
+
 ## [0.17.0] - 2026-12-16
 
 go-fabric-ui `v0.25.0`. A failed commissioning names its pairing report,

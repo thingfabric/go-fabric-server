@@ -5,7 +5,8 @@ matterjs-server's `docs/websockets_api.md` has no example of (or only a
 partial one), recorded in the shape of matterjs-server's python client
 (`python_client/matter_server/common/models.py` at
 `0bd06f222a3d51415980022c5f207705de57b8aa`, the source of
-`matter-python-client`, which Home Assistant 2026.11.0 pins at 1.5.5):
+`matter-python-client` 1.5.5, which Home Assistant pinned up to 2026.11;
+1.6.1, its pin from 2026.12.0, changes none of these models):
 
 | File | Model (models.py) | Server source (matterjs-server) |
 | --- | --- | --- |

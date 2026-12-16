@@ -3,7 +3,7 @@
 """The python-client compatibility job (brief S3 §4, S8 §7).
 
 matterjs-server's python client at the version Home Assistant's Matter
-integration pins (matter-python-client==1.5.5, core 2026.11.0) against a
+integration pins (matter-python-client==1.6.1, core 2026.12.0) against a
 running fabric-server: the calls the integration makes after connect, the
 camera commands its camera platform calls, and the commands of schema 14
 the client has no method for, sent through its generic send_command.
@@ -15,7 +15,7 @@ and FABRIC_SERVER_BRIDGE_PASSCODE a commissionable device with a simulated
 camera is on the network and is commissioned first; COMPAT_APP_PIPE is its
 test-control pipe (a button press, a bridged light added and removed).
 
-Home Assistant core 2026.11.0's whole path through the client is in
+Home Assistant core 2026.12.0's whole path through the client is in
 ha-commands.txt; conftest.py records what the tests exercise and, with
 COMPAT_REQUIRE_HA_PATH=1, fails the run when an entry was not (decision 40).
 """
@@ -31,7 +31,7 @@ import pytest
 import pytest_asyncio
 from chip.clusters import Objects as Clusters
 from matter_server.client import MatterClient
-from matter_server.client.exceptions import CannotConnect
+from matter_server.client.exceptions import CannotConnect, ServerVersionTooOld
 from matter_server.common.errors import (
     InvalidArguments,
     InvalidCommand,
@@ -309,12 +309,22 @@ async def test_thread_dataset(client):
 @pytest.mark.asyncio
 async def test_ota_upload_without_the_token(client):
     """upload_ota_file reserves an id over the WebSocket, but its POST
-    (matter_server/client/connection.py:147-154, :164-169 in 1.5.5) drops
+    (matter_server/client/connection.py:147-154, :164-169 in 1.6.1) drops
     the URL's ?token= and sends no Authorization header: the server's token
     refuses it (401). The image is never read."""
     with pytest.raises(MatterError) as err:
         await client.upload_ota_file(b"not read")
     assert "401" in str(err.value)
+
+
+@pytest.mark.asyncio
+async def test_write_atomic_attribute_needs_schema_15(client):
+    """write_atomic_attribute, new in 1.6.1 (MatterClient in
+    matter_server/client/client.py), sends require_schema=15; against this
+    server's schema 14 the client refuses it itself, before anything reaches
+    the server. Home Assistant core 2026.12.0 does not call it."""
+    with pytest.raises(ServerVersionTooOld):
+        await client.write_atomic_attribute(1, "1/513/80", 0, None, skip_data_version_check=True)
 
 
 @pytest.mark.asyncio
@@ -369,8 +379,9 @@ async def test_commission_a_device(client, session):
     icd = await client.get_icd_state(node_id)
     assert icd.supported is False
 
-    # Device control as an entity sends it (homeassistant/components/matter/entity.py:451), and the
-    # attribute_updated an entity listens for on its path (homeassistant/components/matter/entity.py:279).
+    # Device control as an entity sends it (homeassistant/components/matter/entity.py:478 at core
+    # 2026.12.0), and the attribute_updated an entity listens for on its path
+    # (homeassistant/components/matter/entity.py:299 at core 2026.12.0).
     light = min(int(p.split("/")[0]) for p in data["attributes"] if p.split("/")[1:] == ["6", "0"])
     path = f"{light}/6/0"
     was = node.get_attribute_value(light, None, Clusters.OnOff.Attributes.OnOff)
@@ -378,13 +389,13 @@ async def test_commission_a_device(client, session):
     await client.send_device_command(node_id, light, Clusters.OnOff.Commands.Toggle())
     assert await toggled.wait() is (not was)
 
-    # A write as an entity sends it (homeassistant/components/matter/entity.py:470): the node's label.
+    # A write as an entity sends it (homeassistant/components/matter/entity.py:497 at core 2026.12.0): the node's label.
     label = Waiter(client, EventType.ATTRIBUTE_UPDATED, node_id, "0/40/5")
     result = await client.write_attribute(node_id, "0/40/5", "compat")
     assert result[0]["Status"] == 0
     assert await label.wait() == "compat"
 
-    # A button press as the event platform hears it (homeassistant/components/matter/event.py:103).
+    # A button press as the event platform hears it (homeassistant/components/matter/event.py:103 at core 2026.12.0).
     if APP_PIPE:
         pressed = Waiter(client, EventType.NODE_EVENT, node_id)
         app_pipe("SimulateMultiPress", ButtonId=1, MultiPressNumPresses=1,
@@ -393,7 +404,7 @@ async def test_commission_a_device(client, session):
         assert event.cluster_id == Clusters.Switch.id
 
         # A bridged light added and removed, as the adapter follows the
-        # node's endpoints (homeassistant/components/matter/adapter.py:130, :136; it subscribes to
+        # node's endpoints (homeassistant/components/matter/adapter.py:300, :306 at core 2026.12.0; it subscribes to
         # endpoint_added without a node filter, and the client signals that
         # event without a node id).
         ep_added = Waiter(client, EventType.ENDPOINT_ADDED, match=lambda d: d["node_id"] == node_id)
@@ -409,9 +420,9 @@ async def test_commission_a_device(client, session):
     assert diag.ip_adresses
 
     # The OTA push is on (brief S17): the update entity's check
-    # (homeassistant/components/matter/update.py:148) finds no update for
+    # (homeassistant/components/matter/update.py:157 at core 2026.12.0) finds no update for
     # a device no ledger and no stored image has one for, and answers
-    # null; its install (homeassistant/components/matter/update.py:269)
+    # null; its install (homeassistant/components/matter/update.py:275)
     # is then refused with UpdateError (11), a class the entity handles.
     assert await client.check_node_update(node_id) is None
     with pytest.raises(UpdateError):

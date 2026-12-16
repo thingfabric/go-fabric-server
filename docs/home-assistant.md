@@ -2,9 +2,9 @@
 
 go-fabric-server's `/ws` speaks the WebSocket API of matterjs-server at
 schema 14, the contract the Matter integration of Home Assistant (core
-`2026.11.0`, `homeassistant/components/matter/`) speaks through
-`matter-python-client==1.5.5` (its `manifest.json:13`); the integration's
-camera platform is in 2026.11.0, not in 2026.10.3. The integration is pointed at the server by
+`2026.12.0`, `homeassistant/components/matter/`; its camera platform since
+core 2026.11) speaks through `matter-python-client==1.6.1` (its
+`manifest.json:13` at `2026.12.0`). The integration is pointed at the server by
 its URL; it never selects the server on its own.
 
 ## Pointing the integration at the server
@@ -13,7 +13,7 @@ its URL; it never selects the server on its own.
    the add-on ([addon.md](addon.md)) does that, or
    `fabric-server --listen 127.0.0.1:5580 --token-file <file>`. Home
    Assistant sends the token in the URL's query, `?token=<token>`
-   (matter-python-client 1.5.5 hands the URL to aiohttp unchanged;
+   (matter-python-client 1.6.1 hands the URL to aiohttp unchanged;
    `test/compat` connects that way).
 2. In Home Assistant: **Settings → Devices & services → Add integration →
    Matter**.
@@ -21,7 +21,7 @@ its URL; it never selects the server on its own.
    to use the official Matter Server add-on: answer **No** (submit with
    the checkbox cleared).
 4. Enter the URL `ws://localhost:5580/ws?token=<token>` — the flow's
-   default (`config_flow.py:41`, `DEFAULT_URL`, at `2026.11.0`) with the token appended —
+   default (`config_flow.py:41`, `DEFAULT_URL`, at `2026.12.0`) with the token appended —
    or `ws://<host>:<port>/ws?token=<token>` when the server runs
    elsewhere (plain HTTP: [operations.md](operations.md#authentication)).
    Without a token (a loopback listener without `--token`) the plain URL
@@ -36,7 +36,7 @@ mDNS.
 The integration acts on a Supervisor discovery only from the official
 add-on: `async_step_hassio` aborts with `not_matter_addon` unless the
 discovery's slug is `core_matter_server` (`config_flow.py:272-273`,
-`ADDON_SLUG` in `const.py:8`, at `2026.11.0`), and `async_step_on_supervisor`
+`ADDON_SLUG` in `const.py:9`, at `2026.12.0`), and `async_step_on_supervisor`
 installs and starts that add-on when the answer is yes. This server's
 add-on therefore sends no discovery, and the URL step above is the way in.
 
@@ -58,7 +58,7 @@ copy and subscribes to `attribute_updated`, `node_added`, `node_updated`,
 `network_topology_updated`, `webrtc_callback` and `camera_session_ended`.
 `node_diagnostics` is computed in the client from `get_node_ip_addresses`
 and the node data. `test/compat/ha-commands.txt` holds the list with the
-call sites at core `2026.11.0`, and the CI job `compat-python` runs every
+call sites at core `2026.12.0`, and the CI job `compat-python` runs every
 entry with the pinned client against the daemon and a commissioned device,
 failing when one is not exercised ([compat.md](compat.md)). Every call is
 answered ([protocol.md](protocol.md#commands)).
