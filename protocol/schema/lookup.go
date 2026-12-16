@@ -164,3 +164,37 @@ func (c *Cluster) Event(id uint32) *Event {
 	}
 	return nil
 }
+
+// GlobalEnum is the global enum datatype the snapshot names name
+// ("AtomicRequestTypeEnum"), or nil.
+func GlobalEnum(name string) *Enum { return globalEnums[name] }
+
+// GlobalStruct is the global struct datatype the snapshot names name
+// ("AtomicAttributeStatusStruct"), or nil.
+func GlobalStruct(name string) *Struct { return globalStructs[name] }
+
+// Value is the value of the enum's member name, false when it has none.
+func (e *Enum) Value(name string) (uint64, bool) {
+	if e == nil {
+		return 0, false
+	}
+	for _, v := range e.Values {
+		if v.Name == name {
+			return v.Value, true
+		}
+	}
+	return 0, false
+}
+
+// Field is the struct's field name, or nil.
+func (s *Struct) Field(name string) *Field {
+	if s == nil {
+		return nil
+	}
+	for i := range s.Fields {
+		if s.Fields[i].Name == name {
+			return &s.Fields[i]
+		}
+	}
+	return nil
+}

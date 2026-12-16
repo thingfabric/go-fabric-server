@@ -51,6 +51,7 @@ type sAccess struct {
 
 type sQuality struct {
 	Nullable bool `json:"nullable"`
+	Atomic   bool `json:"atomic"`
 }
 
 type sConformance struct {

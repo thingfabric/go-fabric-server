@@ -106,6 +106,10 @@ type Attribute struct {
 	Writable       bool
 	// Timed is a write that must be timed.
 	Timed bool
+	// Atomic is the Atomic quality (the snapshot's quality.atomic): a
+	// device takes a write of the attribute only inside an atomic write
+	// (write_atomic_attribute).
+	Atomic bool
 	// Secret is matter.js's isSecret mark of the attribute: a value a log
 	// must not show.
 	Secret bool
