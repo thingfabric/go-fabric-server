@@ -38,8 +38,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- go-fabric `v0.41.0` (and `ble/bluez`, `ble/esphome`,
-  `wifi/wpasupplicant` `v0.41.0`), go-fabric-ui `v0.24.1`. go-fabric now
+- go-fabric `v0.41.1` (and `ble/bluez`, `ble/esphome`,
+  `wifi/wpasupplicant` `v0.41.1`), go-fabric-ui `v0.24.1`. go-fabric now
   takes an instance lock on every store (`<store>.lock`, beside
   `<store>.pid`): a second process on the same `--storage-path` fails at
   start, and a store written by a newer release is refused
