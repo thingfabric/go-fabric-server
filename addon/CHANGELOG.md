@@ -3,6 +3,17 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.16.0
+
+- Updated libraries (go-fabric 0.41.1, go-fabric-ui 0.24.1).
+- Diagnostic reports: the web UI's Diagnostics page lists the reports of
+  a pairing, a node's reachability, an update and the server's start,
+  runs a diagnosis on demand and downloads a report in full or as a
+  public variant without names and addresses, ready for an issue.
+- New option `issue_url`: where "Open issue" files an issue.
+- Each store now holds an instance lock (`<store>.lock`); a second
+  server on the same data directory refuses to start.
+
 ## 0.15.0
 
 - Updated libraries (go-fabric 0.38.2, go-fabric-ui 0.23.0).

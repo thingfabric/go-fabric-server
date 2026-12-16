@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-16
+
+go-fabric `v0.41.1` and go-fabric-ui `v0.24.1`. Diagnostic reports on
+`/ws` and `/bridge`, the server's own report kind, and `--issue-url`.
+
 ### Added
 
 - **Diagnostic reports** (go-fabric concept v14, wave G): the reports
