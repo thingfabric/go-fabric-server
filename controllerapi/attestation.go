@@ -43,8 +43,8 @@ func attestationPolicy(log *slog.Logger) attestation.Policy {
 // info and warning levels (a test Certification Declaration, a
 // provisional one) do not stop the commissioning. Its test-net
 // acceptance (isTestNetAcceptedError, :359-371) and the hint's narrower
-// condition (:386-392) are not adopted (docs/protocol.md, Not yet
-// adopted from matterjs-server 1.6.1).
+// condition (:386-392) are not adopted: attestation stays strict with
+// the test-net DCL (owner decision 2026-12-16, docs/by_design.md B28).
 func attestationRefusalOf(findings []attestation.Finding) string {
 	var errs []string
 	for _, f := range findings {

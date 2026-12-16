@@ -160,16 +160,21 @@ attribute with the Atomic quality — in the model the Thermostat's
 runs it (`docs/websockets_api.md:638-711`;
 `ControllerCommandHandler.ts:1932-2183`):
 
-- The arguments are checked in matterjs-server's order and refused with
-  its texts (`WebSocketControllerHandler.ts:1693-1755`): one attribute on
+- The arguments are checked in the order of matterjs-server's WebSocket
+  handler and refused with its texts (`WebSocketControllerHandler.ts:1693-1755`): one attribute on
   one endpoint, no wildcard; an attribute the model knows and that has the
   Atomic quality (the snapshot's `quality.atomic`, `schema.Attribute.Atomic`);
   the flags `true`, `false` or `null`; `data_version` (0 to 4294967295)
   unless `skip_data_version_check`, not both; `atomic_timeout_ms` 1 to
   65535; and no `data_version` on a timed write (a stated
   `timed_request_timeout_ms` or an attribute that requires timed writes).
-  Then the endpoint must have the cluster (`#clusterEndpoint`,
-  `ControllerCommandHandler.ts:1640-1650`).
+  Then this server checks the value, the node and that the endpoint has
+  the cluster (`#clusterEndpoint`, `ControllerCommandHandler.ts:1640-1650`);
+  matterjs-server converts the value after resolving the node
+  (`ControllerCommandHandler.ts:1967`). Both refuse before anything is
+  sent. A missing `value` is refused here; matterjs-server does not check
+  it and hands the absent value to matter.js after the BeginWrite
+  (`convertWebSocketTagBasedToMatter`, `Converters.ts:135-142`).
 - The server invokes the cluster's `AtomicRequest` BeginWrite with the
   attribute and `atomic_timeout_ms` (30 000 when not given), writes the
   value through go-fabric's `client.Node.Write` with the data version
@@ -179,7 +184,9 @@ runs it (`docs/websockets_api.md:638-711`;
   `ignore_data_version_mismatch` a `146` is first answered by the same
   write without the data version. The command, the request types and the
   answer's fields are the snapshot's, by name (`AtomicRequest`,
-  `AtomicRequestTypeEnum`, `AtomicAttributeStatusStruct`).
+  `AtomicRequestTypeEnum`, `AtomicAttributeStatusStruct`). A timeout the
+  BeginWrite's answer grants replaces the requested one, a granted 0
+  included (`ControllerCommandHandler.ts:2102-2104`).
 - The answer is one entry in `write_attribute`'s shape: `Status` 0 once
   the device committed, else the first status that was not a success —
   of the BeginWrite, the write or the CommitWrite; of an answer that
@@ -191,13 +198,22 @@ runs it (`docs/websockets_api.md:638-711`;
   endpoint's cluster, another `write_atomic_attribute` and every
   `write_attribute` to an Atomic attribute of that cluster answer `156`
   (BUSY) without anything sent — a wildcard endpoint for every endpoint
-  with the cluster. When the device may keep an atomic write open — a
+  with the cluster. A group write is not checked
+  (`docs/websockets_api.md:700-701`); this server takes no group node id
+  in `write_attribute`, so every write it sends is checked. When the
+  device may keep an atomic write open — a
   BeginWrite or CommitWrite without an answer, a RollbackWrite it refused
   other than with `203` (INVALID_IN_STATE) — the server keeps answering
   BUSY until the device's timeout has passed, counted from the
   BeginWrite's answer.
-- The handshake runs to its end when the client's connection closes: a
-  write the device took is committed or rolled back.
+- The BeginWrite goes on the client's request: a client gone before it
+  was sent leaves nothing to hold. From the BeginWrite's answer on, the
+  handshake runs to its end when the client's connection closes — a write
+  the device took is committed or rolled back — each step bounded by the
+  device's timeout plus 5 seconds.
+- A status the device answered holds nothing: a refused BeginWrite opened
+  no atomic write, and a refused CommitWrite discarded it; neither is
+  rolled back (`ControllerCommandHandler.ts:2093-2097`, `:2141-2148`).
 - A test node checks the arguments and answers status 0 without a write
   (`TestNodeCommandHandler.ts:205-211`).
 
@@ -749,15 +765,21 @@ payload decoder in `packages/ws-controller/src` and
   through (`WebSocketControllerHandler.ts:2511-2515`, `:2513`). (D1, brief
   S17)
 - A `node_id` that names no node (a group id) is `NodeNotExists` (5) in
-  `check_node_update` and `update_node`, as in every command here;
-  matterjs-server answers `InvalidArguments` (8) for both
-  (`WebSocketControllerHandler.ts:334-342`, `:2508`, `:2514`).
+  `check_node_update`, `update_node` and `write_atomic_attribute`, as in
+  every command here; matterjs-server answers `InvalidArguments` (8) for
+  them (`WebSocketControllerHandler.ts:334-342`, `:2508`, `:2514`).
 - Error texts name a node by its decimal id (`Node 5 is not connected`),
   in every command (`controllerapi/cmd_node.go`); matterjs-server's OTA
   texts write `@<fabric index>:<node id in hex>`, `?` for an unknown
   fabric index (`ControllerCommandHandler.ts:3238`, `:3248` via
   `formatNode`, `:646-648`, and
   `packages/ws-controller/src/util/formatNodeId.ts:18-22`).
+- Attestation stays strict with `--enable-test-net-dcl` (owner decision
+  2026-12-16, `docs/by_design.md` B28): a Certification Declaration whose
+  VendorID or ProductID cannot be checked against a device that did not
+  report them refuses the commissioning; matterjs-server 1.6.1 accepts it
+  in test-net mode (`isTestNetAcceptedError` and `attestationRefusalOf`,
+  `ControllerCommandHandler.ts:359-393`).
 - An uploaded image is offered and delivered without
   `--enable-test-net-dcl` (decision 77, going ahead of matterjs-server):
   matterjs-server (matter.js v0.18.0) offers it in the check
@@ -811,8 +833,10 @@ payload decoder in `packages/ws-controller/src` and
 ## Not yet adopted from matterjs-server 1.6.1
 
 The lift of the `/ws` pin from `0bd06f22` to 1.6.1 (`8ceddf9a`) for schema
-15 brought behaviour changes that no schema number announces. These are
-not adopted yet; each is a follow-up, not a deliberate difference:
+15 brought behaviour changes that no schema number announces. This one is
+not adopted yet; it is a follow-up, not a deliberate difference (the
+other, attestation with `--enable-test-net-dcl`, is the deliberate
+difference B28 in `docs/by_design.md`):
 
 - Fabric-scoped lists (`write_attribute` of the ACL `0/31/0` or a Binding
   `*/30/0`, `set_acl_entry`, `set_node_binding`): matterjs-server writes
@@ -824,16 +848,15 @@ not adopted yet; each is a follow-up, not a deliberate difference:
   `ControllerCommandHandler.ts:416-440`, `#attributeWriteOf` `:1784-1817`;
   `docs/websockets_api.md:608-617`). `set_acl_entry` and `set_node_binding`
   send their entries without a FabricIndex (`ControllerCommandHandler.ts:3106`,
-  `:3160`). This server
+  `:3160`). While the controller's index on the node is not known, an
+  untimed write to a specific endpoint answers `135` even without a
+  FabricIndex (`docs/websockets_api.md:616-617`); a group write naming
+  another fabric is `InvalidArguments` (`ControllerCommandHandler.ts:2236`);
+  and `write_atomic_attribute` answers `135` for such a refusal before it
+  takes the lock (`ControllerCommandHandler.ts:1984-1986`) — no attribute
+  with the Atomic quality is fabric-scoped today. This server
   sends what the client wrote, and `set_acl_entry` and `set_node_binding`
   name the controller's index when the node data has it.
-- Attestation with `--enable-test-net-dcl`: matterjs-server also accepts a
-  Certification Declaration that cannot be checked against a VendorID or
-  ProductID the device did not report, and its refusal hint names the
-  option only when every refusing finding is one the option accepts
-  (`isTestNetAcceptedError` and `attestationRefusalOf`,
-  `ControllerCommandHandler.ts:359-393`). A security path: the decision
-  is the owner's.
 
 # The bridge half (`/bridge`)
 

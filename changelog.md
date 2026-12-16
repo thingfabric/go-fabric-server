@@ -37,11 +37,15 @@ All notable changes to this project are documented here. The format follows
   fixtures are extracted from its `docs/websockets_api.md`.
   matterjs-server caught up on two documented differences, which are
   closed: event timestamps (matter.js's resolved timestamp) and the
-  fabric label, which is now also trimmed at its end after the 32-byte
-  cut. Two contract changes of 1.6.1 are not adopted yet and are listed
-  in docs/protocol.md §Not yet adopted: fabric-scoped list writes
+  fabric label, which matterjs-server now cuts at 32 UTF-8 bytes (was 32
+  UTF-16 units) as this server did, and which is now also trimmed at its
+  end after the cut, as matterjs-server does. Fabric-scoped list writes
   (`set_acl_entry`, `set_node_binding`, `write_attribute` of a
-  fabric-scoped list) and attestation with the test-net DCL.
+  fabric-scoped list) are not adopted yet (docs/protocol.md §Not yet
+  adopted). Attestation stays strict with `--enable-test-net-dcl`, where
+  matterjs-server 1.6.1 accepts a Certification Declaration it cannot
+  check against an unreported VendorID or ProductID (owner decision
+  2026-12-16, docs/by_design.md B28).
 - The CI job `compat-python` runs `matter-python-client==1.6.1`, the
   client Home Assistant core 2026.12.0 pins (was 1.5.5, core 2026.11);
   `test/compat/ha-commands.txt` cites Home Assistant's path at core

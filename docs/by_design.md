@@ -139,6 +139,17 @@ true with either backend (`WebSocketControllerHandler.ts:1180`, `ble.enable`).
 matterjs-server warns and prefers `--ble-proxy` (`MatterServer.ts:88-91`):
 the two flags name different mechanisms, so neither silently wins.
 
+**B28 — attestation stays strict with `--enable-test-net-dcl`.** A
+Certification Declaration whose VendorID or ProductID cannot be checked
+against the device's, because the device did not report them, refuses the
+commissioning also when the test-net DCL is on (owner decision
+2026-12-16). matterjs-server 1.6.1 accepts that mismatch in test-net mode
+and names the option in its refusal hint only when every refusing finding
+is one the option accepts (`isTestNetAcceptedError` and
+`attestationRefusalOf`, clone `ControllerCommandHandler.ts:359-393` at
+`8ceddf9a`): attestation is a security path, and the test-net option
+opens a second ledger, not a weaker check.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to
