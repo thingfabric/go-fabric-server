@@ -3,6 +3,14 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.19.0
+
+- Writes of fabric-scoped lists (access control, bindings and others)
+  keep only this controller's own entries and refuse another fabric's,
+  as the reference server does.
+- After a failed software update, the update is no longer offered as
+  available until it is found again.
+
 ## 0.18.0
 
 - Updated libraries (go-fabric-ui 0.26.0).
