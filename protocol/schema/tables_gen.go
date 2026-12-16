@@ -4461,7 +4461,7 @@ var clusters = []*Cluster{
 			{Name: "METADATA", Title: "Metadata", Bit: 0},
 		},
 		Attributes: []Attribute{
-			{ID: 0, Name: "CurrentSessions", Property: "currentSessions", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "WebRtcTransportDefinitions.WebRTCSessionStruct", Meta: MetaStruct, Struct: dtWebRtcTransportDefinitions_WebRTCSessionStruct}}},
+			{ID: 0, Name: "CurrentSessions", Property: "currentSessions", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "WebRtcTransportDefinitions.WebRTCSessionStruct", Meta: MetaStruct, Struct: dtWebRtcTransportDefinitions_WebRTCSessionStruct}}, FabricScopedList: true},
 			{ID: 65532, Name: "FeatureMap", Property: "featureMap", Type: Type{Name: "FeatureMap", Meta: MetaBitmap, Bits: 32}},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
@@ -4517,7 +4517,7 @@ var clusters = []*Cluster{
 	},
 	&Cluster{ID: 1364, Name: "WebRtcTransportRequestor", Revision: 2,
 		Attributes: []Attribute{
-			{ID: 0, Name: "CurrentSessions", Property: "currentSessions", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "WebRtcTransportDefinitions.WebRTCSessionStruct", Meta: MetaStruct, Struct: dtWebRtcTransportDefinitions_WebRTCSessionStruct}}},
+			{ID: 0, Name: "CurrentSessions", Property: "currentSessions", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "WebRtcTransportDefinitions.WebRTCSessionStruct", Meta: MetaStruct, Struct: dtWebRtcTransportDefinitions_WebRTCSessionStruct}}, FabricScopedList: true},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
 		Commands: []Command{
@@ -4548,7 +4548,7 @@ var clusters = []*Cluster{
 		},
 		Attributes: []Attribute{
 			{ID: 0, Name: "SupportedFormats", Property: "supportedFormats", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "SupportedFormatStruct", Meta: MetaStruct, Struct: dt0555_SupportedFormatStruct}}},
-			{ID: 1, Name: "CurrentConnections", Property: "currentConnections", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TransportConfigurationStruct", Meta: MetaStruct, Struct: dt0555_TransportConfigurationStruct}}},
+			{ID: 1, Name: "CurrentConnections", Property: "currentConnections", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TransportConfigurationStruct", Meta: MetaStruct, Struct: dt0555_TransportConfigurationStruct}}, FabricScopedList: true},
 			{ID: 65532, Name: "FeatureMap", Property: "featureMap", Type: Type{Name: "FeatureMap", Meta: MetaBitmap, Bits: 32}},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
@@ -4852,9 +4852,9 @@ var clusters = []*Cluster{
 	&Cluster{ID: 2049, Name: "TlsCertificateManagement", Revision: 1,
 		Attributes: []Attribute{
 			{ID: 0, Name: "MaxRootCertificates", Property: "maxRootCertificates", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}},
-			{ID: 1, Name: "ProvisionedRootCertificates", Property: "provisionedRootCertificates", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSCertStruct", Meta: MetaStruct, Struct: dt0801_TLSCertStruct}}},
+			{ID: 1, Name: "ProvisionedRootCertificates", Property: "provisionedRootCertificates", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSCertStruct", Meta: MetaStruct, Struct: dt0801_TLSCertStruct}}, FabricScopedList: true},
 			{ID: 2, Name: "MaxClientCertificates", Property: "maxClientCertificates", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}},
-			{ID: 3, Name: "ProvisionedClientCertificates", Property: "provisionedClientCertificates", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSClientCertificateDetailStruct", Meta: MetaStruct, Struct: dt0801_TLSClientCertificateDetailStruct}}},
+			{ID: 3, Name: "ProvisionedClientCertificates", Property: "provisionedClientCertificates", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSClientCertificateDetailStruct", Meta: MetaStruct, Struct: dt0801_TLSClientCertificateDetailStruct}}, FabricScopedList: true},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
 		Commands: []Command{
@@ -4914,7 +4914,7 @@ var clusters = []*Cluster{
 	&Cluster{ID: 2050, Name: "TlsClientManagement", Revision: 1,
 		Attributes: []Attribute{
 			{ID: 0, Name: "MaxProvisioned", Property: "maxProvisioned", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}},
-			{ID: 1, Name: "ProvisionedEndpoints", Property: "provisionedEndpoints", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSEndpointStruct", Meta: MetaStruct, Struct: dt0802_TLSEndpointStruct}}},
+			{ID: 1, Name: "ProvisionedEndpoints", Property: "provisionedEndpoints", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSEndpointStruct", Meta: MetaStruct, Struct: dt0802_TLSEndpointStruct}}, FabricScopedList: true},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
 		Commands: []Command{

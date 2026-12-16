@@ -23,7 +23,12 @@ import (
 // from the node's CurrentFabricIndex (client.Record.FabricIndexOnPeer) —
 // the index matterjs-server's writes check against
 // (this.#nodes.get(nodeId).fabricIndexOnPeer,
-// ControllerCommandHandler.ts:1807 at 8ceddf9a).
+// ControllerCommandHandler.ts:1807 at 8ceddf9a). One difference remains:
+// matter.js reads CurrentFabricIndex live when it has no record
+// (packages/node/src/node/ClientNode.ts:98-105 at matter.js db91886c);
+// go-fabric copies it into the record only for a node with a peer address,
+// after a report (controller/client/opcreds.go:79-96 at v0.41.1), so a
+// node restored without the record counts as not known until then.
 // A variable, so a test can take the index away: a node commissioned
 // here always has it.
 var fabricIndexOnPeer = func(n *client.Node) datatype.FabricIndex {
@@ -38,10 +43,18 @@ var fabricIndexOnPeer = func(n *client.Node) datatype.FabricIndex {
 // 0 or null (the CHIP Python cluster classes' default) loses the field,
 // so it goes without one and the device fills it; any other FabricIndex
 // is a refusal — of an entry of another fabric while ours is known, of
-// one the server cannot check while it is not (ours is 0). The FabricIndex
-// field is the entry struct's fabricIndex, named by its id or its name as
-// go-fabric's JSON encoder reads a member. A value that is not a list,
-// and an entry that is not an object, are left to the encoder.
+// one the server cannot check while it is not (ours is 0).
+//
+// It fails closed on what go-fabric's JSON encoder would send. The
+// FabricIndex member is the entry struct's fabricIndex, named by its name
+// in any case (go-fabric's memberOf, where matterjs-server matches the
+// property case-sensitively, Converters.ts:160-168) or by its id in any
+// base an object key may take (encodeAny parses keys with their prefix);
+// its value is read as go-fabric's jsonUint reads one — a number, or a
+// string in decimal or 0x hex — and one it cannot read refuses the write.
+// So does a value that is not a list, and an entry that is not an object:
+// a shape this pass cannot read is not sent. matterjs-server leaves those
+// to its converter and the write.
 //
 // The value comes back unchanged when no entry lost its FabricIndex.
 func ourFabricEntries(attr *schema.Attribute, raw json.RawMessage, ours datatype.FabricIndex) (value json.RawMessage, refusal string, err error) {
@@ -57,17 +70,16 @@ func ourFabricEntries(attr *schema.Attribute, raw json.RawMessage, ours datatype
 	}
 	list, ok := v.([]any)
 	if !ok {
-		return raw, "", nil
+		return raw, fmt.Sprintf("Refusing to write %s: the value is not a list of entries", attr.Property), nil
 	}
-	id := strconv.FormatUint(uint64(field.ID), 10)
 	changed := false
 	for _, e := range list {
 		m, ok := e.(map[string]any)
 		if !ok {
-			continue
+			return raw, fmt.Sprintf("Refusing to write %s: an entry is not an object", attr.Property), nil
 		}
 		for k, fv := range m {
-			if k != id && !strings.EqualFold(k, field.Name) {
+			if !isFabricIndexKey(k, field) {
 				continue
 			}
 			if fv == nil {
@@ -75,15 +87,10 @@ func ourFabricEntries(attr *schema.Attribute, raw json.RawMessage, ours datatype
 				changed = true
 				continue
 			}
-			num, ok := fv.(json.Number)
-			if !ok {
-				continue // not an index: the encoder refuses it
-			}
-			idx, err := strconv.ParseUint(num.String(), 10, 64)
-			if err != nil {
-				continue // the encoder refuses it
-			}
+			idx, ok := fabricIndexValue(fv)
 			switch {
+			case !ok:
+				return raw, fmt.Sprintf("Refusing to write %s: an entry's FabricIndex %v is not a fabric index", attr.Property, fv), nil
 			case idx == 0:
 				delete(m, k)
 				changed = true
@@ -104,6 +111,38 @@ func ourFabricEntries(attr *schema.Attribute, raw json.RawMessage, ours datatype
 		return raw, "", err
 	}
 	return json.RawMessage(bytes.TrimRight(buf.Bytes(), "\n")), "", nil
+}
+
+// isFabricIndexKey reports whether an entry's key names the FabricIndex
+// field: its name in any case, or its id in decimal, 0x hex or another
+// base strconv reads with its prefix.
+func isFabricIndexKey(k string, field *schema.Field) bool {
+	if strings.EqualFold(k, field.Name) {
+		return true
+	}
+	id, err := strconv.ParseUint(k, 0, 64)
+	return err == nil && id == uint64(field.ID)
+}
+
+// fabricIndexValue reads a FabricIndex as go-fabric's jsonUint does: a
+// JSON number, or a string in decimal or 0x hex; false for anything
+// else.
+func fabricIndexValue(v any) (uint64, bool) {
+	var s string
+	switch x := v.(type) {
+	case json.Number:
+		s = x.String()
+	case string:
+		s = x
+	default:
+		return 0, false
+	}
+	base := 10
+	if strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X") {
+		s, base = s[2:], 16
+	}
+	u, err := strconv.ParseUint(s, base, 64)
+	return u, err == nil
 }
 
 // fabricIndexField is the FabricIndex field of a fabric-scoped list's

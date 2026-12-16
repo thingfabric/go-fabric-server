@@ -159,7 +159,18 @@ controller's fabric, as matterjs-server 1.6.1 writes it
 `#attributeWriteOf` `:1784-1817` at `8ceddf9a`;
 `docs/websockets_api.md:608-617`). Our fabric index on the node is
 go-fabric's record of it (`client.Record.FabricIndexOnPeer`), filled at
-commissioning and from the node's `CurrentFabricIndex`.
+commissioning and from the node's `CurrentFabricIndex` once a report
+carried it. matter.js reads `CurrentFabricIndex` live when it has no
+record (`packages/node/src/node/ClientNode.ts:98-105` at matter.js
+`db91886c`); go-fabric copies it into the record only for a node with a
+peer address, after a report — a node restored without the record
+counts as not known until then. A fabric-scoped list is an array whose
+fabric access is scoped (`F`) or sensitive (`S`), matter.js's
+`AttributeModel.fabricScopedList`
+(`packages/model/src/models/AttributeModel.ts:30-33`, `:42-44` at
+`db91886c`). The FabricIndex member is matched by its name in any case,
+as go-fabric's encoder reads a member; matterjs-server matches the
+property case-sensitively (`Converters.ts:160-168` at `8ceddf9a`).
 
 - An entry may leave out the FabricIndex, give `0` or `null` (the default
   of the CHIP Python cluster classes) or give our index. With `0` or
@@ -167,7 +178,8 @@ commissioning and from the node's `CurrentFabricIndex`.
   fabric.
 - An entry with another FabricIndex, or with any FabricIndex while our
   index on the node is not known, fails the write before anything is
-  sent: `Status` `135` (CONSTRAINT_ERROR) for a specific endpoint,
+  sent; so does a FabricIndex that is no index and a value that is not a
+  list of objects (`docs/by_design.md` B29): `Status` `135` (CONSTRAINT_ERROR) for a specific endpoint,
   `InvalidArguments` for a wildcard endpoint
   (`ControllerCommandHandler.ts:1849-1862`).
 - While our index on the node is not known, a write to a specific
@@ -176,13 +188,22 @@ commissioning and from the node's `CurrentFabricIndex`.
   write without one is sent.
 - `set_acl_entry` and `set_node_binding` send their entries without a
   FabricIndex (`FabricIndex.OMIT_FABRIC`, `ControllerCommandHandler.ts:3106`,
-  `:3160`), and answer `135` while our index is not known.
+  `:3160`), and answer `135` while our index is not known: matterjs-server
+  writes them through the node's state (`:3131`, `:3165`), whose writer
+  requires the index for a fabric-scoped list
+  (`packages/node/src/storage/client/RemoteWriter.ts:111-114` at `db91886c`,
+  `FabricScopedListWrite.requireFabricIndex`,
+  `packages/node/src/storage/client/FabricScopedListWrite.ts:59-68` at
+  matter.js `db91886c`).
 - `write_atomic_attribute` answers `135` for such a refusal before it
   takes the lock (`ControllerCommandHandler.ts:1984-1986`); no attribute
   with the Atomic quality is fabric-scoped today.
-- matterjs-server refuses a group write naming another fabric with
-  `InvalidArguments` (`ControllerCommandHandler.ts:2235-2241`); this server
-  takes no group node id in `write_attribute`, so it has no group write.
+- matterjs-server refuses a group write with any FabricIndex other than
+  `0` or `null`, ours included, with `InvalidArguments`: its members may
+  know the controller by different indexes
+  (`ControllerCommandHandler.ts:2235-2241`, `docs/websockets_api.md:613-615`);
+  this server takes no group node id in `write_attribute`, so it has no
+  group write.
 
 ### Atomic writes
 
@@ -701,10 +722,11 @@ payload decoder in `packages/ws-controller/src` and
   it differs.
 - `write_attribute` changes the node data with the device's next report, not
   at once.
-- A `write_attribute` of a fabric-scoped list whose value both fails to
-  encode and names another fabric answers the refusal; matterjs-server
-  converts the value first and answers the conversion's error
-  (`docs/by_design.md` B29).
+- A fabric-scoped list's value is checked fail-closed: a FabricIndex
+  that is no index (other than a number or a decimal or `0x` string), a
+  value that is not a list, an entry that is not an object answer the
+  refusal, where matterjs-server leaves them to its converter and the
+  write (`docs/by_design.md` B29).
 
 - `enable_auto_subscription`'s choice persists in the node's settings
   (go-fabric's `SetAutoSubscribe`); matterjs-server forgets it on a restart.

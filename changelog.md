@@ -21,7 +21,16 @@ All notable changes to this project are documented here. The format follows
   `set_acl_entry` and `set_node_binding` send their entries without a
   FabricIndex (before, with the `CurrentFabricIndex` of the node data)
   and answer `135` while our index is not known; `write_atomic_attribute`
-  answers `135` for such a refusal before it takes the lock.
+  answers `135` for such a refusal before it takes the lock. A
+  FabricIndex that is no index, a value that is not a list and an entry
+  that is not an object are refused too. Fabric-scoped lists are the
+  arrays with fabric-scoped or fabric-sensitive access, as matter.js
+  marks them.
+- **`set_acl_entry` and `set_node_binding` answer `135` while our fabric
+  index on the node is not known** (`/ws`), where they used to write: a
+  node stored before go-fabric recorded the index, or imported, until a
+  report carried its `CurrentFabricIndex`. matterjs-server answers the
+  same through its writer's fabric-index check.
 - **A failed or cancelled update drops the cached update** (`/ws`):
   `check_node_update` and `update_node` ask the update manager again
   after the manager's `UpdateFailed`, as matterjs-server drops its cached

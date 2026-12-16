@@ -111,8 +111,9 @@ type Attribute struct {
 	// (write_atomic_attribute).
 	Atomic bool
 	// FabricScopedList is a fabric-scoped list (matter.js's
-	// fabricScopedList: fabric access "F" and an array), such as the ACL
-	// or Binding: a write replaces only the writer's fabric's entries.
+	// AttributeModel.fabricScopedList: an array whose fabric access is
+	// scoped "F" or sensitive "S"), such as the ACL or Binding: a write
+	// replaces only the writer's fabric's entries.
 	FabricScopedList bool
 	// Secret is matter.js's isSecret mark of the attribute: a value a log
 	// must not show.

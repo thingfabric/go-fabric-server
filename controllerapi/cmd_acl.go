@@ -41,8 +41,12 @@ type listWriteResult struct {
 // without a FabricIndex, which the device fills with our fabric's
 // (FabricIndex.OMIT_FABRIC, :3106, :3160). While our fabric index on the
 // node is not known, the write is not sent and answers CONSTRAINT_ERROR
-// (135), as matterjs-server's write through the node's state does
-// (docs/websockets_api.md:615-617).
+// (135), as matterjs-server's write through the node's state (:3131,
+// :3165) does: its writer requires the index for a fabric-scoped list
+// (packages/node/src/storage/client/RemoteWriter.ts:111-114 at db91886c,
+// FabricScopedListWrite.requireFabricIndex
+// packages/node/src/storage/client/FabricScopedListWrite.ts:59-68 at
+// matter.js db91886c).
 func (s *Server) writeList(ctx context.Context, command string, n *client.Node, ep datatype.EndpointNumber, cluster, attribute string, entries []map[string]any) (any, *protocol.Error) {
 	cl := schema.ClusterByName(cluster)
 	a := cl.AttributeByName(attribute)

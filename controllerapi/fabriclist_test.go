@@ -102,6 +102,14 @@ func TestFabricScopedListWrite(t *testing.T) {
 	if err != nil || len(res) != 1 || res[0].Status != 135 {
 		t.Fatalf("a timed write naming another fabric: %+v, %v", res, err)
 	}
+	// A string index, which go-fabric's encoder would send as tag 254:
+	// read as one, in decimal or 0x hex, and refused the same.
+	for _, idx := range []string{fmt.Sprint(ours + 1), fmt.Sprintf("0x%02X", ours+1), "x"} {
+		res, err = writeACL(t, e, n.NodeID, "0/31/0", aclWithIndex(t, e, n.NodeID, idx), nil)
+		if err != nil || len(res) != 1 || res[0].Status != 135 {
+			t.Fatalf("FabricIndex %q: %+v, %v", idx, res, err)
+		}
+	}
 	_, err = writeACL(t, e, n.NodeID, "*/31/0", foreign, nil)
 	var pe *protocol.Error
 	if !errors.As(err, &pe) || pe.ErrorCode != protocol.InvalidArguments || !strings.Contains(pe.Details, "is not ours") {
@@ -117,7 +125,7 @@ func TestFabricScopedListWrite(t *testing.T) {
 // node is not known, any FabricIndex but 0 or null refuses the write, and
 // a write to a specific endpoint without timed_request_timeout_ms answers
 // 135 even without one — set_acl_entry and set_node_binding too
-// (docs/websockets_api.md:612-617 at 8ceddf9a); a timed or wildcard write
+// (docs/websockets_api.md:615-617 at 8ceddf9a); a timed or wildcard write
 // without a FabricIndex is sent.
 func TestFabricScopedListWriteIndexUnknown(t *testing.T) {
 	e := newEnv(t, envOptions{})

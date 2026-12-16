@@ -312,10 +312,13 @@ func (g *gen) goSource() ([]byte, error) {
 			if a.Effective.Quality.Atomic {
 				cl.WriteString(", Atomic: true")
 			}
-			// matter.js's AttributeModel.fabricScopedList, fabric-scoped and
-			// an array, which matterjs-server's writes test
+			// matter.js's AttributeModel.fabricScopedList — an array whose
+			// fabric access is scoped ("F") or sensitive ("S"), the
+			// override AttributeModel.ts:42-44 with fabricScoped :30-33
+			// (matter.js db91886c), not ValueModel's F-only getter — which
+			// matterjs-server's writes test on the attribute model
 			// (ControllerCommandHandler.ts:1803, :2235 at 8ceddf9a).
-			if a.Effective.Access.Fabric == "F" && a.Effective.Metatype == "array" {
+			if (a.Effective.Access.Fabric == "F" || a.Effective.Access.Fabric == "S") && a.Effective.Metatype == "array" {
 				cl.WriteString(", FabricScopedList: true")
 			}
 			if a.Effective.Secret {
