@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -322,7 +323,24 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	if perr != nil {
 		return nil, perr
 	}
-	value, attrTimed, err := encodeAttribute(datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element), a.Value)
+	// A fabric-scoped list is written only for our fabric
+	// (ControllerCommandHandler.ts:1849-1862 at 8ceddf9a): an entry
+	// naming another fabric, or one we cannot check yet, refuses the write
+	// before anything is sent — InvalidArguments for a wildcard endpoint,
+	// CONSTRAINT_ERROR for a specific one; an entry with 0 or null goes
+	// without its FabricIndex.
+	attr := schema.ClusterByID(*wp.Cluster).Attribute(*wp.Element)
+	raw, refusal, err := s.fabricListWrite(c.req.Command, n, attr, a.Value)
+	if err != nil {
+		return nil, invalidArgs(c.req.Command, "%v", err)
+	}
+	if refusal != "" {
+		if wp.Endpoint == nil {
+			return nil, invalidArgs(c.req.Command, "%s", refusal)
+		}
+		return constraintError(*wp.Endpoint, *wp.Cluster, *wp.Element), nil
+	}
+	value, attrTimed, err := encodeAttribute(datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element), raw)
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
@@ -333,6 +351,14 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	// behind the lock for the whole send.
 	if busy := s.atomicBusy(n, nodeID, wp); len(busy) > 0 {
 		return busy, nil
+	}
+	// A write to a specific endpoint without timed_request_timeout_ms goes
+	// through the node's state there, which takes no fabric-scoped list
+	// while our fabric index on the node is unknown: 135 even without a
+	// FabricIndex (docs/websockets_api.md:615-617 at 8ceddf9a).
+	if attr != nil && attr.FabricScopedList && wp.Endpoint != nil && timed == 0 && fabricIndexOnPeer(n) == 0 {
+		s.log.Warn("fabricserver.write.fabric_index_unknown", slog.String("command", c.req.Command), slog.Uint64("node_id", uint64(nodeID)), slog.String("attribute", attr.Name))
+		return constraintError(*wp.Endpoint, *wp.Cluster, *wp.Element), nil
 	}
 	opts := client.WriteOptions{Timed: timed > 0 || attrTimed, TimedTimeout: timed}
 	w := client.WriteRequest{Path: attributePath(wp), Value: value}

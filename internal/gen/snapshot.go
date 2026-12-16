@@ -47,6 +47,8 @@ type sCluster struct {
 type sAccess struct {
 	RW    string `json:"rw"`
 	Timed bool   `json:"timed"`
+	// Fabric is the fabric access: "F" fabric-scoped, "S" fabric-sensitive.
+	Fabric string `json:"fabric"`
 }
 
 type sQuality struct {

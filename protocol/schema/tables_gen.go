@@ -200,7 +200,7 @@ var clusters = []*Cluster{
 	},
 	&Cluster{ID: 30, Name: "Binding", Revision: 1,
 		Attributes: []Attribute{
-			{ID: 0, Name: "Binding", Property: "binding", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TargetStruct", Meta: MetaStruct, Struct: dt001E_TargetStruct}}, Writable: true},
+			{ID: 0, Name: "Binding", Property: "binding", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TargetStruct", Meta: MetaStruct, Struct: dt001E_TargetStruct}}, Writable: true, FabricScopedList: true},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
 	},
@@ -211,14 +211,14 @@ var clusters = []*Cluster{
 			{Name: "AUX", Title: "Auxiliary", Bit: 2},
 		},
 		Attributes: []Attribute{
-			{ID: 0, Name: "Acl", Property: "acl", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "AccessControlEntryStruct", Meta: MetaStruct, Struct: dt001F_AccessControlEntryStruct}}, Writable: true},
-			{ID: 1, Name: "Extension", Property: "extension", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "AccessControlExtensionStruct", Meta: MetaStruct, Struct: dt001F_AccessControlExtensionStruct}}, Writable: true},
+			{ID: 0, Name: "Acl", Property: "acl", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "AccessControlEntryStruct", Meta: MetaStruct, Struct: dt001F_AccessControlEntryStruct}}, Writable: true, FabricScopedList: true},
+			{ID: 1, Name: "Extension", Property: "extension", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "AccessControlExtensionStruct", Meta: MetaStruct, Struct: dt001F_AccessControlExtensionStruct}}, Writable: true, FabricScopedList: true},
 			{ID: 2, Name: "SubjectsPerAccessControlEntry", Property: "subjectsPerAccessControlEntry", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
 			{ID: 3, Name: "TargetsPerAccessControlEntry", Property: "targetsPerAccessControlEntry", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
 			{ID: 4, Name: "AccessControlEntriesPerFabric", Property: "accessControlEntriesPerFabric", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
 			{ID: 5, Name: "CommissioningArl", Property: "commissioningArl", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "CommissioningAccessRestrictionEntryStruct", Meta: MetaStruct, Struct: dt001F_CommissioningAccessRestrictionEntryStruct}}},
-			{ID: 6, Name: "Arl", Property: "arl", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "AccessRestrictionEntryStruct", Meta: MetaStruct, Struct: dt001F_AccessRestrictionEntryStruct}}},
-			{ID: 7, Name: "AuxiliaryAcl", Property: "auxiliaryAcl", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "AccessControlEntryStruct", Meta: MetaStruct, Struct: dt001F_AccessControlEntryStruct}}},
+			{ID: 6, Name: "Arl", Property: "arl", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "AccessRestrictionEntryStruct", Meta: MetaStruct, Struct: dt001F_AccessRestrictionEntryStruct}}, FabricScopedList: true},
+			{ID: 7, Name: "AuxiliaryAcl", Property: "auxiliaryAcl", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "AccessControlEntryStruct", Meta: MetaStruct, Struct: dt001F_AccessControlEntryStruct}}, FabricScopedList: true},
 			{ID: 65532, Name: "FeatureMap", Property: "featureMap", Type: Type{Name: "FeatureMap", Meta: MetaBitmap, Bits: 32}},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
@@ -415,7 +415,7 @@ var clusters = []*Cluster{
 	},
 	&Cluster{ID: 42, Name: "OtaSoftwareUpdateRequestor", Revision: 1,
 		Attributes: []Attribute{
-			{ID: 0, Name: "DefaultOtaProviders", Property: "defaultOtaProviders", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "ProviderLocation", Meta: MetaStruct, Struct: dt002A_ProviderLocation}}, Writable: true},
+			{ID: 0, Name: "DefaultOtaProviders", Property: "defaultOtaProviders", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "ProviderLocation", Meta: MetaStruct, Struct: dt002A_ProviderLocation}}, Writable: true, FabricScopedList: true},
 			{ID: 1, Name: "UpdatePossible", Property: "updatePossible", Type: Type{Name: "bool", Meta: MetaBool}},
 			{ID: 2, Name: "UpdateState", Property: "updateState", Type: Type{Name: "UpdateStateEnum", Meta: MetaEnum, Bits: 8, Enum: dt002A_UpdateStateEnum}},
 			{ID: 3, Name: "UpdateStateProgress", Property: "updateStateProgress", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}, Nullable: true},
@@ -1091,8 +1091,8 @@ var clusters = []*Cluster{
 	},
 	&Cluster{ID: 62, Name: "OperationalCredentials", Revision: 2,
 		Attributes: []Attribute{
-			{ID: 0, Name: "Nocs", Property: "nocs", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "NOCStruct", Meta: MetaStruct, Struct: dt003E_NOCStruct}}},
-			{ID: 1, Name: "Fabrics", Property: "fabrics", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "FabricDescriptorStruct", Meta: MetaStruct, Struct: dt003E_FabricDescriptorStruct}}},
+			{ID: 0, Name: "Nocs", Property: "nocs", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "NOCStruct", Meta: MetaStruct, Struct: dt003E_NOCStruct}}, FabricScopedList: true},
+			{ID: 1, Name: "Fabrics", Property: "fabrics", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "FabricDescriptorStruct", Meta: MetaStruct, Struct: dt003E_FabricDescriptorStruct}}, FabricScopedList: true},
 			{ID: 2, Name: "SupportedFabrics", Property: "supportedFabrics", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}},
 			{ID: 3, Name: "CommissionedFabrics", Property: "commissionedFabrics", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}},
 			{ID: 4, Name: "TrustedRootCertificates", Property: "trustedRootCertificates", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "octstr", Meta: MetaBytes}}},
@@ -1168,11 +1168,11 @@ var clusters = []*Cluster{
 			{Name: "GCAST", Title: "Groupcast", Bit: 1},
 		},
 		Attributes: []Attribute{
-			{ID: 0, Name: "GroupKeyMap", Property: "groupKeyMap", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "GroupKeyMapStruct", Meta: MetaStruct, Struct: dt003F_GroupKeyMapStruct}}, Writable: true},
-			{ID: 1, Name: "GroupTable", Property: "groupTable", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "GroupInfoMapStruct", Meta: MetaStruct, Struct: dt003F_GroupInfoMapStruct}}},
+			{ID: 0, Name: "GroupKeyMap", Property: "groupKeyMap", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "GroupKeyMapStruct", Meta: MetaStruct, Struct: dt003F_GroupKeyMapStruct}}, Writable: true, FabricScopedList: true},
+			{ID: 1, Name: "GroupTable", Property: "groupTable", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "GroupInfoMapStruct", Meta: MetaStruct, Struct: dt003F_GroupInfoMapStruct}}, FabricScopedList: true},
 			{ID: 2, Name: "MaxGroupsPerFabric", Property: "maxGroupsPerFabric", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
 			{ID: 3, Name: "MaxGroupKeysPerFabric", Property: "maxGroupKeysPerFabric", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
-			{ID: 4, Name: "GroupcastAdoption", Property: "groupcastAdoption", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "GroupcastAdoptionStruct", Meta: MetaStruct, Struct: dt003F_GroupcastAdoptionStruct}}, Writable: true},
+			{ID: 4, Name: "GroupcastAdoption", Property: "groupcastAdoption", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "GroupcastAdoptionStruct", Meta: MetaStruct, Struct: dt003F_GroupcastAdoptionStruct}}, Writable: true, FabricScopedList: true},
 			{ID: 65532, Name: "FeatureMap", Property: "featureMap", Type: Type{Name: "FeatureMap", Meta: MetaBitmap, Bits: 32}},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
@@ -1235,7 +1235,7 @@ var clusters = []*Cluster{
 			{ID: 0, Name: "IdleModeDuration", Property: "idleModeDuration", Type: Type{Name: "uint32", Meta: MetaUint, Bits: 32}},
 			{ID: 1, Name: "ActiveModeDuration", Property: "activeModeDuration", Type: Type{Name: "uint32", Meta: MetaUint, Bits: 32}},
 			{ID: 2, Name: "ActiveModeThreshold", Property: "activeModeThreshold", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
-			{ID: 3, Name: "RegisteredClients", Property: "registeredClients", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "MonitoringRegistrationStruct", Meta: MetaStruct, Struct: dt0046_MonitoringRegistrationStruct}}},
+			{ID: 3, Name: "RegisteredClients", Property: "registeredClients", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "MonitoringRegistrationStruct", Meta: MetaStruct, Struct: dt0046_MonitoringRegistrationStruct}}, FabricScopedList: true},
 			{ID: 4, Name: "IcdCounter", Property: "icdCounter", Type: Type{Name: "uint32", Meta: MetaUint, Bits: 32}},
 			{ID: 5, Name: "ClientsSupportedPerFabric", Property: "clientsSupportedPerFabric", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
 			{ID: 6, Name: "UserActiveModeTriggerHint", Property: "userActiveModeTriggerHint", Type: Type{Name: "UserActiveModeTriggerBitmap", Meta: MetaBitmap, Bits: 32, Bitmap: dt0046_UserActiveModeTriggerBitmap}},
@@ -1739,7 +1739,7 @@ var clusters = []*Cluster{
 		Attributes: []Attribute{
 			{ID: 0, Name: "DoNotUse", Property: "doNotUse", Type: Type{Name: "", Meta: MetaAny}},
 			{ID: 1, Name: "SceneTableSize", Property: "sceneTableSize", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
-			{ID: 2, Name: "FabricSceneInfo", Property: "fabricSceneInfo", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "SceneInfoStruct", Meta: MetaStruct, Struct: dt0062_SceneInfoStruct}}},
+			{ID: 2, Name: "FabricSceneInfo", Property: "fabricSceneInfo", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "SceneInfoStruct", Meta: MetaStruct, Struct: dt0062_SceneInfoStruct}}, FabricScopedList: true},
 			{ID: 65532, Name: "FeatureMap", Property: "featureMap", Type: Type{Name: "FeatureMap", Meta: MetaBitmap, Bits: 32}},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
@@ -1881,7 +1881,7 @@ var clusters = []*Cluster{
 			{Name: "PGA", Title: "PerGroup", Bit: 2},
 		},
 		Attributes: []Attribute{
-			{ID: 0, Name: "Membership", Property: "membership", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "MembershipStruct", Meta: MetaStruct, Struct: dt0065_MembershipStruct}}},
+			{ID: 0, Name: "Membership", Property: "membership", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "MembershipStruct", Meta: MetaStruct, Struct: dt0065_MembershipStruct}}, FabricScopedList: true},
 			{ID: 1, Name: "MaxMembershipCount", Property: "maxMembershipCount", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
 			{ID: 2, Name: "MaxMcastAddrCount", Property: "maxMcastAddrCount", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
 			{ID: 3, Name: "UsedMcastAddrCount", Property: "usedMcastAddrCount", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
@@ -2205,7 +2205,7 @@ var clusters = []*Cluster{
 			{Name: "PROT", Title: "ProtectedMessages", Bit: 3},
 		},
 		Attributes: []Attribute{
-			{ID: 0, Name: "Messages", Property: "messages", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "MessageStruct", Meta: MetaStruct, Struct: dt0097_MessageStruct}}},
+			{ID: 0, Name: "Messages", Property: "messages", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "MessageStruct", Meta: MetaStruct, Struct: dt0097_MessageStruct}}, FabricScopedList: true},
 			{ID: 1, Name: "ActiveMessageIds", Property: "activeMessageIds", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "MessageID", Meta: MetaBytes}}},
 			{ID: 65532, Name: "FeatureMap", Property: "featureMap", Type: Type{Name: "FeatureMap", Meta: MetaBitmap, Bits: 32}},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
@@ -4461,7 +4461,7 @@ var clusters = []*Cluster{
 			{Name: "METADATA", Title: "Metadata", Bit: 0},
 		},
 		Attributes: []Attribute{
-			{ID: 0, Name: "CurrentSessions", Property: "currentSessions", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "WebRtcTransportDefinitions.WebRTCSessionStruct", Meta: MetaStruct, Struct: dtWebRtcTransportDefinitions_WebRTCSessionStruct}}},
+			{ID: 0, Name: "CurrentSessions", Property: "currentSessions", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "WebRtcTransportDefinitions.WebRTCSessionStruct", Meta: MetaStruct, Struct: dtWebRtcTransportDefinitions_WebRTCSessionStruct}}, FabricScopedList: true},
 			{ID: 65532, Name: "FeatureMap", Property: "featureMap", Type: Type{Name: "FeatureMap", Meta: MetaBitmap, Bits: 32}},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
@@ -4517,7 +4517,7 @@ var clusters = []*Cluster{
 	},
 	&Cluster{ID: 1364, Name: "WebRtcTransportRequestor", Revision: 2,
 		Attributes: []Attribute{
-			{ID: 0, Name: "CurrentSessions", Property: "currentSessions", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "WebRtcTransportDefinitions.WebRTCSessionStruct", Meta: MetaStruct, Struct: dtWebRtcTransportDefinitions_WebRTCSessionStruct}}},
+			{ID: 0, Name: "CurrentSessions", Property: "currentSessions", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "WebRtcTransportDefinitions.WebRTCSessionStruct", Meta: MetaStruct, Struct: dtWebRtcTransportDefinitions_WebRTCSessionStruct}}, FabricScopedList: true},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
 		Commands: []Command{
@@ -4548,7 +4548,7 @@ var clusters = []*Cluster{
 		},
 		Attributes: []Attribute{
 			{ID: 0, Name: "SupportedFormats", Property: "supportedFormats", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "SupportedFormatStruct", Meta: MetaStruct, Struct: dt0555_SupportedFormatStruct}}},
-			{ID: 1, Name: "CurrentConnections", Property: "currentConnections", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TransportConfigurationStruct", Meta: MetaStruct, Struct: dt0555_TransportConfigurationStruct}}},
+			{ID: 1, Name: "CurrentConnections", Property: "currentConnections", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TransportConfigurationStruct", Meta: MetaStruct, Struct: dt0555_TransportConfigurationStruct}}, FabricScopedList: true},
 			{ID: 65532, Name: "FeatureMap", Property: "featureMap", Type: Type{Name: "FeatureMap", Meta: MetaBitmap, Bits: 32}},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
@@ -4667,8 +4667,8 @@ var clusters = []*Cluster{
 	},
 	&Cluster{ID: 1872, Name: "EcosystemInformation", Revision: 1,
 		Attributes: []Attribute{
-			{ID: 0, Name: "DeviceDirectory", Property: "deviceDirectory", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "EcosystemDeviceStruct", Meta: MetaStruct, Struct: dt0750_EcosystemDeviceStruct}}},
-			{ID: 1, Name: "LocationDirectory", Property: "locationDirectory", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "EcosystemLocationStruct", Meta: MetaStruct, Struct: dt0750_EcosystemLocationStruct}}},
+			{ID: 0, Name: "DeviceDirectory", Property: "deviceDirectory", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "EcosystemDeviceStruct", Meta: MetaStruct, Struct: dt0750_EcosystemDeviceStruct}}, FabricScopedList: true},
+			{ID: 1, Name: "LocationDirectory", Property: "locationDirectory", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "EcosystemLocationStruct", Meta: MetaStruct, Struct: dt0750_EcosystemLocationStruct}}, FabricScopedList: true},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
 	},
@@ -4852,9 +4852,9 @@ var clusters = []*Cluster{
 	&Cluster{ID: 2049, Name: "TlsCertificateManagement", Revision: 1,
 		Attributes: []Attribute{
 			{ID: 0, Name: "MaxRootCertificates", Property: "maxRootCertificates", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}},
-			{ID: 1, Name: "ProvisionedRootCertificates", Property: "provisionedRootCertificates", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSCertStruct", Meta: MetaStruct, Struct: dt0801_TLSCertStruct}}},
+			{ID: 1, Name: "ProvisionedRootCertificates", Property: "provisionedRootCertificates", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSCertStruct", Meta: MetaStruct, Struct: dt0801_TLSCertStruct}}, FabricScopedList: true},
 			{ID: 2, Name: "MaxClientCertificates", Property: "maxClientCertificates", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}},
-			{ID: 3, Name: "ProvisionedClientCertificates", Property: "provisionedClientCertificates", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSClientCertificateDetailStruct", Meta: MetaStruct, Struct: dt0801_TLSClientCertificateDetailStruct}}},
+			{ID: 3, Name: "ProvisionedClientCertificates", Property: "provisionedClientCertificates", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSClientCertificateDetailStruct", Meta: MetaStruct, Struct: dt0801_TLSClientCertificateDetailStruct}}, FabricScopedList: true},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
 		Commands: []Command{
@@ -4914,7 +4914,7 @@ var clusters = []*Cluster{
 	&Cluster{ID: 2050, Name: "TlsClientManagement", Revision: 1,
 		Attributes: []Attribute{
 			{ID: 0, Name: "MaxProvisioned", Property: "maxProvisioned", Type: Type{Name: "uint8", Meta: MetaUint, Bits: 8}},
-			{ID: 1, Name: "ProvisionedEndpoints", Property: "provisionedEndpoints", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSEndpointStruct", Meta: MetaStruct, Struct: dt0802_TLSEndpointStruct}}},
+			{ID: 1, Name: "ProvisionedEndpoints", Property: "provisionedEndpoints", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "TLSEndpointStruct", Meta: MetaStruct, Struct: dt0802_TLSEndpointStruct}}, FabricScopedList: true},
 			{ID: 65533, Name: "ClusterRevision", Property: "clusterRevision", Type: Type{Name: "ClusterRevision", Meta: MetaUint, Bits: 16}},
 		},
 		Commands: []Command{
