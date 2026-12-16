@@ -38,7 +38,7 @@ type wsConn struct {
 
 	// topology is set once the connection asked for get_network_topology:
 	// it gets network_topology_updated from then on
-	// (WebSocketControllerHandler.ts:2220-2229).
+	// (WebSocketControllerHandler.ts:2302-2311).
 	topology atomic.Bool
 
 	// cam is the connection's camera events and sessions (camera_events.go).
@@ -63,7 +63,7 @@ type wsConn struct {
 func (c *wsConn) run(ctx context.Context) {
 	defer close(c.done)
 	// On connect the bare server_info object, before any response
-	// (WebSocketControllerHandler.ts:862-866).
+	// (WebSocketControllerHandler.ts:857-861).
 	c.send.SendReliable(protocol.MustEncode(c.s.serverInfo()))
 	c.send.Serve(ctx, c.read, c.s.opts.MaxInFlight, func(ctx context.Context, frame []byte, ready func()) {
 		c.s.handle(ctx, c, frame, ready)
@@ -88,7 +88,7 @@ func (c *wsConn) readErr() error {
 
 // reply sends the response v to the request id; one that does not encode
 // is replaced by an UnknownError under the same id, so the caller's call
-// resolves (WebSocketControllerHandler.ts:1152-1155).
+// resolves (WebSocketControllerHandler.ts:1150-1153).
 func (c *wsConn) reply(id protocol.MessageID, v any) {
 	b, err := protocol.Encode(v)
 	if err != nil {
@@ -103,7 +103,7 @@ func (c *wsConn) reply(id protocol.MessageID, v any) {
 // close ends the connection: the send path stops, the socket closes,
 // the calls in flight end with it (waited for within ctx), and then its
 // subscriptions close without subscription_ended
-// (docs/websockets_api.md:786-789) — after the calls, so a subscribe that
+// (docs/websockets_api.md:877-880) — after the calls, so a subscribe that
 // returned meanwhile is closed too.
 func (c *wsConn) close(ctx context.Context, code websocket.StatusCode, reason string) {
 	if !c.closed.CompareAndSwap(false, true) {

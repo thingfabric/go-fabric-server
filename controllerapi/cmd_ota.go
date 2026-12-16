@@ -20,8 +20,8 @@ import (
 
 // The OTA commands run on go-fabric's update manager
 // (controller/softwareupdate, v0.34.0) — matterjs-server's checkNodeUpdate
-// and updateNode (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2709-2811
-// at 0bd06f22) and initiateOtaUpload (OtaUploadRegistry.ts:138-168). The
+// and updateNode (packages/ws-controller/src/controller/ControllerCommandHandler.ts:3178-3287
+// at 8ceddf9a) and initiateOtaUpload (OtaUploadRegistry.ts:140-175). The
 // differences are docs/protocol.md's (decisions D1-D3).
 
 var (
@@ -30,7 +30,7 @@ var (
 	updateStateIdle = enumValue(attrUpdateState, "Idle")
 )
 
-// The refusals of matterjs-server's text (ControllerCommandHandler.ts:2711,
+// The refusals of matterjs-server's text (ControllerCommandHandler.ts:3180,
 // :2792).
 const (
 	otaDisabled      = "OTA is disabled"
@@ -54,9 +54,9 @@ var otaCommands = map[string]bool{"check_node_update": true, "update_node": true
 
 // otaRefused are the OTA commands' answers with OTA off, as
 // matterjs-server answers with OTA disabled: check_node_update with
-// UpdateCheckError (ControllerCommandHandler.ts:2710-2711 at 0bd06f22),
-// update_node with UpdateError (:2762-2763), initiate_ota_upload with
-// OtaUploadError (OtaUploadRegistry.ts:139-141), not InvalidCommand —
+// UpdateCheckError (ControllerCommandHandler.ts:3179-3180 at 8ceddf9a),
+// update_node with UpdateError (:3231-3232), initiate_ota_upload with
+// OtaUploadError (OtaUploadRegistry.ts:141-143), not InvalidCommand —
 // Home Assistant's update entity catches the update errors only
 // (SR-P3-api-143).
 var otaRefused = map[string]protocol.ErrorCode{
@@ -65,7 +65,7 @@ var otaRefused = map[string]protocol.ErrorCode{
 	"initiate_ota_upload": protocol.OtaUploadError,
 }
 
-// cmdCheckNodeUpdate is checkNodeUpdate (ControllerCommandHandler.ts:2709-2754):
+// cmdCheckNodeUpdate is checkNodeUpdate (ControllerCommandHandler.ts:3178-3223):
 // the cached update, else a check of the node over the ledgers and the
 // stored images, a hit cached. A failed check answers null, logged at
 // warning with the products whose check failed (decision D2); an unknown
@@ -127,7 +127,7 @@ type updateArgs struct {
 
 // targetVersion is update_node's software_version: a JSON integer, or a
 // string of decimal digits only, within uint32. matterjs-server's
-// parseInt reads "1.2.3" as 1 (WebSocketControllerHandler.ts:2429-2433);
+// parseInt reads "1.2.3" as 1 (WebSocketControllerHandler.ts:2511-2515);
 // such a string is refused here, naming the value (decision D1).
 func targetVersion(command string, raw json.RawMessage) (uint32, *protocol.Error) {
 	t := bytes.TrimSpace(raw)
@@ -152,7 +152,7 @@ func targetVersion(command string, raw json.RawMessage) (uint32, *protocol.Error
 	return uint32(v), nil
 }
 
-// cmdUpdateNode is updateNode (ControllerCommandHandler.ts:2761-2811), in
+// cmdUpdateNode is updateNode (ControllerCommandHandler.ts:3230-3287), in
 // its order and codes: an unknown node NodeNotExists; a node not
 // connected, one whose requestor reports an update under way (UpdateState
 // not Idle, 0/42/2) or whose update the manager runs, a node without an
@@ -202,7 +202,7 @@ func cmdUpdateNode(ctx context.Context, s *Server, c *call) (any, *protocol.Erro
 	return wireUpdate(info), nil
 }
 
-// cmdInitiateOTAUpload is initiateOtaUpload (OtaUploadRegistry.ts:138-168):
+// cmdInitiateOTAUpload is initiateOtaUpload (OtaUploadRegistry.ts:140-175):
 // an upload id bound to this connection's client.
 func cmdInitiateOTAUpload(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	t, perr := s.otaService().initiate(c.conn.remote)

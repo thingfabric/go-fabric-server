@@ -27,7 +27,7 @@ import (
 // get_network_topology answers go-fabric's controller/topology graph — a
 // port of matterjs-server's NetworkTopologyService
 // (packages/ws-controller/src/controller/NetworkTopologyService.ts at
-// 0bd06f22: debounced rebuilds, a periodic one, a refresh of the
+// 8ceddf9a: debounced rebuilds, a periodic one, a refresh of the
 // diagnostics at a bounded concurrency, a hash-gated change event) — in
 // the wire shape of matterjs-server's NetworkTopology. The imported test
 // nodes join the graph as a topology.Source (testnodes.go); a neighbour
@@ -56,9 +56,9 @@ var (
 	attrWifiRssi      = wifiDiag.AttributeByName("Rssi")
 )
 
-// topologyNode is NetworkTopologyNode (python client models.py:318-347;
+// topologyNode is NetworkTopologyNode (python client models.py:319-348;
 // matterjs-server packages/ws-client/src/models/model.ts:273-315 at
-// 0bd06f2, the border router's host_name, vendor_name, model_name and
+// 8ceddf9a, the border router's host_name, vendor_name, model_name and
 // last_seen in epoch ms), with our
 // ip_addresses extension (the node's known addresses, brief S3 §3; an old
 // client ignores the key).
@@ -83,14 +83,14 @@ type topologyNode struct {
 	IPAddresses []string `json:"ip_addresses,omitempty"`
 }
 
-// topologyDirection is TopologyDirectionInfo (models.py:306-315).
+// topologyDirection is TopologyDirectionInfo (models.py:307-316).
 type topologyDirection struct {
 	Strength string `json:"strength"`
 	LQI      *int64 `json:"lqi,omitempty"`
 	RSSI     *int64 `json:"rssi,omitempty"`
 }
 
-// topologyConnection is NetworkTopologyConnection (models.py:350-366).
+// topologyConnection is NetworkTopologyConnection (models.py:351-367).
 type topologyConnection struct {
 	Source         string             `json:"source"`
 	Target         string             `json:"target"`
@@ -100,7 +100,7 @@ type topologyConnection struct {
 	TargetToSource *topologyDirection `json:"target_to_source,omitempty"`
 }
 
-// networkTopology is NetworkTopology (models.py:369-380).
+// networkTopology is NetworkTopology (models.py:370-381).
 type networkTopology struct {
 	CollectedAt int64                `json:"collected_at"`
 	Nodes       []topologyNode       `json:"nodes"`
@@ -108,14 +108,14 @@ type networkTopology struct {
 }
 
 // cmdGetNetworkTopology answers the topology and opts the connection in to
-// network_topology_updated (WebSocketControllerHandler.ts:2220-2230).
+// network_topology_updated (WebSocketControllerHandler.ts:2302-2312).
 // refresh re-reads the diagnostics of every available Thread or Wi-Fi
 // node first (Service.Refresh); a refresh that fails is logged and the
 // graph as it stands is answered, as matterjs-server's refresh is best
 // effort (NetworkTopologyService.ts:196-205).
 // Without refresh it answers through Service.Snapshot, not the pure read
 // matterjs-server's getTopology is (NetworkTopologyService.ts:179-182 at
-// 0bd06f2): the graph a client is handed is the
+// 8ceddf9a): the graph a client is handed is the
 // one the change gate compares the next rebuild against, so a node shown
 // and removed before its commissioning's debounced rebuild ran is told as
 // removed (go-fabric#676, server #106).
@@ -147,7 +147,7 @@ func cmdGetNetworkTopology(ctx context.Context, s *Server, c *call) (any, *proto
 // only (go-fabric's Direction.LQI is 0 on Wi-Fi, which has none), the
 // addresses without their zone, string-sorted, as get_node_ip_addresses
 // answers them (cmd_node.go addresses); a border router's last_seen in
-// epoch ms (NetworkTopologyService.ts:454-469 at 0bd06f2).
+// epoch ms (NetworkTopologyService.ts:454-469 at 8ceddf9a).
 func wireTopology(t topology.Topology) networkTopology {
 	out := networkTopology{
 		CollectedAt: t.CollectedAt.UnixMilli(),
@@ -229,7 +229,7 @@ func ipStrings(addrs []netip.Addr) []string {
 // tells only a graph that moved (matterjs-server's hashTopology gate,
 // NetworkTopologyService.ts:279-285, :530-539), the latest one winning
 // on a slow connection (the "network_topology" coalescing of
-// WebSocketControllerHandler.ts:695-707).
+// WebSocketControllerHandler.ts:690-702).
 func (s *Server) topologyChanged(t topology.Topology) {
 	s.mu.Lock()
 	want := false

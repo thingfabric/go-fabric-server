@@ -481,7 +481,7 @@ func TestCameraStartRefusals(t *testing.T) {
 		{"stream_usage": "LiveView", "video": map[string]any{"min_frame_rate": 70000}},
 		// A stated 0 below the model's floor of 1 (go-fabric holds a stated
 		// bound to its field's range, as matterjs-server's toOptionalNumber
-		// does, cameraCommands.ts:378-382 at 0bd06f2).
+		// does, cameraCommands.ts:378-382 at 8ceddf9a).
 		{"stream_usage": "LiveView", "sdp": testOffer, "video": map[string]any{"min_frame_rate": 0}},
 		{"stream_usage": "LiveView", "sdp": testOffer, "audio": map[string]any{"channel_count": 0}},
 		// A codec name go-fabric's codec enums do not carry

@@ -123,7 +123,7 @@ func TestEndHeldByID(t *testing.T) {
 // session it does not hold (controller.CameraSignalRefused, go-fabric v0.19.1)
 // reaches no connection — matterjs-server forwards the requestor's offer,
 // answer, iceCandidates and end alone (WebRtcCallbackBridge.ts:51-122 at
-// 0bd06f2). The opted-in connection records its frames: the refusal
+// 8ceddf9a). The opted-in connection records its frames: the refusal
 // queues none, and the end signal sent after it queues one, so the
 // absence is not that of a dead send path (SR-P3-test-14).
 func TestSignalRefusedIsNoEvent(t *testing.T) {

@@ -18,15 +18,15 @@ import (
 
 // The four ICD commands run on go-fabric's ICD client
 // (controller/client.ICDClient, v0.12.0, after matter.js IcdClient.ts) —
-// matterjs-server's ControllerCommandHandler.ts:2432-2608 and
-// WebSocketControllerHandler.ts:2112-2150 at 0bd06f22.
+// matterjs-server's ControllerCommandHandler.ts:2913-3089 and
+// WebSocketControllerHandler.ts:2194-2232 at 8ceddf9a.
 
 var (
 	icdManagement     = schema.ClusterByName("IcdManagement")
 	attrOperatingMode = icdManagement.AttributeByName("OperatingMode")
 )
 
-// icdState is IcdStateData (python client models.py:293-303): every key
+// icdState is IcdStateData (python client models.py:294-304): every key
 // present; next_expected_checkin in Unix milliseconds.
 type icdState struct {
 	Supported           bool    `json:"supported"`
@@ -39,7 +39,7 @@ type icdState struct {
 }
 
 // icdNode resolves the node of an ICD command; a test node is refused as
-// matterjs-server refuses it (WebSocketControllerHandler.ts:2107-2111).
+// matterjs-server refuses it (WebSocketControllerHandler.ts:2189-2193).
 func (s *Server) icdNode(command string, id *protocol.Uint64) (*client.Node, datatype.NodeID, *protocol.Error) {
 	if id != nil && isTestNodeID(uint64(*id)) {
 		return nil, 0, protocol.Errorf(protocol.InvalidArguments, "ICD commands are not supported for test nodes")
@@ -47,7 +47,7 @@ func (s *Server) icdNode(command string, id *protocol.Uint64) (*client.Node, dat
 	return s.node(command, id)
 }
 
-// icdStateOf is getIcdState (ControllerCommandHandler.ts:2581-2606): a
+// icdStateOf is getIcdState (ControllerCommandHandler.ts:3062-3087): a
 // node without ICD Management is not supported, not an error; the
 // operating mode is the node's OperatingMode from the cache, LIT or SIT.
 func (s *Server) icdStateOf(n *client.Node) icdState {
@@ -184,7 +184,7 @@ func cmdUnregisterICD(ctx context.Context, s *Server, c *call) (any, *protocol.E
 
 // cmdResyncICD forgets the local registration and re-establishes the
 // server's subscription, so a LIT peer registers again
-// (ControllerCommandHandler.ts:2458-2483); with the subscription off it
+// (ControllerCommandHandler.ts:2939-2964); with the subscription off it
 // only forgets.
 func cmdResyncICD(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a nodeArg

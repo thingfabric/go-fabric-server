@@ -22,7 +22,7 @@ import (
 )
 
 // readBatch is matterjs-server's batch of read_attribute paths per Read
-// (ControllerCommandHandler.ts:1285).
+// (ControllerCommandHandler.ts:1427).
 const readBatch = 9
 
 func attributePath(p wirePath) client.AttributePath {
@@ -69,7 +69,7 @@ func stringOrList(raw json.RawMessage) ([]string, bool) {
 
 // cmdReadAttribute reads attribute paths, wildcards allowed, in batches of
 // nine without data version filters, unfiltered unless fabric_filtered
-// (ControllerCommandHandler.ts:1271-1320, WebSocketControllerHandler.ts:1494-1508).
+// (ControllerCommandHandler.ts:1413-1462, WebSocketControllerHandler.ts:1492-1506).
 func cmdReadAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -133,7 +133,7 @@ type readArgs struct {
 }
 
 // paths checks and converts the read arguments
-// (docs/websockets_api.md:636-655): strict paths, at least one path,
+// (docs/websockets_api.md:727-746): strict paths, at least one path,
 // event_min only with event paths, version filters only with attribute
 // paths.
 func (a *readArgs) request(command string) (client.ReadRequest, *protocol.Error) {
@@ -236,7 +236,7 @@ func statusEntry(status int, cluster *uint8) pathStatus {
 }
 
 // cmdRead is one Read request as given: no data version filters of the
-// server's own (docs/websockets_api.md:676-728).
+// server's own (docs/websockets_api.md:767-819).
 func cmdRead(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a readArgs
 	if err := c.args(&a); err != nil {
@@ -261,8 +261,8 @@ func cmdRead(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 }
 
 // writeResult is one entry of the write_attribute result, in the casing
-// docs/websockets_api.md:611 documents (PascalCase; the AttributeWriteResult
-// type of packages/ws-client/src/models/model.ts:1498 is snake_case — read
+// docs/websockets_api.md:627 documents (PascalCase; the AttributeWriteResult
+// type of packages/ws-client/src/models/model.ts:1536 is snake_case — read
 // map 1498, report S1 Decisions D4).
 type writeResult struct {
 	Path struct {
@@ -275,7 +275,7 @@ type writeResult struct {
 }
 
 // timedTimeout reads timed_request_timeout_ms: an integer from 0 to
-// 65535, 0 and null as not given (docs/websockets_api.md:592-594).
+// 65535, 0 and null as not given (docs/websockets_api.md:594-596).
 func timedTimeout(command string, raw *json.Number) (time.Duration, *protocol.Error) {
 	if raw == nil {
 		return 0, nil
@@ -288,7 +288,7 @@ func timedTimeout(command string, raw *json.Number) (time.Duration, *protocol.Er
 }
 
 // cmdWriteAttribute writes one attribute on one endpoint, or on every
-// endpoint with "*" (WebSocketControllerHandler.ts:1653-1728).
+// endpoint with "*" (WebSocketControllerHandler.ts:1651-1691).
 func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -345,7 +345,7 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 }
 
 // cmdDeviceCommand invokes a command by name with its payload by field
-// names (WebSocketControllerHandler.ts:1730-1850, docs/websockets_api.md:864-914).
+// names (WebSocketControllerHandler.ts:1812-1932, docs/websockets_api.md:955-1005).
 // A command the snapshot does not have for the cluster, or a payload that
 // does not fit it, is InvalidArguments.
 func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
@@ -393,9 +393,9 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 	}
 	// A WebRtcTransportProvider EndSession ends the camera service's
 	// records of the session with it, the connection the requester
-	// (Provider.EndSession, as WebSocketControllerHandler.ts:1794-1807 hooks
+	// (Provider.EndSession, as WebSocketControllerHandler.ts:1876-1889 hooks
 	// it); without a readable session id it is the plain invoke
-	// (:1799-1802).
+	// (:1881-1884).
 	if svc := s.cameraService(); svc != nil && clusterID == wpdef.ClusterID && datatype.CommandID(cmd.ID) == wpdef.CmdEndSession {
 		if req, ok := endSessionOf(a.Payload); ok {
 			p, err := svc.Provider(n, endpoint)
@@ -419,7 +419,7 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 	return responseJSON(clusterID, res.Command, res.Fields), nil
 }
 
-// batchedResult is BatchedCommandResult (python client models.py:903-909):
+// batchedResult is BatchedCommandResult (python client models.py:904-910):
 // the command's status, its cluster status when the device sent one, its
 // response's fields by name when it answered with data.
 type batchedResult struct {
@@ -431,7 +431,7 @@ type batchedResult struct {
 // cmdBatchedDeviceCommands invokes several commands on one node in one
 // InvokeRequest, in their order (client.Node.InvokeBatch, go-fabric
 // v0.12.1) — matterjs-server's #handleBatchedDeviceCommands
-// (WebSocketControllerHandler.ts:1821-1883, ControllerCommandHandler.ts:1832-1917):
+// (WebSocketControllerHandler.ts:1903-1965, ControllerCommandHandler.ts:2308-2393):
 // every entry is checked before anything is sent; more commands than the
 // node's MaxPathsPerInvoke are refused, so the batch is never split; one
 // command failing does not fail the others, a failed exchange fails the
@@ -489,7 +489,7 @@ func cmdBatchedDeviceCommands(ctx context.Context, s *Server, c *call) (any, *pr
 }
 
 // batchRequests checks and encodes the entries of batched_device_commands
-// (WebSocketControllerHandler.ts:1826-1850).
+// (WebSocketControllerHandler.ts:1908-1932).
 func batchRequests(command string, raw []json.RawMessage) (reqs []client.CommandRequest, anyTimed bool, perr *protocol.Error) {
 	reqs = make([]client.CommandRequest, 0, len(raw))
 	for i, r := range raw {
@@ -547,7 +547,7 @@ func interactionTimeout(command string, raw *json.Number) (time.Duration, *proto
 // cmdSetAutoSubscription switches the server's own subscription to one
 // node on or off (client.Node.SetAutoSubscribe, go-fabric v0.12.1) — only
 // with --disable-auto-subscription, as matterjs-server
-// (ControllerCommandHandler.ts:2494-2568): enabling ends the node's
+// (ControllerCommandHandler.ts:2975-3049): enabling ends the node's
 // subscriptions opened with subscribe (each gets subscription_ended), and
 // subscribe to the node is refused while it is on. go-fabric persists the
 // choice in the node's settings, matterjs-server does not (report S3,

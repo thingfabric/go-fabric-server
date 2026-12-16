@@ -231,3 +231,21 @@ func TestSettingsSealedAtRest(t *testing.T) {
 		t.Fatalf("after the rotation, under the old key: %v", err)
 	}
 }
+
+// TestNormalizeLabel holds matterjs-server's normalizeFabricLabel
+// (ConfigStorage.ts:50-53 at 8ceddf9a): trimmed, empty is the default,
+// cut to 32 UTF-8 bytes on a code point boundary, trimmed at its end again.
+func TestNormalizeLabel(t *testing.T) {
+	for in, want := range map[string]string{
+		"  Home  ":                            "Home",
+		"   ":                                 defaultFabricLabel,
+		strings.Repeat("a", 40):               strings.Repeat("a", 32),
+		strings.Repeat("ä", 20):               strings.Repeat("ä", 16),
+		strings.Repeat("a", 31) + " b":        strings.Repeat("a", 31),
+		"x" + strings.Repeat("ä", 15) + "ä12": "x" + strings.Repeat("ä", 15),
+	} {
+		if got := normalizeLabel(in); got != want {
+			t.Errorf("normalizeLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

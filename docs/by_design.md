@@ -4,7 +4,7 @@ Each entry is a difference from matterjs-server's wire behaviour (the
 controller half, `/ws`) or a design rule of the bridge half (`/bridge`)
 that a reader could take for a defect. Citations: the read map
 `notes/reads/read-v8-matterjs-server.md` ("map *line*") and the
-matterjs-server clone at `0bd06f22` ("clone *file:line*"). A gap that is
+matterjs-server clone at `8ceddf9a` ("clone *file:line*"). A gap that is
 not deliberate is a question in a bundle report, not an entry here.
 
 ## Controller half
@@ -13,12 +13,12 @@ not deliberate is a question in a bundle report, not an entry here.
 probed with go-fabric's `client.Node.PingAddress` — an empty read over the
 held session sent to that address, nothing migrated (go-fabric
 `controller/client/ping.go:32-51` at `8feaa508`) — not with ICMP echoes
-(clone `packages/ws-controller/src/controller/ControllerCommandHandler.ts:2267-2306`;
+(clone `packages/ws-controller/src/controller/ControllerCommandHandler.ts:2748-2787`;
 map 1795-1806): the daemon runs non-root in a distroless image, without the
 raw sockets an echo needs. matterjs-server's `pingIp` is that ICMP echo
 (the system `ping`/`ping6`, `packages/ws-controller/src/util/network.ts:19-37`),
 independent of any Matter session (`getNodeIpAddresses(nodeId, false)` →
-`pingIp(ip, 10, attempts)` per IP at clone `0bd06f2`), so a node without a
+`pingIp(ip, 10, attempts)` per IP at clone `8ceddf9a`), so a node without a
 session falls back to the session-opening `DataModelRevision` read, whose
 one outcome answers every address, instead of answering unreachable — the
 rule go-fabric-ui's ping follows too.
@@ -47,7 +47,7 @@ snapshot, and one name per member is what a client matches.
 
 **B6 — `write_attribute` waits for the device's report.** The node data
 changes with the device's next report, not when the write is answered
-(clone `docs/websockets_api.md:606-608`): the device decides what it
+(clone `docs/websockets_api.md:622-624`): the device decides what it
 stored, and the report is its word.
 
 **B7 — retired in S3.** `get_all_credentials`' Thread entries carry
@@ -58,7 +58,7 @@ dataset codec).
 connected nodes (`client.Registry.SetFabricLabel`).
 
 **B9 — `get_matter_fabrics` carries no `vendor_name`.** The entries name
-the vendor id only (clone `packages/ws-client/src/models/model.ts:1844-1850`,
+the vendor id only (clone `packages/ws-client/src/models/model.ts:1882-1888`,
 `vendor_name` optional): a name needs the vendor table, which this server
 reads from the DCL on `get_vendor_names` only, not on every fabric listing.
 
@@ -69,15 +69,15 @@ matterjs-server merges its static table under the DCL's.
 **B14 — `enable_auto_subscription` persists.** The choice is kept in the
 node's settings across a restart (go-fabric `controller/client/node.go`,
 `SetAutoSubscribe`); matterjs-server keeps it in memory only (clone
-`ControllerCommandHandler.ts:2488`, "not kept across a restart", the
-docblock of `:2494-2568`): the
+`ControllerCommandHandler.ts:2969`, "not kept across a restart", the
+docblock of `:2975-3049`): the
 facade has one switch, and a server that forgets what a client switched
 off would resubscribe a node the client chose to read itself.
 
 **B15 — `set_thread_dataset` reads the dataset.** A dataset must be hex
 and MeshCoP TLVs (go-fabric `controller/thread.DecodeDatasetHex`, the port
 of matter.js `OperationalDataset.ts`); matterjs-server checks the hex only
-(clone `WebSocketControllerHandler.ts:2173-2200`): a dataset no device can
+(clone `WebSocketControllerHandler.ts:2255-2282`): a dataset no device can
 join fails at commissioning time otherwise, far from its cause.
 
 **B16 — `commission_on_network`'s `ip_addr` prefers, it does not dial.**
@@ -87,17 +87,17 @@ that device once a later 2-second round finds it again (a round that
 finds nothing searches on; at the window's end the first answer is taken);
 an IPv6 link-local address (fe80::/10) is ignored, as matterjs-server
 ignores one whose string starts with `fe80`
-(`WebSocketControllerHandler.ts:1405-1406` at `0bd06f22`). matterjs-server
+(`WebSocketControllerHandler.ts:1403-1404` at `8ceddf9a`). matterjs-server
 commissions at the address first and falls back to discovery (clone
-`ControllerCommandHandler.ts:2058-2101`): go-fabric's registry commissions
+`ControllerCommandHandler.ts:2539-2582`): go-fabric's registry commissions
 a discovered device (`Registry.ForDevice`), and the facade has no
 commissioning by bare address.
 
 **B17 — `discover` answers what a device announced.** Absent TXT keys are
 absent; matterjs-server fills them with `""`, `0` or `-1` (clone
-`ControllerCommandHandler.ts:2141-2191`): a default of its own would read
+`ControllerCommandHandler.ts:2622-2672`): a default of its own would read
 as an announced value, and every key of the python client's
-`CommissionableNodeData` has a default (models.py:256-277).
+`CommissionableNodeData` has a default (models.py:257-278).
 
 **B18 — a 4-byte float is its shortest decimal.** A TLV float32 renders
 as the shortest decimal that reads back as that float (`0.1`,
@@ -108,24 +108,24 @@ client parses both to the same float32.
 
 **B19 — `get_network_topology` adds `ip_addresses`.** A commissioned
 `matter` node carries the node's known addresses (brief S3 §3); matterjs-server's node
-has none (models.py:318-347): the topology page is where an operator looks
+has none (models.py:319-348): the topology page is where an operator looks
 for an address, and an old client ignores the key. An imported test node
 carries none: go-fabric's graph holds addresses as `netip.Addr`, which the
 placeholders matterjs-server answers for a test node
-(`TestNodeCommandHandler.ts:228-241`) are not (brief S §4).
+(`TestNodeCommandHandler.ts:238-251`) are not (brief S §4).
 
 **B20 — BLE commissioning needs a reason to use BLE.** With an adapter,
 `commission_with_code` takes BLE only when the code does not rule it out
 (a QR code without the BLE capability does) and a stored Wi-Fi or Thread
 credential can put the device on its network; matterjs-server takes BLE
 whenever it is enabled and `network_only` is false (clone
-`ControllerCommandHandler.ts:1971-2121`): go-fabric's BLE route requires a
+`ControllerCommandHandler.ts:2447-2602`): go-fabric's BLE route requires a
 network to provision (`controller.PairOptions.BLE`), and a device already
 on the network is found over DNS-SD.
 
 **B21 — `open_commissioning_window`'s `timeout` is at most 65535.** Above
 it the command is `InvalidArguments`; matterjs-server sets no maximum and
-leaves the error to matter.js (clone `WebSocketControllerHandler.ts:2316-2330`):
+leaves the error to matter.js (clone `WebSocketControllerHandler.ts:2398-2412`):
 the command's field is 16 bits (go-fabric `client.Node.OpenCommissioningWindow`).
 
 **B22 — `--bluetooth-proxy` is ESPHome's API, and one BLE backend.** The
@@ -134,7 +134,7 @@ daemon reaches ESPHome Bluetooth proxies itself over their native API
 `/ble` WebSocket a remote BLE client connects to (read map §4,
 `docs/ble-proxy-protocol.md`), which this server does not serve, so
 `server_info.ble_proxy_enabled` stays false while `bluetooth_enabled` is
-true with either backend (`WebSocketControllerHandler.ts:1182`, `ble.enable`).
+true with either backend (`WebSocketControllerHandler.ts:1180`, `ble.enable`).
 `--bluetooth-proxy` with `--bluetooth-adapter` is a start-up error where
 matterjs-server warns and prefers `--ble-proxy` (`MatterServer.ts:88-91`):
 the two flags name different mechanisms, so neither silently wins.

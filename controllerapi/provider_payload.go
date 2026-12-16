@@ -26,7 +26,7 @@ import (
 // camera_provide_ice_candidates' fields): matterjs-server's
 // toProviderCommandFields
 // (packages/ws-controller/src/camera/webRtcProviderArguments.ts:52-344 at
-// 0bd06f2). Since go-fabric v0.37.0 (PR D, E15) the module takes the
+// 8ceddf9a). Since go-fabric v0.37.0 (PR D, E15) the module takes the
 // generated requests and holds them to the cluster's model; the matching
 // of a client's JSON — key spellings ignoring case and separators, the
 // ICE server keys, JSON types, null, the mandatory fields a typed request
@@ -41,7 +41,7 @@ import (
 // The provider commands a client may send. EndSession is absent on
 // purpose: stopping a stream owns it. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:18-32 at
-// 0bd06f2.
+// 8ceddf9a.
 const (
 	cmdProvideOffer         = "ProvideOffer"
 	cmdSolicitOffer         = "SolicitOffer"
@@ -64,7 +64,7 @@ var providerRequestTypes = []struct {
 // The structs the provider commands carry; a struct without a converter
 // panics when the contracts are built. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:110-117 at
-// 0bd06f2.
+// 8ceddf9a.
 const (
 	iceServerStruct    = "WebRtcTransportDefinitions.ICEServerStruct"
 	iceCandidateStruct = "WebRtcTransportDefinitions.ICECandidateStruct"
@@ -81,7 +81,7 @@ var nonAlphanumeric = regexp.MustCompile(`[^A-Za-z0-9]`)
 // canonicalKey drops case and separators, so webrtc_session_id matches
 // webRtcSessionId and sdpMLineIndex matches sdpmLineIndex. Mirrors
 // matterjs-server packages/ws-controller/src/camera/webRtcProviderArguments.ts:55-61
-// at 0bd06f2.
+// at 8ceddf9a.
 func canonicalKey(key string) string {
 	return strings.ToLower(nonAlphanumeric.ReplaceAllString(key, ""))
 }
@@ -97,7 +97,7 @@ func propertyName(f *spec.Field) string {
 // originatingEndpointID is controller-owned: go-fabric states the
 // requestor's own endpoint over any value, so a stated one is dropped.
 // Mirrors matterjs-server packages/ws-controller/src/camera/webRtcProviderArguments.ts:119-120
-// at 0bd06f2.
+// at 8ceddf9a.
 var originatingEndpointID = canonicalKey("originatingEndpointId")
 
 // fieldConverter converts a client's JSON value for one field into dst, a
@@ -109,7 +109,7 @@ type fieldConverter func(value json.RawMessage, name string, dst reflect.Value) 
 // canonical key, its Go field, its converter, and whether it is mandatory
 // and nullable. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:188-195 at
-// 0bd06f2.
+// 8ceddf9a.
 type fieldContract struct {
 	property  string
 	key       string
@@ -157,7 +157,7 @@ func isMandatory(c spec.Conformance) bool {
 // its name: a regenerated model this API cannot describe stops the
 // program at start. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:237-269 at
-// 0bd06f2.
+// 8ceddf9a.
 func contractFor(fields []spec.Field, typ reflect.Type, skip string) *fieldsContract {
 	c := &fieldsContract{typ: typ, byKey: map[string]*fieldContract{}}
 	for i := range fields {
@@ -253,7 +253,7 @@ func fieldRangeOf(f *spec.Field) fieldRange {
 }
 
 // rangeText words a range. Mirrors matterjs-server
-// packages/ws-controller/src/camera/wireArgumentChecks.ts:29-31 at 0bd06f2.
+// packages/ws-controller/src/camera/wireArgumentChecks.ts:29-31 at 8ceddf9a.
 func rangeText(r fieldRange) string {
 	return "an integer between " + strconv.FormatInt(r.min, 10) + " and " + strconv.FormatInt(r.max, 10)
 }
@@ -288,7 +288,7 @@ func stringInto(value json.RawMessage, name, expected string, dst reflect.Value)
 // stringExpected words what a string field takes, by the bounds its field
 // states, as matterjs-server words it
 // (packages/ws-controller/src/camera/webRtcProviderArguments.ts:122-137 at
-// 0bd06f2).
+// 8ceddf9a).
 func stringExpected(f *spec.Field) string {
 	if b := f.Constraint.Max; b.IsInt() {
 		return fmt.Sprintf("a string of 1 to %d characters", b.Int)
@@ -302,7 +302,7 @@ func stringExpected(f *spec.Field) string {
 // converterFor is the converter of a model field; a field it cannot
 // describe panics. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:162-186 at
-// 0bd06f2.
+// 8ceddf9a.
 func converterFor(f *spec.Field) fieldConverter {
 	switch f.Type.Kind {
 	case spec.KindStruct:
@@ -348,7 +348,7 @@ func converterFor(f *spec.Field) fieldConverter {
 // entry's type. Its length is the module's to hold to the field; the
 // bounds word the refusal of a value that is no array. Mirrors
 // matterjs-server packages/ws-controller/src/camera/webRtcProviderArguments.ts:139-160
-// at 0bd06f2.
+// at 8ceddf9a.
 func listConverter(f *spec.Field) fieldConverter {
 	if f.Type.Entry == nil {
 		panic("controllerapi: the Matter model states no entry type for " + f.Name)
@@ -384,7 +384,7 @@ func listConverter(f *spec.Field) fieldConverter {
 // structConverter reads a struct spelled the way this API's events emit
 // it. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:271-278 at
-// 0bd06f2.
+// 8ceddf9a.
 func structConverter(f *spec.Field) fieldConverter {
 	var contract *fieldsContract
 	switch f.Type.Name {
@@ -419,7 +419,7 @@ func isNullable(t reflect.Type) bool {
 // that is not nullable is refused, and every mandatory field must be
 // stated. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:280-316 at
-// 0bd06f2.
+// 8ceddf9a.
 func (c *fieldsContract) toValue(members []jsonMember, subject, keyPrefix string) (reflect.Value, *protocol.Error) {
 	out := reflect.New(c.typ).Elem()
 	// seen includes keys whose null was dropped, so a duplicate is caught
@@ -509,7 +509,7 @@ var iceServerLimits = func() struct {
 // or a list) into the ICEServerStruct (urls always a list). Its bounds are
 // the module's to hold it to (validateICEServer). Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:72-100 at
-// 0bd06f2.
+// 8ceddf9a.
 func toIceServer(value json.RawMessage, field string) (wpdef.ICEServerStruct, *protocol.Error) {
 	var out wpdef.ICEServerStruct
 	members, ok := jsonObject(value)
@@ -568,7 +568,7 @@ func toIceServer(value json.RawMessage, field string) (wpdef.ICEServerStruct, *p
 // value. subject names the payload in a refusal ("" for "<command>
 // payload"). Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:331-344 at
-// 0bd06f2.
+// 8ceddf9a.
 func providerRequest(name string, payload json.RawMessage, subject string) (any, *protocol.Error) {
 	contract, ok := providerContracts[name]
 	if !ok {
@@ -593,7 +593,7 @@ func providerRequest(name string, payload json.RawMessage, subject string) (any,
 // keys matched with case and word separators ignored) — by the converter
 // ProvideIceCandidates' iceCandidates field has, so a refusal is worded as
 // there ("ice_candidates[0] requires sdpMid"). Mirrors matterjs-server
-// packages/ws-controller/src/camera/cameraCommands.ts:342-366 at 0bd06f2.
+// packages/ws-controller/src/camera/cameraCommands.ts:342-366 at 8ceddf9a.
 func iceCandidatesOf(value json.RawMessage) ([]wpdef.ICECandidateStruct, *protocol.Error) {
 	f := providerContracts[cmdProvideIceCandidates].byKey[canonicalKey("iceCandidates")]
 	var list []wpdef.ICECandidateStruct
@@ -630,7 +630,7 @@ type jsonMember struct {
 
 // jsonObject reads a JSON object's members in their order, ok false for
 // anything that is not an object (isRecord, matterjs-server
-// packages/ws-controller/src/camera/wireArgumentChecks.ts:11-13 at 0bd06f2).
+// packages/ws-controller/src/camera/wireArgumentChecks.ts:11-13 at 8ceddf9a).
 // A key stated twice keeps its first position and its last value, as
 // JSON.parse leaves it.
 func jsonObject(value json.RawMessage) ([]jsonMember, bool) {

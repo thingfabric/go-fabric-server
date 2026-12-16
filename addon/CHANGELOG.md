@@ -235,7 +235,7 @@ the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-serve
 - An icon and a logo, and option labels in English and German on the
   configuration page.
 - The matterjs-server pin of the API contract moves to 1.5.6-alpha
-  (`0bd06f22`); the API is unchanged.
+  (`8ceddf9a`); the API is unchanged.
 
 ## 0.4.6
 

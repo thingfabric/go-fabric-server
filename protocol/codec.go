@@ -108,7 +108,7 @@ func isNumberLiteral(b []byte) bool {
 // DecodeArgs decodes a request's args into dst with numbers kept exact
 // (json.Number for an interface field). Unknown keys are ignored, as
 // python-matter-server ignores them (parse_arguments with strict=False,
-// docs/websockets_api.md:2523-2527). A failure is InvalidArguments naming
+// docs/websockets_api.md:2624-2628). A failure is InvalidArguments naming
 // the command.
 func DecodeArgs(command string, args json.RawMessage, dst any) *Error {
 	if len(args) == 0 {
@@ -131,7 +131,7 @@ func DecodeArgs(command string, args json.RawMessage, dst any) *Error {
 // passes through a float. A negative, fractional or exponent form, a
 // string and an out-of-range number are refused — matterjs-server refuses
 // a large node_id in exponent form for the same reason
-// (docs/websockets_api.md:1833-1867, "Send a large node_id as an integer
+// (docs/websockets_api.md:1933-1967, "Send a large node_id as an integer
 // literal").
 type Uint64 uint64
 

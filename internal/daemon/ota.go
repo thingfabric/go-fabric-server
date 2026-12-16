@@ -62,7 +62,7 @@ type otaWiring struct {
 // (check_node_update, update_node), as matterjs-server's
 // ServerSoftwareUpdateManager with checkOnRequestOnly
 // (packages/ws-controller/src/controller/ServerSoftwareUpdateManager.ts:9-25
-// at 0bd06f22): go-fabric's softwareupdate.CheckOnRequestOnly schedules no
+// at 8ceddf9a): go-fabric's softwareupdate.CheckOnRequestOnly schedules no
 // check (controller/softwareupdate/check_policy.go:45-56 at v0.35.0).
 func openOTA(c Config, ledger *dcl.Client, log *slog.Logger) (*otaWiring, error) {
 	if c.DisableOTA {

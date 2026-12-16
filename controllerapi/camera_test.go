@@ -124,7 +124,7 @@ func TestCameraCommands(t *testing.T) {
 		t.Fatalf("stop an unknown key: %+v %v", stop, err)
 	}
 	// An answer for a session the camera does not hold is the camera's own
-	// NOT_FOUND (docs/websockets_api.md:1634-1658).
+	// NOT_FOUND (docs/websockets_api.md:1734-1758).
 	_, err = e.client.CallRaw(ctx, "camera_provide_answer", at(map[string]any{"webrtc_session_id": 4, "sdp": "v=0 host"}))
 	if pe := wantCode(t, err, protocol.UnknownError, ""); pe.Status == nil {
 		t.Fatalf("no device status: %+v", pe)

@@ -7,7 +7,7 @@
 // speaks), over go-fabric's controller facade.
 //
 // The shapes are the read map's (notes/reads/read-v8-matterjs-server.md,
-// matterjs-server 0bd06f22): the dispatch table (§1.7), the arguments
+// matterjs-server 8ceddf9a): the dispatch table (§1.7), the arguments
 // (§1.8), the results (§1.9), the node data (§2), the events (§1.5-1.6)
 // and the connection model (§3.3-3.7) — server_info on connect, events
 // only after start_listening has answered, the backpressure send path of
@@ -127,7 +127,7 @@ type Server struct {
 	// left are the nodes whose Decommissioned hook ran — the peer left
 	// our fabric or a decommission removed it —, dropped from the cache
 	// at once, as matterjs-server drops a node on its decommissioned event
-	// (ControllerCommandHandler.ts:941-947, :2347-2368 at 0bd06f2): the
+	// (ControllerCommandHandler.ts:1083-1089, :2828-2849 at 8ceddf9a): the
 	// registry deletes the node only after its subscription ended
 	// (go-fabric client.Registry onLeave, deleteNode), and no hook
 	// follows that deletion (#54). An entry goes once the registry no
@@ -166,7 +166,7 @@ type Server struct {
 	// (SR-P4-conc-44).
 	applyMu sync.Mutex
 	// labelOwner is the connection whose set_default_fabric_label owns
-	// the label (docs/websockets_api.md:275-281).
+	// the label (docs/websockets_api.md:275-283).
 	labelOwner *wsConn
 	// labelCancel cancels the label push running (pushLabel); labelDone
 	// is closed when it ended. Both guarded by labelMu.

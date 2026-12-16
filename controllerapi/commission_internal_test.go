@@ -171,7 +171,7 @@ func TestCommissionBackstop(t *testing.T) {
 
 // TestCommissionFilter pins commission_on_network's filter (SR-P1-wire-04,
 // SR-P1-data-05): a filter_type outside 1 to 4 commissions without a
-// filter, as matterjs-server (WebSocketControllerHandler.ts:1430-1434); a
+// filter, as matterjs-server (WebSocketControllerHandler.ts:1428-1432); a
 // filter beyond its field's width is refused, not truncated.
 func TestCommissionFilter(t *testing.T) {
 	i := func(v int) *int { return &v }

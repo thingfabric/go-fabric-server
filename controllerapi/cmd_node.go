@@ -87,7 +87,7 @@ func cmdGetNode(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 // (client.Registry.Forget: no fabric operation reaches it), without a
 // node_removed, as no node_added announced it (decision 34, #75): a
 // deliberate difference from matterjs-server, which answers NodeNotExists
-// (ControllerCommandHandler.ts:2308-2311 at 0bd06f22; docs/protocol.md).
+// (ControllerCommandHandler.ts:2789-2792 at 8ceddf9a; docs/protocol.md).
 func cmdRemoveNode(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a nodeArg
 	if err := c.args(&a); err != nil {
@@ -115,7 +115,7 @@ func cmdRemoveNode(ctx context.Context, s *Server, c *call) (any, *protocol.Erro
 }
 
 // cmdInterviewNode reads the whole node again, without data version
-// filters (ControllerCommandHandler.ts:1193-1208), and sends node_updated.
+// filters (ControllerCommandHandler.ts:1335-1350), and sends node_updated.
 func cmdInterviewNode(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a nodeArg
 	if err := c.args(&a); err != nil {
@@ -229,14 +229,14 @@ type readFunc func(context.Context) error
 // cmdPingNode probes each address of the node's record with go-fabric's
 // client.Node.PingAddress, all addresses in parallel, up to attempts
 // times each, as matterjs-server pings each address in parallel
-// (ControllerCommandHandler.ts:2267-2306). matterjs-server sends ICMP
+// (ControllerCommandHandler.ts:2748-2787). matterjs-server sends ICMP
 // echoes (pingIp), independent of any Matter session; a non-root daemon in
 // a distroless image has no raw socket, so an attempt is an empty Matter
 // read over the session the server holds, sent to that address (B1). A
 // node without a session therefore does not fail closed: the attempts fall
 // back to one session-opening read of DataModelRevision, whose outcome
 // answers every address (pingFallback). The answer is matterjs-server's
-// NodePingResult, {ip: reachable} (ws-client models/model.ts:1889), an IP
+// NodePingResult, {ip: reachable} (ws-client models/model.ts:1927), an IP
 // reachable when any of its ports answered; with details, one pingResult
 // per address.
 func cmdPingNode(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
@@ -373,7 +373,7 @@ var (
 )
 
 // cmdGetMatterFabrics reads the node's Fabrics unfiltered
-// (ControllerCommandHandler.ts:2388-2416) and answers
+// (ControllerCommandHandler.ts:2869-2897) and answers
 // [{fabric_id, vendor_id, fabric_index, fabric_label}].
 func cmdGetMatterFabrics(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a nodeArg
@@ -396,7 +396,7 @@ func cmdGetMatterFabrics(ctx context.Context, s *Server, c *call) (any, *protoco
 
 // fabricList answers the first Fabrics list of the read; a read that
 // brought none is matterjs-server's "No or invalid response received while
-// querying fabrics" (ControllerCommandHandler.ts:2407-2420), not an empty
+// querying fabrics" (ControllerCommandHandler.ts:2888-2901), not an empty
 // list (SR-P1-wire-46).
 func fabricList(attrs []client.AttributeData) (any, *protocol.Error) {
 	for i := range attrs {
@@ -452,7 +452,7 @@ func cmdRemoveMatterFabric(ctx context.Context, s *Server, c *call) (any, *proto
 	return struct{}{}, nil
 }
 
-// windowData is CommissioningParameters (python client models.py:280-290):
+// windowData is CommissioningParameters (python client models.py:281-291):
 // every key present, commissioning_timeout in seconds.
 type windowData struct {
 	SetupPinCode         uint32 `json:"setup_pin_code"`
@@ -467,7 +467,7 @@ type windowData struct {
 // cmdOpenCommissioningWindow opens an enhanced commissioning window on the
 // node (client.Node.OpenCommissioningWindow, go-fabric v0.12.1) for
 // timeout seconds — matterjs-server's #handleOpenCommissioningWindow
-// (WebSocketControllerHandler.ts:2316-2330, ControllerCommandHandler.ts:2370-2385):
+// (WebSocketControllerHandler.ts:2398-2412, ControllerCommandHandler.ts:2851-2866):
 // iteration, option and discriminator are accepted and not used (the
 // window takes a random discriminator and passcode), a timeout that is not
 // a positive number is InvalidArguments, and the answer carries the

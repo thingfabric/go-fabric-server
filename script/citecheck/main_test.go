@@ -28,7 +28,7 @@ func fakeFiles(m map[string][]string) lister {
 }
 
 var files = fakeFiles(map[string][]string{
-	"matterjs-server@0bd06f22": {"docs/websockets_api.md", "packages/ws-client/src/models/model.ts", "packages/dashboard/model.ts", "python_client/matter_server/client/models/models.py"},
+	"matterjs-server@8ceddf9a": {"docs/websockets_api.md", "packages/ws-client/src/models/model.ts", "packages/dashboard/model.ts", "python_client/matter_server/client/models/models.py"},
 	"go-fabric@v0.32.0":        {"controller/camera/session.go", "client/exchange/session.go", "node/surface.go"},
 	"go-fabric@v0.18.0":        {"controller/camera/session.go"},
 	"go-fabric-ui@v0.17.0":     {"fabricui/options.go"},
@@ -48,16 +48,16 @@ func cite(t *testing.T, file, text string) citation {
 // refused with the reason; this repository's own files are not checked.
 func TestResolve(t *testing.T) {
 	own := map[string]bool{"internal/daemon/surface.go": true, "controllerapi/cache.go": true}
-	aliases := map[[2]string]key{{"x.go", "handler.ts"}: {"matterjs-server", "0bd06f22", "packages/h.ts"}}
+	aliases := map[[2]string]key{{"x.go", "handler.ts"}: {"matterjs-server", "8ceddf9a", "packages/h.ts"}}
 	for _, c := range []struct {
 		file, text, want, err string
 	}{
-		{"x.go", "// (docs/websockets_api.md:636-655).", "matterjs-server@0bd06f22:docs/websockets_api.md", ""},
+		{"x.go", "// (docs/websockets_api.md:636-655).", "matterjs-server@8ceddf9a:docs/websockets_api.md", ""},
 		// matterjs-server has one pin, whatever the paragraph says.
-		{"x.go", "// docs/websockets_api.md:636 at a7922e85.", "matterjs-server@0bd06f22:docs/websockets_api.md", ""},
+		{"x.go", "// docs/websockets_api.md:636 at a7922e85.", "matterjs-server@8ceddf9a:docs/websockets_api.md", ""},
 		{"x.go", "// ws-client model.ts:12", "", "ambiguous in matterjs-server"},
-		{"x.go", "// packages/ws-client/src/models/model.ts:12", "matterjs-server@0bd06f22:packages/ws-client/src/models/model.ts", ""},
-		{"x.go", "// handler.ts:786", "matterjs-server@0bd06f22:packages/h.ts", ""},
+		{"x.go", "// packages/ws-client/src/models/model.ts:12", "matterjs-server@8ceddf9a:packages/ws-client/src/models/model.ts", ""},
+		{"x.go", "// handler.ts:786", "matterjs-server@8ceddf9a:packages/h.ts", ""},
 		{"y.go", "// handler.ts:786", "", "no file of a pinned source"},
 		{"x.go", "// go-fabric's controller/camera/session.go:22-26 at v0.32.0", "go-fabric@v0.32.0:controller/camera/session.go", ""},
 		{"x.go", "// go-fabric v0.18.0 controller/camera/session.go:400", "go-fabric@v0.18.0:controller/camera/session.go", ""},
@@ -81,7 +81,7 @@ func TestResolve(t *testing.T) {
 		{"d.md", "Home Assistant's `config_flow.py:41`", "core@2026.11.0:homeassistant/components/matter/config_flow.py", ""},
 		{"d.md", "core `config_flow.py:272-273` at 2026.10.3", "core@2026.10.3:homeassistant/components/matter/config_flow.py", ""},
 		// models.py: the python client's or core's — the nearest hint.
-		{"d.md", "the python client's models.py:28", "matterjs-server@0bd06f22:python_client/matter_server/client/models/models.py", ""},
+		{"d.md", "the python client's models.py:28", "matterjs-server@8ceddf9a:python_client/matter_server/client/models/models.py", ""},
 		{"d.md", "Home Assistant's models.py:28", "core@2026.11.0:homeassistant/components/matter/models.py", ""},
 		// This repository's own files.
 		{"x.go", "// internal/daemon/surface.go:79-83", "self", ""},
@@ -222,12 +222,12 @@ var s = "not.go:12" // the trailing comment cites x.ts:5
 func TestCheck(t *testing.T) {
 	tb := &tableData{files: map[key]int{}, cites: map[string]string{}, aliases: map[[2]string]key{}}
 	err := parseTable(strings.NewReader(`# comment
-alias x.go handler.ts matterjs-server@0bd06f22:packages/h.ts
-file matterjs-server@0bd06f22:docs/websockets_api.md 2546
-file matterjs-server@0bd06f22:packages/h.ts 3000
+alias x.go handler.ts matterjs-server@8ceddf9a:packages/h.ts
+file matterjs-server@8ceddf9a:docs/websockets_api.md 2546
+file matterjs-server@8ceddf9a:packages/h.ts 3000
 file go-fabric@v0.32.0:controller/camera/session.go 500
-cite matterjs-server@0bd06f22:docs/websockets_api.md:636-655 0123456789abcdef
-cite matterjs-server@0bd06f22:packages/h.ts:786-786 0123456789abcdef
+cite matterjs-server@8ceddf9a:docs/websockets_api.md:636-655 0123456789abcdef
+cite matterjs-server@8ceddf9a:packages/h.ts:786-786 0123456789abcdef
 cite go-fabric@v0.32.0:controller/camera/session.go:22-26 0123456789abcdef
 `), tb)
 	if err != nil {

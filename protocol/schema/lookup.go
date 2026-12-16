@@ -138,7 +138,7 @@ func (c *Cluster) command(id uint32, request bool) *Command {
 // CommandByName is the cluster's request command with name, compared
 // without regard to case ("on", "On", "moveToLevelWithOnOff"), or nil —
 // matterjs-server camelizes command_name and looks it up the same way
-// (WebSocketControllerHandler.ts:1781 at 0bd06f22).
+// (WebSocketControllerHandler.ts:1863 at 8ceddf9a).
 func (c *Cluster) CommandByName(name string) *Command {
 	if c == nil {
 		return nil

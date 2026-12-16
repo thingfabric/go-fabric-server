@@ -11,12 +11,12 @@ import (
 )
 
 // testCertificateHint is matterjs-server's refusal of a test certificate
-// (ControllerCommandHandler.ts:306-308 at 0bd06f22), naming this server's
-// option.
+// (ControllerCommandHandler.ts:349-350, :389-391 at 8ceddf9a), naming this
+// server's option.
 const testCertificateHint = "This device uses a test/development certificate. To commission it, enable the test-net DCL option of the server (--enable-test-net-dcl, the add-on's enable_test_net_dcl) — only do this if you trust the vendor."
 
 // attestationPolicy is matterjs-server's onAttestationFailure
-// (ControllerCommandHandler.ts:2041-2052 at 0bd06f22): every finding is
+// (ControllerCommandHandler.ts:2517-2533 at 8ceddf9a): every finding is
 // logged with its level, then attestationRefusalOf decides. A refusal
 // rejects the commissioning with that text (the reason of
 // attestation.Policy.Decide), which reaches the client as the error's
@@ -36,12 +36,15 @@ func attestationPolicy(log *slog.Logger) attestation.Policy {
 }
 
 // attestationRefusalOf is matterjs-server's attestationRefusalOf
-// (ControllerCommandHandler.ts:305-314 at 0bd06f22): why device
+// (ControllerCommandHandler.ts:378-393 at 8ceddf9a): why device
 // attestation refuses a device, or "" when no finding stops it. A test
 // certificate the trust store does not accept gets the actionable hint;
 // any other error-level finding is named with its check; findings of the
 // info and warning levels (a test Certification Declaration, a
-// provisional one) do not stop the commissioning.
+// provisional one) do not stop the commissioning. Its test-net
+// acceptance (isTestNetAcceptedError, :359-371) and the hint's narrower
+// condition (:386-392) are not adopted (docs/protocol.md, Not yet
+// adopted from matterjs-server 1.6.1).
 func attestationRefusalOf(findings []attestation.Finding) string {
 	var errs []string
 	for _, f := range findings {

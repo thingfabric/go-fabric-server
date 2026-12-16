@@ -212,8 +212,8 @@ func FuzzParseUint64(f *testing.F) {
 
 // TestMessageIDEchoedAsSent: a numeric message_id is answered as the
 // same number, a string one as the string, as matterjs-server echoes the
-// parsed value (WebSocketControllerHandler.ts:939, :1142, :1152 at
-// 0bd06f22) (SR-P1-wire-140).
+// parsed value (WebSocketControllerHandler.ts:934, :1140, :1150 at
+// 8ceddf9a) (SR-P1-wire-140).
 func TestMessageIDEchoedAsSent(t *testing.T) {
 	for in, want := range map[string]string{
 		`{"message_id":7,"command":"x"}`:                `{"message_id":7,"result":null}`,

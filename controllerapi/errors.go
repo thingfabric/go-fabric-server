@@ -18,7 +18,7 @@ import (
 )
 
 // statusOf is the Matter status a device answered with, when err is one —
-// matterjs-server's statusResponseOf (WebSocketControllerHandler.ts:238-250).
+// matterjs-server's statusResponseOf (WebSocketControllerHandler.ts:233-245).
 func statusOf(err error) (status int, cluster *int, ok bool) {
 	var se *client.StatusError
 	if !errors.As(err, &se) {
@@ -44,7 +44,7 @@ func unreachable(err error) bool {
 // nodeError maps an error of an interaction with a node: a device status
 // is UnknownError with status and cluster_status (the error_code
 // matterjs-server gives an error that is not one of its own,
-// WebSocketControllerHandler.ts:1148-1163); a node not reached is
+// WebSocketControllerHandler.ts:1146-1161); a node not reached is
 // NodeNotResolving; a node not (yet) commissioned NodeNotReady.
 func nodeError(command string, err error) *protocol.Error {
 	if status, cluster, ok := statusOf(err); ok {
@@ -61,7 +61,7 @@ func nodeError(command string, err error) *protocol.Error {
 
 // commissionError maps a failed commissioning to NodeCommissionFailed with
 // the reason (docs/websockets_api.md:66-74) — matterjs-server's
-// commissionFailureOf (ControllerCommandHandler.ts:305-345 at 0bd06f22):
+// commissionFailureOf (ControllerCommandHandler.ts:446-471 at 8ceddf9a):
 // an attestation the policy rejects is attestation-rejected
 // (commissioner.ErrAttestationRejected, go-fabric v0.12.1), a code the
 // decoder refuses InvalidArguments with invalid-payload. Every other

@@ -14,7 +14,7 @@ import (
 
 // TestFabricListWithoutValue pins get_matter_fabrics on a read that brought
 // no Fabrics list (SR-P1-wire-46): matterjs-server's SDKStackError
-// (ControllerCommandHandler.ts:2420), not an empty list.
+// (ControllerCommandHandler.ts:2901), not an empty list.
 func TestFabricListWithoutValue(t *testing.T) {
 	var other client.AttributeData
 	other.Path.Cluster, other.Path.Attribute = datatype.ClusterID(opCreds.ID), datatype.AttributeID(attrFabrics.ID)+1

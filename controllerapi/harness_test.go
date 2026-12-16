@@ -300,7 +300,7 @@ func (e *env) commission() fsclient.Node {
 // already available then (Reconnecting counts, #81), but a change it
 // reports before the server saw it Connected is sent as node_updated only,
 // never as attribute_updated (cache.go nodeState.primed,
-// docs/websockets_api.md:2065), so a test that waits for attribute_updated
+// docs/websockets_api.md:2165), so a test that waits for attribute_updated
 // first waits for this (#78). get_node refreshes the node's entry, so the
 // poll also primes it.
 func (e *env) waitPrimed(nodeID uint64) {

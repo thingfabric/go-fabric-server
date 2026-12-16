@@ -25,7 +25,7 @@ import (
 // (video hints), :203-208 (audio hints), :212-220 (snapshot), :222-235
 // (start), :237-268 (capabilities, stop, answer, ICE candidates, release),
 // :271-279 (CAMERA_ARG_KEYS); send_webrtc_provider_command's
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:174-179.
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:175-180.
 var (
 	capabilitiesKeys  = []string{"node_id", "endpoint_id"}
 	stopStreamKeys    = []string{"node_id", "endpoint_id", "webrtc_session_id", "client_session_key"}
@@ -64,7 +64,7 @@ func (s *Server) cameraNode(command string, id *protocol.Uint64) (*camera.Servic
 
 // sessionRef is how camera_stop_stream and camera_provide_ice_candidates
 // name a session: exactly one of the id and the connection's key
-// (docs/websockets_api.md:1681, :1710).
+// (docs/websockets_api.md:1781, :1810).
 type sessionRef struct {
 	id  uint16
 	key string
@@ -86,7 +86,7 @@ func (a *cameraArgs) sessionRef() (sessionRef, *protocol.Error) {
 }
 
 // clientSessionKey reads a stated client_session_key: a string of at
-// least one character (docs/websockets_api.md:1410); the ceiling is
+// least one character (docs/websockets_api.md:1510); the ceiling is
 // go-fabric's (controller/camera/session.go:22-26 at v0.32.0,
 // clientSessionKeyMaxLength).
 func (a *cameraArgs) clientSessionKey() (string, *protocol.Error) {
@@ -111,7 +111,7 @@ func (a *cameraArgs) payloadOf() json.RawMessage {
 	return b
 }
 
-// cmdCameraGetCapabilities is svc.Capabilities (docs/websockets_api.md:1263-1276,
+// cmdCameraGetCapabilities is svc.Capabilities (docs/websockets_api.md:1363-1376,
 // :1286-1370).
 func cmdCameraGetCapabilities(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, perr := decodeCameraArgs(c.req.Command, c.req.Args, capabilitiesKeys...)
@@ -133,7 +133,7 @@ func cmdCameraGetCapabilities(ctx context.Context, s *Server, c *call) (any, *pr
 	return wireCapabilities(caps), nil
 }
 
-// cmdCameraSnapshot is svc.Snapshot (docs/websockets_api.md:1722-1797).
+// cmdCameraSnapshot is svc.Snapshot (docs/websockets_api.md:1822-1897).
 func cmdCameraSnapshot(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, perr := decodeCameraArgs(c.req.Command, c.req.Args, snapshotKeys...)
 	if perr != nil {
@@ -192,7 +192,7 @@ func cmdCameraSnapshot(ctx context.Context, s *Server, c *call) (any, *protocol.
 	return wireSnapshot(snap), nil
 }
 
-// cmdCameraReleaseStream is svc.ReleaseStream (docs/websockets_api.md:1807-1831).
+// cmdCameraReleaseStream is svc.ReleaseStream (docs/websockets_api.md:1907-1931).
 func cmdCameraReleaseStream(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, perr := decodeCameraArgs(c.req.Command, c.req.Args, releaseStreamKeys...)
 	if perr != nil {
@@ -222,7 +222,7 @@ func cmdCameraReleaseStream(ctx context.Context, s *Server, c *call) (any, *prot
 
 // cmdCameraStopStream is svc.StopSession by id or svc.StopByKey by the
 // connection's key, the connection the requester
-// (docs/websockets_api.md:1690-1718).
+// (docs/websockets_api.md:1790-1818).
 func cmdCameraStopStream(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, perr := decodeCameraArgs(c.req.Command, c.req.Args, stopStreamKeys...)
 	if perr != nil {
@@ -256,7 +256,7 @@ func cmdCameraStopStream(ctx context.Context, s *Server, c *call) (any, *protoco
 }
 
 // cmdCameraProvideAnswer sends ProvideAnswer on the raw route: the id
-// need not be one this server opened (docs/websockets_api.md:1634-1658).
+// need not be one this server opened (docs/websockets_api.md:1734-1758).
 func cmdCameraProvideAnswer(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, perr := decodeCameraArgs(c.req.Command, c.req.Args, provideAnswerKeys...)
 	if perr != nil {
@@ -316,7 +316,7 @@ func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64,
 }
 
 // cmdCameraStartStream is svc.StartStream with the connection as the
-// owner (docs/websockets_api.md:1376-1452). The session is handed to the
+// owner (docs/websockets_api.md:1476-1552). The session is handed to the
 // connection's drain after the response (camera_events.go).
 func cmdCameraStartStream(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, perr := decodeCameraArgs(c.req.Command, c.req.Args, startStreamKeys...)
@@ -402,7 +402,7 @@ func (a *cameraArgs) startRequest() (camera.StartRequest, *protocol.Error) {
 			return req, perr
 		}
 	}
-	// docs/websockets_api.md:1534.
+	// docs/websockets_api.md:1634.
 	if req.Talkback && req.Offer == nil {
 		return req, protocol.Errorf(protocol.InvalidArguments, "talkback: true requires sdp; without it the answer decides talkback")
 	}
@@ -500,7 +500,7 @@ func stated[T uint8 | uint16 | uint32](h *cameraArgs, key, field string) (*T, *p
 // route's iceServers field has (toIceServer), so one ICE server reads the
 // same on either route, as matterjs-server's toIceServers serves both
 // (packages/ws-controller/src/camera/webRtcProviderArguments.ts:102-108 at
-// 0bd06f2); the limits are go-fabric's.
+// 8ceddf9a); the limits are go-fabric's.
 func (a *cameraArgs) iceServers() ([]wpdef.ICEServerStruct, *protocol.Error) {
 	entries, ok := jsonArray(a.raw("ice_servers"))
 	if !ok {
@@ -519,9 +519,9 @@ func (a *cameraArgs) iceServers() ([]wpdef.ICEServerStruct, *protocol.Error) {
 
 // iceCandidates reads ice_candidates by the converter
 // ProvideIceCandidates' iceCandidates field has (iceCandidatesOf;
-// matterjs-server cameraCommands.ts:342-366 at 0bd06f2): a list of
+// matterjs-server cameraCommands.ts:342-366 at 8ceddf9a): a list of
 // {candidate, sdpMid, sdpMLineIndex}, keys matched with case and word
-// separators ignored (docs/websockets_api.md:1660-1688). The model's
+// separators ignored (docs/websockets_api.md:1760-1788). The model's
 // bounds (at least one candidate, a non-null sdpMid of at least one
 // character) are go-fabric's to hold the command to.
 func (a *cameraArgs) iceCandidates() ([]wpdef.ICECandidateStruct, *protocol.Error) {
@@ -530,7 +530,7 @@ func (a *cameraArgs) iceCandidates() ([]wpdef.ICECandidateStruct, *protocol.Erro
 
 // cmdCameraProvideICECandidates sends ProvideIceCandidates: by id on the
 // provider's raw route, by key to the connection's session, queued while
-// its start is unanswered (docs/websockets_api.md:1660-1688).
+// its start is unanswered (docs/websockets_api.md:1760-1788).
 func cmdCameraProvideICECandidates(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, perr := decodeCameraArgs(c.req.Command, c.req.Args, iceCandidatesKeys...)
 	if perr != nil {
@@ -560,7 +560,7 @@ func cmdCameraProvideICECandidates(ctx context.Context, s *Server, c *call) (any
 }
 
 // cmdSendWebRTCProviderCommand is the provider's raw route
-// (docs/websockets_api.md:1868-1905; WebSocketControllerHandler.ts:1902-1942):
+// (docs/websockets_api.md:1968-2005; WebSocketControllerHandler.ts:1984-2024):
 // the payload is matched to the command's fields here (providerRequest),
 // and go-fabric checks the request against the model, fills the
 // originating endpoint and registers an offer's session with the

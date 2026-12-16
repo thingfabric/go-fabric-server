@@ -121,6 +121,6 @@ is read and shipped (`licenses/modernc.org/mathutil/LICENSE`).
 
 `protocol/testdata/compat/*.json` are the JSON examples of matterjs-server's
 `docs/websockets_api.md` (<https://github.com/matter-js/matterjs-server>,
-commit `0bd06f22`), Copyright 2025-2026 Open Home Foundation, Apache License
+commit `8ceddf9a`), Copyright 2025-2026 Open Home Foundation, Apache License
 2.0. They are the wire contract this server is compatible with; the README
 there names their origin.
