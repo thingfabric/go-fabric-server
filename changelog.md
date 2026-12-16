@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Fabric-scoped lists are written only for our fabric** (`/ws`), as
+  matterjs-server 1.6.1 writes them: in `write_attribute` of the ACL
+  `0/31/0`, a Binding `*/30/0` or any other fabric-scoped list, an entry
+  with FabricIndex `0` or `null` (the CHIP Python cluster classes'
+  default) goes without one and the device fills in our fabric; an entry
+  naming another fabric, or any FabricIndex while our fabric index on the
+  node is not known, fails the write before anything is sent — `Status`
+  `135` (CONSTRAINT_ERROR) for a specific endpoint, `InvalidArguments`
+  for a wildcard endpoint. While our index is not known, an untimed write
+  to a specific endpoint answers `135` even without a FabricIndex.
+  `set_acl_entry` and `set_node_binding` send their entries without a
+  FabricIndex (before, with the `CurrentFabricIndex` of the node data)
+  and answer `135` while our index is not known; `write_atomic_attribute`
+  answers `135` for such a refusal before it takes the lock.
+- **A failed or cancelled update drops the cached update** (`/ws`):
+  `check_node_update` and `update_node` ask the update manager again
+  after the manager's `UpdateFailed`, as matterjs-server drops its cached
+  update on `updateFailed`.
+
 ## [0.18.0] - 2026-12-16
 
 Schema 15 on `/ws` with `write_atomic_attribute`, the matterjs-server pin

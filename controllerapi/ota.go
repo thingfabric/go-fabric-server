@@ -66,7 +66,7 @@ type otaService struct {
 	mu sync.Mutex
 	// available is the update found for a node, by node id: filled from
 	// the manager's UpdateAvailable and by a check, dropped on UpdateDone
-	// and by an upload of the same product.
+	// and UpdateFailed and by an upload of the same product.
 	available map[datatype.NodeID]softwareupdate.SoftwareUpdateInfo
 	// uploads are the reservations of initiate_ota_upload (ota_upload.go).
 	uploads map[string]*otaReservation
@@ -97,8 +97,10 @@ func newOTAService(cfg OTA, log *slog.Logger) *otaService {
 }
 
 // observe follows the manager: the cache as matterjs-server keeps it
-// (filled on updateAvailable, cleared on updateDone,
-// packages/ws-controller/src/controller/ControllerCommandHandler.ts:834-846),
+// (filled on updateAvailable, cleared on updateDone and on updateFailed,
+// packages/ws-controller/src/controller/ControllerCommandHandler.ts:834-851
+// at 8ceddf9a), so the next check_node_update or update_node asks the
+// manager again after a failed or cancelled update;
 // and one log line per state change of an update (decision D4: progress
 // reaches clients as the requestor's attributes, not as an event).
 func (o *otaService) observe(ev softwareupdate.UpdateEvent) {
@@ -109,7 +111,7 @@ func (o *otaService) observe(ev softwareupdate.UpdateEvent) {
 			o.available[ev.Peer.NodeID] = ev.Info
 		}
 		o.mu.Unlock()
-	case softwareupdate.UpdateDone:
+	case softwareupdate.UpdateDone, softwareupdate.UpdateFailed:
 		o.mu.Lock()
 		delete(o.available, ev.Peer.NodeID)
 		o.mu.Unlock()

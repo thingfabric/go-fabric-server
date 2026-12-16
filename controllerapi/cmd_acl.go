@@ -6,11 +6,13 @@ package controllerapi
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"sort"
 	"strconv"
 	"sync"
 	"time"
 
+	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/dcl/snapshot"
 	"thingfabric.dev/go-fabric/datatype"
@@ -31,16 +33,28 @@ type listWriteResult struct {
 	Status int `json:"status"`
 }
 
-// writeList writes a whole list attribute, named by cluster and attribute
-// name, in one write, and answers matterjs-server's one-entry result with
-// the status the node answered
-// (ControllerCommandHandler.ts:3131-3143, :3165-3171; #writeAttribute
-// :1515-1545 returns the first status).
+// writeList writes a whole fabric-scoped list attribute, named by
+// cluster and attribute name, in one write, and answers matterjs-server's
+// one-entry result with the status the node answered
+// (ControllerCommandHandler.ts:3131-3143, :3165-3171 at 8ceddf9a;
+// #writeAttribute :1656-1691 returns the first status). The entries go
+// without a FabricIndex, which the device fills with our fabric's
+// (FabricIndex.OMIT_FABRIC, :3106, :3160). While our fabric index on the
+// node is not known, the write is not sent and answers CONSTRAINT_ERROR
+// (135), as matterjs-server's write through the node's state does
+// (docs/websockets_api.md:615-617).
 func (s *Server) writeList(ctx context.Context, command string, n *client.Node, ep datatype.EndpointNumber, cluster, attribute string, entries []map[string]any) (any, *protocol.Error) {
 	cl := schema.ClusterByName(cluster)
 	a := cl.AttributeByName(attribute)
 	if a == nil {
 		return nil, protocol.Errorf(protocol.UnknownError, "%s: the snapshot has no %s.%s", command, cluster, attribute)
+	}
+	var r listWriteResult
+	r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = uint16(ep), cl.ID, a.ID
+	if fabricIndexOnPeer(n) == 0 {
+		s.log.Warn("fabricserver.write.fabric_index_unknown", slog.String("command", command), slog.String("node", n.ID()), slog.String("attribute", a.Name))
+		r.Status = int(contract.StatusConstraintError)
+		return []listWriteResult{r}, nil
 	}
 	raw, err := json.Marshal(entries)
 	if err != nil {
@@ -55,37 +69,10 @@ func (s *Server) writeList(ctx context.Context, command string, n *client.Node, 
 	if err != nil && len(statuses) == 0 {
 		return nil, nodeError(command, err)
 	}
-	var r listWriteResult
-	r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = uint16(ep), cl.ID, a.ID
 	if len(statuses) > 0 {
 		r.Status = int(statuses[0].Status)
 	}
 	return []listWriteResult{r}, nil
-}
-
-// fabricIndexOf is our fabric's index on the node, from its
-// OperationalCredentials CurrentFabricIndex in the node data; false when
-// the data has none, and the entries then go without one — the node
-// fills a fabric-scoped entry's index with the accessing fabric's.
-// matterjs-server 1.6.1 sends every entry without one
-// (FabricIndex.OMIT_FABRIC, ControllerCommandHandler.ts:3106, :3160 at
-// 8ceddf9a); not adopted yet (docs/protocol.md, Not yet adopted from
-// matterjs-server 1.6.1).
-func (s *Server) fabricIndexOf(n *client.Node) (uint64, bool) {
-	cl := schema.ClusterByName("OperationalCredentials")
-	a := cl.AttributeByName("CurrentFabricIndex")
-	if a == nil {
-		return 0, false
-	}
-	s.refresh(n.ID())
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st := s.nodes[n.ID()]
-	if st == nil {
-		return 0, false
-	}
-	idx, ok := uintOf(st.attrs[attrKey(0, datatype.ClusterID(cl.ID), datatype.AttributeID(a.ID))])
-	return idx, ok && idx <= 0xFF
 }
 
 // cmdSetACLEntry replaces our fabric's ACL entries on the node
@@ -116,7 +103,6 @@ func cmdSetACLEntry(ctx context.Context, s *Server, c *call) (any, *protocol.Err
 	if a.Entry == nil {
 		return nil, invalidArgs(c.req.Command, "entry is required")
 	}
-	idx, hasIdx := s.fabricIndexOf(n)
 	entries := make([]map[string]any, 0, len(*a.Entry))
 	for i, e := range *a.Entry {
 		if e.Privilege == nil || e.AuthMode == nil {
@@ -145,9 +131,6 @@ func cmdSetACLEntry(ctx context.Context, s *Server, c *call) (any, *protocol.Err
 				targets = append(targets, map[string]any{"cluster": t.Cluster, "endpoint": t.Endpoint, "deviceType": t.DeviceType})
 			}
 			m["targets"] = targets
-		}
-		if hasIdx {
-			m["fabricIndex"] = idx
 		}
 		entries = append(entries, m)
 	}
@@ -181,7 +164,6 @@ func cmdSetNodeBinding(ctx context.Context, s *Server, c *call) (any, *protocol.
 	if a.Bindings == nil {
 		return nil, invalidArgs(c.req.Command, "bindings is required")
 	}
-	idx, hasIdx := s.fabricIndexOf(n)
 	entries := make([]map[string]any, 0, len(*a.Bindings))
 	for _, b := range *a.Bindings {
 		m := map[string]any{}
@@ -196,9 +178,6 @@ func cmdSetNodeBinding(ctx context.Context, s *Server, c *call) (any, *protocol.
 		}
 		if b.Cluster != nil {
 			m["cluster"] = *b.Cluster
-		}
-		if hasIdx {
-			m["fabricIndex"] = idx
 		}
 		entries = append(entries, m)
 	}

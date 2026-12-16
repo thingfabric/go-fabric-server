@@ -150,6 +150,16 @@ is one the option accepts (`isTestNetAcceptedError` and
 `8ceddf9a`): attestation is a security path, and the test-net option
 opens a second ledger, not a weaker check.
 
+**B29 — a fabric-scoped list's refusal comes before the value's encoding.**
+A `write_attribute` of a fabric-scoped list whose value both names another
+fabric and fails to encode answers the refusal (`135`, or
+`InvalidArguments` for a wildcard endpoint); matterjs-server converts the
+value first and answers the conversion's error (clone
+`ControllerCommandHandler.ts:1797-1817` at `8ceddf9a`). go-fabric's
+encoder takes no `null` for a FabricIndex, so the entries lose their `0`
+or `null` FabricIndex before the value is encoded; either answer sends
+nothing.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

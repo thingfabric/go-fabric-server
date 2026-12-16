@@ -225,6 +225,17 @@ func cmdWriteAtomicAttribute(ctx context.Context, s *Server, c *call) (any, *pro
 	if perr != nil {
 		return nil, perr
 	}
+	// A fabric-scoped list's refusal answers 135 before the lock is taken
+	// (ControllerCommandHandler.ts:1984-1986 at 8ceddf9a); no attribute
+	// with the Atomic quality is fabric-scoped today.
+	raw, refusal, err := s.fabricListWrite(c.req.Command, n, w.attr, w.value)
+	if err != nil {
+		return nil, invalidArgs(c.req.Command, "%v", err)
+	}
+	if refusal != "" {
+		return w.result(contract.StatusConstraintError, nil), nil
+	}
+	w.value = raw
 	if _, _, err := encodeAttribute(w.cluster, w.attribute, w.value); err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}

@@ -3,7 +3,10 @@
 
 package controllerapi
 
-import "thingfabric.dev/go-fabric/datatype"
+import (
+	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
+)
 
 // OpenAtomicWrite takes the server's atomic write lock of the endpoint's
 // cluster, as a write_atomic_attribute in flight holds it; the returned
@@ -47,4 +50,12 @@ func SetTestNodeFound(f func(command string)) (restore func()) {
 	prev := testNodeFound
 	testNodeFound = f
 	return func() { testNodeFound = prev }
+}
+
+// SetFabricIndexOnPeer sets what the server takes as its fabric index on
+// a node (0: not known); the returned function restores it.
+func SetFabricIndexOnPeer(f func(n *client.Node) datatype.FabricIndex) (restore func()) {
+	prev := fabricIndexOnPeer
+	fabricIndexOnPeer = f
+	return func() { fabricIndexOnPeer = prev }
 }

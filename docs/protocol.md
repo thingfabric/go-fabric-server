@@ -111,7 +111,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
 | `read` | implemented | strict paths, `attribute_status`, `event_status`, `data_versions` |
-| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)) |
+| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)) |
 | `write_atomic_attribute` | implemented | schema 15: BeginWrite, the write, CommitWrite or RollbackWrite for one attribute with the Atomic quality ([Atomic writes](#atomic-writes)) |
 | `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; no group ids |
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
@@ -128,8 +128,8 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `get_matter_fabrics`, `remove_matter_fabric` | implemented | |
 | `diagnostics` | implemented | `{info, nodes, events}`, the last 25 node events |
 | `get_loglevel`, `set_loglevel` | implemented | console level — the daemon's one level source, shared with the pages' Operation page (`PUT /api/v1/operation/log/level`); `file_loglevel` stays `null`: no log file, the pages' log ring is in memory |
-| `set_acl_entry` | implemented | the whole ACL of our fabric in one write; a subject naming the node itself is left out; result `[{path: {endpoint_id, cluster_id, attribute_id}, status}]` |
-| `set_node_binding` | implemented | the whole Binding list of `endpoint`; the same result shape |
+| `set_acl_entry` | implemented | the whole ACL of our fabric in one write, the entries without a FabricIndex; a subject naming the node itself is left out; result `[{path: {endpoint_id, cluster_id, attribute_id}, status}]`; `135` while our fabric index on the node is not known ([Fabric-scoped lists](#fabric-scoped-lists)) |
+| `set_node_binding` | implemented | the whole Binding list of `endpoint`, the entries without a FabricIndex; the same result shape and `135` |
 | `get_vendor_names` | implemented | the production DCL's vendor records, kept for a day; `filter_vendors` narrows them |
 | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd` | implemented | go-fabric's ICD client; `IcdStateData` with every key; a multi-admin refusal is `IcdMultiAdmin` (100) with matterjs-server's JSON details |
 | `get_network_topology` | implemented | go-fabric's `controller/topology` graph with the test nodes as a source: Thread links from the neighbor tables, Wi-Fi access points, our `ip_addresses`; opts the connection in to `network_topology_updated` |
@@ -149,6 +149,40 @@ decommission is `remove_node`, and their credential list is the store of
 the credential commands ([operations.md](operations.md#the-pages)).
 
 A command the server does not answer is absent from `capabilities`.
+
+### Fabric-scoped lists
+
+A fabric-scoped list — the ACL `0/31/0`, a Binding `*/30/0`, any list
+whose entries carry a FabricIndex (tag `254`) — is written only for the
+controller's fabric, as matterjs-server 1.6.1 writes it
+(`ourFabricEntriesOf`, `ControllerCommandHandler.ts:400-440`,
+`#attributeWriteOf` `:1784-1817` at `8ceddf9a`;
+`docs/websockets_api.md:608-617`). Our fabric index on the node is
+go-fabric's record of it (`client.Record.FabricIndexOnPeer`), filled at
+commissioning and from the node's `CurrentFabricIndex`.
+
+- An entry may leave out the FabricIndex, give `0` or `null` (the default
+  of the CHIP Python cluster classes) or give our index. With `0` or
+  `null` the entry goes without one, and the device fills in the writing
+  fabric.
+- An entry with another FabricIndex, or with any FabricIndex while our
+  index on the node is not known, fails the write before anything is
+  sent: `Status` `135` (CONSTRAINT_ERROR) for a specific endpoint,
+  `InvalidArguments` for a wildcard endpoint
+  (`ControllerCommandHandler.ts:1849-1862`).
+- While our index on the node is not known, a write to a specific
+  endpoint without `timed_request_timeout_ms` answers `135` even without
+  a FabricIndex (`docs/websockets_api.md:615-617`); a timed or wildcard
+  write without one is sent.
+- `set_acl_entry` and `set_node_binding` send their entries without a
+  FabricIndex (`FabricIndex.OMIT_FABRIC`, `ControllerCommandHandler.ts:3106`,
+  `:3160`), and answer `135` while our index is not known.
+- `write_atomic_attribute` answers `135` for such a refusal before it
+  takes the lock (`ControllerCommandHandler.ts:1984-1986`); no attribute
+  with the Atomic quality is fabric-scoped today.
+- matterjs-server refuses a group write naming another fabric with
+  `InvalidArguments` (`ControllerCommandHandler.ts:2235-2241`); this server
+  takes no group node id in `write_attribute`, so it has no group write.
 
 ### Atomic writes
 
@@ -230,7 +264,8 @@ store (operations, *OTA*), as matterjs-server's handlers
   (`packages/ws-client/src/models/model.ts:1829-1839`): the update cached
   from the manager's `UpdateAvailable`, else a check of the node over the
   ledgers and the stored images (`Manager.QueryUpdates`), its hit cached;
-  the cache drops a node's entry when its update is done and a product's
+  the cache drops a node's entry when its update is done, failed or was
+  cancelled (`ControllerCommandHandler.ts:843-851`), and a product's
   entries when an image of it is uploaded. `min_applicable_software_version`
   is 0 and `max_applicable_software_version` the version minus one
   (`ControllerCommandHandler.ts:3304-3320`); `update_source` is
@@ -473,7 +508,12 @@ restored node becomes available in that `node_updated`; a commissioned node
 can already be available in the commissioning's answer (it is Reconnecting
 until its subscription is up). A node that was Connected and drops to
 Reconnecting stays available and raises no event
-(`ControllerCommandHandler.ts:1181-1200`).
+(`ControllerCommandHandler.ts:1181-1200`). A change of a global attribute
+(`AcceptedCommandList`, `GeneratedCommandList`, `AttributeList`,
+`FeatureMap`, `ClusterRevision`) is an `attribute_updated` like any
+other: the node data holds every attribute the device reports by its id,
+as matterjs-server 1.6.1 forwards one by the id of matter.js's
+`Global.attributes` (`PeerChangeBus.ts:27-28`, `:246-252` at `8ceddf9a`).
 
 An event's `timestamp` and `timestamp_type` (in `node_event`, in `read`
 and `subscribe` results and in `subscription_report`) follow
@@ -661,9 +701,10 @@ payload decoder in `packages/ws-controller/src` and
   it differs.
 - `write_attribute` changes the node data with the device's next report, not
   at once.
-- `set_acl_entry` and `set_node_binding` take our fabric's index on the node
-  from its `CurrentFabricIndex` in the node data; without one the entries go
-  without it and the node fills in the accessing fabric.
+- A `write_attribute` of a fabric-scoped list whose value both fails to
+  encode and names another fabric answers the refusal; matterjs-server
+  converts the value first and answers the conversion's error
+  (`docs/by_design.md` B29).
 
 - `enable_auto_subscription`'s choice persists in the node's settings
   (go-fabric's `SetAutoSubscribe`); matterjs-server forgets it on a restart.
@@ -829,34 +870,6 @@ payload decoder in `packages/ws-controller/src` and
   local image. (decision 76)
 
 `docs/by_design.md` keeps each deliberate difference with its reason.
-
-## Not yet adopted from matterjs-server 1.6.1
-
-The lift of the `/ws` pin from `0bd06f22` to 1.6.1 (`8ceddf9a`) for schema
-15 brought behaviour changes that no schema number announces. This one is
-not adopted yet; it is a follow-up, not a deliberate difference (the
-other, attestation with `--enable-test-net-dcl`, is the deliberate
-difference B28 in `docs/by_design.md`):
-
-- Fabric-scoped lists (`write_attribute` of the ACL `0/31/0` or a Binding
-  `*/30/0`, `set_acl_entry`, `set_node_binding`): matterjs-server writes
-  only entries of its own fabric. An entry without a FabricIndex, with `0`
-  or `null`, is sent without one; an entry naming another fabric, or any
-  FabricIndex while the controller's index on the node is not known,
-  answers `135` (CONSTRAINT_ERROR), `InvalidArguments` for a wildcard
-  endpoint or a group write (`ourFabricEntriesOf`,
-  `ControllerCommandHandler.ts:416-440`, `#attributeWriteOf` `:1784-1817`;
-  `docs/websockets_api.md:608-617`). `set_acl_entry` and `set_node_binding`
-  send their entries without a FabricIndex (`ControllerCommandHandler.ts:3106`,
-  `:3160`). While the controller's index on the node is not known, an
-  untimed write to a specific endpoint answers `135` even without a
-  FabricIndex (`docs/websockets_api.md:616-617`); a group write naming
-  another fabric is `InvalidArguments` (`ControllerCommandHandler.ts:2236`);
-  and `write_atomic_attribute` answers `135` for such a refusal before it
-  takes the lock (`ControllerCommandHandler.ts:1984-1986`) — no attribute
-  with the Atomic quality is fabric-scoped today. This server
-  sends what the client wrote, and `set_acl_entry` and `set_node_binding`
-  name the controller's index when the node data has it.
 
 # The bridge half (`/bridge`)
 

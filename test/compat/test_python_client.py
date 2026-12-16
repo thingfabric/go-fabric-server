@@ -418,6 +418,20 @@ async def test_commission_a_device(client, session):
     assert result[0]["Status"] == 0
     assert await label.wait() == "compat"
 
+    # A fabric-scoped list takes only our fabric's entries (docs/websockets_api.md:608-617): an
+    # ACL entry of another fabric fails with CONSTRAINT_ERROR before anything is sent, so the
+    # node's ACL stays as it is.
+    acl = Clusters.AccessControl
+    ours = node.get_attribute_value(0, None, Clusters.OperationalCredentials.Attributes.CurrentFabricIndex)
+    foreign = acl.Structs.AccessControlEntryStruct(
+        privilege=acl.Enums.AccessControlEntryPrivilegeEnum.kAdminister,
+        authMode=acl.Enums.AccessControlEntryAuthModeEnum.kCase,
+        subjects=[1],
+        fabricIndex=ours + 1,
+    )
+    result = await client.write_attribute(node_id, "0/31/0", [foreign])
+    assert result[0]["Status"] == 135
+
     # A button press as the event platform hears it (homeassistant/components/matter/event.py:103 at core 2026.12.0).
     if APP_PIPE:
         pressed = Waiter(client, EventType.NODE_EVENT, node_id)

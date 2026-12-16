@@ -312,6 +312,12 @@ func (g *gen) goSource() ([]byte, error) {
 			if a.Effective.Quality.Atomic {
 				cl.WriteString(", Atomic: true")
 			}
+			// matter.js's AttributeModel.fabricScopedList, fabric-scoped and
+			// an array, which matterjs-server's writes test
+			// (ControllerCommandHandler.ts:1803, :2235 at 8ceddf9a).
+			if a.Effective.Access.Fabric == "F" && a.Effective.Metatype == "array" {
+				cl.WriteString(", FabricScopedList: true")
+			}
 			if a.Effective.Secret {
 				cl.WriteString(", Secret: true")
 			}

@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 SukramJ.
+
+package controllerapi
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"thingfabric.dev/go-fabric/datatype"
+
+	"thingfabric.dev/go-fabric-server/protocol/schema"
+)
+
+// TestOurFabricEntries is ourFabricEntriesOf's table
+// (ControllerCommandHandler.ts:400-440 at 8ceddf9a) over the JSON value,
+// the FabricIndex named by its id or its name, as go-fabric's encoder
+// reads a member.
+func TestOurFabricEntries(t *testing.T) {
+	acl := schema.ClusterByName("AccessControl").AttributeByName("acl")
+	binding := schema.ClusterByName("Binding").AttributeByName("binding")
+	label := schema.ClusterByName("BasicInformation").AttributeByName("nodeLabel")
+	if acl == nil || !acl.FabricScopedList || binding == nil || !binding.FabricScopedList || label == nil || label.FabricScopedList {
+		t.Fatalf("FabricScopedList: acl %v, binding %v, nodeLabel %v", acl, binding, label)
+	}
+	for _, c := range []struct {
+		attr    *schema.Attribute
+		in      string
+		ours    uint8
+		want    string // the value sent; "" for unchanged
+		refusal string
+	}{
+		{acl, `[{"1":5,"254":0},{"1":3,"254":null}]`, 2, `[{"1":5},{"1":3}]`, ""},
+		{acl, `[{"1":5,"FabricIndex":0},{"1":3,"fabricIndex":null}]`, 2, `[{"1":5},{"1":3}]`, ""},
+		{acl, `[{"1":5,"254":2},{"1":3}]`, 2, "", ""},
+		{acl, `[{"1":5,"254":2},{"1":3,"254":3}]`, 2, "", "an entry of fabric 3 is not ours"},
+		{acl, `[{"1":5,"fabricIndex":3}]`, 2, "", "an entry of fabric 3 is not ours"},
+		{acl, `[{"1":5,"254":2}]`, 0, "", "an entry names fabric 2, and our fabric index on the node is not known yet"},
+		{acl, `[{"1":5,"254":0}]`, 0, `[{"1":5}]`, ""},
+		{binding, `[{"1":7,"254":0,"2":1}]`, 1, `[{"1":7,"2":1}]`, ""},
+		{acl, `"not a list"`, 2, "", ""},
+		{acl, `[1,null]`, 2, "", ""},
+		{acl, `[{"254":"x"}]`, 2, "", ""},
+		{label, `[{"254":9}]`, 2, "", ""},
+	} {
+		got, refusal, err := ourFabricEntries(c.attr, json.RawMessage(c.in), datatype.FabricIndex(c.ours))
+		if err != nil {
+			t.Errorf("%s: %v", c.in, err)
+			continue
+		}
+		if c.refusal == "" && refusal != "" || c.refusal != "" && !strings.Contains(refusal, c.refusal) {
+			t.Errorf("%s (ours %d): refusal %q, want %q", c.in, c.ours, refusal, c.refusal)
+		}
+		want := c.want
+		if want == "" {
+			want = c.in
+		}
+		if string(got) != want {
+			t.Errorf("%s (ours %d): sent %s, want %s", c.in, c.ours, got, want)
+		}
+	}
+	if _, _, err := ourFabricEntries(acl, json.RawMessage(`[{`), 1); err == nil {
+		t.Error("a value that is no JSON passed")
+	}
+}
