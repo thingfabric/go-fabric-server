@@ -136,6 +136,11 @@ type Result struct {
 // Error is a failure response; it is also the error a handler returns.
 // Status and ClusterStatus carry a Matter status the device answered with,
 // Reason why commissioning failed (docs/websockets_api.md:57-74).
+// ReportID, our extension, names the diagnostic report go-fabric kept of
+// the failed operation (a commissioning's pairing report), which
+// get_diagnostic_report serves; absent when none was kept. A client that
+// does not know the key ignores it: matter-python-client parses an error
+// frame non-strictly, as matterjs-server's ws-client does.
 type Error struct {
 	MessageID     MessageID `json:"message_id"`
 	ErrorCode     ErrorCode `json:"error_code"`
@@ -143,6 +148,7 @@ type Error struct {
 	Status        *int      `json:"status,omitempty"`
 	ClusterStatus *int      `json:"cluster_status,omitempty"`
 	Reason        *string   `json:"reason,omitempty"`
+	ReportID      string    `json:"report_id,omitempty"`
 }
 
 func (e *Error) Error() string {
@@ -157,6 +163,12 @@ func Errorf(code ErrorCode, format string, args ...any) *Error {
 // WithReason returns e with Reason set.
 func (e *Error) WithReason(reason string) *Error {
 	e.Reason = &reason
+	return e
+}
+
+// WithReportID returns e with ReportID set.
+func (e *Error) WithReportID(id string) *Error {
+	e.ReportID = id
 	return e
 }
 

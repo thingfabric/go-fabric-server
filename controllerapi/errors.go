@@ -12,6 +12,7 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
+	"thingfabric.dev/go-fabric/diagreport"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -72,7 +73,22 @@ func nodeError(command string, err error) *protocol.Error {
 // passcode the setup codes refuse never gets here: commission_on_network
 // refuses it before the search (controller.ValidatePasscode, decision 64,
 // SR-P4-adpt-192).
+//
+// A failure go-fabric kept a pairing report of names it in report_id (our
+// extension): Controller.Pair and PairDiscovered wrap their error in a
+// diagreport.Error carrying the report's ID (go-fabric v0.41.1
+// controller/controller.go:1483-1494, diagreport/error.go:26-34), the ID
+// get_diagnostic_report serves the report under.
 func commissionError(err error) *protocol.Error {
+	e := commissionFailure(err)
+	if id, ok := diagreport.ReportID(err); ok {
+		e = e.WithReportID(id)
+	}
+	return e
+}
+
+// commissionFailure is commissionError's code, reason and status.
+func commissionFailure(err error) *protocol.Error {
 	if errors.Is(err, controller.ErrPairingCode) {
 		return protocol.Errorf(protocol.InvalidArguments, "Invalid pairing code: %v", err).WithReason(protocol.ReasonInvalidPayload)
 	}
