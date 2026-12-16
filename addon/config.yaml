@@ -8,7 +8,7 @@ version: "0.17.0"
 slug: go_fabric_server
 description: >-
   A Matter controller server for Home Assistant's Matter integration, on
-  go-fabric (wire-compatible with matterjs-server, schema 14). Uncertified.
+  go-fabric (wire-compatible with matterjs-server, schema 15). Uncertified.
 url: https://github.com/thingfabric/go-fabric-server
 # No armv7: Home Assistant publishes no armv7 base after 2025.11.1
 # (decision 24), and the stand-alone archives and image are 64-bit only.

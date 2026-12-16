@@ -8,7 +8,7 @@
 A stand-alone daemon on [go-fabric](https://github.com/thingfabric/go-fabric) with
 a WebSocket/JSON API in both Matter roles: a **controller server**
 wire-compatible with the API Home Assistant's Matter integration speaks (the
-python-matter-server / matterjs-server contract, schema 14), and a
+python-matter-server / matterjs-server contract, schema 15), and a
 **bridge door** (`/bridge`) for hosts that are not written in Go.
 
 > **Status: v0.17.0 is the latest release; main is on go-fabric v0.41.1 and go-fabric-ui v0.26.0 (go.mod).** The controller half (`/ws`) answers every

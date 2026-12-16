@@ -13,20 +13,40 @@ All notable changes to this project are documented here. The format follows
   `server` in their run-diagnosis choice (go-fabric-ui `v0.26.0`,
   contract 0.25.0, `fabricui.HostDiagnoser`), as `diagnose` with kind
   `server` already did on `/ws` and `/bridge`.
+- **Schema 15 and `write_atomic_attribute`** (`/ws`): `server_info` states
+  `schema_version` 15 (minimum 11 unchanged), and the server writes an
+  attribute with the Atomic quality — the Thermostat's `Presets` and
+  `Schedules` — inside one atomic write: `AtomicRequest` BeginWrite, the
+  write with the data version, CommitWrite, or RollbackWrite when the
+  device refuses the write, as matterjs-server 1.6.1 runs it. The answer
+  is one entry in `write_attribute`'s shape. The server keeps its own
+  atomic writes apart: while one is open on an endpoint's cluster,
+  another and every `write_attribute` to an Atomic attribute of that
+  cluster answer `156` (BUSY) without anything sent. Test nodes check the
+  arguments and answer 0 (docs/protocol.md §Atomic writes).
+  `client.WriteAtomicAttribute` with `WriteAtomicOptions` calls it;
+  `protocol/schema` gains `Attribute.Atomic`, `GlobalEnum`, `GlobalStruct`,
+  `Enum.Value` and `Struct.Field`, the generator emitting the snapshot's
+  global datatypes.
 
 ### Changed
 
 - go-fabric-ui `v0.26.0` (was `v0.25.0`).
-
-### Changed
-
+- **The matterjs-server pin of the `/ws` contract is 1.6.1** (`8ceddf9a`,
+  was `0bd06f22`): every citation moved to the new pin; the compat
+  fixtures are extracted from its `docs/websockets_api.md`.
+  matterjs-server caught up on two documented differences, which are
+  closed: event timestamps (matter.js's resolved timestamp) and the
+  fabric label, which is now also trimmed at its end after the 32-byte
+  cut. Two contract changes of 1.6.1 are not adopted yet and are listed
+  in docs/protocol.md §Not yet adopted: fabric-scoped list writes
+  (`set_acl_entry`, `set_node_binding`, `write_attribute` of a
+  fabric-scoped list) and attestation with the test-net DCL.
 - The CI job `compat-python` runs `matter-python-client==1.6.1`, the
   client Home Assistant core 2026.12.0 pins (was 1.5.5, core 2026.11);
   `test/compat/ha-commands.txt` cites Home Assistant's path at core
-  2026.12.0, whose set of calls and events is unchanged. The server's
-  `/ws` is unchanged: 1.6.1's one new command, `write_atomic_attribute`,
-  needs schema 15, and the client refuses it itself against this server's
-  schema 14, which the job now holds; the rest of 1.6.1 is client-side
+  2026.12.0, whose set of calls and events is unchanged. The job calls
+  `write_atomic_attribute` on the reference bridge's thermostat
   (docs/compat.md §Schema 15).
 
 ## [0.17.0] - 2026-12-16

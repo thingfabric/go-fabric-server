@@ -928,7 +928,7 @@ in three places, from one source per role:
 
 **The server's own kind, `server`.** The daemon keeps reports of itself:
 its version and go-fabric's and go-fabric-ui's, the protocol numbers of
-both halves (`/ws` schema 14, `/bridge` schema 2), the consumers connected
+both halves (`/ws` schema 15, `/bridge` schema 2), the consumers connected
 now with the product tokens of the `User-Agent` each sent (its comments
 in parentheses dropped), and how the connections of both
 halves ended since the start — closed by the client, closed with an error
