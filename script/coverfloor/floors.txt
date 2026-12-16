@@ -11,7 +11,7 @@ client            96 own 96
 # main only: flags and signals into daemon.Run, which internal/daemon's
 # tests cover; the build job runs the binary (--version).
 cmd/fabric-server  0
-controllerapi     83
+controllerapi     85
 internal/daemon   88
 internal/gen      89
 internal/otastore 79
