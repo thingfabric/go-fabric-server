@@ -294,9 +294,23 @@ type nodeLifecycle struct {
 	// dir is --storage-path, where an erase removes the store's backup
 	// snapshot (removeSnapshot); empty removes none.
 	dir string
+	// reports is the server's own report kind, which a node's pages list
+	// beside the node's reports (pageReports); nil serves the node's alone.
+	reports *serverReports
 
 	mu     sync.Mutex
 	halves []*bridgeHalf // started and not ended, the default first
+}
+
+// pageReports is the report source h's node pages serve: the node's
+// reports through its switch, so they follow an erase, with the server's
+// kind — the source its /bridge path serves. Nil without a lifecycle or
+// the server's kind: the pages serve fabricui.NodeReports.
+func (l *nodeLifecycle) pageReports(h *bridgeHalf) fabricui.DiagnosticReportSource {
+	if l == nil || l.reports == nil || h == nil || h.sw == nil {
+		return nil
+	}
+	return nodeReports(h.sw, l.reports)
 }
 
 func newNodeLifecycle(ctx context.Context, start startFunc, routes *bridgeRoutes, log *slog.Logger) *nodeLifecycle {

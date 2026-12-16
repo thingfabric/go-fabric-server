@@ -10,11 +10,11 @@ import (
 	"slices"
 
 	"thingfabric.dev/go-fabric/controller"
-	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/diagreport"
 
 	"thingfabric.dev/go-fabric-ui/fabricui"
+	"thingfabric.dev/go-fabric-ui/fabricui/gofabric"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -25,11 +25,14 @@ import (
 //
 //   - a device node: fabricui.NodeReports(n) — the node's kept reports
 //     and its on-demand cuts with the refusals the node pages answer
-//     (go-fabric-ui issue 132) — served on its /bridge/<key> path (the
-//     node pages read the same port through the node switch);
-//   - the controller: fabricui.DiagnosticReportsOf over the controller's
-//     keeper with controllerDiagnose, served on /ws and, with --web, by
-//     the controller pages (labelled.DiagnosticReports);
+//     (go-fabric-ui issue 132) — served on its /bridge/<key> path, and
+//     over the node switch to the node pages (fabricui.NodeEntry.Reports,
+//     Options.NodeReports, go-fabric-ui v0.25.0), so the pages list the
+//     server's kind too;
+//   - the controller: gofabric.ControllerReports(ctrl) — the keeper and
+//     the on-demand cuts the controller pages serve (go-fabric-ui
+//     v0.25.0) — served on /ws and, with --web, by the controller pages
+//     (labelled.DiagnosticReports);
 //
 // each merged with the server's own kind (withServer, serverReports).
 // wireReports is the port in the halves' terms (protocol.ReportSource):
@@ -59,58 +62,17 @@ func (s *serverReports) addSections(k keeper) {
 	}
 }
 
-// controllerReports is the controller's report source: go-fabric's keeper
-// with the on-demand cuts of controllerDiagnose, merged with the server's
-// kind.
+// controllerReports is the controller's report source: the one the
+// controller pages serve (gofabric.ControllerReports), merged with the
+// server's kind, so /ws without --web answers the same kinds and refusals.
 func controllerReports(ctrl *controller.Controller, srv *serverReports) fabricui.DiagnosticReportSource {
-	return withServer{src: fabricui.DiagnosticReportsOf(ctrl, controllerDiagnose(ctrl)), srv: srv}
+	return withServer{src: gofabric.ControllerReports(ctrl), srv: srv}
 }
 
 // nodeReports is a device node's report source, merged with the server's
 // kind.
 func nodeReports(n fabricui.NodeSource, srv *serverReports) fabricui.DiagnosticReportSource {
 	return withServer{src: fabricui.NodeReports(n), srv: srv}
-}
-
-// controllerDiagnose cuts the controller's on-demand reports:
-// Controller.DiagnoseStartup, and DiagnoseReachability and DiagnoseUpdate
-// of a commissioned node (go-fabric v0.41.0
-// controller/diagreport_startup.go:93,
-// controller/diagreport_reach_report.go:41,
-// controller/diagreport_ota.go:218); the node is looked up as /ws looks
-// one up (Server.node).
-//
-// The kinds and refusals are those of go-fabric-ui's adapter (go-fabric-ui
-// v0.24.1 fabricui/gofabric/reports.go:32-55), whose source the daemon
-// builds only with --web, so /ws without the pages answers the same.
-func controllerDiagnose(ctrl *controller.Controller) func(context.Context, fabricui.DiagnoseRequest) (*diagreport.Report, error) {
-	return func(ctx context.Context, req fabricui.DiagnoseRequest) (*diagreport.Report, error) {
-		if req.Kind == fabricui.DiagnoseStartup {
-			return ctrl.DiagnoseStartup(ctx)
-		}
-		if req.Kind != fabricui.DiagnoseReachability && req.Kind != fabricui.DiagnoseUpdate {
-			return nil, fmt.Errorf("%w: the controller does not cut %q on demand", fabricui.ErrInvalidArgument, req.Kind)
-		}
-		f, reg := ctrl.Fabric(), ctrl.Registry()
-		var n *client.Node
-		if f != nil && reg != nil {
-			n = reg.GetByAddress(f.AddressOf(req.Node))
-		}
-		if n == nil || !n.IsCommissioned() {
-			return nil, fmt.Errorf("%w: %d", fabricui.ErrNodeNotFound, uint64(req.Node))
-		}
-		var r *diagreport.Report
-		var err error
-		if req.Kind == fabricui.DiagnoseReachability {
-			r, err = ctrl.DiagnoseReachability(ctx, n)
-		} else {
-			r, err = ctrl.DiagnoseUpdate(ctx, n)
-		}
-		if errors.Is(err, client.ErrNotCommissioned) {
-			return nil, fmt.Errorf("%w: %w", fabricui.ErrNodeNotFound, err)
-		}
-		return r, err
-	}
 }
 
 // withServer is src with the server's own kind: listed beside src's

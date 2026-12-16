@@ -710,6 +710,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		defer radio.close()
 		life = newNodeLifecycle(ctx, nodeStarter(c, radio, seal, log), routes, log)
 		life.dir = c.StoragePath
+		life.reports = c.reports
 		lifecycleCreated(life)
 		def, err = life.startHalf(spec)
 		if err != nil {

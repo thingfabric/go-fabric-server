@@ -330,12 +330,13 @@ func TestRemoveStoreLock(t *testing.T) {
 	}
 }
 
-// TestControllerDiagnose cuts the controller's reports on a real keeper:
+// TestControllerDiagnose cuts the controller's reports on a real keeper
+// through controllerReports, which serves gofabric.ControllerReports (the
+// controller pages' source, go-fabric-ui v0.25.0) with the server's kind:
 // the startup self-test carries the server's section addSections hooked
 // in, the merged source lists it, and a reachability or update without a
-// commissioned node — node 0 included — is ErrNodeNotFound, as
-// go-fabric-ui's adapter answers (fabricui/gofabric/reports.go:39-41 at
-// v0.24.1).
+// commissioned node — node 0 included — is ErrNodeNotFound, a kind the
+// controller does not cut ErrInvalidArgument, as the pages answer.
 func TestControllerDiagnose(t *testing.T) {
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: discard()})
 	r := &ctrlRig{t: t, site: site, path: filepath.Join(t.TempDir(), "fabric-server.db")}
@@ -344,33 +345,58 @@ func TestControllerDiagnose(t *testing.T) {
 		srv := newServerReports(nil)
 		srv.addSections(c)
 		srv.ConnOpened(protocol.ConnRecord{Half: "/ws", ID: "ws1", Remote: "10.0.0.9:4444", UserAgent: "HomeAssistant/2026.12", Opened: time.Now()})
-		diagnose := controllerDiagnose(c)
-		rep, err := diagnose(ctx, fabricui.DiagnoseRequest{Kind: fabricui.DiagnoseStartup})
+		src := controllerReports(c, srv)
+		doc, err := src.Diagnose(ctx, fabricui.DiagnoseRequest{Kind: fabricui.DiagnoseStartup})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.ContainsFunc(rep.Sections, func(s diagreport.Section) bool {
-			return s.Source == sectionSource && strings.Contains(s.Text, "HomeAssistant/2026.12")
-		}) {
-			t.Errorf("the startup report lacks the server's section: %+v", rep.Sections)
+		full, err := doc.JSON(fabricui.ReportFull)
+		if err != nil {
+			t.Fatal(err)
 		}
-		src := controllerReports(c, srv)
-		if !slices.ContainsFunc(src.Reports(string(diagreport.KindStartup)), func(h fabricui.ReportSummary) bool { return h.ID == rep.ID }) {
-			t.Errorf("the merged source does not list %s", rep.ID)
+		if !strings.Contains(string(full), sectionSource) || !strings.Contains(string(full), "HomeAssistant/2026.12") {
+			t.Errorf("the startup report lacks the server's section: %s", full)
+		}
+		if !slices.ContainsFunc(src.Reports(string(diagreport.KindStartup)), func(h fabricui.ReportSummary) bool { return h.ID == doc.Summary().ID }) {
+			t.Errorf("the merged source does not list %s", doc.Summary().ID)
 		}
 		for _, req := range []fabricui.DiagnoseRequest{
 			{Kind: fabricui.DiagnoseReachability},
 			{Kind: fabricui.DiagnoseReachability, Node: 77},
 			{Kind: fabricui.DiagnoseUpdate, Node: 77},
 		} {
-			if _, err := diagnose(ctx, req); !errors.Is(err, fabricui.ErrNodeNotFound) {
+			if _, err := src.Diagnose(ctx, req); !errors.Is(err, fabricui.ErrNodeNotFound) {
 				t.Errorf("%s of node %d: %v", req.Kind, req.Node, err)
 			}
 		}
-		if _, err := diagnose(ctx, fabricui.DiagnoseRequest{Kind: fabricui.DiagnoseComposition}); !errors.Is(err, fabricui.ErrInvalidArgument) {
+		if _, err := src.Diagnose(ctx, fabricui.DiagnoseRequest{Kind: fabricui.DiagnoseComposition}); !errors.Is(err, fabricui.ErrInvalidArgument) {
 			t.Errorf("composition: %v", err)
 		}
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestPageReports: a node's pages serve the node's reports through its
+// switch with the server's kind (fabricui.NodeEntry.Reports, go-fabric-ui
+// v0.25.0), so a server report cut on /bridge is listed on the node's
+// pages; without the server's kind the pages serve the node's alone.
+func TestPageReports(t *testing.T) {
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	h := &bridgeHalf{sw: fabricui.NewPendingNodeSwitch(fabricui.NodePending{Reason: "waiting"})}
+	if (*nodeLifecycle)(nil).pageReports(h) != nil || (&nodeLifecycle{}).pageReports(h) != nil {
+		t.Fatal("a lifecycle without the server's kind gave the pages a source")
+	}
+	l := &nodeLifecycle{reports: testServerReports(&now)}
+	src := l.pageReports(h)
+	d, err := src.Diagnose(context.Background(), fabricui.DiagnoseRequest{Kind: protocol.ReportKindServer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(src.Reports(""), func(s fabricui.ReportSummary) bool { return s.ID == d.Summary().ID }) {
+		t.Errorf("the pages do not list the server's report %s", d.Summary().ID)
+	}
+	if _, ok := src.Report(d.Summary().ID); !ok {
+		t.Error("the pages do not read the server's report by id")
 	}
 }

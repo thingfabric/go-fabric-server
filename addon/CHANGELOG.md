@@ -3,6 +3,12 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.17.0
+
+- Updated libraries (go-fabric-ui 0.25.0).
+- A failed commissioning names the diagnostic report that explains it.
+- A device node's Diagnostics page also lists the server's own reports.
+
 ## 0.16.0
 
 - Updated libraries (go-fabric 0.41.1, go-fabric-ui 0.24.1).

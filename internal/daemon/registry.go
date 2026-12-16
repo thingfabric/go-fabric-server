@@ -356,7 +356,7 @@ func (r *nodeRegistry) publish() {
 		// (fabricui.NodeSwitch); a node that failed to start is listed
 		// without one, to be deleted.
 		if h := r.running[e.Key]; h != nil {
-			ne.Source, ne.Erase = h.sw, r.eraser(h)
+			ne.Source, ne.Erase, ne.Reports = h.sw, r.eraser(h), r.pageReports(h)
 		}
 		out = append(out, ne)
 	}
