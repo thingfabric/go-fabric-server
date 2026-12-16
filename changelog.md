@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-16
+
+go-fabric-ui `v0.25.0`. A failed commissioning names its pairing report,
+typed client methods for the reports, and a device node's pages list the
+server's own reports.
+
 ### Added
 
 - **`report_id` on a failed commissioning** (`/ws`): the error frame of a
@@ -21,6 +27,17 @@ All notable changes to this project are documented here. The format follows
   request a `protocol.DiagnoseRequest`), answering
   `protocol.ReportSummary` and `protocol.ReportResult`, and
   `Event.DiagnosticReport` decoding the `diagnostic_report` event.
+- **The server's kind on a device node's pages** (`--web`): a node's
+  Diagnostics page lists and opens the server's own reports beside the
+  node's, as its `/bridge/<key>` path does (go-fabric-ui `v0.25.0`,
+  `NodeEntry.Reports`, `Options.NodeReports`).
+
+### Changed
+
+- go-fabric-ui `v0.25.0` (was `v0.24.1`). The controller's report source
+  is go-fabric-ui's `gofabric.ControllerReports`, the one the controller
+  pages serve; the daemon's copy of its on-demand mapping is gone, so
+  `/ws` and the pages cannot answer different kinds or refusals.
 
 ## [0.16.0] - 2026-12-16
 

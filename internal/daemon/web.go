@@ -70,6 +70,7 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 		o.Node = def.sw
 		o.NodeConfig = defaultNodeConfig(def.spec)
 		o.Erase = life.eraser(def)
+		o.NodeReports = life.pageReports(def)
 		if reg != nil {
 			o.Registry = reg
 		}

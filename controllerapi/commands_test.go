@@ -196,6 +196,14 @@ func TestNodeCommands(t *testing.T) {
 		wantCode(t, err, protocol.NodeNotExists, "")
 	})
 	t.Run("batched_device_commands", func(t *testing.T) {
+		// Off first, so the batched On changes the attribute and a report
+		// follows: device_command's Toggle left the light on, and its
+		// attribute_updated may have been passed over while interview_node
+		// waited for node_updated — an On of a light already on reports
+		// nothing.
+		if _, err := e.client.DeviceCommand(ctx, id, ep, uint32(onoffdef.ClusterID), "Off", nil); err != nil {
+			t.Fatal(err)
+		}
 		var res []map[string]any
 		err := e.client.Call(ctx, "batched_device_commands", map[string]any{"node_id": id, "commands": []any{
 			map[string]any{"endpoint_id": ep, "cluster_id": 6, "command_name": "On", "payload": map[string]any{}},
