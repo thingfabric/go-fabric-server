@@ -86,22 +86,24 @@ func given(raw json.RawMessage) bool {
 	return len(t) > 0 && string(t) != "null"
 }
 
-// uintArg reads an integer argument from 0 to maximum: a JSON number
-// whose value is an integer (Number.isInteger, as isUint,
-// WebSocketControllerHandler.ts:122-124 at 8ceddf9a).
-func uintArg(raw json.RawMessage, maximum uint64) (uint64, bool) {
+// uintArg reads an integer argument of bits bits: a JSON number whose
+// value is an integer from 0 to 2^bits-1 (Number.isInteger, as isUint,
+// WebSocketControllerHandler.ts:122-124 at 8ceddf9a). An integral value
+// written as a float (5e3) is taken too; either form is parsed with
+// strconv.ParseUint at the bit size, which bounds it.
+func uintArg(raw json.RawMessage, bits int) (uint64, bool) {
 	var n json.Number
 	if json.Unmarshal(raw, &n) != nil {
 		return 0, false
 	}
-	if v, err := strconv.ParseUint(n.String(), 10, 64); err == nil {
-		return v, v <= maximum
+	text := n.String()
+	if f, err := n.Float64(); err == nil && f == math.Trunc(f) && f >= 0 && f < math.Exp2(64) {
+		if _, err := strconv.ParseUint(text, 10, 64); err != nil {
+			text = strconv.FormatFloat(f, 'f', -1, 64)
+		}
 	}
-	f, err := n.Float64()
-	if err != nil || f < 0 || f != math.Trunc(f) || f > float64(maximum) {
-		return 0, false
-	}
-	return uint64(f), true
+	v, err := strconv.ParseUint(text, 10, bits)
+	return v, err == nil
 }
 
 // atomicWriteOf checks write_atomic_attribute's arguments in
@@ -158,7 +160,7 @@ func atomicWriteOf(c *call) (atomicArgs, atomicWrite, *protocol.Error) {
 			return a, w, invalidArgs(cmd, "write_atomic_attribute takes either data_version or skip_data_version_check, not both")
 		}
 	} else {
-		v, ok := uintArg(a.DataVersion, math.MaxUint32)
+		v, ok := uintArg(a.DataVersion, 32)
 		if !given(a.DataVersion) || !ok {
 			return a, w, invalidArgs(cmd, "write_atomic_attribute needs data_version, the cluster's data version as `read` reports it (0 to 4294967295), or skip_data_version_check")
 		}
@@ -166,7 +168,7 @@ func atomicWriteOf(c *call) (atomicArgs, atomicWrite, *protocol.Error) {
 		w.dataVersion = &version
 	}
 	if given(a.AtomicTimeout) {
-		v, ok := uintArg(a.AtomicTimeout, math.MaxUint16)
+		v, ok := uintArg(a.AtomicTimeout, 16)
 		if !ok || v == 0 {
 			return a, w, invalidArgs(cmd, "atomic_timeout_ms must be an integer from 1 to 65535")
 		}
@@ -516,7 +518,7 @@ func (h *atomicHandshake) response(name string, res client.Result) (atomicRespon
 		return atomicResponse{}, errNoAtomicResponse
 	}
 	var out atomicResponse
-	status, ok := uintArg(top[fieldID(resp.Fields, "StatusCode")], math.MaxUint8)
+	status, ok := uintArg(top[fieldID(resp.Fields, "StatusCode")], 8)
 	var entries []map[string]json.RawMessage
 	if !ok || json.Unmarshal(top[fieldID(resp.Fields, "AttributeStatus")], &entries) != nil {
 		return atomicResponse{}, errNoAtomicResponse
@@ -527,11 +529,11 @@ func (h *atomicHandshake) response(name string, res client.Result) (atomicRespon
 		return atomicResponse{}, errNoAtomicResponse
 	}
 	for _, e := range entries {
-		id, _ := uintArg(e[strconv.FormatUint(uint64(attrKey.ID), 10)], math.MaxUint32)
-		st, _ := uintArg(e[strconv.FormatUint(uint64(statusKey.ID), 10)], math.MaxUint8)
+		id, _ := uintArg(e[strconv.FormatUint(uint64(attrKey.ID), 10)], 32)
+		st, _ := uintArg(e[strconv.FormatUint(uint64(statusKey.ID), 10)], 8)
 		out.attributes = append(out.attributes, atomicAttributeStatus{attribute: datatype.AttributeID(id), status: contract.Status(st)}) //nolint:gosec // bounded by uintArg
 	}
-	if t, ok := uintArg(top[fieldID(resp.Fields, "Timeout")], math.MaxUint16); ok && given(top[fieldID(resp.Fields, "Timeout")]) {
+	if t, ok := uintArg(top[fieldID(resp.Fields, "Timeout")], 16); ok && given(top[fieldID(resp.Fields, "Timeout")]) {
 		out.timeout = time.Duration(t) * time.Millisecond //nolint:gosec // bounded by uintArg
 	}
 	return out, nil
