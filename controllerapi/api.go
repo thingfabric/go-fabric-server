@@ -2,7 +2,7 @@
 // Copyright (C) 2026 SukramJ.
 
 // Package controllerapi is the controller half of go-fabric-server: the
-// WebSocket API at /ws, wire-compatible with matterjs-server's (schema 14,
+// WebSocket API at /ws, wire-compatible with matterjs-server's (schema 15,
 // the python-matter-server contract Home Assistant's Matter integration
 // speaks), over go-fabric's controller facade.
 //
@@ -161,6 +161,8 @@ type Server struct {
 	// active counts the /ws clients served, against MaxConnections.
 	active  atomic.Int64
 	labelMu sync.Mutex
+	// atomicWrites are the server's open atomic writes (write_atomic_attribute).
+	atomicWrites atomicLocks
 	// applyMu serialises label changes (applyLabel): the store, the
 	// fabric and the last push carry the label of the last change
 	// (SR-P4-conc-44).
@@ -457,6 +459,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	}
 	s.labelMu.Unlock()
 	s.bg.Wait()
+	s.atomicWrites.close()
 	if s.started.Load() {
 		close(s.stop)
 		select {

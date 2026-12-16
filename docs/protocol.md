@@ -111,7 +111,8 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
 | `read` | implemented | strict paths, `attribute_status`, `event_status`, `data_versions` |
-| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms` |
+| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)) |
+| `write_atomic_attribute` | implemented | schema 15: BeginWrite, the write, CommitWrite or RollbackWrite for one attribute with the Atomic quality ([Atomic writes](#atomic-writes)) |
 | `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; no group ids |
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused for a node with the server's own subscription on |
@@ -148,6 +149,57 @@ decommission is `remove_node`, and their credential list is the store of
 the credential commands ([operations.md](operations.md#the-pages)).
 
 A command the server does not answer is absent from `capabilities`.
+
+### Atomic writes
+
+`write_atomic_attribute {node_id, attribute_path, value, data_version |
+skip_data_version_check, ignore_data_version_mismatch?,
+timed_request_timeout_ms?, atomic_timeout_ms?}` (schema 15) writes one
+attribute with the Atomic quality — in the model the Thermostat's
+`Presets` and `Schedules` — inside one atomic write, as matterjs-server
+runs it (`docs/websockets_api.md:638-711`;
+`ControllerCommandHandler.ts:1932-2183`):
+
+- The arguments are checked in matterjs-server's order and refused with
+  its texts (`WebSocketControllerHandler.ts:1693-1755`): one attribute on
+  one endpoint, no wildcard; an attribute the model knows and that has the
+  Atomic quality (the snapshot's `quality.atomic`, `schema.Attribute.Atomic`);
+  the flags `true`, `false` or `null`; `data_version` (0 to 4294967295)
+  unless `skip_data_version_check`, not both; `atomic_timeout_ms` 1 to
+  65535; and no `data_version` on a timed write (a stated
+  `timed_request_timeout_ms` or an attribute that requires timed writes).
+  Then the endpoint must have the cluster (`#clusterEndpoint`,
+  `ControllerCommandHandler.ts:1640-1650`).
+- The server invokes the cluster's `AtomicRequest` BeginWrite with the
+  attribute and `atomic_timeout_ms` (30 000 when not given), writes the
+  value through go-fabric's `client.Node.Write` with the data version
+  (a list as REPLACE-ALL and appends, go-fabric's default), and invokes
+  CommitWrite with the attributes the BeginWrite answered. A write the
+  device refuses is followed by RollbackWrite; with
+  `ignore_data_version_mismatch` a `146` is first answered by the same
+  write without the data version. The command, the request types and the
+  answer's fields are the snapshot's, by name (`AtomicRequest`,
+  `AtomicRequestTypeEnum`, `AtomicAttributeStatusStruct`).
+- The answer is one entry in `write_attribute`'s shape: `Status` 0 once
+  the device committed, else the first status that was not a success —
+  of the BeginWrite, the write or the CommitWrite; of an answer that
+  names a failing attribute, that attribute's. A step the device did not
+  answer with a status is the command's error (`UnknownError`, or
+  `NodeNotResolving` for a node not reached).
+- The device knows every client of the server as one writer, so the
+  server keeps its own atomic writes apart: while one is open on an
+  endpoint's cluster, another `write_atomic_attribute` and every
+  `write_attribute` to an Atomic attribute of that cluster answer `156`
+  (BUSY) without anything sent — a wildcard endpoint for every endpoint
+  with the cluster. When the device may keep an atomic write open — a
+  BeginWrite or CommitWrite without an answer, a RollbackWrite it refused
+  other than with `203` (INVALID_IN_STATE) — the server keeps answering
+  BUSY until the device's timeout has passed, counted from the
+  BeginWrite's answer.
+- The handshake runs to its end when the client's connection closes: a
+  write the device took is committed or rolled back.
+- A test node checks the arguments and answers status 0 without a write
+  (`TestNodeCommandHandler.ts:205-211`).
 
 ### OTA
 
@@ -230,7 +282,8 @@ diagnostics dump (`data.node`, `data.server.nodes` or `data.nodes`) and adds
 each node under the next free id from `0xFFFFFFFE00000000` (`node_added`).
 A test node answers `get_node`, `read_attribute` (from the dump, wildcards
 too), `write_attribute` (status 0, nothing written; a wildcard endpoint is
-8), `device_command` (`null`), `batched_device_commands` (status 0 each),
+8), `write_atomic_attribute` (its arguments checked, then status 0,
+nothing written), `device_command` (`null`), `batched_device_commands` (status 0 each),
 `get_node_ip_addresses` and `ping_node` (matterjs-server's two placeholder
 addresses), `interview_node` (`node_updated`) and `remove_node`
 (`node_removed`); `read` and `subscribe` are 8, the ICD and
@@ -635,7 +688,8 @@ payload decoder in `packages/ws-controller/src` and
   WebRTC secrets: an ICE server's `username` and `credential`
   (`logging-redaction.ts:56`) and the SDP's `a=ice-ufrag`/`a=ice-pwd`
   lines (`logging-redaction.ts:72-76`, `:143-148`). This server
-  logs `args` at debug for `device_command` and `write_attribute` only,
+  logs `args` at debug for `device_command`, `write_attribute` and
+  `write_atomic_attribute` only,
   judged by the model: a payload member or attribute the snapshot marks
   `isSecret` is `"[redacted]"` (null stays null), structs and lists are
   walked, a member is matched by every spelling the encoder accepts, and
@@ -716,6 +770,15 @@ payload decoder in `packages/ws-controller/src` and
   Here the check and the provider select the same images
   (`controller/softwareupdate/manager.go:1793-1805` at v0.35.0), so an
   offered upload is one the device gets.
+- `write_atomic_attribute`: a BeginWrite that fails because the node is
+  not reached keeps the cluster's lock for the requested timeout (BUSY
+  until then). matterjs-server starts no hold when the error shows the
+  BeginWrite was never sent, a peer unreachable or an ICD asleep
+  (`wasNeverSent`, `ControllerCommandHandler.ts:322-325`); go-fabric's
+  counterpart of the unreachable peer (`client/peer.UnreachableError`) is
+  not handed out by its controller facade, so here only an ICD asleep
+  (`client.ICDPeerAsleepError`) and a node not held count as not sent —
+  the cautious side of the same rule.
 - `check_node_update` of an unknown node is `NodeNotExists` (5);
   matterjs-server then checks every node and answers `null`
   (`ControllerCommandHandler.ts:3178-3223`). A failed check answers `null`

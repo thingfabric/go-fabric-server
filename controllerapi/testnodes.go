@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller/topology"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -259,6 +260,15 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		var r writeResult
 		r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = *wp.Endpoint, *wp.Cluster, *wp.Element
 		return []writeResult{r}, nil
+	},
+	// Checked as for a node, then not written: matterjs-server answers
+	// success (TestNodeCommandHandler.ts:205-211 at 8ceddf9a).
+	"write_atomic_attribute": func(_ *Server, c *call, _ *testNode) (any, *protocol.Error) {
+		_, w, perr := atomicWriteOf(c)
+		if perr != nil {
+			return nil, perr
+		}
+		return []writeResult{w.result(contract.StatusSuccess, nil)}, nil
 	},
 	"device_command": func(*Server, *call, *testNode) (any, *protocol.Error) { return nil, nil },
 	"batched_device_commands": func(_ *Server, c *call, _ *testNode) (any, *protocol.Error) {

@@ -57,6 +57,7 @@ func init() {
 		"read_attribute":                cmdReadAttribute,
 		"read":                          cmdRead,
 		"write_attribute":               cmdWriteAttribute,
+		"write_atomic_attribute":        cmdWriteAtomicAttribute,
 		"device_command":                cmdDeviceCommand,
 		"batched_device_commands":       cmdBatchedDeviceCommands,
 		"subscribe":                     cmdSubscribe,

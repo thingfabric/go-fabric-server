@@ -288,7 +288,9 @@ func timedTimeout(command string, raw *json.Number) (time.Duration, *protocol.Er
 }
 
 // cmdWriteAttribute writes one attribute on one endpoint, or on every
-// endpoint with "*" (WebSocketControllerHandler.ts:1651-1691).
+// endpoint with "*" (WebSocketControllerHandler.ts:1651-1691). While a
+// write_atomic_attribute of the cluster is open, a write to an attribute
+// with the Atomic quality is not sent and answers BUSY (atomicBusy).
 func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -299,7 +301,7 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	if err := c.args(&a); err != nil {
 		return nil, err
 	}
-	n, _, perr := s.node(c.req.Command, a.NodeID)
+	n, nodeID, perr := s.node(c.req.Command, a.NodeID)
 	if perr != nil {
 		return nil, perr
 	}
@@ -323,6 +325,9 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	value, attrTimed, err := encodeAttribute(datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element), a.Value)
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
+	}
+	if busy := s.atomicBusy(n, nodeID, wp); len(busy) > 0 {
+		return busy, nil
 	}
 	opts := client.WriteOptions{Timed: timed > 0 || attrTimed, TimedTimeout: timed}
 	w := client.WriteRequest{Path: attributePath(wp), Value: value}

@@ -165,6 +165,12 @@ func TestImportTestNode(t *testing.T) {
 		t.Fatalf("write_attribute %v %v", w, err)
 	}
 	wantCode(t, e.client.Call(ctx, "write_attribute", map[string]any{"node_id": id, "attribute_path": "*/6/0", "value": false}, nil), protocol.InvalidArguments, "needs a specific endpoint")
+	// write_atomic_attribute is checked as for a node, then answered
+	// success without a write (TestNodeCommandHandler.ts:205-211).
+	if err := e.client.Call(ctx, "write_atomic_attribute", map[string]any{"node_id": id, "attribute_path": "1/513/80", "value": []any{}, "skip_data_version_check": true}, &w); err != nil || len(w) != 1 || fmt.Sprint(w[0]["Status"]) != "0" {
+		t.Fatalf("write_atomic_attribute %v %v", w, err)
+	}
+	wantCode(t, e.client.Call(ctx, "write_atomic_attribute", map[string]any{"node_id": id, "attribute_path": "1/6/0", "value": false, "data_version": 1}, nil), protocol.InvalidArguments, "OnOff.OnOff does not require atomic writes")
 	if raw, err := e.client.CallRaw(ctx, "device_command", map[string]any{"node_id": id, "endpoint_id": 1, "cluster_id": 6, "command_name": "On"}); err != nil || string(raw) != "null" {
 		t.Fatalf("device_command %s %v", raw, err)
 	}

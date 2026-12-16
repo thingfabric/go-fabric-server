@@ -27,6 +27,10 @@ const (
 var argMembers = map[string][]string{
 	"device_command":  {"node_id", "endpoint_id", "cluster_id", "command_name", "timed_request_timeout_ms", "interaction_timeout_ms"},
 	"write_attribute": {"node_id", "attribute_path", "timed_request_timeout_ms"},
+	"write_atomic_attribute": {
+		"node_id", "attribute_path", "data_version", "skip_data_version_check",
+		"ignore_data_version_mismatch", "timed_request_timeout_ms", "atomic_timeout_ms",
+	},
 }
 
 // sdpCredential is an SDP line whose value is a credential, ice-ufrag or
@@ -35,9 +39,10 @@ var argMembers = map[string][]string{
 var sdpCredential = regexp.MustCompile(`(?im)^(a=(?:ice-ufrag|ice-pwd):)[^\r\n]*`)
 
 // loggedArgs is the args member of fabricserver.ws.request at Debug, for
-// the two commands whose arguments the model describes: device_command
-// (the payload judged by the request fields of its command) and
-// write_attribute (the value judged by its attribute). The members the
+// the commands whose arguments the model describes: device_command
+// (the payload judged by the request fields of its command),
+// write_attribute and write_atomic_attribute (the value judged by its
+// attribute). The members the
 // handler reads besides (argMembers) are logged as given; every other
 // command logs no argument (ok false): their arguments are outside the
 // snapshot, and the server keeps no table of names. The judgement fails
@@ -58,7 +63,7 @@ func loggedArgs(command string, raw json.RawMessage) (args any, ok bool) {
 		if cmd := commandTarget(raw); cmd != nil {
 			t = structOf(cmd.Fields)
 		}
-	case "write_attribute":
+	case "write_attribute", "write_atomic_attribute":
 		target = "value"
 		if a := writeTarget(raw); a != nil {
 			t, secret = &a.Type, a.Secret
@@ -228,7 +233,7 @@ func loggedDetails(command string, raw json.RawMessage, details string) string {
 			return details // refused before any value is read
 		}
 		t = structOf(cmd.Fields)
-	case "write_attribute":
+	case "write_attribute", "write_atomic_attribute":
 		if writePathOf(raw) == nil {
 			return details // refused before any value is read
 		}
