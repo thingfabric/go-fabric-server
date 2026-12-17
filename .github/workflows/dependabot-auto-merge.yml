@@ -1,7 +1,9 @@
 name: Dependabot auto-merge
 
 # yamllint disable-line rule:truthy
-on: pull_request_target
+on:
+  pull_request_target:
+    types: [opened, reopened]
 
 permissions:
   contents: write
@@ -9,7 +11,12 @@ permissions:
 
 jobs:
   auto-merge:
-    if: github.actor == 'dependabot[bot]'
+    # The pull request's author, not only the event's actor: github.actor is
+    # whoever triggered this event, which can be Dependabot on a pull request
+    # someone else opened (as go-fabric and go-ha2fabric check).
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Fetch Dependabot metadata
