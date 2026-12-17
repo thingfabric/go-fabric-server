@@ -621,14 +621,16 @@ func deviceStatus(err error) (contract.Status, *uint8, bool) {
 
 // neverSent reports whether an error shows the request was not sent —
 // matterjs-server's wasNeverSent (ControllerCommandHandler.ts:322-325 at
-// 8ceddf9a): an ICD that did not wake, a node not (or no longer) held.
-// matter.js's PeerUnreachableError has its counterpart in go-fabric's
-// client/peer.UnreachableError, which the controller facade does not
-// hand out (a reported facade gap): an unreachable peer counts as sent,
-// so the lock is held for the timeout — the cautious side.
+// 8ceddf9a): a peer no session came up with (matter.js's
+// PeerUnreachableError, go-fabric's client.PeerUnreachableError), an
+// ICD that did not wake, a node not (or no longer) held.
 func neverSent(err error) bool {
-	var asleep *client.ICDPeerAsleepError
-	return errors.As(err, &asleep) || errors.Is(err, client.ErrNotCommissioned) ||
+	var (
+		unreachable *client.PeerUnreachableError
+		asleep      *client.ICDPeerAsleepError
+	)
+	return errors.As(err, &unreachable) || errors.As(err, &asleep) ||
+		errors.Is(err, client.ErrNotCommissioned) ||
 		errors.Is(err, client.ErrDisabled) || errors.Is(err, client.ErrClosed)
 }
 
