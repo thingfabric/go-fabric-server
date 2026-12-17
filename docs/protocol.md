@@ -855,15 +855,6 @@ payload decoder in `packages/ws-controller/src` and
   Here the check and the provider select the same images
   (`controller/softwareupdate/manager.go:1793-1805` at v0.35.0), so an
   offered upload is one the device gets.
-- `write_atomic_attribute`: a BeginWrite that fails because the node is
-  not reached keeps the cluster's lock for the requested timeout (BUSY
-  until then). matterjs-server starts no hold when the error shows the
-  BeginWrite was never sent, a peer unreachable or an ICD asleep
-  (`wasNeverSent`, `ControllerCommandHandler.ts:322-325`); go-fabric's
-  counterpart of the unreachable peer (`client/peer.UnreachableError`) is
-  not handed out by its controller facade, so here only an ICD asleep
-  (`client.ICDPeerAsleepError`) and a node not held count as not sent —
-  the cautious side of the same rule.
 - `check_node_update` of an unknown node is `NodeNotExists` (5);
   matterjs-server then checks every node and answers `null`
   (`ControllerCommandHandler.ts:3178-3223`). A failed check answers `null`

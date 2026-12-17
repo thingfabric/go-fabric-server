@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
@@ -156,6 +157,9 @@ func TestAtomicHandshakeHolds(t *testing.T) {
 		{"committed", &stubDevice{}, 0, false, []string{"BeginWrite", "Write", "CommitWrite"}},
 		{"no answer to the BeginWrite", &stubDevice{begin: lost}, -1, true, []string{"BeginWrite"}},
 		{"BeginWrite never sent", &stubDevice{begin: func() (atomicResponse, error) { return atomicResponse{}, client.ErrNotCommissioned }}, -1, false, []string{"BeginWrite"}},
+		{"BeginWrite to an unreachable peer", &stubDevice{begin: func() (atomicResponse, error) {
+			return atomicResponse{}, fmt.Errorf("invoke: %w", &client.PeerUnreachableError{TimeOffline: 90 * time.Second})
+		}}, -1, false, []string{"BeginWrite"}},
 		{"BeginWrite refused by status", &stubDevice{begin: func() (atomicResponse, error) {
 			return atomicResponse{}, &client.StatusError{Status: contract.StatusBusy}
 		}}, int(contract.StatusBusy), false, []string{"BeginWrite"}},

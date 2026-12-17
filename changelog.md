@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **`write_atomic_attribute` holds no lock after a BeginWrite to an
+  unreachable node** (#158): when no session with the node came up, the
+  BeginWrite was never sent, and the cluster is not BUSY for the
+  requested timeout afterwards — as matterjs-server's `wasNeverSent`
+  (`ControllerCommandHandler.ts:322-325`), which counts
+  `PeerUnreachableError` with an ICD asleep and a node not held. A
+  BeginWrite the node did not answer still holds it. go-fabric
+  v0.41.1 → v0.42.0, whose controller facade names the error
+  (`client.PeerUnreachableError`); `docs/protocol.md` drops the
+  difference it listed.
+
 ## [0.19.0] - 2026-12-16
 
 The rest of the matterjs-server 1.6.1 pin lift: fabric-scoped list writes
