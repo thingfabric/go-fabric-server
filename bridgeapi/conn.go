@@ -168,7 +168,7 @@ func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 	}
 	s.log.Debug("fabricserver.bridge.request", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.String("message_id", protocol.Clip(req.MessageID.String(), protocol.LoggedInputBytes)))
 	if req.Command == "start_listening" {
-		s.startListening(conn, req)
+		s.startListening(ctx, conn, req)
 		return
 	}
 	if protocol.IsReportCommand(req.Command) {
@@ -208,10 +208,10 @@ func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protoc
 // switches the events on once the answer is handed to the socket; the
 // server's lock is held throughout, so no event comes between the dump
 // and the switch.
-func (s *Server) startListening(conn *bconn, req protocol.Request) {
+func (s *Server) startListening(ctx context.Context, conn *bconn, req protocol.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := protocol.Encode(protocol.Result{MessageID: req.MessageID, Result: map[string]any{"devices": s.dumpLocked()}})
+	b, err := protocol.Encode(protocol.Result{MessageID: req.MessageID, Result: map[string]any{"devices": s.dumpLocked(ctx)}})
 	if err != nil {
 		b = protocol.MustEncode(&protocol.Error{MessageID: req.MessageID, ErrorCode: protocol.UnknownError, Details: err.Error()})
 	}

@@ -44,7 +44,7 @@ type ownedSub struct {
 // onReport is the subscription's Updated: it queues or sends the report
 // and never fails (go-fabric's Updated returns the caller's own
 // processing error; this one has none).
-func (o *ownedSub) onReport(rep *client.Report) error {
+func (o *ownedSub) onReport(_ context.Context, rep *client.Report) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	switch {
@@ -186,7 +186,7 @@ func cmdSubscribe(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 		MinIntervalFloor:     client.Interval(time.Duration(*a.MinInterval) * time.Second),
 		MaxIntervalCeiling:   client.Interval(time.Duration(*a.MaxInterval) * time.Second),
 		Updated:              o.onReport,
-		Closed:               o.onClosed,
+		Closed:               func(context.Context) { o.onClosed() },
 	}
 	sub, err := n.Subscribe(ctx, req)
 	if err != nil {

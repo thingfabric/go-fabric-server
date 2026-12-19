@@ -49,10 +49,11 @@ type Socket interface {
 }
 
 // Metrics is the counter/gauge sink of the send path; go-fabric's
-// contract.Metrics satisfies it. The names are the Metric* constants.
+// contract.Metrics satisfies it. The names are the Metric* constants. ctx
+// is the connection's lifetime context, without its cancellation.
 type Metrics interface {
-	Counter(name string, delta int64)
-	Gauge(name string, value int64)
+	Counter(ctx context.Context, name string, delta int64)
+	Gauge(ctx context.Context, name string, value int64)
 }
 
 // The metric names of the send path.
@@ -83,7 +84,7 @@ type Meter struct {
 // NewMeter returns a meter reporting to m (nil discards).
 func NewMeter(m Metrics) *Meter { return &Meter{metrics: m} }
 
-func (m *Meter) add(conns, queued int64) {
+func (m *Meter) add(ctx context.Context, conns, queued int64) {
 	if m == nil {
 		return
 	}
@@ -93,18 +94,19 @@ func (m *Meter) add(conns, queued int64) {
 	c, q := m.conns, m.queued
 	m.mu.Unlock()
 	if m.metrics != nil {
+		ctx = context.WithoutCancel(ctx)
 		if conns != 0 {
-			m.metrics.Gauge(MetricConnections, c)
+			m.metrics.Gauge(ctx, MetricConnections, c)
 		}
 		if queued != 0 {
-			m.metrics.Gauge(MetricQueuedBytes, q)
+			m.metrics.Gauge(ctx, MetricQueuedBytes, q)
 		}
 	}
 }
 
-func (m *Meter) count(name string, delta int64) {
+func (m *Meter) count(ctx context.Context, name string, delta int64) {
 	if m != nil && m.metrics != nil {
-		m.metrics.Counter(name, delta)
+		m.metrics.Counter(context.WithoutCancel(ctx), name, delta)
 	}
 }
 
@@ -224,8 +226,10 @@ type Conn struct {
 }
 
 // NewConn starts the send path over sock. Close (or a fatal condition)
-// ends it; [Conn.Done] is closed then.
-func NewConn(sock Socket, opts ConnOptions) *Conn {
+// ends it; [Conn.Done] is closed then. ctx is the connection's (its
+// request's): the connection's lifetime context keeps its values, not its
+// cancellation, and is what [Metrics] receives.
+func NewConn(ctx context.Context, sock Socket, opts ConnOptions) *Conn {
 	if opts.HighWaterCeiling <= 0 {
 		opts.HighWaterCeiling = DefaultHighWaterCeiling
 	}
@@ -251,7 +255,7 @@ func NewConn(sock Socket, opts ConnOptions) *Conn {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	c := &Conn{
 		sock: sock, opts: opts, log: log.With(slog.String("conn", opts.ID)),
 		highWater: min(opts.HighWater, opts.HighWaterCeiling),
@@ -260,7 +264,7 @@ func NewConn(sock Socket, opts ConnOptions) *Conn {
 		done:      make(chan struct{}),
 		ctx:       ctx, cancel: cancel,
 	}
-	opts.Meter.add(1, 0)
+	opts.Meter.add(ctx, 1, 0)
 	go c.writer()
 	go c.keepaliver()
 	return c
@@ -425,7 +429,7 @@ func (c *Conn) handLocked(frame []byte, reply bool) {
 	}
 	c.inflight = append(c.inflight, inflightFrame{frame: frame, reply: reply})
 	c.inflightBytes += len(frame)
-	c.opts.Meter.add(0, int64(len(frame)))
+	c.opts.Meter.add(c.ctx, 0, int64(len(frame)))
 	select {
 	case c.wake <- struct{}{}:
 	default:
@@ -475,7 +479,7 @@ func (c *Conn) enforceCapLocked() {
 	clear(c.outbox[len(kept):])
 	c.outbox = kept
 	if dropped > 0 {
-		c.opts.Meter.count(MetricDropped, int64(dropped))
+		c.opts.Meter.count(c.ctx, MetricDropped, int64(dropped))
 		if !c.capWarned {
 			c.capWarned = true
 			c.log.Warn("fabricserver.ws.dropping", slog.Int("cap", limit))
@@ -589,7 +593,7 @@ func (c *Conn) terminateLocked(reason string) {
 	if c.terminated == "" {
 		c.terminated = reason
 	}
-	c.opts.Meter.count(MetricClosedOverflow, 1)
+	c.opts.Meter.count(c.ctx, MetricClosedOverflow, 1)
 	c.disposeLocked()
 	go c.sock.Abort(reason)
 }
@@ -612,7 +616,7 @@ func (c *Conn) disposeLocked() {
 func (c *Conn) writer() {
 	defer func() {
 		c.mu.Lock()
-		c.opts.Meter.add(-1, -int64(c.inflightBytes))
+		c.opts.Meter.add(c.ctx, -1, -int64(c.inflightBytes))
 		c.inflight, c.inflightBytes, c.replyBytes = nil, 0, 0
 		c.mu.Unlock()
 		close(c.done)
@@ -646,7 +650,7 @@ func (c *Conn) writer() {
 		if f.reply {
 			c.replyBytes -= len(frame)
 		}
-		c.opts.Meter.add(0, -int64(len(frame)))
+		c.opts.Meter.add(c.ctx, 0, -int64(len(frame)))
 		if err != nil || disposed {
 			if !c.disposed {
 				c.disposeLocked()

@@ -41,7 +41,7 @@ func (f *frameFeed) next(ctx context.Context) ([]byte, error) {
 func TestServeRequestBudget(t *testing.T) {
 	// Frames above the small-frame limit, so the lane takes none of them.
 	size := protocol.SmallFrameLimit + 1
-	c := protocol.NewConn(newSlowSocket(), protocol.ConnOptions{RequestBudget: 3 * size})
+	c := protocol.NewConn(t.Context(), newSlowSocket(), protocol.ConnOptions{RequestBudget: 3 * size})
 	defer c.Close()
 	feed := &frameFeed{size: size, n: 16}
 	gate := make(chan struct{})
@@ -74,7 +74,7 @@ func TestServeRequestBudget(t *testing.T) {
 // TestServeAdmitsOneLargeFrame: a frame above the budget runs alone, it is
 // never refused.
 func TestServeAdmitsOneLargeFrame(t *testing.T) {
-	c := protocol.NewConn(newSlowSocket(), protocol.ConnOptions{RequestBudget: 100})
+	c := protocol.NewConn(t.Context(), newSlowSocket(), protocol.ConnOptions{RequestBudget: 100})
 	defer c.Close()
 	feed := &frameFeed{size: 1000, n: 2}
 	gate := make(chan struct{})
@@ -106,7 +106,7 @@ func TestServeAdmitsOneLargeFrame(t *testing.T) {
 // failed write) ends the reader and the calls, and Serve returns once they
 // did.
 func TestServeEndsWithTheSendPath(t *testing.T) {
-	c := protocol.NewConn(newSlowSocket(), protocol.ConnOptions{})
+	c := protocol.NewConn(t.Context(), newSlowSocket(), protocol.ConnOptions{})
 	feed := &frameFeed{size: 10, n: 1}
 	var mu sync.Mutex
 	var callErr error
@@ -166,7 +166,7 @@ func TestServeSmallFrameLane(t *testing.T) {
 		{"budget full", large, 64, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := protocol.NewConn(newSlowSocket(), protocol.ConnOptions{RequestBudget: tc.budget})
+			c := protocol.NewConn(t.Context(), newSlowSocket(), protocol.ConnOptions{RequestBudget: tc.budget})
 			defer c.Close()
 			feed := &scriptedFeed{frames: make(chan []byte, 64)}
 			gate := make(chan struct{})
@@ -236,7 +236,7 @@ func TestServeParkedReaderKeepsConnection(t *testing.T) {
 			return
 		}
 		ws.SetReadLimit(1 << 20)
-		c := protocol.NewConn(protocol.WebSocket(ws), protocol.ConnOptions{Keepalive: keepalive})
+		c := protocol.NewConn(t.Context(), protocol.WebSocket(ws), protocol.ConnOptions{Keepalive: keepalive})
 		defer c.Close()
 		conns <- c
 		c.Serve(r.Context(), func(ctx context.Context) ([]byte, error) {

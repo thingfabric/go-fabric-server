@@ -128,7 +128,7 @@ func (w withServer) DiagnoseKinds() []string {
 
 var _ fabricui.HostDiagnoser = withServer{}
 
-func (w withServer) OnReport(fn func(fabricui.ReportSummary)) (unsubscribe func()) {
+func (w withServer) OnReport(fn func(context.Context, fabricui.ReportSummary)) (unsubscribe func()) {
 	stop := w.src.OnReport(fn)
 	if w.srv == nil {
 		return stop
@@ -176,8 +176,8 @@ func (w wireReports) Diagnose(ctx context.Context, req protocol.DiagnoseRequest)
 	return wireDoc{d}, nil
 }
 
-func (w wireReports) OnReport(fn func(protocol.ReportSummary)) (unsubscribe func()) {
-	return w.src.OnReport(func(h fabricui.ReportSummary) { fn(wireSummary(&h)) })
+func (w wireReports) OnReport(fn func(context.Context, protocol.ReportSummary)) (unsubscribe func()) {
+	return w.src.OnReport(func(ctx context.Context, h fabricui.ReportSummary) { fn(ctx, wireSummary(&h)) })
 }
 
 // wireError is a refusal of go-fabric-ui's port as the halves' refusal.

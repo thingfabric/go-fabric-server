@@ -162,7 +162,7 @@ func TestMuxRoutes(t *testing.T) {
 	}
 	// GET /metrics: the daemon's variables and memstats only — never
 	// cmdline, which holds the flags (--token, --bridge-passcode).
-	expvarmetrics.New(metricsPrefix).Gauge(protocol.MetricConnections, 0)
+	expvarmetrics.New(metricsPrefix).Gauge(t.Context(), protocol.MetricConnections, 0)
 	code, header, body = get("/metrics")
 	var metrics map[string]json.RawMessage
 	if code != http.StatusOK || header.Get("Content-Type") != "application/json; charset=utf-8" || json.Unmarshal(body, &metrics) != nil {

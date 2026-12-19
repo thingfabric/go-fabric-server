@@ -39,7 +39,7 @@ func cmdDiagnose(ctx context.Context, s *Server, c *call) (any, *protocol.Error)
 
 // reportKept sends diagnostic_report with the head of a report just kept
 // to every connection that opted in.
-func (s *Server) reportKept(h protocol.ReportSummary) {
+func (s *Server) reportKept(_ context.Context, h protocol.ReportSummary) {
 	frame, err := protocol.Encode(protocol.Event{Event: protocol.EventDiagnosticReport, Data: h})
 	if err != nil {
 		return

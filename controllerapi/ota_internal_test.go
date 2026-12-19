@@ -118,7 +118,7 @@ func TestOTACacheGeneration(t *testing.T) {
 		t.Error("a check was not cached")
 	}
 	o.closed = true
-	o.observe(softwareupdate.UpdateEvent{Kind: softwareupdate.UpdateAvailable, Peer: exchange.PeerAddress{NodeID: 2}, Info: info})
+	o.observe(t.Context(), softwareupdate.UpdateEvent{Kind: softwareupdate.UpdateAvailable, Peer: exchange.PeerAddress{NodeID: 2}, Info: info})
 	o.remember(3, info, o.generation())
 	if _, ok := o.cached(2); ok {
 		t.Error("observe cached after close")
@@ -136,9 +136,9 @@ func TestOTACacheDroppedOnFailure(t *testing.T) {
 	o, _ := testOTAService(t)
 	info := softwareupdate.SoftwareUpdateInfo{VendorID: 0xFFF1, ProductID: 0x8001, SoftwareVersion: 2}
 	for _, kind := range []softwareupdate.UpdateEventKind{softwareupdate.UpdateFailed, softwareupdate.UpdateDone} {
-		o.observe(softwareupdate.UpdateEvent{Kind: softwareupdate.UpdateAvailable, Peer: exchange.PeerAddress{NodeID: 1}, Info: info})
-		o.observe(softwareupdate.UpdateEvent{Kind: softwareupdate.UpdateAvailable, Peer: exchange.PeerAddress{NodeID: 2}, Info: info})
-		o.observe(softwareupdate.UpdateEvent{Kind: kind, Peer: exchange.PeerAddress{NodeID: 1}, Err: softwareupdate.ErrNotApplied})
+		o.observe(t.Context(), softwareupdate.UpdateEvent{Kind: softwareupdate.UpdateAvailable, Peer: exchange.PeerAddress{NodeID: 1}, Info: info})
+		o.observe(t.Context(), softwareupdate.UpdateEvent{Kind: softwareupdate.UpdateAvailable, Peer: exchange.PeerAddress{NodeID: 2}, Info: info})
+		o.observe(t.Context(), softwareupdate.UpdateEvent{Kind: kind, Peer: exchange.PeerAddress{NodeID: 1}, Err: softwareupdate.ErrNotApplied})
 		if _, ok := o.cached(1); ok {
 			t.Errorf("%v kept the node's cached update", kind)
 		}

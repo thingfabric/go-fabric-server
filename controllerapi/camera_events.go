@@ -184,7 +184,7 @@ func (s *Server) cameraReleased(ctx context.Context, conn *wsConn) {
 // is not an event: matterjs-server forwards the requestor's offer, answer,
 // iceCandidates and end alone (WebRtcCallbackBridge.ts:51-122 at
 // 8ceddf9a), and go-fabric logs the refusal (camera.requestor.refused).
-func (s *Server) cameraSignal(sig controller.CameraSignal) {
+func (s *Server) cameraSignal(_ context.Context, sig controller.CameraSignal) {
 	if sig.Kind == controller.CameraSignalRefused {
 		return
 	}
@@ -197,7 +197,7 @@ func (s *Server) cameraSignal(sig controller.CameraSignal) {
 // cameraStreamEvicted goes to every connection opted in for the camera
 // events, the requester included (docs/websockets_api.md:2426;
 // handler.ts:738-755).
-func (s *Server) cameraStreamEvicted(e camera.StreamEvicted) {
+func (s *Server) cameraStreamEvicted(_ context.Context, e camera.StreamEvicted) {
 	frame := protocol.MustEncode(protocol.Event{Event: "camera_stream_evicted", Data: wireStreamEvicted(e)})
 	for _, c := range s.cameraConns(func(c *wsConn) bool { return c.cam.camera.Load() }) {
 		c.send.SendReliable(frame)
@@ -209,7 +209,7 @@ func (s *Server) cameraStreamEvicted(e camera.StreamEvicted) {
 // server shuts down), never to the requester (it has its response); an
 // owned session to its owner only, an ownerless one to every opted-in
 // connection.
-func (s *Server) cameraSessionEnded(e camera.SessionEnd) {
+func (s *Server) cameraSessionEnded(_ context.Context, e camera.SessionEnd) {
 	if e.Cause == camera.EndReleased {
 		return
 	}

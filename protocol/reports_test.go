@@ -25,7 +25,7 @@ type fakeReports struct {
 	heads   []protocol.ReportSummary
 	got     protocol.DiagnoseRequest
 	refusal error
-	fn      func(protocol.ReportSummary)
+	fn      func(context.Context, protocol.ReportSummary)
 }
 
 type fakeDoc struct{ h protocol.ReportSummary }
@@ -70,7 +70,7 @@ func (f *fakeReports) Diagnose(_ context.Context, req protocol.DiagnoseRequest) 
 	return fakeDoc{protocol.ReportSummary{ID: "new", Kind: req.Kind}}, nil
 }
 
-func (f *fakeReports) OnReport(fn func(protocol.ReportSummary)) func() {
+func (f *fakeReports) OnReport(fn func(context.Context, protocol.ReportSummary)) func() {
 	f.fn = fn
 	return func() { f.fn = nil }
 }

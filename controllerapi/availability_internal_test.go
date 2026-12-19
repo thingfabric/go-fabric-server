@@ -55,7 +55,7 @@ type cacheRig struct {
 func newCacheRig(t *testing.T, restored bool, state client.ConnectionState) *cacheRig {
 	t.Helper()
 	sock := &frameSocket{frames: make(chan string, 64)}
-	c := &wsConn{send: protocol.NewConn(sock, protocol.ConnOptions{}), listening: true}
+	c := &wsConn{send: protocol.NewConn(t.Context(), sock, protocol.ConnOptions{}), listening: true}
 	t.Cleanup(c.send.Close)
 	s := &Server{nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{c: {}}}
 	r := &cacheRig{t: t, s: s, sock: sock}

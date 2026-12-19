@@ -216,9 +216,9 @@ func newEnv(t *testing.T, o envOptions) *env {
 	topo := topology.New(ctrl, topology.Config{Clock: cfg.Clock, Debounce: o.topologyDebounce})
 	observer := api.CameraObserver()
 	if hook, forward := o.onEvicted, observer.StreamEvicted; hook != nil {
-		observer.StreamEvicted = func(ev camera.StreamEvicted) {
+		observer.StreamEvicted = func(ctx context.Context, ev camera.StreamEvicted) {
 			hook(ev)
-			forward(ev)
+			forward(ctx, ev)
 		}
 	}
 	svc, err := camera.New(ctx, ctrl, camera.Config{Observer: observer, Logger: logger()})

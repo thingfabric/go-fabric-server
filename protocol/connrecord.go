@@ -4,6 +4,7 @@
 package protocol
 
 import (
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -83,10 +84,12 @@ type ConnEnd struct {
 }
 
 // ConnObserver hears every client connection of a half open and end. Its
-// methods run on the connection's goroutine and must not block.
+// methods run on the connection's goroutine and must not block. ctx is
+// the connection's request context; ConnClosed's is without its
+// cancellation.
 type ConnObserver interface {
-	ConnOpened(ConnRecord)
-	ConnClosed(ConnRecord, ConnEnd)
+	ConnOpened(ctx context.Context, rec ConnRecord)
+	ConnClosed(ctx context.Context, rec ConnRecord, end ConnEnd)
 }
 
 // EndOf classifies a connection's end: terminated is [Conn.Terminated],

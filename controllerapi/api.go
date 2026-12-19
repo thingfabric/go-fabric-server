@@ -285,18 +285,18 @@ func New(opts Options) (*Server, error) {
 // node_event, a decommission drops the node. stop ends them all; the
 // registry's Close ends them too.
 func (s *Server) Observe(reg *client.Registry) (stop func()) {
-	mark := func(n *client.Node) { s.markDirty(n.ID()) }
+	mark := func(_ context.Context, n *client.Node) { s.markDirty(n.ID()) }
 	stops := []func(){
-		reg.OnNodeEndpointInstalled(func(n *client.Node, _ *client.Endpoint) { mark(n) }),
-		reg.OnNodeClusterInstalled(func(n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(n) }),
-		reg.OnNodeClusterReplaced(func(n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(n) }),
-		reg.OnNodeClusterDeleted(func(n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(n) }),
+		reg.OnNodeEndpointInstalled(func(ctx context.Context, n *client.Node, _ *client.Endpoint) { mark(ctx, n) }),
+		reg.OnNodeClusterInstalled(func(ctx context.Context, n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(ctx, n) }),
+		reg.OnNodeClusterReplaced(func(ctx context.Context, n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(ctx, n) }),
+		reg.OnNodeClusterDeleted(func(ctx context.Context, n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(ctx, n) }),
 		reg.OnNodeChanged(mark),
-		reg.OnNodeConnectionStateChanged(func(n *client.Node, _ client.ConnectionState) { mark(n) }),
+		reg.OnNodeConnectionStateChanged(func(ctx context.Context, n *client.Node, _ client.ConnectionState) { mark(ctx, n) }),
 		reg.OnNodeSeeded(mark),
 		reg.OnNodeCommissioned(mark),
-		reg.OnNodeDecommissioned(func(n *client.Node) { s.decommissioned(n.ID()) }),
-		reg.OnNodeEvent(func(n *client.Node, e client.RecordedEvent) { s.nodeEvent(n.ID(), e.EventData) }),
+		reg.OnNodeDecommissioned(func(_ context.Context, n *client.Node) { s.decommissioned(n.ID()) }),
+		reg.OnNodeEvent(func(_ context.Context, n *client.Node, e client.RecordedEvent) { s.nodeEvent(n.ID(), e.EventData) }),
 	}
 	return func() {
 		for _, f := range stops {
@@ -492,7 +492,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.SetReadLimit(16 << 20)
-	c := s.newConn(ws, r.RemoteAddr)
+	c := s.newConn(r.Context(), ws, r.RemoteAddr)
 	if c == nil {
 		// Shutdown began after the check above: no connection is served
 		// after it.
@@ -505,22 +505,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer c.close(context.WithoutCancel(r.Context()), websocket.StatusNormalClosure, "")
 	rec := protocol.ConnRecord{Half: "/ws", ID: c.id, Remote: r.RemoteAddr, UserAgent: protocol.UserAgentOf(r.Header.Get("User-Agent")), Opened: time.Now()}
 	if obs := s.opts.Connections; obs != nil {
-		obs.ConnOpened(rec)
-		defer func() {
+		obs.ConnOpened(r.Context(), rec)
+		defer func(ctx context.Context) {
 			// The server closed it when close ran before run returned
 			// (Shutdown) or the half is shutting down.
 			s.mu.Lock()
 			closing := s.closing
 			s.mu.Unlock()
-			obs.ConnClosed(rec, protocol.EndOf(time.Now(), c.readErr(), c.send.Terminated(), closing || c.closed.Load()))
-		}()
+			obs.ConnClosed(ctx, rec, protocol.EndOf(time.Now(), c.readErr(), c.send.Terminated(), closing || c.closed.Load()))
+		}(context.WithoutCancel(r.Context()))
 	}
 	c.run(r.Context())
 }
 
 // newConn registers a connection over ws; nil once Shutdown began, which
 // closes only the connections registered before it.
-func (s *Server) newConn(ws *websocket.Conn, remote string) *wsConn {
+func (s *Server) newConn(ctx context.Context, ws *websocket.Conn, remote string) *wsConn {
 	id := "ws" + strconv.FormatUint(s.connSeq.Add(1), 10)
 	opts := s.opts.Conn
 	opts.ID, opts.Meter, opts.Logger, opts.Nodes = id, s.meter, s.log, &s.nodeCount
@@ -530,7 +530,7 @@ func (s *Server) newConn(ws *websocket.Conn, remote string) *wsConn {
 		return nil
 	}
 	c := &wsConn{
-		s: s, id: id, ws: ws, remote: remote, send: protocol.NewConn(protocol.WebSocket(ws), opts),
+		s: s, id: id, ws: ws, remote: remote, send: protocol.NewConn(ctx, protocol.WebSocket(ws), opts),
 		subs: map[subKey]*ownedSub{}, done: make(chan struct{}),
 	}
 	s.conns[c] = struct{}{}

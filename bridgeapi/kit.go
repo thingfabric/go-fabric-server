@@ -44,11 +44,11 @@ type clusterKit interface {
 	declare(patch any, features uint32, h *hooks) (device.Declaration, error)
 	// set applies a patch through the typed server's Set, the typed
 	// server of d's cluster.
-	set(d *device.Device, patch any) error
+	set(ctx context.Context, d *device.Device, patch any) error
 	// state is the typed server's state in wire form: served attributes
 	// by property name; an attribute that does not encode is null there
 	// and named in the error.
-	state(d *device.Device) (map[string]any, error)
+	state(ctx context.Context, d *device.Device) (map[string]any, error)
 	// hasFeatures reports whether the Declare takes a feature selection.
 	hasFeatures() bool
 	// handles reports whether the Declare has a handler field for the
@@ -67,8 +67,8 @@ type clusterKit interface {
 // on the device's own goroutine, not through the typed OnChanged, which
 // runs inline in the server's change.
 type typedServer[P, S any] interface {
-	Set(p P) error
-	Get() S
+	Set(ctx context.Context, p P) error
+	Get(ctx context.Context) S
 }
 
 // kit is the [clusterKit] of one package: P its Patch, S its State, D its
@@ -460,7 +460,7 @@ func decodeResponse(f *spec.Field, raw json.RawMessage, dst any) error {
 	return nil
 }
 
-func (k *kit[P, S, D, T]) set(d *device.Device, patch any) error {
+func (k *kit[P, S, D, T]) set(ctx context.Context, d *device.Device, patch any) error {
 	p, ok := patch.(P)
 	if !ok {
 		return fmt.Errorf("%s: the patch is a %T", k.cl.Name, patch)
@@ -469,15 +469,15 @@ func (k *kit[P, S, D, T]) set(d *device.Device, patch any) error {
 	if err != nil {
 		return err
 	}
-	return t.Set(p)
+	return t.Set(ctx, p)
 }
 
-func (k *kit[P, S, D, T]) state(d *device.Device) (map[string]any, error) {
+func (k *kit[P, S, D, T]) state(ctx context.Context, d *device.Device) (map[string]any, error) {
 	t, err := k.typed(d)
 	if err != nil {
 		return nil, err
 	}
-	return k.wireState(t.Get(), served(d.Server(datatype.ClusterID(k.cl.ID))))
+	return k.wireState(t.Get(ctx), served(d.Server(datatype.ClusterID(k.cl.ID))))
 }
 
 // served is the attributes srv serves, as its description lists them

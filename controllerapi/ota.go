@@ -103,7 +103,7 @@ func newOTAService(cfg OTA, log *slog.Logger) *otaService {
 // manager again after a failed or cancelled update;
 // and one log line per state change of an update (decision D4: progress
 // reaches clients as the requestor's attributes, not as an event).
-func (o *otaService) observe(ev softwareupdate.UpdateEvent) {
+func (o *otaService) observe(ctx context.Context, ev softwareupdate.UpdateEvent) {
 	switch ev.Kind {
 	case softwareupdate.UpdateAvailable:
 		o.mu.Lock()
@@ -151,7 +151,7 @@ func (o *otaService) observe(ev softwareupdate.UpdateEvent) {
 			level = slog.LevelWarn
 		}
 	}
-	o.log.LogAttrs(context.Background(), level, "fabricserver.ota.update", attrs...)
+	o.log.LogAttrs(ctx, level, "fabricserver.ota.update", attrs...)
 }
 
 // cached is the update the cache holds for the node.

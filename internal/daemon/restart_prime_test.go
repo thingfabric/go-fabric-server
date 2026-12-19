@@ -221,7 +221,7 @@ func subscribePartsList(ctx context.Context, t *testing.T, p *fabrictest.Pair, a
 	sub, err := fabrictest.Subscribe(ctx, p, client.SubscribeRequest{
 		Attributes:       []client.AttributePath{client.AttributeAt(agg, datatype.ClusterID(desc.ID), datatype.AttributeID(parts.ID))},
 		MinIntervalFloor: client.Interval(time.Second), MaxIntervalCeiling: client.Interval(time.Minute),
-		Updated: func(r *client.Report) error { reports <- r; return nil },
+		Updated: func(_ context.Context, r *client.Report) error { reports <- r; return nil },
 		Sustain: true,
 	})
 	if err != nil {

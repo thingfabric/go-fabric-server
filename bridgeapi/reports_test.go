@@ -21,7 +21,7 @@ import (
 // nodeReportStub is a node's report source with a hand on its observer.
 type nodeReportStub struct {
 	mu    sync.Mutex
-	fn    func(protocol.ReportSummary)
+	fn    func(context.Context, protocol.ReportSummary)
 	bound *node.Node
 	req   protocol.DiagnoseRequest
 }
@@ -57,7 +57,7 @@ func (s *nodeReportStub) Diagnose(_ context.Context, req protocol.DiagnoseReques
 	return nodeReportDoc{req.Kind}, nil
 }
 
-func (s *nodeReportStub) OnReport(fn func(protocol.ReportSummary)) func() {
+func (s *nodeReportStub) OnReport(fn func(context.Context, protocol.ReportSummary)) func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fn = fn
@@ -89,7 +89,7 @@ func TestBridgeDiagnosticReports(t *testing.T) {
 	}
 	// Before the client issued a report command: no event. server_info
 	// after the report answers after any event queued before it.
-	fn(protocol.ReportSummary{ID: "n0", Kind: "reachability", Start: time.Now()})
+	fn(t.Context(), protocol.ReportSummary{ID: "n0", Kind: "reachability", Start: time.Now()})
 	if err := b.Call(e.ctx, "server_info", nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestBridgeDiagnosticReports(t *testing.T) {
 	if !errors.As(err, &perr) || perr.ErrorCode != protocol.InvalidArguments {
 		t.Errorf("nothing recorded: %v", err)
 	}
-	fn(protocol.ReportSummary{ID: "n2", Kind: "reachability", FabricIndex: 1, Start: time.Now()})
+	fn(t.Context(), protocol.ReportSummary{ID: "n2", Kind: "reachability", FabricIndex: 1, Start: time.Now()})
 	data := event(t, b.Client, "diagnostic_report", nil)
 	var h protocol.ReportSummary
 	decode(t, data, &h)

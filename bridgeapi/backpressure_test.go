@@ -26,9 +26,9 @@ type lastGauge struct {
 	last int64
 }
 
-func (g *lastGauge) Counter(string, int64) {}
+func (g *lastGauge) Counter(context.Context, string, int64) {}
 
-func (g *lastGauge) Gauge(name string, v int64) {
+func (g *lastGauge) Gauge(_ context.Context, name string, v int64) {
 	if name != g.name {
 		return
 	}

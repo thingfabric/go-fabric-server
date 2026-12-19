@@ -159,7 +159,7 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = e.ws.Close() })
-	src.Observe(func(ev fabricui.ControllerEvent) {
+	src.Observe(func(_ context.Context, ev fabricui.ControllerEvent) {
 		select {
 		case e.events <- ev:
 		default:

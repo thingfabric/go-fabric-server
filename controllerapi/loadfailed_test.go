@@ -224,7 +224,7 @@ func TestUnfilteredReadLeavesTheCache(t *testing.T) {
 	if got, err := e.client.GetNode(e.ctx, n.NodeID); err != nil || got.Attributes[key] != false {
 		t.Fatalf("get_node before: %v %v", got.Attributes[key], err)
 	}
-	if err := e.dev.Act(func(*node.Node) error { return e.light.OnOff().Set(onoffdef.Patch{OnOff: new(true)}) }); err != nil {
+	if err := e.dev.Act(func(*node.Node) error { return e.light.OnOff().Set(t.Context(), onoffdef.Patch{OnOff: new(true)}) }); err != nil {
 		t.Fatal(err)
 	}
 	v, err := e.client.ReadAttribute(e.ctx, n.NodeID, key)

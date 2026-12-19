@@ -4,6 +4,7 @@
 package daemon
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"time"
@@ -40,7 +41,7 @@ var _ fabricui.Operations = operations{}
 
 func (o operations) LogLevel() slog.Level { return o.ring.Level() }
 
-func (o operations) SetLogLevel(l slog.Level) error {
+func (o operations) SetLogLevel(_ context.Context, l slog.Level) error {
 	o.ring.SetLevel(l)
 	return nil
 }
@@ -54,11 +55,11 @@ func (o operations) Log(since uint64, limit int) []fabricui.LogRecord {
 	return out
 }
 
-func (o operations) ObserveLog(fn func(fabricui.LogRecord)) func() {
+func (o operations) ObserveLog(fn func(context.Context, fabricui.LogRecord)) func() {
 	if fn == nil {
 		return func() {}
 	}
-	return o.ring.Observe(func(r logring.Record) { fn(logRecord(r)) })
+	return o.ring.Observe(func(ctx context.Context, r logring.Record) { fn(ctx, logRecord(r)) })
 }
 
 // Info is server_info's versions: version.GoFabric's "unknown" (no build
