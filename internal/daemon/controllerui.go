@@ -109,11 +109,13 @@ func (c credentialStore) Remove(_ context.Context, kind fabricui.CredentialKind,
 	return credentialError(c.api.RemoveCredential(string(kind), id))
 }
 
-func (c credentialStore) WiFi(id string) (ssid, passphrase string, ok bool) {
+func (c credentialStore) WiFi(_ context.Context, id string) (ssid, passphrase string, ok bool) {
 	return c.api.WiFiCredential(id)
 }
 
-func (c credentialStore) Thread(id string) ([]byte, bool) { return c.api.ThreadDataset(id) }
+func (c credentialStore) Thread(_ context.Context, id string) ([]byte, bool) {
+	return c.api.ThreadDataset(id)
+}
 
 // credentialError maps the store's errors to the port's kinds.
 func credentialError(err error) error {

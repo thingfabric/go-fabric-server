@@ -18,6 +18,33 @@ All notable changes to this project are documented here. The format follows
   v0.41.1 → v0.42.0, whose controller facade names the error
   (`client.PeerUnreachableError`); `docs/protocol.md` drops the
   difference it listed.
+- go-fabric v0.42.0 → v0.44.0 and go-fabric-ui v0.26.0 → v0.27.0: host
+  callbacks and host entry points take a `context.Context` first
+  (go-fabric issue 811), the tracing port (issue 812). The contexts
+  go-fabric and go-fabric-ui hand the server's callbacks are passed on:
+  the bridge half's state reads and patches run under the command's or
+  the change's context, the OTA update log line and the attestation
+  findings are logged with the callback's context, the OTA store's
+  `Commit` and `Abort` receive `Put`'s. No behaviour change beyond the
+  context.
+- **Break (Go API): the halves' observers, sinks and `protocol.NewConn` take a context**, as
+  go-fabric's do (issue 811). Migration: add `ctx context.Context` as
+  the first parameter of every implementation and pass a context to
+  every call:
+  - `protocol.Metrics`: `Counter(ctx context.Context, name string, delta
+    int64)` and `Gauge(ctx context.Context, name string, value int64)`
+    — go-fabric's `contract.Metrics` satisfies it again; ctx is the
+    connection's lifetime context, without its cancellation.
+  - `protocol.ConnObserver`: `ConnOpened(ctx context.Context, rec
+    ConnRecord)` and `ConnClosed(ctx context.Context, rec ConnRecord, end
+    ConnEnd)` — the connection's request context, `ConnClosed`'s without
+    its cancellation.
+  - `protocol.ReportSource.OnReport(fn func(ctx context.Context, s
+    ReportSummary))`: fn receives the context of the work that kept the
+    report.
+  - `protocol.NewConn(ctx context.Context, sock Socket, opts
+    ConnOptions)`: the connection's context (its request's); the
+    connection keeps its values, not its cancellation.
 
 ## [0.19.0] - 2026-12-16
 

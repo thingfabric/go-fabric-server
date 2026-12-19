@@ -71,7 +71,7 @@ func TestShutdownWaitsForCallsInFlight(t *testing.T) {
 func TestShutdownRefusesALateClient(t *testing.T) {
 	s := New(Options{})
 	s.Shutdown(context.Background())
-	if _, ok := s.admit(&bconn{s: s, done: make(chan struct{})}, protocol.ConnOptions{}); ok {
+	if _, ok := s.admit(t.Context(), &bconn{s: s, done: make(chan struct{})}, protocol.ConnOptions{}); ok {
 		t.Fatal("a client was admitted after Shutdown")
 	}
 	s.mu.Lock()

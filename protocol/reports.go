@@ -109,8 +109,8 @@ type ReportSource interface {
 	// [ErrReportNoRecord] or [ErrReportNotImplemented].
 	Diagnose(ctx context.Context, req DiagnoseRequest) (ReportDocument, error)
 	// OnReport registers fn for every report kept from now on; fn must
-	// not block.
-	OnReport(fn func(ReportSummary)) (unsubscribe func())
+	// not block. fn receives the context of the work that kept the report.
+	OnReport(fn func(ctx context.Context, s ReportSummary)) (unsubscribe func())
 }
 
 // The refusals of a [ReportSource].

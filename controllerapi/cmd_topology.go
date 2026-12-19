@@ -230,7 +230,7 @@ func ipStrings(addrs []netip.Addr) []string {
 // NetworkTopologyService.ts:279-285, :530-539), the latest one winning
 // on a slow connection (the "network_topology" coalescing of
 // WebSocketControllerHandler.ts:690-702).
-func (s *Server) topologyChanged(t topology.Topology) {
+func (s *Server) topologyChanged(_ context.Context, t topology.Topology) {
 	s.mu.Lock()
 	want := false
 	for c := range s.conns {

@@ -84,13 +84,13 @@ func newCountMetrics() *countMetrics {
 	return &countMetrics{counters: map[string]int64{}, gauges: map[string]int64{}}
 }
 
-func (m *countMetrics) Counter(name string, delta int64) {
+func (m *countMetrics) Counter(_ context.Context, name string, delta int64) {
 	m.mu.Lock()
 	m.counters[name] += delta
 	m.mu.Unlock()
 }
 
-func (m *countMetrics) Gauge(name string, value int64) {
+func (m *countMetrics) Gauge(_ context.Context, name string, value int64) {
 	m.mu.Lock()
 	m.gauges[name] = value
 	m.mu.Unlock()
@@ -122,7 +122,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 func TestConnDirectModeKeepsOrder(t *testing.T) {
 	sock := newSlowSocket()
 	sock.release()
-	c := protocol.NewConn(sock, protocol.ConnOptions{})
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{})
 	defer c.Close()
 	c.SendReliable([]byte("a"))
 	c.SendOrdered([]byte("b"), true)
@@ -150,7 +150,7 @@ func TestConnCoalescesAndDrops(t *testing.T) {
 	sock := newSlowSocket()
 	m := newCountMetrics()
 	meter := protocol.NewMeter(m)
-	c := protocol.NewConn(sock, protocol.ConnOptions{HighWater: 4, HighWaterCeiling: 8, CapBase: 3, Meter: meter})
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{HighWater: 4, HighWaterCeiling: 8, CapBase: 3, Meter: meter})
 	defer c.Close()
 	congest(t, c)
 	built := 0
@@ -193,7 +193,7 @@ func TestConnCoalescesAndDrops(t *testing.T) {
 func TestConnClosesOnPinnedOverflow(t *testing.T) {
 	sock := newSlowSocket()
 	m := newCountMetrics()
-	c := protocol.NewConn(sock, protocol.ConnOptions{HighWater: 4, HighWaterCeiling: 8, CapBase: 2, Meter: protocol.NewMeter(m)})
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{HighWater: 4, HighWaterCeiling: 8, CapBase: 2, Meter: protocol.NewMeter(m)})
 	congest(t, c)
 	for _, v := range []string{"p1", "p2", "p3"} {
 		c.SendOrdered([]byte(v), false)
@@ -220,7 +220,7 @@ func TestConnClosesOnPinnedOverflow(t *testing.T) {
 func TestConnClosesOnReplyOverflow(t *testing.T) {
 	sock := newSlowSocket()
 	m := newCountMetrics()
-	c := protocol.NewConn(sock, protocol.ConnOptions{ReplyCeiling: 10, Meter: protocol.NewMeter(m)})
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{ReplyCeiling: 10, Meter: protocol.NewMeter(m)})
 	c.SendOrdered([]byte(strings.Repeat("e", 100)), false) // an event: not a reply
 	for range 5 {
 		c.SendReliable([]byte("rr")) // 10 bytes: at the ceiling
@@ -250,7 +250,7 @@ func TestConnClosesOnReplyOverflow(t *testing.T) {
 // answers behind it fit; replies that are written free their bytes.
 func TestConnReplyCeilingRatchets(t *testing.T) {
 	sock := newSlowSocket()
-	c := protocol.NewConn(sock, protocol.ConnOptions{ReplyCeiling: 4})
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{ReplyCeiling: 4})
 	defer c.Close()
 	c.SendReliable([]byte(strings.Repeat("d", 20))) // a dump: the bound is 40 now
 	c.SendReliable([]byte(strings.Repeat("a", 19)))
@@ -278,7 +278,7 @@ func TestConnReplyCeilingRatchets(t *testing.T) {
 
 func TestConnWatchdog(t *testing.T) {
 	sock := newSlowSocket()
-	c := protocol.NewConn(sock, protocol.ConnOptions{Watchdog: 30 * time.Millisecond})
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{Watchdog: 30 * time.Millisecond})
 	c.SendReliable([]byte("stuck"))
 	select {
 	case r := <-sock.aborted:
@@ -293,7 +293,7 @@ func TestConnWatchdog(t *testing.T) {
 
 func TestConnFlushAndClose(t *testing.T) {
 	sock := newSlowSocket()
-	c := protocol.NewConn(sock, protocol.ConnOptions{})
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{})
 	c.SendReliable([]byte("bye"))
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	if err := c.Flush(ctx); err == nil {
@@ -321,7 +321,7 @@ func TestConnKeepaliveTerminatesSilentPeer(t *testing.T) {
 	sock := newSlowSocket()
 	sock.release()
 	m := newCountMetrics()
-	c := protocol.NewConn(sock, protocol.ConnOptions{Keepalive: 5 * time.Millisecond, Meter: protocol.NewMeter(m)})
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{Keepalive: 5 * time.Millisecond, Meter: protocol.NewMeter(m)})
 	select {
 	case r := <-sock.aborted:
 		if !strings.Contains(r, "keepalive") {
@@ -347,7 +347,7 @@ func TestConnKeepaliveAnsweredPeerStays(t *testing.T) {
 		sock := newSlowSocket()
 		sock.release()
 		sock.pongs.Store(true)
-		c := protocol.NewConn(sock, protocol.ConnOptions{Keepalive: 2 * time.Millisecond})
+		c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{Keepalive: 2 * time.Millisecond})
 		defer c.Close()
 		waitFor(t, "pings", func() bool { return sock.pings.Load() >= 3*protocol.MaxUnansweredPings })
 		select {
@@ -359,7 +359,7 @@ func TestConnKeepaliveAnsweredPeerStays(t *testing.T) {
 	t.Run("messages", func(t *testing.T) {
 		sock := newSlowSocket()
 		sock.release()
-		c := protocol.NewConn(sock, protocol.ConnOptions{Keepalive: 20 * time.Millisecond})
+		c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{Keepalive: 20 * time.Millisecond})
 		defer c.Close()
 		stop := time.After(150 * time.Millisecond)
 		for done := false; !done; {
@@ -382,7 +382,7 @@ func TestConnKeepaliveAnsweredPeerStays(t *testing.T) {
 // every tick; once the connection drained, a silent peer is terminated.
 func TestConnKeepaliveQueuedModeResets(t *testing.T) {
 	sock := newSlowSocket()
-	c := protocol.NewConn(sock, protocol.ConnOptions{Keepalive: 5 * time.Millisecond, HighWater: 8})
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{Keepalive: 5 * time.Millisecond, HighWater: 8})
 	// The mark ratchets to twice the largest frame, so three frames of ten
 	// bytes pass it.
 	for range 3 {
@@ -415,7 +415,7 @@ func TestConnCapScalesWithNodes(t *testing.T) {
 	sock := newSlowSocket()
 	var nodes atomic.Int64
 	nodes.Store(2)
-	c := protocol.NewConn(sock, protocol.ConnOptions{HighWater: 4, HighWaterCeiling: 8, CapBase: 1, CapPerNode: 2, Nodes: &nodes})
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{HighWater: 4, HighWaterCeiling: 8, CapBase: 1, CapPerNode: 2, Nodes: &nodes})
 	defer c.Close()
 	congest(t, c)
 	for _, v := range []string{"e1", "e2", "e3", "e4", "e5"} {

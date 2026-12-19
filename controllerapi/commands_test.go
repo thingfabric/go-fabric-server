@@ -586,7 +586,7 @@ func TestSubscribeMode(t *testing.T) {
 	if sub.SubscriptionID == 0 || sub.Attributes[key] != false {
 		t.Fatalf("priming %+v", sub)
 	}
-	if err := e.dev.Act(func(*node.Node) error { return e.light.OnOff().Set(onoffdef.Patch{OnOff: new(true)}) }); err != nil {
+	if err := e.dev.Act(func(*node.Node) error { return e.light.OnOff().Set(t.Context(), onoffdef.Patch{OnOff: new(true)}) }); err != nil {
 		t.Fatal(err)
 	}
 	raw := e.waitEvent(e.client, "subscription_report", nil)

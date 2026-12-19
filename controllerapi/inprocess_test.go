@@ -114,7 +114,7 @@ func TestCommissionReadCommandAndEvents(t *testing.T) {
 	e.waitEvent(c2, "attribute_updated", match(true))
 
 	// The host toggles locally → attribute_updated false.
-	if err := e.dev.Act(func(*node.Node) error { return e.light.OnOff().Set(onoffdef.Patch{OnOff: new(false)}) }); err != nil {
+	if err := e.dev.Act(func(*node.Node) error { return e.light.OnOff().Set(t.Context(), onoffdef.Patch{OnOff: new(false)}) }); err != nil {
 		t.Fatal(err)
 	}
 	e.waitEvent(c2, "attribute_updated", match(false))

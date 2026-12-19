@@ -4,6 +4,7 @@
 package controllerapi
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 
@@ -22,15 +23,15 @@ const testCertificateHint = "This device uses a test/development certificate. To
 // attestation.Policy.Decide), which reaches the client as the error's
 // details with reason attestation-rejected; none proceeds.
 func attestationPolicy(log *slog.Logger) attestation.Policy {
-	return attestation.Policy{Decide: func(findings []attestation.Finding) (bool, string, error) {
+	return attestation.Policy{Decide: func(ctx context.Context, findings []attestation.Finding) (bool, string, error) {
 		for _, f := range findings {
-			log.Info("fabricserver.attestation.finding", slog.String("level", string(f.Level)), slog.String("check", string(f.Check)), slog.String("message", f.Message))
+			log.InfoContext(ctx, "fabricserver.attestation.finding", slog.String("level", string(f.Level)), slog.String("check", string(f.Check)), slog.String("message", f.Message))
 		}
 		if refusal := attestationRefusalOf(findings); refusal != "" {
-			log.Warn("fabricserver.attestation.refused", slog.String("refusal", refusal))
+			log.WarnContext(ctx, "fabricserver.attestation.refused", slog.String("refusal", refusal))
 			return false, refusal, nil
 		}
-		log.Info("fabricserver.attestation.accepted", slog.Int("findings", len(findings)))
+		log.InfoContext(ctx, "fabricserver.attestation.accepted", slog.Int("findings", len(findings)))
 		return true, "", nil
 	}}
 }

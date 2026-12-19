@@ -181,16 +181,16 @@ func TestStoreAbort(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = w.Write([]byte("new"))
-	if err := w.Abort(); err != nil {
+	if err := w.Abort(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Abort(); err != nil {
+	if err := w.Abort(t.Context()); err != nil {
 		t.Errorf("a second Abort: %v", err)
 	}
 	if _, err := w.Write([]byte("x")); err == nil {
 		t.Error("a write after Abort")
 	}
-	if err := w.Commit(); err == nil {
+	if err := w.Commit(t.Context()); err == nil {
 		t.Error("a Commit after Abort")
 	}
 	if got, _ := s.Get(ctx, "a.b.local.1"); string(got) != "old" {
@@ -275,7 +275,7 @@ func TestStoreStreamsLargeFiles(t *testing.T) {
 	if _, err := io.CopyBuffer(io.MultiWriter(w, in), &pattern{n: size}, make([]byte, 1<<20)); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Commit(); err != nil {
+	if err := w.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	b, err := s.OpenBlob(ctx, "a.b.prod.1")

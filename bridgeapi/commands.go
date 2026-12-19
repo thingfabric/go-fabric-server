@@ -69,7 +69,7 @@ func (s *Server) follow(b *bridged) {
 		if !ok || k.err() != nil {
 			continue
 		}
-		b.unsub = append(b.unsub, b.dev.OnChangedAsync(id, func(c contract.Change) {
+		b.unsub = append(b.unsub, b.dev.OnChangedAsync(id, func(ctx context.Context, c contract.Change) {
 			if c.Origin == contract.OriginHostSet {
 				return
 			}
@@ -80,7 +80,7 @@ func (s *Server) follow(b *bridged) {
 					names = append(names, at.Property)
 				}
 			}
-			st, err := k.state(b.dev)
+			st, err := k.state(ctx, b.dev)
 			if err != nil {
 				s.encodeFailed(b.key, cl.Name, err)
 			}
@@ -459,7 +459,7 @@ func (s *Server) device(command, key string) (*bridged, *protocol.Error) {
 
 // cmdSet applies a patch through the cluster's typed Set: every value is
 // checked by the kit, and all are stored or none.
-func cmdSet(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
+func cmdSet(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Device  string          `json:"device"`
 		Cluster string          `json:"cluster"`
@@ -489,7 +489,7 @@ func cmdSet(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
-	if err := k.set(b.dev, p); err != nil {
+	if err := k.set(ctx, b.dev, p); err != nil {
 		return nil, invalidArgs(c.req.Command, "%s: %v", k.cluster().Name, err)
 	}
 	return struct{}{}, nil
@@ -773,7 +773,7 @@ func cmdNodeInfo(ctx context.Context, s *Server, _ *call) (any, *protocol.Error)
 
 // dumpLocked is start_listening's answer: every declared device with the
 // state of each cluster it serves.
-func (s *Server) dumpLocked() []map[string]any {
+func (s *Server) dumpLocked(ctx context.Context) []map[string]any {
 	out := make([]map[string]any, 0, len(s.order))
 	for _, key := range s.order {
 		b := s.devices[key]
@@ -783,7 +783,7 @@ func (s *Server) dumpLocked() []map[string]any {
 		clusters := map[string]any{}
 		for _, srv := range b.dev.Servers() {
 			if k, ok := kits[srv.MatterDescribe().ID]; ok && k.err() == nil {
-				st, err := k.state(b.dev)
+				st, err := k.state(ctx, b.dev)
 				if err != nil {
 					s.encodeFailed(b.key, k.cluster().Name, err)
 				}

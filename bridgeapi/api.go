@@ -163,9 +163,9 @@ func New(opts Options) *Server {
 // them as node.Config.Observers before node.New.
 func (s *Server) Observers() node.Observers {
 	return node.Observers{
-		OnFabricAdded:      func(f node.FabricInfo) { s.emit("fabric_added", fabricData(f)) },
-		OnFabricRemoved:    func(f node.FabricInfo) { s.emit("fabric_removed", fabricData(f)) },
-		OnWindowTransition: func(w node.WindowSnapshot) { s.emit("commissioning_window", s.windowData(w)) },
+		OnFabricAdded:      func(_ context.Context, f node.FabricInfo) { s.emit("fabric_added", fabricData(f)) },
+		OnFabricRemoved:    func(_ context.Context, f node.FabricInfo) { s.emit("fabric_removed", fabricData(f)) },
+		OnWindowTransition: func(_ context.Context, w node.WindowSnapshot) { s.emit("commissioning_window", s.windowData(w)) },
 	}
 }
 
@@ -350,7 +350,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	opts.Nodes = &s.count
 	c := &bconn{s: s, id: id, remote: r.RemoteAddr, since: time.Now(), ws: ws, done: make(chan struct{})}
 	beforeAdmit()
-	holder, ok := s.admit(c, opts)
+	holder, ok := s.admit(r.Context(), c, opts)
 	if !ok {
 		// Shutdown began after the check above: no client is admitted
 		// after it.
@@ -366,13 +366,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer c.close(websocket.StatusNormalClosure, "")
 	rec := protocol.ConnRecord{Half: "/bridge/" + s.nodeKey(), ID: id, Remote: r.RemoteAddr, UserAgent: protocol.UserAgentOf(r.Header.Get("User-Agent")), Opened: c.since}
 	if obs := s.opts.Connections; obs != nil {
-		obs.ConnOpened(rec)
-		defer func() {
+		obs.ConnOpened(r.Context(), rec)
+		defer func(ctx context.Context) {
 			s.mu.Lock()
 			closing := s.closing
 			s.mu.Unlock()
-			obs.ConnClosed(rec, protocol.EndOf(time.Now(), c.readErr(), c.send.Terminated(), closing || c.closed.Load()))
-		}()
+			obs.ConnClosed(ctx, rec, protocol.EndOf(time.Now(), c.readErr(), c.send.Terminated(), closing || c.closed.Load()))
+		}(context.WithoutCancel(r.Context()))
 	}
 	c.run(r.Context())
 }
@@ -380,13 +380,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // admit starts c's send path and makes c the client unless one holds
 // the half (holder, which c is refused for); false once Shutdown began,
 // which closes only the client admitted before it.
-func (s *Server) admit(c *bconn, opts protocol.ConnOptions) (holder *bconn, ok bool) {
+func (s *Server) admit(ctx context.Context, c *bconn, opts protocol.ConnOptions) (holder *bconn, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
 		return nil, false
 	}
-	c.send = protocol.NewConn(protocol.WebSocket(c.ws), opts)
+	c.send = protocol.NewConn(ctx, protocol.WebSocket(c.ws), opts)
 	if s.conn == nil {
 		s.conn = c
 	}

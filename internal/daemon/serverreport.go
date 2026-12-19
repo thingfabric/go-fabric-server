@@ -56,7 +56,7 @@ type serverReports struct {
 	ends     []connEnded                    // newest last, at most keptConnEnds
 	counts   map[string]int                 // ends by cause since the start
 	reports  []*serverReport                // newest last, at most keptServerReports
-	observer map[uint64]func(fabricui.ReportSummary)
+	observer map[uint64]func(context.Context, fabricui.ReportSummary)
 	obsSeq   uint64
 	lastAuto time.Time
 }
@@ -103,7 +103,7 @@ func newServerReports(log *slog.Logger) *serverReports {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	s := &serverReports{log: log, now: time.Now, open: map[string]protocol.ConnRecord{}, counts: map[string]int{}, observer: map[uint64]func(fabricui.ReportSummary){}}
+	s := &serverReports{log: log, now: time.Now, open: map[string]protocol.ConnRecord{}, counts: map[string]int{}, observer: map[uint64]func(context.Context, fabricui.ReportSummary){}}
 	s.started = s.now()
 	return s
 }
@@ -111,7 +111,7 @@ func newServerReports(log *slog.Logger) *serverReports {
 var _ protocol.ConnObserver = (*serverReports)(nil)
 
 // ConnOpened implements protocol.ConnObserver.
-func (s *serverReports) ConnOpened(rec protocol.ConnRecord) {
+func (s *serverReports) ConnOpened(_ context.Context, rec protocol.ConnRecord) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.open[rec.Half+" "+rec.ID] = rec
@@ -119,7 +119,7 @@ func (s *serverReports) ConnOpened(rec protocol.ConnRecord) {
 
 // ConnClosed implements protocol.ConnObserver: the end is recorded, and a
 // connection the network dropped or the server ended cuts a report.
-func (s *serverReports) ConnClosed(rec protocol.ConnRecord, end protocol.ConnEnd) {
+func (s *serverReports) ConnClosed(ctx context.Context, rec protocol.ConnRecord, end protocol.ConnEnd) {
 	s.mu.Lock()
 	delete(s.open, rec.Half+" "+rec.ID)
 	s.ends = append(s.ends, connEnded{rec: rec, end: end})
@@ -134,39 +134,39 @@ func (s *serverReports) ConnClosed(rec protocol.ConnRecord, end protocol.ConnEnd
 	}
 	s.mu.Unlock()
 	if auto {
-		s.cut(triggerConnectionLost)
+		s.cut(ctx, triggerConnectionLost)
 	}
 }
 
 // cut builds a report now, keeps it and tells the observers.
-func (s *serverReports) cut(trigger string) *serverReport {
+func (s *serverReports) cut(ctx context.Context, trigger string) *serverReport {
 	s.mu.Lock()
 	rep := &serverReport{r: s.buildLocked(trigger), trigger: trigger}
 	s.reports = append(s.reports, rep)
 	if len(s.reports) > keptServerReports {
 		s.reports = s.reports[len(s.reports)-keptServerReports:]
 	}
-	obs := make([]func(fabricui.ReportSummary), 0, len(s.observer))
+	obs := make([]func(context.Context, fabricui.ReportSummary), 0, len(s.observer))
 	for _, fn := range s.observer {
 		obs = append(obs, fn)
 	}
 	s.mu.Unlock()
 	head := rep.summary()
 	for _, fn := range obs {
-		s.notify(fn, head)
+		s.notify(ctx, fn, head)
 	}
-	s.log.Info("fabricserver.diagreport.kept", slog.String("id", rep.r.ID), slog.String("trigger", trigger), slog.String("code", string(rep.r.Diagnosis.Code)))
+	s.log.InfoContext(ctx, "fabricserver.diagreport.kept", slog.String("id", rep.r.ID), slog.String("trigger", trigger), slog.String("code", string(rep.r.Diagnosis.Code)))
 	return rep
 }
 
 // notify calls one observer; a panicking one is logged.
-func (s *serverReports) notify(fn func(fabricui.ReportSummary), head fabricui.ReportSummary) {
+func (s *serverReports) notify(ctx context.Context, fn func(context.Context, fabricui.ReportSummary), head fabricui.ReportSummary) {
 	defer func() {
 		if r := recover(); r != nil {
-			s.log.Error("fabricserver.diagreport.observer_panic", slog.Any("panic", r))
+			s.log.ErrorContext(ctx, "fabricserver.diagreport.observer_panic", slog.Any("panic", r))
 		}
 	}()
-	fn(head)
+	fn(ctx, head)
 }
 
 // buildLocked is the report of now; s.mu held.
@@ -402,18 +402,18 @@ func (s *serverReports) Report(id string) (fabricui.ReportDocument, bool) {
 }
 
 // Diagnose cuts a server report now; another kind is not the server's.
-func (s *serverReports) Diagnose(_ context.Context, req fabricui.DiagnoseRequest) (fabricui.ReportDocument, error) {
+func (s *serverReports) Diagnose(ctx context.Context, req fabricui.DiagnoseRequest) (fabricui.ReportDocument, error) {
 	if req.Kind != protocol.ReportKindServer {
 		return nil, fmt.Errorf("%w: the server cuts kind %s, not %q", fabricui.ErrInvalidArgument, protocol.ReportKindServer, req.Kind)
 	}
 	if req.Node != 0 || req.FabricIndex != 0 || req.Endpoint != nil || !req.Since.IsZero() {
 		return nil, fmt.Errorf("%w: kind %s takes no node, fabric, endpoint or since", fabricui.ErrInvalidArgument, protocol.ReportKindServer)
 	}
-	return s.cut(diagreport.TriggerOnDemand), nil
+	return s.cut(ctx, diagreport.TriggerOnDemand), nil
 }
 
 // OnReport registers fn for every report kept from now on.
-func (s *serverReports) OnReport(fn func(fabricui.ReportSummary)) (unsubscribe func()) {
+func (s *serverReports) OnReport(fn func(context.Context, fabricui.ReportSummary)) (unsubscribe func()) {
 	if fn == nil {
 		return func() {}
 	}

@@ -40,19 +40,19 @@ func TestServerReportConnections(t *testing.T) {
 	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	s := testServerReports(&now)
 	var heard []fabricui.ReportSummary
-	stop := s.OnReport(func(h fabricui.ReportSummary) { heard = append(heard, h) })
+	stop := s.OnReport(func(_ context.Context, h fabricui.ReportSummary) { heard = append(heard, h) })
 	defer stop()
 	ha := protocol.ConnRecord{Half: "/ws", ID: "ws1", Remote: "192.168.1.20:51234", UserAgent: "Python/3.13 aiohttp/3.12", Opened: now}
 	host := protocol.ConnRecord{Half: "/bridge/default", ID: "bridge1", Remote: "[fd00::5]:40000", UserAgent: "loom/1.2", Opened: now}
-	s.ConnOpened(ha)
-	s.ConnOpened(host)
+	s.ConnOpened(t.Context(), ha)
+	s.ConnOpened(t.Context(), host)
 	now = now.Add(time.Hour)
-	s.ConnClosed(host, protocol.ConnEnd{Closed: now, Cause: protocol.EndDropped, Code: -1, Detail: "read tcp [fd00::1]:5580->[fd00::5]:40000: connection reset by peer"})
+	s.ConnClosed(t.Context(), host, protocol.ConnEnd{Closed: now, Cause: protocol.EndDropped, Code: -1, Detail: "read tcp [fd00::1]:5580->[fd00::5]:40000: connection reset by peer"})
 	if len(heard) != 1 || heard[0].Kind != protocol.ReportKindServer || heard[0].Trigger != triggerConnectionLost || heard[0].Code != serverCodeDropped || heard[0].Outcome != "failed" {
 		t.Fatalf("heard %+v", heard)
 	}
 	now = now.Add(time.Minute)
-	s.ConnClosed(host, protocol.ConnEnd{Closed: now, Cause: protocol.EndDropped, Code: -1})
+	s.ConnClosed(t.Context(), host, protocol.ConnEnd{Closed: now, Cause: protocol.EndDropped, Code: -1})
 	if len(heard) != 1 {
 		t.Fatalf("a second drop within %s cut a report: %d", autoReportEvery, len(heard))
 	}
@@ -98,10 +98,10 @@ func TestServerReportNodeKey(t *testing.T) {
 	}
 	open := protocol.ConnRecord{Half: "/bridge/" + key, ID: "bridge1", Remote: "192.168.1.30:40000", UserAgent: "loom/1.2", Opened: now}
 	gone := protocol.ConnRecord{Half: "/bridge/" + key, ID: "bridge2", Remote: "192.168.1.30:40001", UserAgent: "loom/1.2", Opened: now}
-	s.ConnOpened(open)
-	s.ConnOpened(gone)
+	s.ConnOpened(t.Context(), open)
+	s.ConnOpened(t.Context(), gone)
 	now = now.Add(time.Minute)
-	s.ConnClosed(gone, protocol.ConnEnd{Closed: now, Cause: protocol.EndDropped, Code: -1, Detail: "read: connection reset by peer"})
+	s.ConnClosed(t.Context(), gone, protocol.ConnEnd{Closed: now, Cause: protocol.EndDropped, Code: -1, Detail: "read: connection reset by peer"})
 	heads := s.Reports("")
 	if len(heads) != 1 {
 		t.Fatalf("heads %+v", heads)
@@ -173,8 +173,8 @@ func TestServerReportTerminated(t *testing.T) {
 	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	s := testServerReports(&now)
 	rec := protocol.ConnRecord{Half: "/ws", ID: "ws1", Remote: "127.0.0.1:1", Opened: now}
-	s.ConnOpened(rec)
-	s.ConnClosed(rec, protocol.ConnEnd{Closed: now, Cause: protocol.EndTerminated, Code: -1, Detail: "no pong or message for 3 keepalive pings"})
+	s.ConnOpened(t.Context(), rec)
+	s.ConnClosed(t.Context(), rec, protocol.ConnEnd{Closed: now, Cause: protocol.EndTerminated, Code: -1, Detail: "no pong or message for 3 keepalive pings"})
 	h := s.Reports("")[0]
 	if h.Code != serverCodeUnresponsive {
 		t.Fatalf("%+v", h)
@@ -191,7 +191,7 @@ func TestServerReportTerminated(t *testing.T) {
 func TestHostSection(t *testing.T) {
 	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	s := testServerReports(&now)
-	s.ConnOpened(protocol.ConnRecord{Half: "/ws", ID: "ws4", Remote: "10.0.0.9:4444", UserAgent: "HomeAssistant/2026.12", Opened: now})
+	s.ConnOpened(t.Context(), protocol.ConnRecord{Half: "/ws", ID: "ws4", Remote: "10.0.0.9:4444", UserAgent: "HomeAssistant/2026.12", Opened: now})
 	secs := s.hostSection(context.Background(), &diagreport.Report{})
 	if len(secs) != 1 || secs[0].Source != sectionSource || !strings.Contains(secs[0].Text, "HomeAssistant/2026.12") || !strings.Contains(secs[0].Text, "go-fabric-server ") {
 		t.Fatalf("%+v", secs)
@@ -220,7 +220,7 @@ func (f fakeSource) Diagnose(context.Context, fabricui.DiagnoseRequest) (fabricu
 	return nil, f.refusal
 }
 
-func (f fakeSource) OnReport(func(fabricui.ReportSummary)) func() { return func() {} }
+func (f fakeSource) OnReport(func(context.Context, fabricui.ReportSummary)) func() { return func() {} }
 
 // TestWithServer: the server's kind is merged into a role's list, newest
 // first, cut by kind server and read by id; the wire maps the port's
@@ -344,7 +344,7 @@ func TestControllerDiagnose(t *testing.T) {
 		ctx := context.Background()
 		srv := newServerReports(nil)
 		srv.addSections(c)
-		srv.ConnOpened(protocol.ConnRecord{Half: "/ws", ID: "ws1", Remote: "10.0.0.9:4444", UserAgent: "HomeAssistant/2026.12", Opened: time.Now()})
+		srv.ConnOpened(t.Context(), protocol.ConnRecord{Half: "/ws", ID: "ws1", Remote: "10.0.0.9:4444", UserAgent: "HomeAssistant/2026.12", Opened: time.Now()})
 		src := controllerReports(c, srv)
 		doc, err := src.Diagnose(ctx, fabricui.DiagnoseRequest{Kind: fabricui.DiagnoseStartup})
 		if err != nil {

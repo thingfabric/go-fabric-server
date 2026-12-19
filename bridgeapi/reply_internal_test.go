@@ -36,7 +36,7 @@ func (r *recordSocket) Abort(string)               {}
 // (SR-P1-err-47, -err-92).
 func TestReplyFallbackKeepsMessageID(t *testing.T) {
 	sock := &recordSocket{}
-	send := protocol.NewConn(sock, protocol.ConnOptions{})
+	send := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{})
 	defer send.Close()
 	c := &bconn{send: send, s: &Server{log: slog.New(slog.DiscardHandler)}}
 	c.reply(protocol.StringID("m-1"), protocol.Result{Result: func() {}})

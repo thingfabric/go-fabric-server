@@ -179,10 +179,10 @@ func (s *Store) Put(ctx context.Context, name string, data []byte) error {
 		return err
 	}
 	if _, err := w.Write(data); err != nil {
-		_ = w.Abort()
+		_ = w.Abort(context.WithoutCancel(ctx))
 		return err
 	}
-	return w.Commit()
+	return w.Commit(ctx)
 }
 
 // Get implements softwareupdate.Blobs; a missing file wraps fs.ErrNotExist.
@@ -291,7 +291,7 @@ func (w *writer) Write(p []byte) (int, error) {
 
 // Commit syncs the file, renames it over name and syncs the directory, so
 // the rename survives a crash.
-func (w *writer) Commit() error {
+func (w *writer) Commit(context.Context) error {
 	if w.done {
 		return errors.New("otastore: commit after commit or abort")
 	}
@@ -321,7 +321,7 @@ func (w *writer) Commit() error {
 }
 
 // Abort removes the temporary file; nothing after Commit.
-func (w *writer) Abort() error {
+func (w *writer) Abort(context.Context) error {
 	if w.done {
 		return nil
 	}

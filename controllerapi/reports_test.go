@@ -21,7 +21,7 @@ import (
 // observer.
 type stubReports struct {
 	mu sync.Mutex
-	fn func(protocol.ReportSummary)
+	fn func(context.Context, protocol.ReportSummary)
 }
 
 type stubDoc struct{}
@@ -51,7 +51,7 @@ func (s *stubReports) Diagnose(_ context.Context, req protocol.DiagnoseRequest) 
 	return stubDoc{}, nil
 }
 
-func (s *stubReports) OnReport(fn func(protocol.ReportSummary)) func() {
+func (s *stubReports) OnReport(fn func(context.Context, protocol.ReportSummary)) func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fn = fn
@@ -62,12 +62,12 @@ func (s *stubReports) OnReport(fn func(protocol.ReportSummary)) func() {
 	}
 }
 
-func (s *stubReports) keep(h protocol.ReportSummary) {
+func (s *stubReports) keep(ctx context.Context, h protocol.ReportSummary) {
 	s.mu.Lock()
 	fn := s.fn
 	s.mu.Unlock()
 	if fn != nil {
-		fn(h)
+		fn(ctx, h)
 	}
 }
 
@@ -110,7 +110,7 @@ func TestDiagnosticReportCommands(t *testing.T) {
 	if err := quiet.Call(e.ctx, "get_nodes", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	src.keep(protocol.ReportSummary{ID: "r2", Kind: "reachability", NodeID: 5, Start: time.Now()})
+	src.keep(t.Context(), protocol.ReportSummary{ID: "r2", Kind: "reachability", NodeID: 5, Start: time.Now()})
 	data := e.waitEvent(e.client, "diagnostic_report", nil)
 	var h protocol.ReportSummary
 	decode(t, data, &h)
@@ -147,13 +147,13 @@ type connLog struct {
 	ended  []protocol.ConnEnd
 }
 
-func (l *connLog) ConnOpened(r protocol.ConnRecord) {
+func (l *connLog) ConnOpened(_ context.Context, r protocol.ConnRecord) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.opened = append(l.opened, r)
 }
 
-func (l *connLog) ConnClosed(_ protocol.ConnRecord, e protocol.ConnEnd) {
+func (l *connLog) ConnClosed(_ context.Context, _ protocol.ConnRecord, e protocol.ConnEnd) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.ended = append(l.ended, e)

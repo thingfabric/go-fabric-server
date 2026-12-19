@@ -128,7 +128,7 @@ func TestEndHeldByID(t *testing.T) {
 // absence is not that of a dead send path (SR-P3-test-14).
 func TestSignalRefusedIsNoEvent(t *testing.T) {
 	sock := &recordSocket{}
-	send := protocol.NewConn(sock, protocol.ConnOptions{})
+	send := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{})
 	defer send.Close()
 	c := &wsConn{id: "c", send: send}
 	c.cam.webrtc.Store(true)
@@ -144,11 +144,11 @@ func TestSignalRefusedIsNoEvent(t *testing.T) {
 		defer sock.mu.Unlock()
 		return slices.Clone(sock.frames)
 	}
-	s.cameraSignal(controller.CameraSignal{Kind: controller.CameraSignalRefused})
+	s.cameraSignal(t.Context(), controller.CameraSignal{Kind: controller.CameraSignalRefused})
 	if f := frames(); len(f) != 0 {
 		t.Fatalf("the refusal reached the connection: %q", f)
 	}
-	s.cameraSignal(controller.CameraSignal{Kind: controller.CameraSignalEnd})
+	s.cameraSignal(t.Context(), controller.CameraSignal{Kind: controller.CameraSignalEnd})
 	if f := frames(); len(f) != 1 || !strings.Contains(f[0], `"webrtc_callback"`) {
 		t.Fatalf("the end signal: %q", f)
 	}
