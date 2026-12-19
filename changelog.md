@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-19
+
+go-fabric v0.45.0 and go-fabric-ui v0.28.0. A BeginWrite to an
+unreachable node no longer holds the cluster busy. Breaking in Go: the
+halves' callbacks take a context, and `protocol.Metrics` takes
+attributes. The Diagnostics page can save the public JSON report to
+attach to an issue.
+
 ### Changed
 
 - **`write_atomic_attribute` holds no lock after a BeginWrite to an
@@ -27,6 +35,9 @@ All notable changes to this project are documented here. The format follows
   both methods. go-fabric's own metrics now carry the fabric index and the
   session type on `sessions.open`, `subscriptions.active`, `im.*` and
   `mrp.retransmits`; `/debug/vars` shows them under `<name>.by`.
+- go-fabric-ui v0.27.0 → v0.28.0: the report view downloads a report's
+  public variant as JSON and saves it with an issue, whose text asks to
+  attach it (go-fabric-ui#146).
 - go-fabric v0.42.0 → v0.44.0 and go-fabric-ui v0.26.0 → v0.27.0: host
   callbacks and host entry points take a `context.Context` first
   (go-fabric issue 811), the tracing port (issue 812). The contexts
