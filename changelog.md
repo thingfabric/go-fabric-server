@@ -18,6 +18,15 @@ All notable changes to this project are documented here. The format follows
   v0.41.1 → v0.42.0, whose controller facade names the error
   (`client.PeerUnreachableError`); `docs/protocol.md` drops the
   difference it listed.
+- **Break (Go API): `protocol.Metrics` takes attributes**, as go-fabric
+  v0.44.0 → v0.45.0 does for `contract.Metrics` (go-fabric issue 824):
+  `Counter(ctx, name, delta, attrs ...slog.Attr)` and
+  `Gauge(ctx, name, value, attrs ...slog.Attr)`, so go-fabric's ports
+  (the expvar adapter) still satisfy it. The send path's names carry no
+  attributes. Migration: an implementation adds `attrs ...slog.Attr` to
+  both methods. go-fabric's own metrics now carry the fabric index and the
+  session type on `sessions.open`, `subscriptions.active`, `im.*` and
+  `mrp.retransmits`; `/debug/vars` shows them under `<name>.by`.
 - go-fabric v0.42.0 → v0.44.0 and go-fabric-ui v0.26.0 → v0.27.0: host
   callbacks and host entry points take a `context.Context` first
   (go-fabric issue 811), the tracing port (issue 812). The contexts

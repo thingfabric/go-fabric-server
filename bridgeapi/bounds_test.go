@@ -31,13 +31,13 @@ import (
 // counterSink adds each named counter to its own total.
 type counterSink map[string]*atomic.Int64
 
-func (s counterSink) Counter(_ context.Context, name string, delta int64) {
+func (s counterSink) Counter(_ context.Context, name string, delta int64, _ ...slog.Attr) {
 	if c := s[name]; c != nil {
 		c.Add(delta)
 	}
 }
 
-func (counterSink) Gauge(context.Context, string, int64) {}
+func (counterSink) Gauge(context.Context, string, int64, ...slog.Attr) {}
 
 // waitUntil fails the test when cond is not true within d.
 func waitUntil(t *testing.T, d time.Duration, cond func() bool, what string) {
@@ -221,7 +221,7 @@ type gaugeSink struct {
 	last, peak atomic.Int64
 }
 
-func (s *gaugeSink) Gauge(_ context.Context, name string, v int64) {
+func (s *gaugeSink) Gauge(_ context.Context, name string, v int64, _ ...slog.Attr) {
 	if name != s.name {
 		return
 	}

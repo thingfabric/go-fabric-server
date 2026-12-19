@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -26,9 +27,9 @@ type lastGauge struct {
 	last int64
 }
 
-func (g *lastGauge) Counter(context.Context, string, int64) {}
+func (g *lastGauge) Counter(context.Context, string, int64, ...slog.Attr) {}
 
-func (g *lastGauge) Gauge(_ context.Context, name string, v int64) {
+func (g *lastGauge) Gauge(_ context.Context, name string, v int64, _ ...slog.Attr) {
 	if name != g.name {
 		return
 	}
