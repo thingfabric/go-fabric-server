@@ -3,6 +3,14 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.20.0
+
+- A write to a node that cannot be reached no longer blocks further
+  writes to the same cluster for the requested timeout.
+- A diagnostic report can be saved as a file (the public variant, without
+  identifiers) to attach to an issue, and opening an issue saves it too.
+- Metrics now count sessions, subscriptions and messages per fabric.
+
 ## 0.19.0
 
 - Writes of fabric-scoped lists (access control, bindings and others)
