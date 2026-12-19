@@ -5,6 +5,7 @@ package protocol_test
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -84,13 +85,13 @@ func newCountMetrics() *countMetrics {
 	return &countMetrics{counters: map[string]int64{}, gauges: map[string]int64{}}
 }
 
-func (m *countMetrics) Counter(_ context.Context, name string, delta int64) {
+func (m *countMetrics) Counter(_ context.Context, name string, delta int64, _ ...slog.Attr) {
 	m.mu.Lock()
 	m.counters[name] += delta
 	m.mu.Unlock()
 }
 
-func (m *countMetrics) Gauge(_ context.Context, name string, value int64) {
+func (m *countMetrics) Gauge(_ context.Context, name string, value int64, _ ...slog.Attr) {
 	m.mu.Lock()
 	m.gauges[name] = value
 	m.mu.Unlock()

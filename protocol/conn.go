@@ -49,11 +49,13 @@ type Socket interface {
 }
 
 // Metrics is the counter/gauge sink of the send path; go-fabric's
-// contract.Metrics satisfies it. The names are the Metric* constants. ctx
-// is the connection's lifetime context, without its cancellation.
+// contract.Metrics satisfies it. The names are the Metric* constants; the
+// send path's names carry no attributes (go-fabric v0.45.0 added attrs to
+// the port's shape). ctx is the connection's lifetime context, without
+// its cancellation.
 type Metrics interface {
-	Counter(ctx context.Context, name string, delta int64)
-	Gauge(ctx context.Context, name string, value int64)
+	Counter(ctx context.Context, name string, delta int64, attrs ...slog.Attr)
+	Gauge(ctx context.Context, name string, value int64, attrs ...slog.Attr)
 }
 
 // The metric names of the send path.
