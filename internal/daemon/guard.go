@@ -557,8 +557,17 @@ func newHTTPServer(h http.Handler) *http.Server {
 }
 
 // DefaultIssueURL is where the pages file an issue about a diagnostic
-// report unless --issue-url says otherwise: this project's issue form.
-const DefaultIssueURL = "https://github.com/thingfabric/go-fabric-server/issues/new?title={title}&body={body}"
+// report unless --issue-url says otherwise: this project's bug form, the
+// issue text in its report field. The shared issue guard closes an issue
+// whose body matches no form; the form's report field, carrying the
+// report's schema marker, stands in for the raw log and report uploads.
+const DefaultIssueURL = "https://github.com/thingfabric/go-fabric-server/issues/new?template=bug_report.yml&title={title}&report={body}"
+
+// legacyDefaultIssueURL is the default before the issue went through the
+// form: a free body the issue guard closes. Home Assistant keeps an
+// add-on's stored options, so an install carries it on in issue_url;
+// checkIssueURL maps it onto DefaultIssueURL.
+const legacyDefaultIssueURL = "https://github.com/thingfabric/go-fabric-server/issues/new?title={title}&body={body}"
 
 // IssueURLOff is the --issue-url that offers no issue link, only the
 // copy of the issue text.
@@ -573,6 +582,9 @@ func checkIssueURL(v string) (string, error) {
 	v = strings.TrimSpace(v)
 	if v == "" || v == IssueURLOff {
 		return "", nil
+	}
+	if v == legacyDefaultIssueURL {
+		return DefaultIssueURL, nil
 	}
 	u, err := url.Parse(v)
 	if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil {

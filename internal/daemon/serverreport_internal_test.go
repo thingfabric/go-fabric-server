@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -267,12 +268,14 @@ func TestWithServer(t *testing.T) {
 	}
 }
 
-// TestCheckIssueURL: http(s) with a host and no credentials passes, off
-// and blank offer none, anything else is refused without echoing a
-// credential.
+// TestCheckIssueURL: http(s) with a host and no credentials passes, the
+// former default becomes the current one, off and blank offer none,
+// anything else is refused without echoing a credential.
 func TestCheckIssueURL(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{DefaultIssueURL, DefaultIssueURL},
+		{legacyDefaultIssueURL, DefaultIssueURL},
+		{" " + legacyDefaultIssueURL + " ", DefaultIssueURL},
 		{" https://git.example/x/issues/new?t={title}&b={body} ", "https://git.example/x/issues/new?t={title}&b={body}"},
 		{"off", ""},
 		{"", ""},
@@ -291,6 +294,27 @@ func TestCheckIssueURL(t *testing.T) {
 		if strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("the refusal echoes the password: %v", err)
 		}
+	}
+}
+
+// TestDefaultIssueURLOpensTheBugForm: the default opens the bug form with
+// the issue text in its report field, the one the issue guard accepts a
+// generated report in, not a free body it closes.
+func TestDefaultIssueURLOpensTheBugForm(t *testing.T) {
+	u, err := url.Parse(DefaultIssueURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	if q.Get("template") != "bug_report.yml" || q.Get("report") != "{body}" || q.Get("title") != "{title}" || q.Has("body") {
+		t.Errorf("default issue URL %s: want template=bug_report.yml, title={title}, report={body}, no body", DefaultIssueURL)
+	}
+	form, err := os.ReadFile(filepath.Join("..", "..", ".github", "ISSUE_TEMPLATE", "bug_report.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(form), "\n    id: report\n") {
+		t.Error("bug_report.yml has no report field for the default issue URL to fill")
 	}
 }
 

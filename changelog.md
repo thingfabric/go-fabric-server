@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Open issue goes through the bug form** (go-fabric-ui#154): the default
+  `--issue-url` (add-on option `issue_url`) is now
+  `…/issues/new?template=bug_report.yml&title={title}&report={body}`, the
+  issue text in the form's new **Generated diagnostic report** field. The
+  shared issue guard closed an issue with a free body as a bypass; the
+  report field, carrying the report's schema marker, stands in for the
+  debug log and report uploads. The former default, which an add-on's
+  stored options keep, is read as the new one.
+
 ## [0.20.0] - 2026-12-19
 
 go-fabric v0.45.0 and go-fabric-ui v0.28.0. A BeginWrite to an
