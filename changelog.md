@@ -6,8 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-20
+
+go-fabric-ui v0.30.0. Open issue goes through the bug form, and the issue
+title tells reports apart.
+
 ### Changed
 
+- go-fabric-ui v0.28.0 → v0.30.0: the issue title of a diagnostic report
+  names kind, code or outcome, role, failed step, start date and id
+  (go-fabric-ui#151), and `@thingfabric/fabric-ui/issue` exports the issue
+  schema (go-fabric-ui#154). Contract unchanged (0.26.0); no source change.
 - **Open issue goes through the bug form** (go-fabric-ui#154): the default
   `--issue-url` (add-on option `issue_url`) is now
   `…/issues/new?template=bug_report.yml&title={title}&report={body}`, the

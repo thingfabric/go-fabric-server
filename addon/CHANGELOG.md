@@ -3,6 +3,12 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.21.0
+
+- **Open issue** on a diagnostic report opens the bug form with the report
+  in its **Generated diagnostic report** field, and the issue title tells
+  reports apart (kind, code, role, failed step, date, id).
+
 ## 0.20.0
 
 - A write to a node that cannot be reached no longer blocks further
