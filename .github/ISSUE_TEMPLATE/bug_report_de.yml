@@ -30,7 +30,7 @@ body:
           required: true
         - label: Ich verwende das neueste Release von go-fabric-server
           required: true
-        - label: Ich habe das unveränderte Debug-Log und den Diagnosebericht als Dateien angehängt und keine KI-generierte Analyse, Diagnose oder Lösungsvorschläge beigefügt (diese werden nicht verwendet; entschieden wird ausschließlich anhand der Rohdaten)
+        - label: Ich habe das unveränderte Debug-Log und den Diagnosebericht als Dateien angehängt, oder der erzeugte Diagnosebericht füllt sein Feld unten, und keine KI-generierte Analyse, Diagnose oder Lösungsvorschläge beigefügt (diese werden nicht verwendet; entschieden wird ausschließlich anhand der Rohdaten)
           required: true
   - type: textarea
     id: problem
@@ -74,6 +74,15 @@ body:
         - Docker-Image
         - Release-Archiv / systemd
         - Aus dem Quellcode gebaut (go install)
+  - type: textarea
+    id: report
+    attributes:
+      label: Erzeugter Diagnosebericht
+      description: >-
+        Füllt der Server aus, wenn Du das Issue aus einem Diagnosebericht öffnest (Web-UI →
+        **Diagnose** → **Issue eröffnen**). Lass den Text unverändert und zieh den öffentlichen
+        JSON-Bericht, den die Seite heruntergeladen hat, in dieses Feld. Ein erzeugter Bericht
+        ersetzt das Debug-Log und die Berichtsdatei unten.
   - type: textarea
     id: raw_log
     attributes:

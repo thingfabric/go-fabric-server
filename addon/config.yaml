@@ -145,7 +145,7 @@ options:
   bluetooth_proxies: []
   surface_extensions: []
   surface_profiles: []
-  issue_url: "https://github.com/thingfabric/go-fabric-server/issues/new?title={title}&body={body}"
+  issue_url: "https://github.com/thingfabric/go-fabric-server/issues/new?template=bug_report.yml&title={title}&report={body}"
 
 schema:
   port: port
