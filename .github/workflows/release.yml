@@ -64,13 +64,6 @@ jobs:
           test "$want" = "$VERSION" || { echo "tag $VERSION, internal/version $want"; exit 1; }
       - name: Build release archives + extract notes
         run: make release RELEASE_VERSION="${VERSION}"
-      # Releases open with the one-line sponsoring note in
-      # .github/SPONSORING.md (as in homematicip_local).
-      - name: Prepend sponsoring note
-        run: |
-          set -euo pipefail
-          { cat .github/SPONSORING.md; cat dist/RELEASE_NOTES.md; } > notes.tmp
-          mv notes.tmp dist/RELEASE_NOTES.md
       - name: Attest the archives and SHA256SUMS
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
