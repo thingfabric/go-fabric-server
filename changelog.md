@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The repository's sponsor file and the sponsoring line at the top of each release note are removed.
+
 ## [0.21.0] - 2026-12-20
 
 go-fabric-ui v0.30.0. Open issue goes through the bug form, and the issue
