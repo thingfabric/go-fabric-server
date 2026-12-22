@@ -362,19 +362,18 @@ func TestConnKeepaliveAnsweredPeerStays(t *testing.T) {
 		sock.release()
 		c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{Keepalive: 20 * time.Millisecond})
 		defer c.Close()
-		stop := time.After(150 * time.Millisecond)
-		for done := false; !done; {
+		// Until the pings are counted, not for a fixed time: a loaded runner
+		// fires fewer ticks than the interval promises.
+		deadline := time.After(5 * time.Second)
+		for sock.pings.Load() < 2*protocol.MaxUnansweredPings {
 			select {
-			case <-stop:
-				done = true
+			case <-deadline:
+				t.Fatalf("the pings stopped at %d", sock.pings.Load())
 			case r := <-sock.aborted:
 				t.Fatalf("terminated while the peer sends: %s", r)
 			case <-time.After(2 * time.Millisecond):
 				c.Received()
 			}
-		}
-		if sock.pings.Load() < 2*protocol.MaxUnansweredPings {
-			t.Fatal("the pings kept going")
 		}
 	})
 }
