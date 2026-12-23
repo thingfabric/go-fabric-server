@@ -137,7 +137,7 @@ func TestResultAbsentResponse(t *testing.T) {
 	s := New(Options{})
 	p := &pending{correlation: 7, what: "command", done: make(chan outcome, 1), decode: kits[doorlockdef.ClusterID].responseDecoder(doorlockdef.CmdGetWeekDaySchedule)}
 	s.pending[7] = p
-	if err := result(s, `{"correlation":7,"ok":true}`); err == nil || err.ErrorCode != protocol.InvalidArguments || !strings.Contains(err.Details, "required") {
+	if err := result(s, `{"correlation":7,"ok":true}`); err == nil || err.ErrorCode != protocol.InvalidArguments || !strings.Contains(err.Details, "weekDayIndex") {
 		t.Fatalf("ok without a response: %+v", err)
 	}
 	if s.pending[7] != p {

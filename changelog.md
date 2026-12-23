@@ -9,6 +9,49 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - The repository's sponsor file and the sponsoring line at the top of each release note are removed.
+- go-fabric v0.45.0 → v0.46.0, with its `ble/bluez`, `ble/esphome` and
+  `wifi/wpasupplicant` v0.41.1 → v0.46.0. For an embedder of `controllerapi`:
+  `Options.Attestation` is go-fabric's new `attestation.Policy`; its zero value
+  stays the server's own rule, so an embedder that refuses every finding sets
+  `Decide`. What reaches a client of this server:
+  - A commissioning over Bluetooth makes up to three attempts to open the
+    channel to the device; one lost connection ended it.
+  - A pairing report of a Thread device that formed a partition of its own
+    carries the code `thread-isolated-partition`.
+  - The JSON of a Thermostat's AtomicRequest and AtomicResponse names its
+    request type and attribute status by the model's types.
+  - The text of an error in a `/bridge` declaration, patch or result is worded
+    anew where go-fabric words it; the codes are unchanged.
+  - A bridged device of a `/bridge` declaration may state its `uniqueId`; an
+    empty product name, label or serial number that is stated is served as
+    empty, where it was left out.
+  - A `/bridge` device that a "with On/Off" level command switches runs its
+    On/Off cluster's timed rules too, and OnTime countdowns no longer run late
+    on a busy machine.
+  - The connection to an ESPHome Bluetooth proxy has bounds of its own: 15
+    seconds for the connect, 20 for the handshake, the end after a minute of
+    silence; the wait before a reconnect goes from 2 to 32 seconds.
+  - The archives and images carry the licence texts of further parts of
+    go-fabric and its Bluetooth and Wi-Fi modules (zeroconf,
+    cie-rgb-converter, OpenThread, aioesphomeapi and others).
+  - A bridge node with Wi-Fi commissioning gives a join 30 seconds, 20 before,
+    and reports why one failed.
+  - The bridge half's store moves to schema 13 at the first start, and v0.21.0
+    refuses to open it afterwards: a way back needs the backup taken before.
+- go-fabric-ui v0.30.0 → v0.31.0 (contract 0.27.0): the controller pages list a
+  node whose removal a restart interrupted as "Removal interrupted" and offer to
+  remove it again, to forget it or to keep it. The compatibility report's and
+  the mDNS findings' messages are worded anew; codes and severities are
+  unchanged.
+
+### Fixed
+
+- **An interrupted `remove_node` can be finished.** A removal that a restart
+  cut short leaves the node listed as not available, and another `remove_node`
+  removes it from the device or, when the device is not reached, forgets it
+  locally with a warning (`fabricserver.node.forgotten`). It came back as an
+  ordinary node before, whether or not its device had left the fabric.
+- An update consent store that fails is logged as a warning.
 
 ## [0.21.0] - 2026-12-20
 

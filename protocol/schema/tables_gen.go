@@ -5,11 +5,11 @@ package schema
 // Provenance of the tables.
 const (
 	// GoFabricVersion is the go-fabric module the tables were generated from.
-	GoFabricVersion = "v0.45.0"
+	GoFabricVersion = "v0.46.0"
 	// MatterRevision is the Matter revision of the snapshot.
 	MatterRevision = "1.6.1"
 	// SourceCommit is the matter.js commit the snapshot was extracted at.
-	SourceCommit = "db91886cbe742f28d2d6ae513dfc33988436bf02"
+	SourceCommit = "effbe215178f50e654c72b67f8f1df3b32d4b258"
 )
 
 var clusters = []*Cluster{
@@ -3068,11 +3068,11 @@ var clusters = []*Cluster{
 			}},
 			{ID: 253, Name: "AtomicResponse", Property: "atomicResponse", Request: false, Response: "", Fields: []Field{
 				{ID: 0, Name: "StatusCode", Property: "statusCode", Type: Type{Name: "status", Meta: MetaEnum, Bits: 8, Enum: dtGlobal_status}, Mandatory: true},
-				{ID: 1, Name: "AttributeStatus", Property: "attributeStatus", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "struct", Meta: MetaStruct}}, Mandatory: true},
+				{ID: 1, Name: "AttributeStatus", Property: "attributeStatus", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "AtomicAttributeStatusStruct", Meta: MetaStruct, Struct: dtGlobal_AtomicAttributeStatusStruct}}, Mandatory: true},
 				{ID: 2, Name: "Timeout", Property: "timeout", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
 			}},
 			{ID: 254, Name: "AtomicRequest", Property: "atomicRequest", Request: true, Response: "AtomicResponse", Fields: []Field{
-				{ID: 0, Name: "RequestType", Property: "requestType", Type: Type{Name: "enum8", Meta: MetaEnum, Bits: 8}, Mandatory: true},
+				{ID: 0, Name: "RequestType", Property: "requestType", Type: Type{Name: "AtomicRequestTypeEnum", Meta: MetaEnum, Bits: 8, Enum: dtGlobal_AtomicRequestTypeEnum}, Mandatory: true},
 				{ID: 1, Name: "AttributeRequests", Property: "attributeRequests", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "attrib-id", Meta: MetaUint, Bits: 32}}, Mandatory: true},
 				{ID: 2, Name: "Timeout", Property: "timeout", Type: Type{Name: "uint16", Meta: MetaUint, Bits: 16}},
 			}},
@@ -8085,6 +8085,17 @@ var dt0201_SetpointRaiseLowerModeEnum = &Enum{Name: "SetpointRaiseLowerModeEnum"
 	{Value: 2, Name: "Both"},
 }}
 
+var dtGlobal_AtomicAttributeStatusStruct = &Struct{Name: "AtomicAttributeStatusStruct", Fields: []Field{
+	{ID: 0, Name: "AttributeId", Property: "attributeId", Type: Type{Name: "attrib-id", Meta: MetaUint, Bits: 32}, Mandatory: true},
+	{ID: 1, Name: "StatusCode", Property: "statusCode", Type: Type{Name: "status", Meta: MetaEnum, Bits: 8, Enum: dtGlobal_status}, Mandatory: true},
+}}
+
+var dtGlobal_AtomicRequestTypeEnum = &Enum{Name: "AtomicRequestTypeEnum", Values: []EnumValue{
+	{Value: 0, Name: "BeginWrite"},
+	{Value: 1, Name: "CommitWrite"},
+	{Value: 2, Name: "RollbackWrite"},
+}}
+
 var dt0202_FanModeEnum = &Enum{Name: "FanModeEnum", Values: []EnumValue{
 	{Value: 0, Name: "Off"},
 	{Value: 1, Name: "Low"},
@@ -9633,17 +9644,6 @@ var dt0B06_MeterTypeEnum = &Enum{Name: "MeterTypeEnum", Values: []EnumValue{
 var dt0B07_MeteredQuantityStruct = &Struct{Name: "MeteredQuantityStruct", Fields: []Field{
 	{ID: 0, Name: "TariffComponentIds", Property: "tariffComponentIds", Type: Type{Name: "list", Meta: MetaList, Entry: &Type{Name: "uint32", Meta: MetaUint, Bits: 32}}, Mandatory: true},
 	{ID: 1, Name: "Quantity", Property: "quantity", Type: Type{Name: "int64", Meta: MetaInt, Bits: 64}, Mandatory: true},
-}}
-
-var dtGlobal_AtomicAttributeStatusStruct = &Struct{Name: "AtomicAttributeStatusStruct", Fields: []Field{
-	{ID: 0, Name: "AttributeId", Property: "attributeId", Type: Type{Name: "attrib-id", Meta: MetaUint, Bits: 32}, Mandatory: true},
-	{ID: 1, Name: "StatusCode", Property: "statusCode", Type: Type{Name: "status", Meta: MetaEnum, Bits: 8, Enum: dtGlobal_status}, Mandatory: true},
-}}
-
-var dtGlobal_AtomicRequestTypeEnum = &Enum{Name: "AtomicRequestTypeEnum", Values: []EnumValue{
-	{Value: 0, Name: "BeginWrite"},
-	{Value: 1, Name: "CommitWrite"},
-	{Value: 2, Name: "RollbackWrite"},
 }}
 
 var dtGlobal_CertificationTypeEnum = &Enum{Name: "CertificationTypeEnum", Values: []EnumValue{

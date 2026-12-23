@@ -117,7 +117,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused for a node with the server's own subscription on |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling ends the node's `subscribe` subscriptions |
-| `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load `client.Registry.Forget` (see the differences) |
+| `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences) |
 | `interview_node` | implemented | a full read without version filters |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
 | `get_node_ip_addresses` | implemented | from the node's record |
@@ -701,6 +701,13 @@ payload decoder in `packages/ws-controller/src` and
   announced it); matterjs-server answers `NodeNotExists`
   (`ControllerCommandHandler.ts:2789-2792` at `8ceddf9a`: such a node never
   enters its `#nodes`), so its record stays for good there (#75).
+- A removal the server's stop cut short is not forgotten: after the restart
+  the node is listed with `available: false` and not connected
+  (go-fabric `client.Node.DecommissionUnfinished`), because its device may
+  have left the fabric. Another `remove_node` removes it from the device or,
+  when the device is not reached, forgets it locally with a warning in the
+  log. A device that was only switched off then still holds the fabric and
+  needs a factory reset. A device that refuses keeps its node.
 - A connection that leaves more than 16 MiB of responses unread (twice its
   largest response when that is larger) is closed; matterjs-server sends
   responses without a bound until its 5-minute watchdog
@@ -985,7 +992,11 @@ object is refused:
   ProductLabel from the `initial` of a declared
   `BridgedDeviceBasicInformation` cluster (`vendorId`, `productId`,
   `productName`, `productLabel`); a stated VendorID of 0 or above 0xFFF4,
-  or ProductID 0, refuses the device. A declaration holds at most 8192
+  or ProductID 0, refuses the device. A `uniqueId` stated there is served in
+  place of the one go-fabric derives (from v0.46.0); it must not be empty,
+  and no other bridged endpoint of the node may have it. A stated empty
+  string is served as one; leave the member out for "not stated". A
+  declaration holds at most 8192
   devices; beyond either cap it is refused with `InvalidArguments` naming
   the cap. A declaration's cost grows about linearly with its device
   count (8192 devices about 16 s on a desktop); the host's `set` and host
@@ -1078,7 +1089,8 @@ object is refused:
   `node.Partition.Batch`): a device that collides with a key another
   endpoint of the node serves is refused then, not at its call. Its entry
   carries the `error` (`the node refused it when the batch committed: …`,
-  go-fabric's `ErrDuplicateKey` text); an added device so refused is not
+  go-fabric's `ErrDuplicateKey` text, or `ErrUniqueIDShared`'s for a
+  `uniqueId` another endpoint has); an added device so refused is not
   declared, a replaced one leaves the device it replaced declared, and the
   other devices' results stand. What the half lists afterwards is what the
   node serves or records withheld. A commit error that is no key refusal

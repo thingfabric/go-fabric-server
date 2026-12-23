@@ -179,7 +179,8 @@ func (s *Server) replace(bt *node.Batch, r *declared, prev, b *bridged) {
 // result, node/aggregator.go:589-611). withheld are the keys whose held
 // declaration the node recorded withheld at the commit (no error);
 // refusals the calls refused with a key refusal (ErrDuplicateKey,
-// ErrUnknownKey, ErrReservedKey, ErrPolicyMismatch); other the rest — fn's
+// ErrUnknownKey, ErrReservedKey, ErrPolicyMismatch) or for a UniqueID another
+// endpoint has (ErrUniqueIDShared); other the rest — fn's
 // error, a call's store work or a device's attach error, the store errors
 // of no call (BatchError.Store) and the reassembly's.
 func commitErrors(err error) (withheld map[string]*surface.WithheldError, refusals, other []error) {
@@ -201,7 +202,8 @@ func commitErrors(err error) (withheld map[string]*surface.WithheldError, refusa
 		}
 		switch {
 		case errors.Is(c.Err, node.ErrDuplicateKey), errors.Is(c.Err, node.ErrUnknownKey),
-			errors.Is(c.Err, node.ErrReservedKey), errors.Is(c.Err, node.ErrPolicyMismatch):
+			errors.Is(c.Err, node.ErrReservedKey), errors.Is(c.Err, node.ErrPolicyMismatch),
+			errors.Is(c.Err, node.ErrUniqueIDShared):
 			refusals = append(refusals, c)
 		default:
 			other = append(other, c)

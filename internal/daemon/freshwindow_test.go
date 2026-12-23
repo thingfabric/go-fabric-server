@@ -87,7 +87,7 @@ func freshWindow(t *testing.T, order []string, discoverFirst bool) {
 	}
 	api, err := controllerapi.New(controllerapi.Options{
 		Version: "test", GoFabricVersion: "v-test", Logger: log, StoragePath: t.TempDir(),
-		Attestation: attestation.Accept(),
+		Attestation: attestation.Policy{On: attestation.Accept},
 	})
 	if err != nil {
 		t.Fatal(err)

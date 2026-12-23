@@ -147,7 +147,9 @@ func (o *otaService) observe(ctx context.Context, ev softwareupdate.UpdateEvent)
 	}
 	if ev.Err != nil {
 		attrs = append(attrs, slog.Any("error", ev.Err))
-		if ev.Kind == softwareupdate.UpdateFailed {
+		// A consent store that fails may give a withdrawn consent again after
+		// a restart (softwareupdate.UpdateConsentStoreFailed).
+		if ev.Kind == softwareupdate.UpdateFailed || ev.Kind == softwareupdate.UpdateConsentStoreFailed {
 			level = slog.LevelWarn
 		}
 	}
@@ -252,12 +254,13 @@ func wireUpdate(info softwareupdate.SoftwareUpdateInfo) softwareVersion {
 
 // updateSource is UpdateSource (packages/ws-client/src/models/model.ts:1823-1827)
 // of a go-fabric source.
-func updateSource(source string) string {
+func updateSource(source dcl.Source) string {
 	switch source {
 	case dcl.SourceProduction:
 		return "main-net-dcl"
 	case dcl.SourceTest:
 		return "test-net-dcl"
+	case dcl.SourceLocal:
 	}
 	return "local"
 }

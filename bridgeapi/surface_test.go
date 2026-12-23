@@ -344,6 +344,40 @@ func TestDeclareCommitRefusal(t *testing.T) {
 	}
 }
 
+// TestDeclareSharedUniqueID: a uniqueId another device of the declaration has
+// refuses the later device alone; the answer carries its error and the others'
+// results, and the refused device is not declared.
+func TestDeclareSharedUniqueID(t *testing.T) {
+	e := newEnv(t, bridgeapi.Options{})
+	dev := func(key, uid string) string {
+		return `{"key":"` + key + `","type":"OnOffLight","clusters":{"BridgedDeviceBasicInformation":{"initial":{"uniqueId":"` + uid + `"}}}}`
+	}
+	res, err := e.host.Declare(e.ctx, doc(`{"devices":[`+dev("a", "U")+`,`+dev("b", "U")+`,`+dev("c", "V")+`]}`))
+	if err != nil || len(res.Devices) != 3 {
+		t.Fatalf("declare: %+v %v", res, err)
+	}
+	for i, refused := range []bool{false, true, false} {
+		d := res.Devices[i]
+		if (d.Endpoint == nil) != refused || strings.Contains(d.Error, node.ErrUniqueIDShared.Error()) != refused || !refused && d.Error != "" {
+			t.Errorf("%s: %+v, refused %v wanted", d.Key, d, refused)
+		}
+	}
+	if n := len(e.dev.Node().Aggregator().Endpoints()); n != 2 {
+		t.Errorf("%d endpoints served, want 2", n)
+	}
+	if err := e.host.Set(e.ctx, "b", "OnOff", map[string]any{"onOff": true}); err == nil {
+		t.Error("set on the refused device: no error")
+	}
+	if err := e.host.Set(e.ctx, "c", "OnOff", map[string]any{"onOff": true}); err != nil {
+		t.Errorf("set on a served device: %v", err)
+	}
+	// Given a uniqueId of its own, the refused one is added.
+	res, err = e.host.Declare(e.ctx, doc(`{"devices":[`+dev("a", "U")+`,`+dev("b", "W")+`,`+dev("c", "V")+`]}`))
+	if err != nil || len(res.Devices) != 3 || res.Devices[1].Action != "added" || res.Devices[1].Error != "" || res.Devices[1].Endpoint == nil {
+		t.Errorf("declare again: %+v %v", res, err)
+	}
+}
+
 // sliceEndpoint is a host endpoint that is a value Go cannot compare (a
 // slice field), which go-fabric's Aggregator takes (CHANGELOG.md:171 at
 // v0.26.0).

@@ -117,7 +117,7 @@ func newEnvWith(t *testing.T, opts bridgeapi.Options, configure func(*node.Confi
 	}
 	api, err := controllerapi.New(controllerapi.Options{
 		Version: "test", GoFabricVersion: "v-test", Logger: logger(), StoragePath: t.TempDir(),
-		Attestation: attestation.Accept(), // the site device's test certificate
+		Attestation: attestation.Policy{On: attestation.Accept}, // the site device's test certificate
 	})
 	if err != nil {
 		t.Fatal(err)

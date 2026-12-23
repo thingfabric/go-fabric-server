@@ -6,6 +6,7 @@ package controllerapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"sort"
@@ -87,7 +88,9 @@ func cmdGetNode(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 // (client.Registry.Forget: no fabric operation reaches it), without a
 // node_removed, as no node_added announced it (decision 34, #75): a
 // deliberate difference from matterjs-server, which answers NodeNotExists
-// (ControllerCommandHandler.ts:2789-2792 at 8ceddf9a; docs/protocol.md).
+// (ControllerCommandHandler.ts:2789-2792 at 8ceddf9a; docs/protocol.md). So is
+// one whose earlier removal was cut short and whose device is not reached
+// (removeNode).
 func cmdRemoveNode(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a nodeArg
 	if err := c.args(&a); err != nil {
@@ -107,11 +110,31 @@ func cmdRemoveNode(ctx context.Context, s *Server, c *call) (any, *protocol.Erro
 	if perr != nil {
 		return nil, perr
 	}
-	if err := s.b().Registry().Decommission(ctx, n); err != nil {
+	if err := s.removeNode(ctx, s.b().Registry(), n, n.DecommissionUnfinished()); err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
 	s.refresh(n.ID())
 	return nil, nil
+}
+
+// nodeRemover is the part of client.Registry a removal needs.
+type nodeRemover interface {
+	Decommission(ctx context.Context, n *client.Node) error
+	Forget(ctx context.Context, n *client.Node) error
+}
+
+// removeNode decommissions n. unfinished says that an earlier removal of n was
+// cut short (client.Node.DecommissionUnfinished): its device may have left the
+// fabric already and then answers nobody on it, so a device that is not reached
+// is forgotten locally, or its node could never be removed.
+func (s *Server) removeNode(ctx context.Context, reg nodeRemover, n *client.Node, unfinished bool) error {
+	err := reg.Decommission(ctx, n)
+	if err == nil || !unfinished || !unreachable(err) || ctx.Err() != nil {
+		return err
+	}
+	s.log.WarnContext(ctx, "fabricserver.node.forgotten", slog.String("node", n.ID()),
+		slog.String("reason", "its removal was cut short before and the device does not answer"), slog.Any("error", err))
+	return reg.Forget(ctx, n)
 }
 
 // cmdInterviewNode reads the whole node again, without data version

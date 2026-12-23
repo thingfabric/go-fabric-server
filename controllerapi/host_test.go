@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"thingfabric.dev/go-fabric/controller"
+	"thingfabric.dev/go-fabric/controller/client"
 
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
@@ -141,7 +142,7 @@ func TestHostFabricLabel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if po := q.PairOptions(); po.AutoSubscribe == nil || *po.AutoSubscribe || po.BLE != nil {
+	if po := q.PairOptions(); po.AutoSubscribe != client.AutoSubscribeOff || po.BLE != nil {
 		t.Fatalf("pair options %+v", po)
 	}
 }

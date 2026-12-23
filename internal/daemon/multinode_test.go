@@ -94,7 +94,7 @@ func TestTwoNodes(t *testing.T) {
 
 	api, err := controllerapi.New(controllerapi.Options{
 		Version: "test", GoFabricVersion: "v-test", Logger: log, StoragePath: t.TempDir(),
-		Attestation: attestation.Accept(), // the site devices' test certificates
+		Attestation: attestation.Policy{On: attestation.Accept}, // the site devices' test certificates
 	})
 	if err != nil {
 		t.Fatal(err)
