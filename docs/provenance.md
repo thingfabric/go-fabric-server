@@ -2,7 +2,7 @@
 
 Where the files of this repository come from, and which check holds what they
 say. The rules are those of go-fabric
-([its page](https://github.com/thingfabric/go-fabric/blob/v0.46.0/docs/reference/provenance.md));
+([its page](https://github.com/thingfabric/go-fabric/blob/v0.47.0/docs/reference/provenance.md));
 the check here is the Go test
 [`script/headercheck`](../script/headercheck/headercheck_test.go).
 
