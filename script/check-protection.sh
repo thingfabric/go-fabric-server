@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors.
 #
-# The required status checks of main cover every job of ci.yml
-# (SR-P3-sup-41): under auto-merge a job that is not required gates
-# nothing, so a guard added to ci.yml without the matching branch
-# protection entry is advisory. Reads the protection with `gh api`, which
-# needs a token that may read the repository's administration settings
-# (a fine-grained token with "Administration: read", or the owner's gh
-# login); `make protection-check`, and nightly.yml with the secret
-# PROTECTION_READ_TOKEN. The protection itself is the owner's setting.
+# The required status checks of main cover every job of ci.yml: under
+# auto-merge a job that is not required gates nothing, so a guard added to
+# ci.yml without the matching branch protection entry is advisory. Reads the
+# protection with `gh api`, which needs a token that may read the repository's
+# administration settings (a fine-grained token with "Administration: read",
+# or the owner's gh login); `make protection-check`, and nightly.yml with the
+# secret PROTECTION_READ_TOKEN. The protection itself is the owner's setting.
 #
 #   script/check-protection.sh [owner/repo]   (default thingfabric/go-fabric-server)
 set -euo pipefail
@@ -20,10 +19,9 @@ ci="$root/.github/workflows/ci.yml"
 
 # The check names ci.yml's jobs report: each job's `name:`, a matrix
 # `${{ matrix.os }}` expanded over the job's `os: [...]` list; a job
-# without `name:` reports under its key (SR-P4-test-112), a matrix one as
-# `key (os)`. A job key may carry a trailing comment (SR-P4-test-312);
-# any other line at a job key's indent fails the read closed (exit 2)
-# instead of folding that job into the one before.
+# without `name:` reports under its key, a matrix one as `key (os)`. A job key
+# may carry a trailing comment; any other line at a job key's indent fails the
+# read closed (exit 2) instead of folding that job into the one before.
 # script/check-protection_test.sh shows each case failing.
 jobs=$(awk '
 	/^jobs:/ { injobs = 1; next }

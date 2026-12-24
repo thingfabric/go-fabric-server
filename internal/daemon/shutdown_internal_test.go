@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -34,7 +34,7 @@ func (q *quickHalf) Shutdown(ctx context.Context) {
 // a controller half that uses all of its time leaves the bridge halves
 // theirs, so they still send server_shutdown, and the whole step ends
 // well within the 10 s a supervisor's default stop timeout leaves before
-// the teardown (SR-P1-conc-190).
+// the teardown.
 func TestShutdownHalvesBounded(t *testing.T) {
 	q := &quickHalf{}
 	start := time.Now()

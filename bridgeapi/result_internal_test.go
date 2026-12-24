@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -19,7 +19,7 @@ import (
 
 // TestResultStatusOutOfRange: a result whose status or cluster status is
 // not a Matter status (0-255) is refused and the event stays pending,
-// so a valid result still answers it (SR-P1-brdg-87).
+// so a valid result still answers it.
 func TestResultStatusOutOfRange(t *testing.T) {
 	s := New(Options{})
 	p := &pending{correlation: 1, what: "write", done: make(chan outcome, 1)}
@@ -50,7 +50,7 @@ func TestResultStatusOutOfRange(t *testing.T) {
 // response, checked against go-fabric's response type when it arrives: a
 // member the type has no field for is refused and the event stays
 // pending; a valid one answers it with the value decoded then, which the
-// hook hands on without decoding again (SR-P1-test-82 a, SR-P4-bound-84).
+// hook hands on without decoding again.
 func TestResultWithResponse(t *testing.T) {
 	s := New(Options{})
 	k := kits[accountlogindef.ClusterID]
@@ -79,10 +79,10 @@ func result(s *Server, args string) *protocol.Error {
 	return err
 }
 
-// TestResultResponseFreshPerAttempt (SR-P4-brdg-80): a refused response
-// leaves nothing behind: the accepted one carries only its own members.
-// Before, every attempt decoded into the invocation's one value, so a
-// DaysMask of the refused first answer reached the controller.
+// TestResultResponseFreshPerAttempt: a refused response leaves nothing behind:
+// the accepted one carries only its own members. Before, every attempt decoded
+// into the invocation's one value, so a DaysMask of the refused first answer
+// reached the controller.
 func TestResultResponseFreshPerAttempt(t *testing.T) {
 	s := New(Options{})
 	p := &pending{correlation: 4, what: "command", done: make(chan outcome, 1), decode: kits[doorlockdef.ClusterID].responseDecoder(doorlockdef.CmdGetWeekDaySchedule)}
@@ -103,11 +103,11 @@ func TestResultResponseFreshPerAttempt(t *testing.T) {
 	}
 }
 
-// TestResultAbsentResponse (SR-P4-brdg-81) over every handled command:
-// a result without a response is read as the empty response — refused
-// when a member is mandatory, as "response": {} is, never a zero value
-// the controller would send; a command answered with a status only takes
-// none. Through cmdResult the refusal keeps the event pending.
+// TestResultAbsentResponse over every handled command: a result without a
+// response is read as the empty response — refused when a member is mandatory,
+// as "response": {} is, never a zero value the controller would send; a
+// command answered with a status only takes none. Through cmdResult the
+// refusal keeps the event pending.
 func TestResultAbsentResponse(t *testing.T) {
 	commands, mandatory := 0, 0
 	for _, k := range kits {
@@ -145,9 +145,9 @@ func TestResultAbsentResponse(t *testing.T) {
 	}
 }
 
-// TestResultDecodedOutsideTheLock (SR-P4-bound-84): the response is
-// decoded without the server's lock, which every event, every hook and
-// Health take; a 15 MiB response held it for seconds.
+// TestResultDecodedOutsideTheLock: the response is decoded without the
+// server's lock, which every event, every hook and Health take; a 15 MiB
+// response held it for seconds.
 func TestResultDecodedOutsideTheLock(t *testing.T) {
 	s := New(Options{})
 	prev := decodeResult
@@ -177,8 +177,7 @@ func TestResultDecodedOutsideTheLock(t *testing.T) {
 
 // TestPendingAnsweredWhenTheClientGoes: an event still pending when the
 // half shuts down (or its client goes) is answered at once, so the
-// controller waiting on it is not held to the deadline
-// (SR-P1-test-82 b).
+// controller waiting on it is not held to the deadline.
 func TestPendingAnsweredWhenTheClientGoes(t *testing.T) {
 	s := New(Options{})
 	p := &pending{correlation: 3, what: "write", done: make(chan outcome, 1)}
@@ -197,9 +196,8 @@ func TestPendingAnsweredWhenTheClientGoes(t *testing.T) {
 	}
 }
 
-// TestResultAnsweredOnce (SR-P4-test-282, the re-check of
-// SR-P4-bound-84): two results for one event decoded at once — both past
-// the first lookup before either takes the lock again — answer it once;
+// TestResultAnsweredOnce: two results for one event decoded at once — both
+// past the first lookup before either takes the lock again — answer it once;
 // the other is refused as not pending.
 func TestResultAnsweredOnce(t *testing.T) {
 	s := New(Options{})

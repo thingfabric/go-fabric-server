@@ -1,0 +1,4 @@
+# path	reason
+licenses/	texts of others, verbatim
+script/headercheck/headercheck_test.go	the labels it refuses
+CLAUDE.md	the owner's rules for work with an agent, which name the papers of that work

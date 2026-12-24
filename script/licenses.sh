@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors.
 #
-# The licence texts the daemon's binary redistributes (SR-P3-sup-43). Every
-# module linked into cmd/fabric-server (GOOS=linux, the shipped target) has
-# its licence files under licenses/<module path>/ — LICENSE*, COPYING*,
-# NOTICE*, PATENTS*, and for the family (thingfabric.dev/*) its
-# THIRD-PARTY-NOTICES.md and licenses/ as well, which carry go-fabric's and
-# go-fabric-ui's own third-party notices (matter.js, the npm bundle) — and
-# is named in THIRD-PARTY-NOTICES.md. The release archives and both images
-# carry licenses/ and THIRD-PARTY-NOTICES.md.
+# The licence texts the daemon's binary redistributes. Every module linked
+# into cmd/fabric-server (GOOS=linux, the shipped target) has its licence
+# files under licenses/<module path>/ — LICENSE*, COPYING*, NOTICE*, PATENTS*,
+# and for the family (thingfabric.dev/*) its THIRD-PARTY-NOTICES.md and
+# licenses/ as well, which carry go-fabric's and go-fabric-ui's own
+# third-party notices (matter.js, the npm bundle) — and is named in
+# THIRD-PARTY-NOTICES.md. The release archives and both images carry licenses/
+# and THIRD-PARTY-NOTICES.md.
 #
 #   script/licenses.sh update   rewrite licenses/ from the module cache
 #   script/licenses.sh check    fail on a missing, stale or extra text, an
@@ -68,7 +68,7 @@ check)
 	while IFS=$'\t' read -r path dir; do
 		# The exact module path, in backticks or as a heading's name: a
 		# substring would let thingfabric.dev/go-fabric-ui or a nested
-		# module stand for thingfabric.dev/go-fabric (SR-P3-sup-195).
+		# module stand for thingfabric.dev/go-fabric.
 		grep -qE "(\`${path//./\\.}\`|^### ${path//./\\.} —)" THIRD-PARTY-NOTICES.md ||
 			bad "$path is linked but not named in THIRD-PARTY-NOTICES.md (\`$path\` or a heading \"### $path —\")"
 		n=0

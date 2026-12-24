@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -38,7 +38,7 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// TestTeardownBudget pins the daemon's teardown (SR-P1-conc-113): every
+// TestTeardownBudget pins the daemon's teardown: every
 // deferred stop shares one budget that starts with the first of them, a
 // node whose Stop waits until its context ends stops waiting when the
 // budget runs out, and both the expiry and the failed stop are logged.
@@ -89,7 +89,7 @@ func TestTeardownBudget(t *testing.T) {
 	}
 }
 
-// TestStopBoundedWhileAnEraseRuns (SR-P4-conc-110): an erase holds its
+// TestStopBoundedWhileAnEraseRuns: an erase holds its
 // node's lock for its whole run under its own 30 s; the daemon's stop
 // cancels it (nodeLifecycle.stopping), and the node's stop waits for it
 // only within the teardown budget. Before, h.stop under a 200 ms budget

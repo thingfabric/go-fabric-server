@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0.
 
 package controllerapi
 
@@ -11,13 +11,13 @@ import (
 	"thingfabric.dev/go-fabric/controller/client"
 )
 
-// TestGlobalAttributeChangeIsAttributeUpdated: a change of a global
-// attribute (FeatureMap, AttributeList, the command lists,
-// ClusterRevision) of a primed node goes out as attribute_updated, as
-// matterjs-server's change bus forwards one by the id of matter.js's
-// Global.attributes (PeerChangeBus.ts:27-28, :246-252 at 8ceddf9a). The
-// cache keys every attribute by its id, globals included, so none is
-// passed over.
+// TestGlobalAttributeChangeIsAttributeUpdated: a change of a global attribute
+// (FeatureMap, AttributeList, the command lists, ClusterRevision) of a primed
+// node goes out as attribute_updated, as matterjs-server's change bus forwards
+// one by the id of matter.js's Global.attributes
+// (packages/ws-controller/src/controller/PeerChangeBus.ts:27-28, :246-252 at
+// 8ceddf9a). The cache keys every attribute by its id, globals included, so
+// none is passed over.
 func TestGlobalAttributeChangeIsAttributeUpdated(t *testing.T) {
 	r := newCacheRig(t, false, client.Connected)
 	globals := []string{"1/6/65528", "1/6/65529", "1/6/65531", "1/6/65532", "1/6/65533"}

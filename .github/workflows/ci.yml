@@ -57,7 +57,7 @@ jobs:
           golangci-lint run --timeout=5m ./...
       - name: go.mod tidiness
         run: make tidy-check
-      - name: actions pinned by commit SHA (decision 41)
+      - name: actions pinned by commit SHA
         run: make action-pins
       - name: shellcheck (pinned release, checksum verified)
         run: |
@@ -186,20 +186,20 @@ jobs:
         run: make version-check
       - name: add-on image
         run: docker build -f addon/Dockerfile -t go-fabric-server-addon:ci .
-      # The add-on's stop (SR-P3-cfg-40, decision 39): the image runs under
+      # The add-on's stop: the image runs under
       # s6-overlay's /init as the Supervisor starts it (run.sh as the CMD,
       # options in /data/options.json, a stub Supervisor token), and a
       # `docker stop -t 60` — what the manifest's timeout: 60 makes the
       # Supervisor run — must let the daemon finish its shutdown: its end
       # line in the log, no teardown budget exceeded, the container gone
-      # before Docker's kill. Not run live (decision 13): the owner's stop
+      # before Docker's kill. Not run live: the owner's stop
       # on Home Assistant stays the release gate.
       - name: add-on stop (s6 delivers TERM, the daemon finishes)
         run: |
           set -euo pipefail
           docker image inspect go-fabric-server-addon:ci --format '{{json .Config.Env}}' | tee "$RUNNER_TEMP/env.json"
           grep -q '"S6_CMD_RECEIVE_SIGNALS=1"' "$RUNNER_TEMP/env.json"
-          if grep -q '"S6_KILL_GRACETIME=' "$RUNNER_TEMP/env.json"; then echo "S6_KILL_GRACETIME is set: s6 waits the whole grace after the daemon's exit (decision 46)"; exit 1; fi
+          if grep -q '"S6_KILL_GRACETIME=' "$RUNNER_TEMP/env.json"; then echo "S6_KILL_GRACETIME is set: s6 waits the whole grace after the daemon's exit"; exit 1; fi
           data="$RUNNER_TEMP/addon-data"
           mkdir -p "$data"
           options='{"port":5580,"log_level":"info","enable_test_net_dcl":false,"disable_ota":false,"dcl_offline":false,"keep_onboarding_codes":false,"bridge":false,"bridge_port":5540,"bluetooth_proxies":[],"surface_extensions":[],"surface_profiles":[]}'
@@ -229,7 +229,7 @@ jobs:
           echo "docker stop took ${took}s"
           # A clean return logs fabricserver.stopped, then the deferred
           # teardown ends with fabricserver.teardown.done, which an error
-          # return logs too (SR-P3-cfg-191): both, in that order, and the
+          # return logs too: both, in that order, and the
           # CMD's exit code 0, which s6-overlay v3 gives the container.
           # s6-overlay's TERM forwarder under busybox kill (addon/Dockerfile).
           if grep -q "invalid number" "$RUNNER_TEMP/addon.log"; then echo "the stop logged busybox kill's invalid number: the CMDSIG patch did not apply"; exit 1; fi
@@ -242,7 +242,7 @@ jobs:
           [ "$code" = 0 ] || { echo "the container exited with $code"; exit 1; }
           if grep -q 'fabricserver.teardown.budget_exceeded' "$RUNNER_TEMP/addon.log"; then echo "the teardown budget ran out"; exit 1; fi
           # The daemon's teardown and s6's 3 s grace: a stop of an idle
-          # add-on ends well within 15 s (decision 46; 46 s with a 45 s grace).
+          # add-on ends well within 15 s (46 s with a 45 s grace).
           [ "$took" -lt 15 ] || { echo "the stop took ${took}s, want under 15 s"; exit 1; }
           docker rm addon >/dev/null
           docker rm -f supervisor-stub >/dev/null

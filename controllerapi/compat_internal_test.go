@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -20,7 +20,7 @@ import (
 const compatDir = "../protocol/testdata/compat"
 
 // extensions are the keys go-fabric-server adds to a shape; an old client
-// ignores them (concept v8 C.1).
+// ignores them.
 var extensions = map[string]bool{"capabilities": true, "ble_proxy_enabled": true}
 
 func normalize(t *testing.T, b []byte) any {
@@ -120,7 +120,7 @@ type event[T any] struct {
 	Data  T      `json:"data"`
 }
 
-// typed are the fixtures of S1 results and events, by file name, with the
+// typed are the fixtures of results and events, by file name, with the
 // type the server encodes them with.
 var typed = map[string]func(*testing.T, []byte) []byte{
 	"connection.value.json":                     roundTrip[serverInfoData],
@@ -142,21 +142,21 @@ var typed = map[string]func(*testing.T, []byte) []byte{
 	"subscription_ended.event.json":             roundTrip[event[subscriptionEnded]],
 	"server_info_updated.event.json":            roundTrip[event[serverInfoData]],
 	"server_shutdown.event.json":                roundTrip[event[struct{}]],
-	// S3.
+	// Onboarding, commissioning window, batched commands, ICD.
 	"parse_onboarding_payload.value.json":     roundTrip[qrResult],
 	"parse_onboarding_payload.value.2.json":   roundTrip[manualPayload],
 	"open_commissioning_window.response.json": roundTrip[result[windowData]],
 	"batched_device_commands.value.json":      roundTrip[[]batchedResult],
 	"get_icd_state.value.json":                roundTrip[icdState],
-	// S8.
+	// Camera.
 	"webrtc_callback.event.json":       roundTrip[event[webrtcCallbackData]],
 	"camera_session_ended.event.json":  roundTrip[event[cameraSessionEnded]],
 	"camera_stream_evicted.event.json": roundTrip[event[cameraStreamEvicted]],
-	// S17.
+	// OTA.
 	"initiate_ota_upload.value.json": roundTrip[otaTicket],
 }
 
-// pythonDir holds the S3 fixtures in the python client's shape
+// pythonDir holds the fixtures in the python client's shape
 // (python/README.md).
 const pythonDir = compatDir + "/python"
 
@@ -172,7 +172,7 @@ var typedPython = map[string]func(*testing.T, []byte) []byte{
 	"network_topology_updated.event.json":          roundTrip[event[networkTopology]],
 	"get_all_credentials.value.json":               roundTrip[map[string][]map[string]any],
 	"discover.value.json":                          roundTrip[[]map[string]any],
-	// S8.
+	// Camera.
 	"camera_get_capabilities.value.json":        roundTrip[cameraCapabilities],
 	"camera_start_stream.value.json":            roundTrip[cameraStartResult],
 	"camera_stop_stream.value.json":             roundTrip[cameraStopResult],
@@ -185,14 +185,13 @@ var typedPython = map[string]func(*testing.T, []byte) []byte{
 	"webrtc_callback.event.ice_candidates.json": roundTrip[event[webrtcCallbackData]],
 }
 
-// notInS1 are documented shapes of commands and events S1 does not
-// implement (InvalidCommand or not emitted); they stay as fixtures for the
-// bundle that brings them.
-var notInS1 = []string{
+// notImplemented are documented shapes of commands and events this server
+// does not have (InvalidCommand or not emitted); they stay as fixtures.
+var notImplemented = []string{
 	"thread_diagnostics_updated.event",
 }
 
-// TestCompatPythonFixtures holds the S3 fixtures of python/: every
+// TestCompatPythonFixtures holds the fixtures of python/: every
 // request decodes and round-trips, every result, event and error
 // round-trips through the server's type.
 func TestCompatPythonFixtures(t *testing.T) {
@@ -272,9 +271,9 @@ func TestCompatFixtures(t *testing.T) {
 				}
 				checked[name] = true
 			default:
-				for _, n := range notInS1 {
+				for _, n := range notImplemented {
 					if strings.HasPrefix(name, n) {
-						t.Skipf("%s is not in the S1 set", n)
+						t.Skipf("%s is not implemented", n)
 					}
 				}
 				t.Fatalf("a fixture without a check: %s", name)

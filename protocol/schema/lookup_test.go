@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package schema_test
 
@@ -11,10 +11,9 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
-// TestLookupHandsOutCopies pins the package's exported state
-// (SR-P1-api-118): the embedded schemas and the cluster list a caller gets
-// are its own, so a change to them reaches neither the next caller nor
-// the served GET /schema.
+// TestLookupHandsOutCopies pins the package's exported state: the embedded
+// schemas and the cluster list a caller gets are its own, so a change to them
+// reaches neither the next caller nor the served GET /schema.
 func TestLookupHandsOutCopies(t *testing.T) {
 	for name, get := range map[string]func() []byte{"JSONSchema": schema.JSONSchema, "DeclarationSchema": schema.DeclarationSchema} {
 		a := get()
@@ -33,7 +32,7 @@ func TestLookupHandsOutCopies(t *testing.T) {
 }
 
 // TestGlobalAttributeIDFoldsCase pins GlobalAttributeID to the case rule
-// of the other name lookups (SR-P1-api-118).
+// of the other name lookups.
 func TestGlobalAttributeIDFoldsCase(t *testing.T) {
 	want, ok := schema.GlobalAttributeID("FeatureMap")
 	if !ok {
@@ -47,9 +46,9 @@ func TestGlobalAttributeIDFoldsCase(t *testing.T) {
 }
 
 // TestBitmapBitsMatchTables pins schema.json's bitmap members to the
-// tables (SR-P1-gen-111): every member's x-bitmap-bits is its first bit
-// and its x-bitmap-widths its width, as BitmapMember gives them — a member
-// given by a range of bits no longer shows its field index.
+// tables: every member's x-bitmap-bits is its first bit and its
+// x-bitmap-widths its width, as BitmapMember gives them — a member given by a
+// range of bits no longer shows its field index.
 func TestBitmapBitsMatchTables(t *testing.T) {
 	bitmaps := map[string][]*schema.Bitmap{}
 	var walk func(ty *schema.Type)

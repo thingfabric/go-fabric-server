@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -14,7 +14,7 @@ import (
 // teardownBudget bounds the whole teardown after the API's shutdown: the
 // camera service, the controller, every device node. A stop that waits on
 // a peer (a BLE peripheral, a subscription) until its context ends does
-// not keep the process up past it (SR-P1-conc-113).
+// not keep the process up past it.
 const teardownBudget = 30 * time.Second
 
 // teardown is the one context the daemon's deferred stops share. It

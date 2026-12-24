@@ -10,8 +10,8 @@ description: >-
   A Matter controller server for Home Assistant's Matter integration, on
   go-fabric (wire-compatible with matterjs-server, schema 15). Uncertified.
 url: https://github.com/thingfabric/go-fabric-server
-# No armv7: Home Assistant publishes no armv7 base after 2025.11.1
-# (decision 24), and the stand-alone archives and image are 64-bit only.
+# No armv7: Home Assistant publishes no armv7 base after 2025.11.1, and the
+# stand-alone archives and image are 64-bit only.
 arch:
   - amd64
   - aarch64
@@ -77,8 +77,8 @@ watchdog: "http://[HOST]:[PORT:8099]/livez"
 # (apps/app.py lines 2049 and 2055 at fdf6e2b0), so the next start finds the
 # snapshots without their stores and adopts them. With seal_databases the
 # key in the config folder is kept in the backup, so a restore cannot
-# lose the fabric (decision 57; DOCS.md says what that leaves
-# unprotected); a snapshot of a sealed store stays sealed.
+# lose the fabric (DOCS.md says what that leaves unprotected); a snapshot of a
+# sealed store stays sealed.
 backup: hot
 backup_pre: /usr/bin/fabric-server --backup snapshot --backup-socket /run/fabric-server/backup.sock
 backup_post: /usr/bin/fabric-server --backup remove --backup-socket /run/fabric-server/backup.sock
@@ -88,9 +88,9 @@ backup_post: /usr/bin/fabric-server --backup remove --backup-socket /run/fabric-
 # fdf6e2b0), `*` within one component. The live stores and SQLite's
 # companions are left out: the backup holds their snapshots instead,
 # which these patterns do not match; so are the temporary files of a
-# snapshot being written. The OTA image store, /data/ota (brief S17, D6),
-# is left out too: a ledger image is fetched again, an uploaded one
-# uploaded again (the store's files and the staged uploads).
+# snapshot being written. The OTA image store, /data/ota, is left out too: a
+# ledger image is fetched again, an uploaded one uploaded again (the store's
+# files and the staged uploads).
 backup_exclude:
   - "*.db"
   - "*.db-journal"
@@ -108,8 +108,8 @@ backup_exclude:
 # shuts the API halves down within 5 s each, at once, then stops the
 # camera, the controller and the device nodes within a 30 s budget
 # (docs/operations.md, Stopping); s6's own kill grace keeps its 3 s default
-# after the daemon's exit (decision 46), and 60 is the outer bound. CI stops the built image and checks
-# the daemon's end line (ci.yml, build).
+# after the daemon's exit, and 60 is the outer bound. CI stops the built image
+# and checks the daemon's end line (ci.yml, build).
 timeout: 60
 
 # No `discovery` key: Home Assistant's Matter config flow selects an add-on
@@ -121,8 +121,7 @@ timeout: 60
 # the File editor or Samba, addon_configs/ before Supervisor 2026.06;
 # app_config is the current map type, addon_config its legacy name, and
 # needs Supervisor 2026.06.0 or later): run.sh puts a copy of the API
-# token there, where an admin reads it besides the pages' status page
-# (decision 22).
+# token there, where an admin reads it besides the pages' status page.
 map:
   - type: app_config
     read_only: false
@@ -151,22 +150,22 @@ schema:
   port: port
   log_level: list(critical|error|warning|notice|info|debug)
   enable_test_net_dcl: bool
-  # --disable-ota and --dcl-offline, passed by run.sh (decision 75).
+  # --disable-ota and --dcl-offline, passed by run.sh.
   disable_ota: bool
   dcl_offline: bool
   # --controller-keep-onboarding-codes, passed by run.sh.
   keep_onboarding_codes: bool
   # --seal-key-file /config/seal.key, the key drawn by run.sh on the first
-  # sealed start (#84, decisions 51 and 57); one-way, run.sh refuses it off
-  # once the stores are sealed.
+  # sealed start (#84); one-way, run.sh refuses it off once the stores are
+  # sealed.
   seal_databases: bool
   bridge: bool
   bridge_port: port
   # ESPHome Bluetooth proxies (host[:port][,key]), passed by run.sh as the
   # list FABRIC_SERVER_BLUETOOTH_PROXY (the keys off the command line): BLE
   # commissioning without an adapter, so no host_dbus. `password?`: the
-  # Supervisor's form masks each entry, key included (SR-P4-cfg-08); the
-  # value is a string as before, so saved options stay valid.
+  # Supervisor's form masks each entry, key included; the value is a string
+  # as before, so saved options stay valid.
   bluetooth_proxies:
     - password?
   # The bridge node's surface policies, passed by run.sh as

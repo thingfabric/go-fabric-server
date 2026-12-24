@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Package sealfile seals the server's own settings files at rest —
 // server.json (the Wi-Fi passwords, the Thread datasets) and nodes.json
 // (the device nodes' passcodes) — under the key the databases are sealed
-// with (--seal-key-file, decision 50, #85). It does no cryptography of its
+// with (--seal-key-file, #85). It does no cryptography of its
 // own: the sealer is go-fabric's (controller.NewAESGCMSealer, the
 // store.Sealer the controller's database and every node's store take).
 //

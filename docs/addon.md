@@ -50,8 +50,7 @@ add-on is backed up hot (#134): `backup_pre` and `backup_post` run
 `fabric-server --backup snapshot|remove` against the daemon's backup socket
 `/run/fabric-server/backup.sock`, `backup_exclude` leaves the live stores
 out and keeps their snapshots, and a stopped add-on's daemon wrote them at
-its stop (`--snapshot-on-stop`; operations.md, Hot backup). `ota/` is `backup_exclude` (D6 of brief
-S17): ledger images are fetched again, uploaded ones uploaded again.
+its stop (`--snapshot-on-stop`; operations.md, Hot backup). `ota/` is `backup_exclude`: ledger images are fetched again, uploaded ones uploaded again.
 
 ## Network and Ingress
 
@@ -64,7 +63,7 @@ networking, a host service — reaches loopback, and none of them is trusted
 with the controller. `run.sh` copies it to the add-on's config folder
 (`map: app_config`, `/config/api_token`, 0600, written only when missing
 or different, never logged), where an admin reads it with the File editor
-or Samba (decision 22). The pages' status page shows the API URL with the
+or Samba. The pages' status page shows the API URL with the
 token and the token itself to the pages' administrator, the Ingress proxy
 (`--web-admin-source`), each hidden until revealed (go-fabric-ui
 `Options.HostSecrets`, since go-fabric-ui v0.17.0); the config-folder
@@ -85,26 +84,25 @@ Assistant must forward `Host` unchanged: one that rewrites it makes the
 `Origin` differ, and admin writes answer 403 `origin_not_allowed`.
 
 The add-on runs with host networking under its own AppArmor profile,
-`addon/apparmor.txt`, with `apparmor: true` in the manifest (owner
-decision, 2026-12-12/13, for the add-on family). The profile allows
+`addon/apparmor.txt`, with `apparmor: true` in the manifest, as the whole
+add-on family does. The profile allows
 s6-overlay's init, `run.sh` and the daemon; the host's network (UDP and
 TCP over IPv4 and IPv6, mDNS multicast on 5353, netlink); Unix sockets,
 the hot backup's `/run/fabric-server/backup.sock` among them; reads of the
 image; and writes under `/data`, the config folder `/config`, and `/run`
 and `/tmp` for s6-overlay and bashio. The Supervisor loads the file under
 the installed slug at install, update and rebuild and refuses a file
-without exactly one `profile` line (supervisor `utils/apparmor.py`
-lines 11-82, `apps/app.py` lines 1506-1541 at 35a0ef4). Enforcement can
+without exactly one `profile` line (supervisor `supervisor/utils/apparmor.py`
+lines 11-82, `supervisor/apps/app.py` lines 1506-1541 at 35a0ef4). Enforcement can
 only be tested on a real Supervisor with AppArmor: here the profile is
-only parsed (`apparmor_parser -QK -T`), and the owner's live test is
-still open (SR-P0-cfg-48); a denial shows as `apparmor="DENIED"` in the
+only parsed (`apparmor_parser -QK -T`), and a test on a live
+Supervisor is still open; a denial shows as `apparmor="DENIED"` in the
 host's kernel log.
 
-The daemon stays root inside the container, also by that decision. The
+The daemon stays root inside the container. The
 Supervisor creates its API socket `supervisor.sock` root-owned with mode
-`0600` and lets the mount decide who reaches it ("Mounts decide who can
-reach it, keep the mode strict like Core's", supervisor
-`supervisor/api/sockets.py` lines 79-80 at 35a0ef4), so a daemon dropped
+`0600`; who reaches it is a matter of which containers get the mount
+(supervisor `supervisor/api/sockets.py` lines 79-80 at 35a0ef4), so a daemon dropped
 to an unprivileged user could not reach it. This daemon uses no
 Supervisor API today, but the family keeps one shape, and dropping
 privileges needs an answer to that socket question first. Root also
@@ -114,10 +112,10 @@ The manifest declares the Supervisor's application watchdog,
 `watchdog: "http://[HOST]:[PORT:8099]/livez"`. When the user turns the
 add-on's watchdog on, the Supervisor asks it every 120 s and restarts the
 add-on after two failures in a row; an answer below 300 is healthy
-(supervisor `apps/app.py` lines 1104-1145, `misc/tasks.py` lines 47, 94
-and 338-365 at 35a0ef4). With host networking `[HOST]` is the
-Supervisor network's gateway, `172.30.32.1` (`docker/app.py` lines
-191-194, `docker/network.py` lines 183-185). The API listens on loopback
+(supervisor `supervisor/apps/app.py` lines 1104-1145,
+`supervisor/misc/tasks.py` lines 47, 94 and 338-365 at 35a0ef4). With host networking `[HOST]` is the
+Supervisor network's gateway, `172.30.32.1` (`supervisor/docker/app.py`
+lines 191-194, `supervisor/docker/network.py` lines 183-185). The API listens on loopback
 only, so the probe cannot land there; it lands on the pages' listener,
 bound to that gateway. `GET /livez` there answers `200 ok` whenever the
 pages' server serves, independent of the controller, the API halves and
@@ -129,7 +127,7 @@ browser's `Host`, does not. Every other client is still refused 403,
 and without `--web-admin-source` the daemon serves no `/livez`.
 `GET /health` on the API keeps its meaning. That the Supervisor's probe
 comes from `172.30.32.2`, the Supervisor's own address on its network
-(`docker/network.py` lines 188-190), is inferred and not yet observed on
+(`supervisor/docker/network.py` lines 188-190), is inferred and not yet observed on
 a Supervisor; were it to come from elsewhere, the probe would get 403 and
 the watchdog would restart the add-on. The pages start after the
 controller and the device nodes started, so a probe in that window gets

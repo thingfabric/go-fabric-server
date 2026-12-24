@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -284,8 +284,8 @@ func TestEraseRestartFailed(t *testing.T) {
 	}
 }
 
-// TestDeleteResetFailed pins a registry Delete whose factory reset fails
-// (SR-P1-err-112): the error reaches the page, the node stays listed
+// TestDeleteResetFailed pins a registry Delete whose factory reset fails:
+// the error reaches the page, the node stays listed
 // (without a source) with its store on disk, and a Delete again runs the
 // reset on the stopped node and then removes it.
 func TestDeleteResetFailed(t *testing.T) {

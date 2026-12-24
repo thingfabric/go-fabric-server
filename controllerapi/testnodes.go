@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/controller/TestNodeCommandHandler.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -18,12 +20,13 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// Test nodes are node dumps imported with import_test_node, answered from
-// the server's memory without a network peer — matterjs-server's
-// TestNodeCommandHandler (packages/ws-controller/src/controller/TestNodeCommandHandler.ts
-// at 8ceddf9a). go-fabric's registry has no import route, and a test node
-// is not a node of our fabric, so they live here, in memory only, lost on
-// a restart as there.
+// Test nodes are node dumps imported with import_test_node, answered from the
+// server's memory without a network peer — matterjs-server's
+// TestNodeCommandHandler
+// (packages/ws-controller/src/controller/TestNodeCommandHandler.ts at
+// 8ceddf9a). go-fabric's registry has no import route, and a test node is not
+// a node of our fabric, so they live here, in memory only, lost on a restart
+// as there.
 
 // The Temporary Local node id range test nodes take
 // (packages/ws-client/src/models/model.ts:1934-1945).
@@ -49,12 +52,13 @@ type testNode struct {
 	EndpointParents        json.RawMessage            `json:"endpoint_parents,omitempty"`
 }
 
-// testNodeAddresses are the addresses matterjs-server answers for a test
-// node (TestNodeCommandHandler.ts:238-251).
+// testNodeAddresses are the addresses matterjs-server answers for a test node
+// (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:238-248).
 var testNodeAddresses = []string{"0.0.0.0", "0000:1111:2222:3333:4444"}
 
-// cmdImportTestNode imports the nodes of a diagnostics dump: data.node
-// (one node), data.server.nodes or data.nodes (TestNodeCommandHandler.ts:118-186),
+// cmdImportTestNode imports the nodes of a diagnostics dump: data.node (one
+// node), data.server.nodes or data.nodes
+// (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:119-185),
 // each under the next free test node id, node_added for each.
 func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
@@ -132,9 +136,10 @@ func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Er
 
 // testNodeSource is the imported test nodes as a source of the topology
 // service (go-fabric topology.Source): matterjs-server's #testNodeSource,
-// which its get_network_topology adds (WebSocketControllerHandler.ts:2302-2312,
-// TestNodeCommandHandler.ts at 8ceddf9a). Its images are build inputs
-// only; Service.Refresh never reads a test node.
+// which its get_network_topology adds
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:300-304,
+// :2302-2311 at 8ceddf9a). Its images are build inputs only; Service.Refresh
+// never reads a test node.
 type testNodeSource struct{ s *Server }
 
 // Images are the test nodes' images, by node id.
@@ -202,9 +207,9 @@ func (s *Server) testNodeListLocked() []*testNode {
 }
 
 // testCommands are the node commands a test node answers itself
-// (WebSocketControllerHandler.ts:326-328 #handlerFor and its callers);
-// every other node command takes the registry's route, where the node
-// does not exist.
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:326-328
+// #handlerFor and its callers); every other node command takes the registry's
+// route, where the node does not exist.
 var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *protocol.Error){
 	"get_node": func(_ *Server, _ *call, n *testNode) (any, *protocol.Error) { return n, nil },
 	"read_attribute": func(_ *Server, c *call, n *testNode) (any, *protocol.Error) {
@@ -256,13 +261,14 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 			return nil, protocol.Errorf(protocol.InvalidArguments, "write_attribute to a test node needs a specific endpoint")
 		}
 		// Not written: matterjs-server answers success
-		// (TestNodeCommandHandler.ts:191-203).
+		// (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:191-203).
 		var r writeResult
 		r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = *wp.Endpoint, *wp.Cluster, *wp.Element
 		return []writeResult{r}, nil
 	},
-	// Checked as for a node, then not written: matterjs-server answers
-	// success (TestNodeCommandHandler.ts:205-211 at 8ceddf9a).
+	// Checked as for a node, then not written: matterjs-server answers success
+	// (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:205-211
+	// at 8ceddf9a).
 	"write_atomic_attribute": func(_ *Server, c *call, _ *testNode) (any, *protocol.Error) {
 		_, w, perr := atomicWriteOf(c)
 		if perr != nil {
@@ -303,7 +309,7 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		s.mu.Lock()
 		// The node is looked up again under the lock: a concurrent
 		// remove_node took it meanwhile, and one node_removed is all a
-		// client hears (SR-P4-conc-45). An interview may have stored a
+		// client hears. An interview may have stored a
 		// copy in its place; that is the same node.
 		if _, ok := s.testNodes[n.NodeID]; !ok {
 			s.mu.Unlock()
@@ -329,7 +335,7 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		}
 		cp := *n
 		// matterjs-server's form: ISO time, "Z" replaced by "000"
-		// (WebSocketControllerHandler.ts:2175).
+		// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2175).
 		cp.LastInterview, _ = json.Marshal(strings.Replace(time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), "Z", "000", 1))
 		n = &cp
 		s.testNodes[n.NodeID] = n

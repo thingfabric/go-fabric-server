@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -41,7 +41,7 @@ import (
 const tokenSize = 32
 
 // apiToken is the API listener's token: --token or the content of
-// --token-file, white space trimmed from either (SR-P2-auth-03). With
+// --token-file, white space trimmed from either. With
 // create, a missing token file is created with a new random token, mode
 // 0600 (created reports it); a probe (--health-check) only reads. A token
 // file readable by group or others, an empty token, one shorter than
@@ -134,8 +134,8 @@ func createSecretFile(path string, b []byte) error {
 	return syncDir(filepath.Dir(path))
 }
 
-// checkBridgeListen refuses --bridge on a TCP listener without a token
-// (decision 16): /bridge hands its client every node's pairing codes and
+// checkBridgeListen refuses --bridge on a TCP listener without a token:
+// /bridge hands its client every node's pairing codes and
 // the devices' writes, so it is never served to an unauthenticated peer
 // over TCP. A Unix socket is the file system's to guard.
 func checkBridgeListen(c Config, l protocol.Listen) error {
@@ -145,7 +145,7 @@ func checkBridgeListen(c Config, l protocol.Listen) error {
 	return nil
 }
 
-// checkWebAdmin is the pages' admin rule (decisions 18, 20, 26, 31, 52):
+// checkWebAdmin is the pages' admin rule:
 // one admin mode, not both. With an API token (--token, --token-file) the
 // token mode (--web-admin) asks for it (fabricui.Options.AdminSecret,
 // go-fabric-ui 0.18.0): the pages have the API's credential and need no
@@ -153,13 +153,13 @@ func checkBridgeListen(c Config, l protocol.Listen) error {
 // listener with the token. Without a token the token mode has no
 // credential of its own — its drawn token is in the pages' open answer —
 // so it needs --web-admin-unauthenticated on every --web: on loopback
-// every local process (untrusted, decision 8) would be the pages' admin,
+// every local process (not trusted) would be the pages' admin,
 // beyond it every network client. The same rule as --bridge on a
-// tokenless TCP listener (decision 16): the pages hand out the same
+// tokenless TCP listener: the pages hand out the same
 // pairing codes.
 //
 // A source address is a credential only where the proxy alone produces
-// it (decision 31): a --web-admin-source that every local process shares
+// it: a --web-admin-source that every local process shares
 // (loopback, unspecified, an address of this host) needs the same
 // acceptance; a --web-proxy-source of that kind is refused outright, as a
 // browser on the host connects from it under any name a rebinding gives.
@@ -267,7 +267,7 @@ var hostAddrs = func() ([]netip.Addr, error) {
 
 // apiHandler is the API listener's handler: the routes behind the token
 // and, on a tokenless TCP listener, behind the Host check
-// (protocol.AllowHosts, decision 17: loopback names and IP literals and
+// (protocol.AllowHosts, loopback names and IP literals and
 // --listen-allowed-hosts), which runs first, on every route.
 func apiHandler(c Config, l protocol.Listen, api *controllerapi.Server, routes *bridgeRoutes) (http.Handler, error) {
 	h := muxRoutes(api, routes, c.Token, version.Version)
@@ -282,7 +282,7 @@ func apiHandler(c Config, l protocol.Listen, api *controllerapi.Server, routes *
 }
 
 // bridgeCredentialsFile keeps the default node's drawn passcode beside
-// the stores (decision 19), as nodes.json keeps the registry nodes'.
+// the stores, as nodes.json keeps the registry nodes'.
 const bridgeCredentialsFile = "bridge-credentials.json" //nolint:gosec // G101: a file name, not a credential
 
 type bridgeCredentials struct {
@@ -296,12 +296,12 @@ type bridgeCredentials struct {
 // (writeBridgeCredentials) once, after the default node's store opened —
 // sealed under the key when one is set, in clear only without one — so a
 // start that fails before leaves no passcode behind, and none in clear
-// under a key (SR-P4-leak-203). A kept passcode is not drawn again when the
+// under a key. A kept passcode is not drawn again when the
 // node refuses it (node.Config.Validate names it at the start): the
 // node's pairing codes would change silently.
 //
 // The file is sealed with keys as server.json and nodes.json are
-// (internal/sealfile, decision 61): a kept file in clear, or under the
+// (internal/sealfile): a kept file in clear, or under the
 // previous key, opens and
 // reports reseal — Run writes it again under the current key
 // (sealBridgeCredentials) once the default node's store opened under it.
@@ -366,7 +366,7 @@ func writeBridgeCredentials(dir string, passcode uint, keys sealfile.Keys) error
 // prepareStorage makes the storage directory private: a new one is
 // created 0700; an existing one of the daemon's user is tightened to
 // 0700; one of another user is refused when group or others may write it
-// and otherwise kept with a warning (seal-57).
+// and otherwise kept with a warning.
 func prepareStorage(dir string, log *slog.Logger) error {
 	fi, err := os.Stat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -453,8 +453,8 @@ func syncDir(dir string) error {
 	return d.Close()
 }
 
-// checkSealKeyPlace refuses a --seal-key-file inside --storage-path
-// (seal-58): the key would sit in the same backup as the stores it seals.
+// checkSealKeyPlace refuses a --seal-key-file inside --storage-path:
+// the key would sit in the same backup as the stores it seals.
 func checkSealKeyPlace(c Config) error {
 	if c.SealKeyFile == "" {
 		return nil
@@ -470,7 +470,7 @@ func checkSealKeyPlace(c Config) error {
 }
 
 // warnForeignOwner logs when the file at path belongs to another user
-// than the daemon's (seal-58): that user can read or replace the key.
+// than the daemon's: that user can read or replace the key.
 func warnForeignOwner(path string, log *slog.Logger) {
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -520,7 +520,7 @@ func resolved(path string) (string, error) {
 }
 
 // warnTrust logs what --trust development and --enable-test-net-dcl
-// admit (cfg-47): roots whose keys are public, so attestation no longer
+// admit: roots whose keys are public, so attestation no longer
 // tells a counterfeit device apart; and that the test DCL wins over
 // --trust production.
 func warnTrust(c Config, log *slog.Logger) {
@@ -537,7 +537,7 @@ func warnTrust(c Config, log *slog.Logger) {
 	log.Warn("fabricserver.trust.development", slog.String("reason", reason))
 }
 
-// timeouts are the HTTP servers' timeouts (bound-65); a variable so a
+// timeouts are the HTTP servers' timeouts; a variable so a
 // test can shorten them.
 type timeouts struct{ header, read, idle time.Duration }
 
@@ -574,7 +574,8 @@ const legacyDefaultIssueURL = "https://github.com/thingfabric/go-fabric-server/i
 const IssueURLOff = "off"
 
 // checkIssueURL is --issue-url as go-fabric-ui's Options.IssueURL takes
-// it: an http or https URL with a host and no credentials, the shape the
+// it, by the test of go-ha2fabric's validIssueURL (internal/config/config.go,
+// 260a4b1): an http or https URL with a host and no credentials, the shape the
 // pages open in a new tab; "off" or blank is "" (no link). A refused
 // value is not echoed: one refused for its credentials would print them,
 // so the error names its redacted form.

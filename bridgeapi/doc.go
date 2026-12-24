@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Package bridgeapi is the bridge half of go-fabric-server: the /bridge
 // API through which a host that is not written in Go declares devices,
-// sends state deltas and answers what a controller asks of them (concept
-// v8 C.3, brief S2 §1).
+// sends state deltas and answers what a controller asks of them.
 //
 // The half maps go-fabric's device kit one-to-one: a declaration is
 // device.New with each cluster's generated <cluster>def.Declare, its

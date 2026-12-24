@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package protocol_test
 
@@ -56,7 +56,7 @@ func TestDecodeRequest(t *testing.T) {
 		{in: `[1,2]`, code: protocol.InvalidArguments},
 		{in: `{"message_id":"8","command":"a"} trailing`, code: protocol.InvalidArguments},
 		// A stray closing bracket is data after the object too: Decoder.More
-		// reports false before it (SR-P1-data-86).
+		// reports false before it.
 		{in: `{"message_id":"9","command":"a"}}`, code: protocol.InvalidArguments},
 		{in: `{"message_id":"10","command":"a"}]`, code: protocol.InvalidArguments},
 		{in: "{\"message_id\":\"11\",\"command\":\"a\"} \n", args: "{}", id: "11"},
@@ -212,8 +212,7 @@ func FuzzParseUint64(f *testing.F) {
 
 // TestMessageIDEchoedAsSent: a numeric message_id is answered as the
 // same number, a string one as the string, as matterjs-server echoes the
-// parsed value (WebSocketControllerHandler.ts:934, :1140, :1150 at
-// 8ceddf9a) (SR-P1-wire-140).
+// parsed value (WebSocketControllerHandler.ts:934, :1140, :1152 at 8ceddf9a).
 func TestMessageIDEchoedAsSent(t *testing.T) {
 	for in, want := range map[string]string{
 		`{"message_id":7,"command":"x"}`:                `{"message_id":7,"result":null}`,

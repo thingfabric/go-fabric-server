@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0.
 
 package controllerapi_test
 
 // Life-cycle flows of the controller half across a restart: a node that
 // failed to load (fabrictest.FailNodeLoad, go-fabric v0.31.0) is removed
-// through /ws (#75, decision 34).
+// through /ws (#75).
 
 import (
 	"context"
@@ -138,9 +138,9 @@ func (r *lifeRig) startWith(configure func(*controller.Config), serve func(*cont
 	return &lifeRun{api: api, ctrl: ctrl, client: c, stop: stop}
 }
 
-// TestRemoveLoadFailedNode (SR-P2-err-80, #75, decision 34): a node whose
+// TestRemoveLoadFailedNode (#75): a node whose
 // stored record fails to load is kept by the registry (client.ErrLoadFailed,
-// found by its address) and hidden on /ws (owner decision 2026-11-27);
+// found by its address) and hidden on /ws;
 // remove_node of its node id forgets it (Registry.Forget) — a deliberate
 // difference from matterjs-server, which answers NodeNotExists — and it
 // stays gone after a restart. Before the fix remove_node answered
@@ -171,7 +171,7 @@ func TestRemoveLoadFailedNode(t *testing.T) {
 	if failed == nil || !errors.Is(failed.LoadError(), client.ErrLoadFailed) {
 		t.Fatalf("the restart did not keep a load-failed node: %v", failed)
 	}
-	// Hidden on /ws, as decided (docs/protocol.md, S16).
+	// Hidden on /ws (docs/protocol.md).
 	if nodes, err := again.client.GetNodes(r.ctx, false); err != nil || len(nodes) != 0 {
 		t.Fatalf("get_nodes %+v %v", nodes, err)
 	}
@@ -186,7 +186,7 @@ func TestRemoveLoadFailedNode(t *testing.T) {
 		t.Errorf("the load-failed node %s is still in the registry after remove_node", id)
 	}
 	// No node event: no node_added announced the node, so no node_removed
-	// follows its removal (decision 34).
+	// follows its removal.
 	quiet := time.After(time.Second)
 drain:
 	for {
@@ -208,14 +208,16 @@ drain:
 	}
 }
 
-// TestUnfilteredReadLeavesTheCache (a probe, held): without the
-// server's own subscription a read_attribute with the default
-// fabric_filtered false does not reach the controller's image — go-fabric
-// stores nothing from an interaction whose fabric filter differs from the
-// cache's (controller/client/structure.go:368-370 at v0.32.0, matter.js
-// #mutateAttribute) — so get_node keeps the old value. matterjs-server
-// reads unfiltered by default too (ControllerCommandHandler.ts:1420-1434 at
-// 8ceddf9a) over the same matter.js rule: parity, not a finding. It logs.
+// TestUnfilteredReadLeavesTheCache: without the server's own subscription a
+// read_attribute with the default fabric_filtered false does not reach the
+// controller's image — go-fabric stores nothing from an interaction whose
+// fabric filter differs from the cache's
+// (controller/client/structure.go:368-370 at v0.32.0, matter.js
+// packages/node/src/node/client/ClientStructure.ts:582-591 at effbe2151) — so
+// get_node keeps the old value. matterjs-server reads unfiltered by default
+// too
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1420-1434
+// at 8ceddf9a) over the same matter.js rule. It logs.
 func TestUnfilteredReadLeavesTheCache(t *testing.T) {
 	e := newEnv(t, envOptions{server: controllerapi.Options{DisableAutoSubscription: true}})
 	n := e.commission()

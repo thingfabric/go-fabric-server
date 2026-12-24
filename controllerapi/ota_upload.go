@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/controller/OtaUploadRegistry.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -25,7 +27,7 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// The upload of an OTA image (decision 76), as matterjs-server's
+// The upload of an OTA image, as matterjs-server's
 // OtaUploadRegistry (packages/ws-controller/src/controller/OtaUploadRegistry.ts
 // at 8ceddf9a) runs it: initiate_ota_upload issues a single-use id bound
 // to the client that asked, the POST of /ota-upload/<id> (OTAUploadHandler)
@@ -33,7 +35,8 @@ import (
 // stored as a local image, and the staged file is removed either way.
 
 // otaReservationTTL is how long an id waits for its POST to start —
-// RESERVATION_TTL_MS (OtaUploadRegistry.ts:22).
+// RESERVATION_TTL_MS
+// (packages/ws-controller/src/controller/OtaUploadRegistry.ts:22).
 const otaReservationTTL = 60 * time.Second
 
 // otaReservation is one issued id — Reservation (OtaUploadRegistry.ts:82-87).
@@ -51,11 +54,10 @@ type otaTicket struct {
 	MaxSize   int64  `json:"max_size"`
 }
 
-// normalizePeer is the client an id is bound to: the address without its
-// port, every loopback address one client — normalizePeer
-// (OtaUploadRegistry.ts:93-99), as a WebSocket and the POST after it may
-// resolve localhost to different address families. A Unix socket's
-// clients have no address and are one client.
+// normalizePeer is the client an id is bound to: the address without its port,
+// every loopback address one client — normalizePeer (OtaUploadRegistry.ts:93-99),
+// as the WebSocket may reach localhost over IPv4 and its POST over IPv6. A Unix
+// socket's clients have no address and are one client.
 func normalizePeer(remote string) string {
 	host := remote
 	if h, _, err := net.SplitHostPort(remote); err == nil {
@@ -155,7 +157,7 @@ func (o *otaService) complete(ctx context.Context, id string) (softwareVersion, 
 // file through go-fabric's Images.StoreFrom, which writes it into the
 // image store's BlobStreamer as it reads and checks it, never holding it
 // in memory (go-fabric controller/softwareupdate/images.go:595-613 at
-// v0.35.0, decision 74). The upload's size is bounded before
+// v0.35.0). The upload's size is bounded before
 // (MaxUploadSize), as StoreFrom leaves to its caller (:605-606).
 func (o *otaService) store(ctx context.Context, path string) (softwareupdate.UpdateInfo, error) {
 	f, err := os.Open(path) //nolint:gosec // the staging file this server named after the id
@@ -208,7 +210,7 @@ func (o *otaService) sweepExpired() {
 	}
 }
 
-// absolutePath is anything path-shaped in an error message — ABSOLUTE_PATH
+// absolutePath matches a path with a directory in it — ABSOLUTE_PATH
 // (OtaUploadRegistry.ts:30).
 var absolutePath = regexp.MustCompile(`(?:[A-Za-z]:)?[\\/][^\s'"]*[\\/][^\s'"]*`)
 

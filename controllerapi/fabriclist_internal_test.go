@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -14,9 +14,9 @@ import (
 )
 
 // TestOurFabricEntries is ourFabricEntriesOf's table
-// (ControllerCommandHandler.ts:400-440 at 8ceddf9a) over the JSON value,
-// the FabricIndex named by its id or its name, as go-fabric's encoder
-// reads a member.
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:400-440
+// at 8ceddf9a) over the JSON value, the FabricIndex named by its id or its
+// name, as go-fabric's encoder reads a member.
 func TestOurFabricEntries(t *testing.T) {
 	acl := schema.ClusterByName("AccessControl").AttributeByName("acl")
 	binding := schema.ClusterByName("Binding").AttributeByName("binding")

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 //go:build !windows
 
@@ -20,7 +20,7 @@ func connRefused(err error) bool { return errors.Is(err, syscall.ECONNREFUSED) }
 // write, nor a group other than the daemon's own — the socket's group
 // (mode 0660, [Listen.Open]) may connect to the API anyway; that it can
 // also replace the socket in a group-writable directory is documented
-// (docs/operations.md, --listen), not refused (SR-P2-auth-195).
+// (docs/operations.md, --listen), not refused.
 func privateDir(dir string) error {
 	fi, err := os.Lstat(dir) //nolint:gosec // G703: $XDG_RUNTIME_DIR, the operator's own variable
 	if err != nil {

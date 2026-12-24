@@ -10,7 +10,7 @@
 # queued job that no runner acquires is cancelled after 15 minutes, and as
 # a required check it blocked pull requests (go-fabric-ui #40). A red
 # night is a signal, not a gate; it is read by hand. The second job checks
-# that branch protection requires every ci.yml job (SR-P3-sup-41).
+# that branch protection requires every ci.yml job.
 name: nightly
 
 on:
@@ -40,11 +40,11 @@ jobs:
           CGO_ENABLED: "1"
         run: go test -race -count=1 -timeout=600s ./...
 
-  # The required checks of main cover every ci.yml job (SR-P3-sup-41):
+  # The required checks of main cover every ci.yml job:
   # reading branch protection needs a token with "Administration: read",
   # which the workflow token cannot have. The owner provides it as the
   # secret PROTECTION_READ_TOKEN (a fine-grained token on this repository,
-  # read only); without it the job skips with a warning (decision 45). A red
+  # read only); without it the job skips with a warning. A red
   # night is read by hand, as the macOS leg.
   protection:
     name: required checks cover ci.yml

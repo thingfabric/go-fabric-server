@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package schema
 
@@ -15,7 +15,7 @@ import (
 var jsonSchema []byte
 
 // JSONSchema is the JSON Schema (draft 2020-12) of the node data values,
-// as GET /schema serves it: the caller's own copy (SR-P1-api-118).
+// as GET /schema serves it: the caller's own copy.
 func JSONSchema() []byte { return bytes.Clone(jsonSchema) }
 
 //go:embed declaration.schema.json
@@ -23,7 +23,7 @@ var declarationSchema []byte
 
 // DeclarationSchema is the JSON Schema (draft 2020-12) of the bridge
 // half's declaration document and of a set's patch, as GET
-// /schema/declaration serves it: the caller's own copy (SR-P1-api-118).
+// /schema/declaration serves it: the caller's own copy.
 func DeclarationSchema() []byte { return bytes.Clone(declarationSchema) }
 
 type index struct {

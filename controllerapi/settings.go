@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/server/ConfigStorage.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -53,10 +55,10 @@ func (t *threadCredential) bytes() ([]byte, error) {
 	return hex.DecodeString(t.Dataset)
 }
 
-// settingsData is server.json: the server's own settings, which are not
-// the controller's (the fabric, the CA and the nodes live in the
-// controller's database) — matterjs-server's ConfigStorage
-// (ConfigStorage.ts:29-75).
+// settingsData is server.json: the server's own settings, which are not the
+// controller's (the fabric, the CA and the nodes live in the controller's
+// database) — matterjs-server's ConfigStorage
+// (packages/ws-controller/src/server/ConfigStorage.ts:55-80).
 type settingsData struct {
 	FabricLabel string             `json:"fabric_label"`
 	Wifi        []wifiCredential   `json:"wifi"`
@@ -65,8 +67,7 @@ type settingsData struct {
 
 // invalidSetting is a value the store refuses, as against a failed save of
 // server.json; isInvalidSetting tells the two apart, so a command answers
-// a refused value InvalidArguments and a failed save UnknownError
-// (SR-P1-err-06).
+// a refused value InvalidArguments and a failed save UnknownError.
 type invalidSetting string
 
 func (e invalidSetting) Error() string { return string(e) }
@@ -254,12 +255,13 @@ func (s *settingsStore) label() string {
 }
 
 // normalizeLabel is matterjs-server's label rule (normalizeFabricLabel,
-// ConfigStorage.ts:50-53, called at WebSocketControllerHandler.ts:1234):
-// trimmed, empty is "HomeAssistant", cut to 32 UTF-8 bytes without
-// splitting a code point, and trimmed at its end again — the maximum
-// go-fabric counts too (commissioner.MaxLabelLength, 32 bytes since
-// v0.25.0: a longer label fails the fabric's creation and SetLabel; since
-// v0.26.0 a stored one is cut at load, CHANGELOG.md:209 at v0.26.0).
+// packages/ws-controller/src/server/ConfigStorage.ts:50-53, called at
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1234):
+// spaces around it go, an empty one is "HomeAssistant", at most 32 bytes of
+// UTF-8 stay, whole runes only and without a space at the end — the maximum
+// go-fabric counts too (commissioner.MaxLabelLength, 32 bytes since v0.25.0: a
+// longer label fails the fabric's creation and SetLabel; since v0.26.0 a
+// stored one is cut at load, CHANGELOG.md:209 at v0.26.0).
 func normalizeLabel(label string) string {
 	label = strings.TrimSpace(label)
 	if label == "" {
@@ -290,7 +292,7 @@ func (s *settingsStore) setLabel(label string) error {
 
 // update applies change to a copy of the settings, saves the copy and only
 // then makes it the store's: a refused value or a failed save leaves the
-// memory as server.json holds it (SR-P1-err-06). A save whose rename
+// memory as server.json holds it. A save whose rename
 // succeeded and only the directory's sync failed has put the new file in
 // place: memory follows the file, the change counts as stored, and the
 // failed sync is logged (a power loss before the next sync may bring the
@@ -428,8 +430,9 @@ func (s *settingsStore) removeThread(id string) error {
 	})
 }
 
-// summaries are get_all_credentials' lists, the default entry always
-// first and present (docs/websockets_api.md:256-260).
+// summaries are get_all_credentials' lists, the default entry always present
+// (docs/websockets_api.md:256-260) and first, as matterjs-server lists it
+// (packages/ws-controller/src/server/ConfigStorage.ts:235-255).
 func (s *settingsStore) summaries() (wifi, threads []map[string]any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -459,10 +462,10 @@ func (s *settingsStore) summaries() (wifi, threads []map[string]any) {
 
 // threadSummary is a get_all_credentials Thread entry: the id, and the
 // dataset's network name and extended PAN id (uppercase hex) when it
-// decodes (thread.DecodeDatasetHex, go-fabric's port of
-// matter.js OperationalDataset.ts) — matterjs-server's
-// WebSocketControllerHandler.ts:2332-2384. The fields beyond those are
-// DatasetIdentity.addTo's. The secrets are never returned.
+// decodes (thread.DecodeDatasetHex) — matterjs-server's
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:2332-2352.
+// The fields beyond those are DatasetIdentity.addTo's. The secrets are never
+// returned.
 func threadSummary(e threadCredential) map[string]any {
 	m := map[string]any{"id": e.ID}
 	d := datasetIdentityHex(e.Dataset)

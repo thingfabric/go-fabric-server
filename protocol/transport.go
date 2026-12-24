@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package protocol
 
@@ -49,9 +49,9 @@ type Listen struct {
 // socket fabric-server.sock in $XDG_RUNTIME_DIR. Without that directory
 // there is no default: a shared directory such as /tmp lets another
 // local user bind the path first, so the operator names the socket. The
-// variable is checked as well (SR-P2-auth-04): a directory that is not
-// the daemon user's own, or that group or others may write (an inherited
-// or misset variable), is refused for the same reason.
+// variable is checked as well: a directory that is not the daemon user's own,
+// or that group or others may write (an inherited or misset variable), is
+// refused for the same reason.
 func DefaultListen() (Listen, error) {
 	dir := os.Getenv("XDG_RUNTIME_DIR")
 	if dir == "" {
@@ -149,9 +149,9 @@ func clearStaleSocket(ctx context.Context, path string) error {
 		return fmt.Errorf("listen unix:%s: an existing socket answers neither as live nor as stale: %w", path, err)
 	}
 	// An instance that binds the path between the refused dial and this
-	// removal loses its socket file (SR-P0-PM-08): accepted, the window is
-	// a few system calls wide, and the code before removed every socket
-	// file unconditionally. A lock file beside the socket would close it.
+	// removal loses its socket file: accepted, the window is a few system
+	// calls wide, and the code before removed every socket file
+	// unconditionally. A lock file beside the socket would close it.
 	return os.Remove(path)
 }
 
@@ -246,10 +246,10 @@ func validHostName(n string) bool {
 	return true
 }
 
-// MinTokenLength is the shortest token the server accepts, in bytes
-// (SR-P2-auth-03): 16 characters of even a hex alphabet are 64 bits, out
-// of reach of an online guess against the constant-time compare of
-// [RequireToken]; the token --token-file creates is 64 hex digits.
+// MinTokenLength is the shortest token the server accepts, in bytes: 16
+// characters of even a hex alphabet are 64 bits, out of reach of an online
+// guess against the constant-time compare of [RequireToken]; the token
+// --token-file creates is 64 hex digits.
 const MinTokenLength = 16
 
 // CheckToken is the rule of a given token, from --token as from
@@ -267,8 +267,8 @@ func CheckToken(token string) error {
 
 // CheckListen enforces the authentication rule of the server: a TCP
 // listener that is not loopback needs a token, and a token given follows
-// [CheckToken] on every listener (SR-P2-auth-03). It returns the error
-// the daemon refuses to start with.
+// [CheckToken] on every listener. It returns the error the daemon refuses to
+// start with.
 func CheckListen(l Listen, token string) error {
 	if token == "" {
 		if !l.Loopback() {

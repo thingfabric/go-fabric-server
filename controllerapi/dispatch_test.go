@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi_test
 
@@ -26,7 +26,7 @@ func (l *lineLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// TestRefusedRequestLogBounded (SR-P2-bound-42, the /ws note): a refused
+// TestRefusedRequestLogBounded (the /ws half): a refused
 // request's fabricserver.ws.error line cuts the command and the details,
 // which quote the client's input ("Unknown command: <command>"), as on
 // /bridge; a command of 1 MiB of control characters was a line of 8 MiB.

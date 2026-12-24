@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Command fabric-server is the go-fabric-server daemon: a WebSocket/JSON
 // API over go-fabric. The controller half at /ws is wire-compatible with
@@ -32,8 +32,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	// The first signal starts the shutdown; once it has, the handlers go,
-	// so a second SIGINT or SIGTERM ends the process at once
-	// (SR-P1-conc-113).
+	// so a second SIGINT or SIGTERM ends the process at once.
 	go func() {
 		<-ctx.Done()
 		stop()

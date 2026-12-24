@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
+
+// Structure: parallel to internal/nodes/nodes.go (go-ha2fabric) — both daemons keep go-fabric-ui's node registry.
 
 package daemon
 
@@ -34,9 +36,14 @@ const registryFile = "nodes.json"
 // pages may create beside the default node.
 const defaultNodeLimit = 8
 
+// The registry began in go-ha2fabric (internal/nodes/nodes.go, 18c5757) and
+// came here with 2784372: the entry, the slug of a label and its free key,
+// the next port that binds, the discriminator and the passcode, and Rename.
+// The tombstones, the sealing and the nodes' lifecycle are this daemon's.
+
 // registryEntry is one node of the registry, as nodes.json holds it — the
 // fields go-ha2fabric's registry holds (go-fabric-ui
-// docs/concept-u6-nodes.md C.3): the key, the operator's label, and what
+// fabricui.NodeRegistry): the key, the operator's label, and what
 // the daemon allocated at its creation.
 type registryEntry struct {
 	Key           string    `json:"key"`
@@ -51,7 +58,7 @@ type registryEntry struct {
 // registry nodes whose store files the registry decided to remove (a
 // Delete, a rolled-back Create), saved before the removal and cleared
 // once the files are gone, so a start finishes a removal an earlier run
-// could not (SR-P4-seal-365, decision 72). A file without it (before
+// could not. A file without it (before
 // v0.11) loads as one without tombstones.
 type registryData struct {
 	Nodes    []registryEntry `json:"nodes"`
@@ -62,9 +69,9 @@ type registryData struct {
 // the time the tombstone was saved, after the node had stopped. It binds
 // the tombstone to that removal, not to the key alone: a store file
 // modified after At belongs to a later node of the same key (an older
-// nodes.json copy restored after the key was reused) and is kept
-// (SR-P4-seal-380). A zero At is a tombstone without a time — the plain
-// key string a nodes.json of round 4 wrote — whose files are kept too.
+// nodes.json copy restored after the key was reused) and is kept.
+// A zero At is a tombstone without a time — the plain
+// key string an earlier nodes.json holds — whose files are kept too.
 //
 // The modification time is the identity because it is the one every
 // platform keeps and that needs nothing in the store: the node is stopped
@@ -80,8 +87,8 @@ type removal struct {
 	At  time.Time `json:"at,omitzero"`
 }
 
-// UnmarshalJSON takes a tombstone as {"key", "at"} or as round 4's plain
-// key string (At unknown).
+// UnmarshalJSON takes a tombstone as {"key", "at"} or as the plain key
+// string of an earlier file (At unknown).
 func (m *removal) UnmarshalJSON(b []byte) error {
 	if len(b) > 0 && b[0] == '"' {
 		*m = removal{}
@@ -130,7 +137,7 @@ type nodeRegistry struct {
 	running  map[string]*bridgeHalf
 	// unreset holds the ended halves whose reset in Delete failed: the
 	// entry stays listed (without a source) and a Delete again resets the
-	// stopped node, which erases its store again (SR-P1-err-112).
+	// stopped node, which erases its store again.
 	unreset map[string]*bridgeHalf
 	// stranded holds the halves of a Create whose rollback could not stop
 	// the node: it runs on, in no entry, holding its key, port and store;
@@ -138,7 +145,7 @@ type nodeRegistry struct {
 	stranded map[string]*bridgeHalf
 	list     atomic.Pointer[[]fabricui.NodeEntry]
 
-	// keys seal nodes.json at rest (--seal-key-file, decision 50);
+	// keys seal nodes.json at rest (--seal-key-file);
 	// sealed is the file as read while it waits for them (unseal);
 	// reseal: the file is in clear or under the previous key, written
 	// again under the current one by sealAtRest.
@@ -205,7 +212,7 @@ func (r *nodeRegistry) load(path string, b []byte) error {
 	return nil
 }
 
-// unseal sets the keys nodes.json is sealed with (decision 50) and opens
+// unseal sets the keys nodes.json is sealed with and opens
 // a sealed file under them: one sealed under another key, or without a
 // key, is refused (sealfile.ErrWrongKey, ErrNoKey). A file in clear, or
 // one under the previous key, is written again under the current key by
@@ -311,7 +318,7 @@ func (r *nodeRegistry) startAll() (failed []string) {
 // outlives the daemon's stop.
 //
 // A Delete in flight holds r.mu: the daemon's stop cancelled it, and
-// stopAll waits for it only within ctx (SR-P4-conc-110).
+// stopAll waits for it only within ctx.
 func (r *nodeRegistry) stopAll(ctx context.Context) {
 	if !lockWithin(ctx, &r.mu) {
 		r.log.Warn("fabricserver.registry.stop_failed", slog.Any("error", fmt.Errorf("a Delete still holds the registry: %w", ctx.Err())))
@@ -329,7 +336,7 @@ func (r *nodeRegistry) stopAll(ctx context.Context) {
 	for _, key := range slices.Sorted(maps.Keys(r.stranded)) {
 		// A stranded node wrote its store after its tombstone; stopped
 		// now, the tombstone takes this time, so the next start removes
-		// the store rather than keep it as stale (SR-P4-seal-380).
+		// the store rather than keep it as stale.
 		if r.stranded[key].stop(ctx, r.log) && removalKeyed(r.removing, key) {
 			if err := r.tombstone(key); err != nil {
 				r.log.Warn("fabricserver.registry.tombstone_kept", slog.String("node", key), slog.Any("error", err))
@@ -383,7 +390,7 @@ func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabr
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	// A page's Create after the daemon's stop began would start a node
-	// the stop does not end (SR-P4-conc-313).
+	// the stop does not end.
 	if r.stopped() {
 		return fabricui.NodeEntry{}, errors.New("node registry: the daemon is stopping")
 	}
@@ -468,7 +475,7 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("%w: the default node is --bridge's", fabricui.ErrDefaultNode)
 	}
 	// A page that goes away does not leave a node half deleted; the
-	// daemon's stop ends it (SR-P4-conc-110).
+	// daemon's stop ends it.
 	ctx, cancel := r.bounded(ctx, 30*time.Second)
 	defer cancel()
 	r.mu.Lock()
@@ -507,7 +514,7 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 	delete(r.unreset, key)
 	// The entry goes and the tombstone comes in one save: the store is
 	// removed only on that durable record, and a removal that fails here
-	// is finished by the next start (SR-P4-seal-365, decision 72).
+	// is finished by the next start.
 	entries := slices.Delete(slices.Clone(r.entries), i, i+1)
 	removing := withRemoval(r.removing, key)
 	if err := r.save(entries, removing); err != nil {
@@ -582,13 +589,13 @@ func (r *nodeRegistry) removeRecorded(key string, closed bool) error {
 
 // finishRemovals removes the stores nodes.json's tombstones name — the
 // removals an earlier run decided and could not finish — and clears each
-// tombstone once its files are gone (SR-P4-seal-365, decision 72). Run
+// tombstone once its files are gone. Run
 // calls it once the default node's store proved the key nodes.json is
 // written under, before any registry node starts. It removes nothing
 // else: a store file no entry and no tombstone names stays
 // (unnamedStores). Nor does it remove the files of a tombstone that is
 // stale — one of them modified after the tombstone's time, or the time
-// unknown (SR-P4-seal-380): they are kept, the tombstone is cleared and
+// unknown: they are kept, the tombstone is cleared and
 // tombstone_stale names the file; a file whose state cannot be read keeps
 // the files and the tombstone.
 func (r *nodeRegistry) finishRemovals() {
@@ -651,7 +658,7 @@ func (r *nodeRegistry) storeFiles(key string) ([]storeFile, error) {
 // unnamedStores lists the bridge-<key>.db files of --storage-path that no
 // entry and no tombstone names. The daemon never removes one: a missing
 // or older nodes.json would name none, and the store may hold a node's
-// fabric (decision 72).
+// fabric.
 func (r *nodeRegistry) unnamedStores() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

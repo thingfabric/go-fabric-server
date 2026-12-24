@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package protocol
 
@@ -12,14 +12,13 @@ import (
 	"time"
 )
 
-// Diagnostic reports on both halves (go-fabric concept v14, wave G):
-// the commands get_diagnostic_reports, get_diagnostic_report and
-// diagnose, and the event diagnostic_report, the same on /ws and on
-// /bridge. A half answers them from a [ReportSource]: the reports of its
-// role that go-fabric keeps (schema go-fabric.diagreport/v1) and the
-// server's own kind [ReportKindServer]. This package holds the wire
-// shapes and the port only; the halves and the daemon bind it to
-// go-fabric.
+// go-fabric's diagnostic reports on both halves: the commands
+// get_diagnostic_reports, get_diagnostic_report and diagnose, and the event
+// diagnostic_report, the same on /ws and on /bridge. A half answers them from
+// a [ReportSource]: the reports of its role that go-fabric keeps (schema
+// go-fabric.diagreport/v1) and the server's own kind [ReportKindServer]. This
+// package holds the wire shapes and the port only; the halves and the daemon
+// bind it to go-fabric.
 
 // The report commands and their event.
 const (

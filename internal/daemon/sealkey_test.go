@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -271,7 +271,7 @@ func TestSealedControllerDatabase(t *testing.T) {
 	}
 
 	// Another key: refused, nothing of the store's own written; the key
-	// file this start created is removed again (Q2). go-fabric keeps the
+	// file this start created is removed again. go-fabric keeps the
 	// refused start's diagnostic report in the database since v0.40.0
 	// (controller.finishStart, controller/diagreport_startup.go:62-77 at
 	// v0.41.0), so the rows are compared without the report's.
@@ -314,7 +314,7 @@ func TestSealedControllerDatabase(t *testing.T) {
 }
 
 // TestResealNeverSealed pins what Reseal answers on a store that was never
-// sealed (brief S16 §4, the note's step-5 unverified case). Measured: a
+// sealed. Measured: a
 // controller's database, which holds its CA in clear, is ErrUnseal (the
 // godoc's "a secret in clear", controller/reseal.go:29-31 at v0.28.0), and
 // the open under the current key then seals it; an uncommissioned node's
@@ -379,8 +379,8 @@ func openNodeDB(t *testing.T, path string) *sql.DB {
 
 // TestSealedNodeStore: a device node's store under bridgeConfig's sealer,
 // commissioned, erased and commissioned again, then reopened with the key,
-// another key and none — the last is the measurement of the note's F9 for
-// a commissioned node (go-fabric's own test opens an uncommissioned one,
+// another key and none — the last measured on a
+// commissioned node (go-fabric's own test opens an uncommissioned one,
 // node/facade_reseal_test.go:91-98 at v0.28.0). Rotation of the file,
 // then a second run of the same flags, is resealNode's.
 func TestSealedNodeStore(t *testing.T) {
@@ -430,7 +430,7 @@ func TestSealedNodeStore(t *testing.T) {
 	if err := opens(mustSealing(t, Config{SealKeyFile: keyB})); !errors.Is(err, node.ErrUnseal) {
 		t.Fatalf("reopen under another key: %v, want ErrUnseal", err)
 	}
-	// F9, measured: node.New without a sealer on a commissioned sealed
+	// Measured: node.New without a sealer on a commissioned sealed
 	// store. go-fabric's godoc: such a store "reads a sealed secret as
 	// store.ErrNoSealer and writes none" (node/config.go:813-815 at v0.32.0).
 	// Measured: New fails ErrNoSealer, loading the group key sets.
@@ -455,8 +455,8 @@ func TestSealedNodeStore(t *testing.T) {
 	}
 }
 
-// TestSealKeyCreatedSynced pins the seal key file to the token's code path
-// (SR-P1-seal-07): created through createSecret, which syncs the file and
+// TestSealKeyCreatedSynced pins the seal key file to the token's code path:
+// created through createSecret, which syncs the file and
 // its directory before the controller seals anything with it.
 func TestSealKeyCreatedSynced(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "seal.key")
@@ -479,7 +479,7 @@ func TestSealKeyCreatedSynced(t *testing.T) {
 	}
 }
 
-// TestSealedRegistry (#85, decision 50): under --seal-key-file a
+// TestSealedRegistry (#85): under --seal-key-file a
 // nodes.json in clear is read and sealed once the default node's store
 // opened (sealAtRest), its passcodes then out of the clear file; the
 // sealed file opens under its key, is refused without it (the explained
@@ -559,7 +559,7 @@ func TestSealedRegistry(t *testing.T) {
 	}
 }
 
-// TestSealedBridgeCredentials (decision 61): bridge-credentials.json,
+// TestSealedBridgeCredentials: bridge-credentials.json,
 // the default node's drawn passcode, is sealed as server.json and
 // nodes.json are: drawn under a key it is written sealed; a kept file in
 // clear opens and reports reseal (Run writes it again once the node's
@@ -612,7 +612,7 @@ func TestSealedBridgeCredentials(t *testing.T) {
 		t.Fatalf("rotation: %d reseal %v %v", got, reseal, err)
 	}
 	// Drawn under a key: held in memory, nothing written (Run writes it
-	// sealed once the default node's store opened; SR-P4-leak-203).
+	// sealed once the default node's store opened).
 	fresh := t.TempDir()
 	if _, drawn, _, err := bridgePasscode(Config{StoragePath: fresh}, key); err != nil || !drawn {
 		t.Fatalf("drawn under a key: %v %v", drawn, err)
@@ -622,8 +622,8 @@ func TestSealedBridgeCredentials(t *testing.T) {
 	}
 }
 
-// TestDrawnPasscodeWrittenOnceTheStoreOpened is the guard of
-// SR-P4-leak-203 (+ seal-310): a sealed first start that fails after the
+// TestDrawnPasscodeWrittenOnceTheStoreOpened holds where the
+// passcode is written: a sealed first start that fails after the
 // default node's passcode was drawn — its UDP port taken, or a flag
 // refused — leaves no bridge-credentials.json, and none in clear; a start
 // that serves writes it once, sealed, and in clear without a key.
@@ -678,11 +678,11 @@ func TestDrawnPasscodeWrittenOnceTheStoreOpened(t *testing.T) {
 	}
 }
 
-// TestSealKeyPreviousRemove (decision 60): --seal-key-previous-remove
+// TestSealKeyPreviousRemove: --seal-key-previous-remove
 // removes the previous key file once the stores of the start rotated
 // without an error; a reseal that ended with one (the scrub owed) or a
 // store that did not open keeps it, also under a --storage-path with a
-// glob metacharacter (SR-P4-seal-200); without the flag it is never
+// glob metacharacter; without the flag it is never
 // removed; the flag needs --seal-key-previous-file, and the environment
 // supplies it.
 func TestSealKeyPreviousRemove(t *testing.T) {
@@ -729,7 +729,7 @@ func TestSealKeyPreviousRemove(t *testing.T) {
 	if removed, _ := run(false, nil, false); removed {
 		t.Fatal("removed without the flag")
 	}
-	// What this start did not open keeps the file (SR-P4-seal-190): a
+	// What this start did not open keeps the file: a
 	// store of a half that is off, and a settings file under the
 	// previous key that no half read.
 	if removed, log := run(true, nil, false, store); removed || !strings.Contains(log, "bridge.db did not open") {
@@ -746,7 +746,7 @@ func TestSealKeyPreviousRemove(t *testing.T) {
 	if err := os.Remove(creds); err != nil {
 		t.Fatal(err)
 	}
-	// A --storage-path with a glob metacharacter (SR-P4-seal-200): its
+	// A --storage-path with a glob metacharacter: its
 	// store that did not open keeps the file all the same.
 	bracket := filepath.Join(t.TempDir(), "fabric[prod]")
 	if err := os.Mkdir(bracket, 0o700); err != nil {
@@ -775,7 +775,7 @@ func TestSealKeyPreviousRemove(t *testing.T) {
 	}
 }
 
-// TestRunSealsBridgeCredentials (decisions 60, 61), through Run: a first
+// TestRunSealsBridgeCredentials, through Run: a first
 // sealed start draws the default node's passcode and seals
 // bridge-credentials.json once the node's store opened; a start without
 // the key is refused naming the flag; a rotation with
@@ -798,7 +798,7 @@ func TestRunSealsBridgeCredentials(t *testing.T) {
 	start := func(c Config) { t.Helper(); runUntilServing(t, c, sock) }
 	path := filepath.Join(dir, bridgeCredentialsFile)
 	// A nodes.json in clear is sealed by the first sealed start, once the
-	// default node's store opened (reg.sealAtRest, SR-P4-test-193).
+	// default node's store opened (reg.sealAtRest).
 	registry := filepath.Join(dir, registryFile)
 	if err := os.WriteFile(registry, []byte(`{"nodes":[]}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -883,8 +883,8 @@ func runUntilServing(t *testing.T, c Config, sock string) string {
 	return log.String()
 }
 
-// TestRunRotationKeepsOffHalfKey is the reader's probe of SR-P4-seal-190,
-// through Run: the bridge half's stores were sealed under the old key; a
+// TestRunRotationKeepsOffHalfKey rotates through Run while a
+// half is off: the bridge half's stores were sealed under the old key; a
 // rotation with --seal-key-previous-remove while the bridge half is off
 // opens none of them, so the previous key file is kept
 // (fabricserver.seal.previous_kept), and the next start with the bridge
@@ -928,7 +928,7 @@ func TestRunRotationKeepsOffHalfKey(t *testing.T) {
 	runUntilServing(t, on, sock)
 }
 
-// TestRunRefusesThirdKeySettings is SR-P4-seal-199, through Run: in a
+// TestRunRefusesThirdKeySettings goes through Run: in a
 // rotation, a server.json sealed under neither key stops the start
 // before controller.Reseal rewrites fabric-server.db.
 func TestRunRefusesThirdKeySettings(t *testing.T) {

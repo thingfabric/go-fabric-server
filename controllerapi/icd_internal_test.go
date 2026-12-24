@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -30,7 +30,7 @@ func (f *fakeAutoSubscriber) SetAutoSubscribe(ctx context.Context, on bool) erro
 }
 
 // TestResubscribeRestores pins resync_icd's restart of the server's
-// subscription (SR-P1-err-44): a failed switch-off — the peer does not
+// subscription: a failed switch-off — the peer does not
 // answer, or the client's context ends — still leaves the node with its
 // subscription on, so it is never persisted off.
 func TestResubscribeRestores(t *testing.T) {

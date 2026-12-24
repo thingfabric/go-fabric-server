@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Command citecheck guards the citations of pinned sources in the tracked
-// tree (SR-P3-cite-90): a `file:line` or `file:a-b` in a Go comment, a
-// document or a manifest that names a file of matterjs-server, go-fabric,
-// go-fabric-ui, Home Assistant core, matter.js or coder/websocket at a
+// tree: a `file:line` or `file:a-b` in a Go comment, a document or a
+// manifest that names a file of matterjs-server, go-fabric, go-fabric-ui,
+// Home Assistant core, matter.js, connectedhomeip or coder/websocket at a
 // pin. Each such citation must have its row in the committed table
 // citations.txt beside this file:
 //
@@ -25,22 +25,20 @@
 // from the module cache (or the clones ../go-fabric and ../go-fabric-ui),
 // matterjs-server from ../matterjs-server (the python client 1.6.1 is its
 // python_client/ at the pin, byte-identical), core from ../core, matter.js
-// from ../matter.js, coder/websocket from the module cache — and rewrites
-// the table. The hash is what a reader checked: -verify recomputes every
+// from ../matter.js, connectedhomeip from ../connectedhomeip,
+// coder/websocket from the module cache — and rewrites the table. The hash is what a reader checked: -verify recomputes every
 // row at its pin and fails on one that changed.
 //
 // The pin of a citation is the version its paragraph states next to it
 // (the nearest version token: v1.2.3 for the Go modules and matter.js, a
-// commit for matter.js, a core tag 2026.11.0), else the source's default:
-// core 2026.11.0 (decision 12), coder/websocket the go.mod pin.
-// matterjs-server is always 8ceddf9a, v1.6.1 (decision 12; lifted from
-// 0bd06f22 for schema 15 on 2026-12-16). go-fabric and
+// commit for matter.js and connectedhomeip, a core tag 2026.11.0), else the source's default:
+// core 2026.11.0, coder/websocket the go.mod pin.
+// matterjs-server is always 8ceddf9a, v1.6.1. go-fabric and
 // go-fabric-ui have no default. A paragraph is a run of lines up to a
 // blank one; in a Go file, a run of comment lines (a code line, or a
 // comment line that is "//" alone, ends it).
 //
-// Not read: notes/, docs/reports/, the released sections of changelog.md
-// (historical records), held/, licenses/ (upstream texts as they are),
+// Not read: the released sections of changelog.md (historical records), held/, licenses/ (upstream texts as they are),
 // generated files, test data, and this tool (its tests' examples).
 package main
 
@@ -91,8 +89,8 @@ var (
 
 // sources in the order a tie of hints is broken.
 var sources = []source{
-	// matterjs-server has one pin (decision 12): a citation at another
-	// commit would be stale by definition.
+	// matterjs-server has one pin: a citation at another commit would be
+	// stale by definition.
 	{name: "matterjs-server", hints: []string{"matterjs-server", "python client", "python_client", "matter-python-client"}, version: never, def: "8ceddf9a"},
 	{name: "go-fabric-ui", hints: []string{"go-fabric-ui", "fabricui"}, version: semOrHex},
 	{name: "go-fabric", hints: []string{"go-fabric"}, version: semOrHex},
@@ -100,6 +98,7 @@ var sources = []source{
 	// their base name (config_flow.py, api.py) as its code reads them.
 	{name: "core", hints: []string{"Home Assistant", "core", "homeassistant/"}, version: coreTag, def: "2026.11.0", home: "homeassistant/components/matter/"},
 	{name: "matter.js", hints: []string{"matter.js"}, version: semOrHex},
+	{name: "connectedhomeip", hints: []string{"connectedhomeip", "chip-tool"}, version: semOrHex},
 	{name: "coder-websocket", hints: []string{"coder/websocket"}, version: semver, def: "v1.8.15"},
 }
 
@@ -187,7 +186,7 @@ var (
 // skipped reports whether a tracked file is not read.
 func skipped(name string) bool {
 	switch {
-	case strings.HasPrefix(name, "notes/"), strings.HasPrefix(name, "docs/reports/"), strings.HasPrefix(name, "held/"),
+	case strings.HasPrefix(name, "held/"),
 		strings.HasPrefix(name, "script/citecheck/"), strings.HasSuffix(name, "_gen.go"), strings.HasSuffix(name, "schema.json"),
 		strings.HasSuffix(name, ".sum"), strings.HasPrefix(name, "licenses/"):
 		return true
@@ -536,7 +535,7 @@ const afterReach = 120
 // form "file:line at v0.32.0"), else the nearest one before it, else the
 // nearest after; else s's default. Nothing after the next citation of
 // the paragraph is read: its "at <pin>" is its own, so a citation that
-// lost its version does not borrow the next one's (SR-P3-cite-192) —
+// lost its version does not borrow the next one's —
 // unless the two are a list ("a.go:1-2, b.go:3 at v0.32.0", only commas,
 // "and", backticks and comment marks between them), whose version is the
 // list's.
@@ -692,11 +691,11 @@ func newPinned() (*pinned, error) {
 }
 
 // modulePins reads go-fabric's and go-fabric-ui's versions from the build
-// list, so a family lift moves them with go.mod (SR-P4-cite-114: a
-// constant here stayed at the old pin, and an unversioned citation of a
-// file new at the lift was refused for the wrong reason).
+// list, so a family lift moves them with go.mod: a constant here would stay
+// at the old pin, and an unversioned citation of a file new at the lift be
+// refused for the wrong reason.
 func modulePins() (map[string]string, error) {
-	latest := map[string]string{"matter.js": "HEAD"}
+	latest := map[string]string{"matter.js": "HEAD", "connectedhomeip": "HEAD"}
 	for src, mod := range goModules {
 		out, err := exec.CommandContext(context.Background(), "go", "list", "-m", "-f", "{{.Version}}", mod).Output() //nolint:gosec // a fixed module path
 		if err != nil {
@@ -719,6 +718,8 @@ func (p *pinned) clone(src string) string {
 		return "../core"
 	case "matter.js":
 		return "../matter.js"
+	case "connectedhomeip":
+		return "../connectedhomeip"
 	case "go-fabric":
 		return "../go-fabric"
 	case "go-fabric-ui":

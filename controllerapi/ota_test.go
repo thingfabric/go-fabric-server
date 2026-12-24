@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from python-matter-server, Copyright 2022 Stefan Agner, Apache-2.0.
 
 package controllerapi_test
 
@@ -297,8 +297,8 @@ func TestOTAUploadWhileShuttingDown(t *testing.T) {
 	}
 }
 
-// TestOTACommandArguments: update_node's software_version (decision D1)
-// and the unknown node (decision D2).
+// TestOTACommandArguments: update_node's software_version and the
+// unknown node.
 func TestOTACommandArguments(t *testing.T) {
 	e := newEnv(t, envOptions{ota: true})
 	for _, v := range []any{nil, "", "1.2.3", "v2", "-1", 0, -1, 1.5, int64(1 << 33), "99999999999", true} {

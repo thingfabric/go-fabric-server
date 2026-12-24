@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi_test
 
@@ -16,11 +16,10 @@ import (
 	fsclient "thingfabric.dev/go-fabric-server/client"
 )
 
-// TestNoGoroutineLeakPerClient (a standing guard of the phase-2 review):
-// 30 rounds of a client that comes and goes, a second client refused
-// beside it and a client that drops its socket mid-request leave the
-// half's goroutine count where it was. It counts this repository's
-// goroutines only (SR-P3-test-09), as controllerapi's sibling does.
+// TestNoGoroutineLeakPerClient: 30 rounds of a client that comes and goes, a
+// second client refused beside it and a client that drops its socket
+// mid-request leave the half's goroutine count where it was. It counts this
+// repository's goroutines only, as controllerapi's sibling does.
 func TestNoGoroutineLeakPerClient(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	if _, err := e.host.Declare(e.ctx, doc(declaration)); err != nil {
@@ -46,7 +45,7 @@ func TestNoGoroutineLeakPerClient(t *testing.T) {
 		}
 		// The earlier rounds' refusals end with a closing handshake of up
 		// to about 10 s; beyond MaxRefusing of them the half answers 503
-		// before the upgrade (SR-P2-bound-140), so wait for a free slot.
+		// before the upgrade, so wait for a free slot.
 		for k := 0; ; k++ {
 			_, err := fsclient.DialBridge(ctx, e.base+"/bridge", fsclient.Options{})
 			if err != nil && strings.Contains(err.Error(), "one bridge client") {

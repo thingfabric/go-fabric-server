@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/server/WebSocketControllerHandler.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -18,7 +20,8 @@ func cmdServerInfo(_ context.Context, s *Server, _ *call) (any, *protocol.Error)
 	return s.serverInfo(), nil
 }
 
-// cmdDiagnostics is {info, nodes, events} (WebSocketControllerHandler.ts:1050-1056).
+// cmdDiagnostics is {info, nodes, events}
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1050-1056).
 func cmdDiagnostics(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {
 	info := s.serverInfo()
 	s.mu.Lock()
@@ -151,10 +154,10 @@ func cmdSetThreadDataset(ctx context.Context, s *Server, c *call) (any, *protoco
 	if *a.Dataset == "" || !isHex(*a.Dataset) {
 		return nil, invalidArgs(c.req.Command, "Invalid Thread operational dataset: must be a non-empty hex string with even length (each byte is two hex characters)")
 	}
-	// The dataset must also read as MeshCoP TLVs (go-fabric thread, the
-	// port of matter.js OperationalDataset.ts): matterjs-server checks the
-	// hex only (WebSocketControllerHandler.ts:2255-2282), a dataset no
-	// device could join is refused here (report S3, by_design candidate).
+	// The dataset must also read as MeshCoP TLVs (go-fabric's thread
+	// package): matterjs-server checks the hex only (#assertValidDatasetHex,
+	// WebSocketControllerHandler.ts:2353-2367 at 8ceddf9a), a dataset no
+	// device could join is refused here.
 	if _, err := thread.DecodeDatasetHex(*a.Dataset); err != nil {
 		return nil, invalidArgs(c.req.Command, "Invalid Thread operational dataset: %v", err)
 	}
@@ -229,18 +232,17 @@ func isHex(s string) bool {
 // --- fabric label ---
 
 // cmdSetDefaultFabricLabel stores the label (null or empty resets it to
-// "HomeAssistant"; the argument itself is required,
-// docs/websockets_api.md:2618). The first connection that sets it
-// owns it until it disconnects; a pinned --default-fabric-label ignores
-// every request. The label is stored for the next start, set on our
-// fabric, and pushed to every connected node in the background
-// (client.Registry.SetFabricLabel, go-fabric v0.12.1; a node offline gets
-// it at its next connection), as matterjs-server pushes it
-// (ControllerCommandHandler.ts:1704-1773 at 8ceddf9a); a newer label
-// cancels the push of an older one, and the answer does not wait for it.
-// A label the store and the fabric already hold tells no node
-// (matterjs-server #1227, :1565-1567): Home Assistant sends its label on
-// every connect.
+// "HomeAssistant"; the argument itself is required, docs/websockets_api.md:2618).
+// The first connection that sets it owns it until it disconnects; a pinned
+// --default-fabric-label ignores every request. The label is stored for the next
+// start, set on our fabric, and pushed to every connected node in the background
+// (client.Registry.SetFabricLabel, go-fabric v0.12.1; a node offline gets it at
+// its next connection), as matterjs-server pushes it
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1704-1773 at
+// 8ceddf9a); a newer label cancels the push of an older one, and the answer does
+// not wait for it. A label the store and the fabric already hold tells no node
+// (matterjs-server #1227, :1707-1709): Home Assistant sends its label on every
+// connect.
 func cmdSetDefaultFabricLabel(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Label *string `json:"label"`
@@ -274,17 +276,16 @@ func cmdSetDefaultFabricLabel(ctx context.Context, s *Server, c *call) (any, *pr
 }
 
 // applyLabel is the shared half of set_default_fabric_label and
-// [Server.SetFabricLabel]: a label the store and our fabric already hold
-// changes nothing and tells no node; otherwise it is stored, set on the
-// fabric at once (so a repeat during the push is seen as held), and pushed
-// to the connected nodes in the background. Changes run one at a time
-// (applyMu): two concurrent ones, from the label owner and a page, could
-// otherwise leave the store on one label and the fabric and the nodes on
-// the other (SR-P4-conc-44). A change first ends the push still running
-// and waits for it: go-fabric's Registry.SetFabricLabel sets the fabric's
-// label before it reaches the nodes (go-fabric
-// controller/client/label.go:128-133 at v0.34.0), so a push of the earlier
-// label could otherwise land after this change's f.SetLabel (#113).
+// [Server.SetFabricLabel]: a label the store and our fabric already hold changes
+// nothing and tells no node; otherwise it is stored, set on the fabric at once
+// (so a repeat during the push is seen as held), and pushed in the background to
+// the nodes that are connected. Changes run one at a time (applyMu): two
+// concurrent ones, from the label owner and a page, could otherwise leave the
+// store on one label and the fabric and the nodes on the other. A change first
+// ends the push still running and waits for it: go-fabric's
+// Registry.SetFabricLabel sets the fabric's label before it reaches the nodes
+// (go-fabric controller/client/label.go:128-133 at v0.34.0), so a push of the
+// earlier label could otherwise land after this change's f.SetLabel (#113).
 func (s *Server) applyLabel(ctx context.Context, label string) error {
 	want := normalizeLabel(label)
 	s.applyMu.Lock()
@@ -350,11 +351,11 @@ func (s *Server) endLabelPush() {
 	<-done
 }
 
-// pushLabel sets our fabric's label and reconciles it to the connected
-// nodes in the background, ending a push still running first
-// ([Server.endLabelPush]); the caller holds applyMu. Once Shutdown began
-// it starts none and returns [ErrServerClosed]: the push is registered
-// with Shutdown's wait under the lock Shutdown sets closing under.
+// pushLabel sets our fabric's label and brings it in the background to the nodes
+// that are connected, ending a push still running first ([Server.endLabelPush]);
+// the caller holds applyMu. Once Shutdown began it starts none and returns
+// [ErrServerClosed]: the push is registered with Shutdown's wait under the lock
+// Shutdown sets closing under.
 func (s *Server) pushLabel(parent context.Context, label string) error {
 	b := s.b()
 	if b == nil {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -33,10 +33,12 @@ var argMembers = map[string][]string{
 	},
 }
 
-// sdpCredential is an SDP line whose value is a credential, ice-ufrag or
-// ice-pwd, matched without regard to case — matterjs-server's
-// SDP_CREDENTIAL_LINES (packages/ws-client/src/logging-redaction.ts:72-76).
-var sdpCredential = regexp.MustCompile(`(?im)^(a=(?:ice-ufrag|ice-pwd):)[^\r\n]*`)
+// sdpCredential matches the ice-ufrag and ice-pwd lines of an SDP in any
+// case — matterjs-server's SDP_CREDENTIAL_LINES
+// (packages/ws-client/src/logging-redaction.ts:72-76). A line starts where
+// JavaScript's multiline ^ matches: at the beginning, and after LF, CR, U+2028
+// or U+2029; Go's (?m)^ knows LF only.
+var sdpCredential = regexp.MustCompile(`(?i)((?:^|[\n\r\x{2028}\x{2029}])a=(?:ice-ufrag|ice-pwd):)[^\r\n]*`)
 
 // loggedArgs is the args member of fabricserver.ws.request at Debug, for
 // the commands whose arguments the model describes: device_command
@@ -187,8 +189,9 @@ func judgeValue(t schema.Type, secret bool, v any) any {
 	case map[string]any, []any:
 		return unjudged
 	case string:
-		// matterjs-server masks the SDP's credential lines in a member
-		// named sdp (logging-redaction.ts:143-148); every string here.
+		// matterjs-server masks the SDP's credential lines in a member named
+		// sdp (packages/ws-client/src/logging-redaction.ts:143-148); every
+		// string here.
 		return sdpCredential.ReplaceAllString(x, "${1}"+redacted)
 	}
 	return v

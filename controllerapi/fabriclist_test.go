@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi_test
 
@@ -73,12 +73,13 @@ func writeACL(t *testing.T, e *env, nodeID uint64, path string, acl []any, extra
 	return res, err
 }
 
-// TestFabricScopedListWrite: a write of a fabric-scoped list takes only
-// our fabric's entries (ourFabricEntriesOf, ControllerCommandHandler.ts:400-440
-// at 8ceddf9a; docs/websockets_api.md:608-617): an entry with 0, null,
-// no FabricIndex or ours is written, one of another fabric refuses the
-// write before anything is sent — 135 for a specific endpoint,
-// InvalidArguments for a wildcard.
+// TestFabricScopedListWrite: a write of a fabric-scoped list takes only our
+// fabric's entries (ourFabricEntriesOf,
+// packages/ws-controller/src/controller/ControllerCommandHandler.ts:400-440 at
+// 8ceddf9a; docs/websockets_api.md:608-617): an entry with 0, null, no
+// FabricIndex or ours is written, one of another fabric refuses the write
+// before anything is sent — 135 for a specific endpoint, InvalidArguments for
+// a wildcard.
 func TestFabricScopedListWrite(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	n := e.commission()

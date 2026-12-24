@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -42,8 +42,8 @@ func checkOTAFlags(c Config) error {
 	return nil
 }
 
-// otaWiring is the OTA push the daemon composes (brief S17): the image
-// store under --storage-path/ota (decision 74), go-fabric's store over it
+// otaWiring is the OTA push the daemon composes: the image
+// store under --storage-path/ota, go-fabric's store over it
 // with the ledgers, and the controller's OTA configuration.
 type otaWiring struct {
 	config *controller.OTAConfig
@@ -53,11 +53,11 @@ type otaWiring struct {
 }
 
 // openOTA opens the image store and builds the controller's OTA
-// configuration; nil with --disable-ota (decision 75). The ledgers are
+// configuration; nil with --disable-ota. The ledgers are
 // the production one through ledger and, with --enable-test-net-dcl, the
 // test net, whose images are then offered (AllowTestImages); none with
 // --dcl-offline. The uploaded (local) images are offered whenever OTA is
-// on (AllowLocalImages, decision 77): the upload is the user's own act.
+// on (AllowLocalImages): the upload is the user's own act.
 // With --disable-auto-subscription the manager checks on request only
 // (check_node_update, update_node), as matterjs-server's
 // ServerSoftwareUpdateManager with checkOnRequestOnly

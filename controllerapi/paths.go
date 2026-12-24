@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -20,19 +20,19 @@ type wirePath struct {
 }
 
 // The ids that also act as wildcards — matterjs-server's pathNumbersOf
-// (Converters.ts:675-690): 65535 as the endpoint, 4294967295 as the
-// cluster or the element.
+// (packages/ws-controller/src/server/Converters.ts:675-690): 65535 as the
+// endpoint, 4294967295 as the cluster or the element.
 const (
 	wildcardEndpoint = 0xFFFF
 	wildcardID       = 0xFFFFFFFF
 )
 
 // parsePath parses an attribute or event path. Lenient is read_attribute's
-// rule (Converters.ts:675-725): a part that is not a decimal number reads
-// as a wildcard. Strict is the rule of read, subscribe and write_attribute
-// (docs/websockets_api.md:727-746): exactly segments parts, each a
-// decimal number or "*". A number outside the id range is an error either
-// way.
+// rule (packages/ws-controller/src/server/Converters.ts:675-725): a part that
+// is not a decimal number reads as a wildcard. Strict is the rule of read,
+// subscribe and write_attribute (docs/websockets_api.md:727-746): the path has
+// segments parts, and each is "*" or decimal digits. A number outside the id
+// range is an error either way.
 func parsePath(path string, segments int, strict bool) (wirePath, error) {
 	parts := strings.Split(path, "/")
 	if strict {
@@ -95,7 +95,7 @@ func isDigits(s string) bool {
 }
 
 // attrKey is the node data key of an attribute: "endpoint/cluster/attribute",
-// decimal (Converters.ts:670-672).
+// decimal (packages/ws-controller/src/server/Converters.ts:670-672).
 func attrKey(endpoint datatype.EndpointNumber, cluster datatype.ClusterID, attribute datatype.AttributeID) string {
 	return pathKey(endpoint, cluster, uint32(attribute))
 }

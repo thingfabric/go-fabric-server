@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi_test
 
@@ -21,7 +21,7 @@ type windowAnswer = fsclient.PairingWindow
 // node's own window, the fresh window's own for a window another surface
 // opened with other credentials (node.Node.WindowCodes, go-fabric#665,
 // #94); an administrator's enhanced window stays without codes, the node
-// holding only its verifier (decision 30).
+// holding only its verifier.
 func TestPairingCodesFollowTheOpenWindow(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	n := e.dev.Node()
@@ -80,12 +80,11 @@ func TestPairingCodesFollowTheOpenWindow(t *testing.T) {
 	}
 }
 
-// TestWindowCodesAcrossReconnectAndRestart (decision 30, a standing
-// guard of the phase-2 review): a client that connects while a fresh
-// window runs gets that window and its codes (#94); after a restart the fresh
-// window is gone and pairing_codes gives the configured codes. The
+// TestWindowCodesAcrossReconnectAndRestart: a client that connects while a
+// fresh window runs gets that window and its codes (#94); after a restart the
+// fresh window is gone and pairing_codes gives the configured codes. The
 // generation counts within one run of the node and starts again after a
-// restart (SR-P2-doc-141), so it is not compared across the restart.
+// restart, so it is not compared across the restart.
 func TestWindowCodesAcrossReconnectAndRestart(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	n := e.dev.Node()

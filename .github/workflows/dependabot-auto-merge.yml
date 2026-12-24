@@ -25,7 +25,7 @@ jobs:
       # Non-major updates merge on green CI, except the family
       # (thingfabric.dev/*: go-fabric, its nested modules, go-fabric-ui):
       # a 0.x "minor" there is a breaking lift with its own reviewed pull
-      # request (decision 41; dependabot.yml groups it apart).
+      # request (dependabot.yml groups it apart).
       - name: Enable auto-merge for non-major updates outside the family
         if: >-
           steps.meta.outputs.update-type != 'version-update:semver-major' &&

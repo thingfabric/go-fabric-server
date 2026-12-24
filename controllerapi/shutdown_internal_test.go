@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -96,7 +96,7 @@ func (site *shutdownSite) hold(t *testing.T) *websocket.Conn {
 }
 
 // TestShutdownWaitsForCallsInFlight: Shutdown is a barrier — a call in
-// flight when it begins has ended when it returns (SR-P1-conc-41).
+// flight when it begins has ended when it returns.
 func TestShutdownWaitsForCallsInFlight(t *testing.T) {
 	site := newShutdownSite(t)
 	site.hold(t)
@@ -114,7 +114,7 @@ func TestShutdownWaitsForCallsInFlight(t *testing.T) {
 
 // TestShutdownClosesALateSubscription: a subscription a call registers
 // after Shutdown gave up waiting for it is closed once the call ended,
-// not left open on the closed connection (SR-P1-conc-41).
+// not left open on the closed connection.
 func TestShutdownClosesALateSubscription(t *testing.T) {
 	site := newShutdownSite(t)
 	site.hold(t)
@@ -140,8 +140,7 @@ func TestShutdownClosesALateSubscription(t *testing.T) {
 }
 
 // TestShutdownRefusesALateRegistration: a connection past ServeHTTP's
-// check when Shutdown begins is not registered after it (SR-P1-conc-08,
-// folded into SR-P1-conc-41).
+// check when Shutdown begins is not registered after it.
 func TestShutdownRefusesALateRegistration(t *testing.T) {
 	s, err := New(Options{StoragePath: t.TempDir()})
 	if err != nil {
@@ -182,7 +181,7 @@ func TestShutdownRefusesALateRegistration(t *testing.T) {
 // TestShutdownEndsDetachedWork: work a call detaches from its connection
 // (a commissioning, resync_icd's restore) ends when Shutdown begins, so
 // the barrier's wait for the call is short by construction and does not
-// use up the daemon's shutdown time (SR-P1-conc-190).
+// use up the daemon's shutdown time.
 func TestShutdownEndsDetachedWork(t *testing.T) {
 	site := newShutdownSite(t)
 	handlers["test_detached"] = func(ctx context.Context, s *Server, _ *call) (any, *protocol.Error) {
@@ -222,7 +221,7 @@ func TestShutdownEndsDetachedWork(t *testing.T) {
 	}
 }
 
-// TestShutdownHonoursContext (SR-P4-conc-240): Shutdown returns within
+// TestShutdownHonoursContext: Shutdown returns within
 // its context even when the cache loop it stops does not end — here a
 // server marked started whose loop never ran, the state a Start that
 // failed past its once-only check left before the fix.

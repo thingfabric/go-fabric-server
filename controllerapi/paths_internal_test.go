@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0.
 
 package controllerapi
 
@@ -14,6 +14,9 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
+// TestParsePath: the wildcard ids and the strict rule are matterjs-server's
+// (packages/ws-controller/src/server/Converters.ts:675-690, :726-729 at
+// 8ceddf9a).
 func TestParsePath(t *testing.T) {
 	p, err := parsePath("1/6/0", 3, true)
 	if err != nil || *p.Endpoint != 1 || *p.Cluster != 6 || *p.Element != 0 {
@@ -66,8 +69,9 @@ func TestEncodeValues(t *testing.T) {
 	if _, err := encodeCommand(datatype.ClusterID(lc.ID), datatype.CommandID(cmd.ID), json.RawMessage(`{"level":128,"TransitionTime":10,"optionsMask":0,"optionsOverride":0}`)); err != nil {
 		t.Fatal(err)
 	}
-	// A mandatory field left out takes matter.js's fallback (go-fabric
-	// v0.12.1); an unknown one is refused.
+	// A mandatory field left out takes matter.js's fallback
+	// (packages/model/src/logic/SelectDefaultValue.ts:78-137 at effbe2151, by
+	// go-fabric); an unknown one is refused.
 	if _, err := encodeCommand(datatype.ClusterID(lc.ID), datatype.CommandID(cmd.ID), json.RawMessage(`{"level":128}`)); err != nil {
 		t.Fatalf("the fallback of the options: %v", err)
 	}

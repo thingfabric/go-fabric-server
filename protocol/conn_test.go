@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package protocol_test
 
@@ -213,11 +213,11 @@ func TestConnClosesOnPinnedOverflow(t *testing.T) {
 	})
 }
 
-// TestConnClosesOnReplyOverflow (SR-P2-bound-83, decision 33): replies
-// bypass the outbox, so a peer that sends requests and reads no answer
-// grew them without a bound until the watchdog. More reply bytes in
-// flight than the ceiling close the connection with a logged reason; the
-// first reply always goes, however large; events in flight do not count.
+// TestConnClosesOnReplyOverflow: replies bypass the outbox, so a peer that
+// sends requests and reads no answer grew them without a bound until the
+// watchdog. More reply bytes in flight than the ceiling close the connection
+// with a logged reason; the first reply always goes, however large; events in
+// flight do not count.
 func TestConnClosesOnReplyOverflow(t *testing.T) {
 	sock := newSlowSocket()
 	m := newCountMetrics()

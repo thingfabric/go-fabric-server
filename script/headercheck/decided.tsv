@@ -1,0 +1,7 @@
+# path	work	what was read
+bridgeapi/surface_test.go	matter.js	names go-fabric's register "Ahead of matter.js"; no value is from there
+internal/daemon/backup.go	go-ha2fabric	the same owner and licence: the origin is said at the code, no notice
+internal/daemon/registry.go	go-ha2fabric	the same owner and licence: the origin is said at the code, no notice
+script/citecheck/main_test.go	connectedhomeip	names it as a source whose citations the check reads
+script/citecheck/main_test.go	matter.js	names it as a source whose citations the check reads
+script/citecheck/main_test.go	matterjs-server	names it as a source whose citations the check reads

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/types/WebSocketMessageTypes.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -14,14 +16,15 @@ import (
 )
 
 // cameraError maps an error of the camera service onto matterjs-server's
-// codes (brief S8 §4): the typed errors 102 to 106 with their details a
-// JSON string in matterjs-server's key order (packages/ws-controller/src/types/WebSocketMessageTypes.ts:266-341;
-// packages/ws-controller/test/CameraErrorsTest.ts:156), a StackError 7, an invalid argument 8 with
-// go-fabric's message, a service closed by the server's stop
-// (camera.ErrClosed, go-fabric v0.25.0 controller/camera/service.go:35-36)
-// NodeNotReady — matterjs-server has no command error for a stopping
-// server, it closes the socket (docs/protocol.md) — and anything else as
-// an interaction with the node fails (nodeError).
+// codes: the typed errors 102 to 106 with their details a JSON string in
+// matterjs-server's key order
+// (packages/ws-controller/src/types/WebSocketMessageTypes.ts:266-341;
+// packages/ws-controller/test/CameraErrorsTest.ts:156), a StackError 7, an
+// invalid argument 8 with go-fabric's message, a service closed by the
+// server's stop (camera.ErrClosed, go-fabric v0.25.0
+// controller/camera/service.go:35-36) NodeNotReady — matterjs-server has no
+// command error for a stopping server, it closes the socket (docs/protocol.md)
+// — and anything else as an interaction with the node fails (nodeError).
 func cameraError(command string, err error) *protocol.Error {
 	var (
 		inc *camera.IncompatibleError
@@ -54,7 +57,8 @@ func cameraError(command string, err error) *protocol.Error {
 	return nodeError(command, err)
 }
 
-// The messages of 104 and 106, matterjs-server's (packages/ws-controller/src/types/WebSocketMessageTypes.ts:317-333):
+// The messages of 104 and 106, matterjs-server's
+// (packages/ws-controller/src/types/WebSocketMessageTypes.ts:317-333):
 // go-fabric's own texts prefix the package and list the modes.
 const (
 	streamInUseMessage = "Stream is in use and cannot be released"
@@ -116,7 +120,8 @@ func incompatibleDetails(e *camera.IncompatibleError) string {
 
 // exhaustedDetails is error 103's details: {message, allocated[{kind,
 // stream_id, reference_count}], max_concurrent_encoders?,
-// max_encoded_pixel_rate?} (packages/ws-controller/src/types/WebSocketMessageTypes.ts:303-315).
+// max_encoded_pixel_rate?}
+// (packages/ws-controller/src/types/WebSocketMessageTypes.ts:303-315).
 func exhaustedDetails(e *camera.ExhaustedError) string {
 	allocated := make([]json.RawMessage, 0, len(e.Allocated))
 	for _, a := range e.Allocated {
@@ -132,8 +137,9 @@ func exhaustedDetails(e *camera.ExhaustedError) string {
 	return orderedJSON(pairs...)
 }
 
-// inUseDetails is error 104's details: {message, stream_id,
-// reference_count?}, the count only when above zero (packages/ws-controller/src/types/WebSocketMessageTypes.ts:317-324).
+// inUseDetails is error 104's details: {message, stream_id, reference_count?},
+// the count only when above zero
+// (packages/ws-controller/src/types/WebSocketMessageTypes.ts:317-324).
 func inUseDetails(e *camera.InUseError) string {
 	pairs := []kv{{"message", streamInUseMessage}, {"stream_id", e.StreamID}}
 	if e.ReferenceCount > 0 {

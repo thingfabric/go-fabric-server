@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package client
 
@@ -24,10 +24,10 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// The client's own tests (SR-P3-test-06): a scripted server in place of
-// the daemon, so the package's coverage does not rest on the halves'
-// integration tests. The server answers each command from a table and
-// records what it was sent; the tests compare both.
+// The client's own tests: a scripted server in place of the daemon, so the
+// package's coverage does not rest on the halves' integration tests. The
+// server answers each command from a table and records what it was sent; the
+// tests compare both.
 
 // request is one command the fake server received.
 type request struct {

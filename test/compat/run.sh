@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors.
 #
-# The python-client compatibility job (brief S3 §4): build fabric-server,
-# start it with a temporary store on a free loopback port, optionally start
-# go-fabric's reference bridge as a commissionable device, and run
-# test_python_client.py with the pinned matter-python-client.
+# The python-client compatibility job: build fabric-server, start it with a
+# temporary store on a free loopback port, optionally start go-fabric's
+# reference bridge as a commissionable device, and run test_python_client.py
+# with the pinned matter-python-client.
 #
 #   PYTHON=/path/to/venv/bin/python test/compat/run.sh
 #
@@ -14,10 +14,10 @@
 # COMPAT_BRIDGE=1 the reference bridge of the go-fabric version in go.mod
 # is built from the module cache and commissioned by the test, with its
 # simulated camera (--camera-sim, snapshots from a test pattern) on TCP,
-# which the camera's offers need (brief S8 §7), its bridge simulation
-# (--bridge-sim: a bridged light to add and remove) and its test-control
-# pipe (--app-pipe: a button press), and the run must exercise Home
-# Assistant's whole path (ha-commands.txt, conftest.py; decision 40).
+# which the camera's offers need, its bridge simulation (--bridge-sim: a
+# bridged light to add and remove) and its test-control pipe (--app-pipe: a
+# button press), and the run must exercise Home Assistant's whole path
+# (ha-commands.txt, conftest.py).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)

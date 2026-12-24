@@ -142,10 +142,10 @@ web UI refuses changes (`origin_not_allowed`).
 The add-on runs under its own AppArmor profile (`apparmor.txt`), which
 lets it write under `/data` and its config folder only. Inside the
 container the daemon runs as root, by decision: Home Assistant's
-Supervisor creates its API socket root-owned with mode `0600` and leaves
-access to the mount ("Mounts decide who can reach it, keep the mode
-strict like Core's", supervisor `supervisor/api/sockets.py` lines 79-80 at
-35a0ef4), so the add-on family keeps one shape that can reach it; the
+Supervisor gives its API socket mode `0600`, so that only its own user,
+root, opens it in a container it is mounted into (supervisor
+`supervisor/api/sockets.py` lines 79-80 at 35a0ef4), and the add-on
+family keeps one shape that can reach it; the
 confinement is the AppArmor profile and the watchdog. The profile is
 enforced only on a Supervisor with AppArmor and has not yet been tested
 on one: if the add-on stops at start with `apparmor="DENIED"` in the

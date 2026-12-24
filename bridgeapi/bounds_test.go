@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi_test
 
@@ -49,11 +49,10 @@ func waitUntil(t *testing.T, d time.Duration, cond func() bool, what string) {
 	}
 }
 
-// TestDeclareDeepDocumentRefused (SR-P2-bound-43, end to end): one
-// declare frame of about 200 KiB — objects nested 3 000 deep, member
-// names of 64 bytes — is refused at the nesting cap within a bounded
-// allocation. Before the cap and the linear walk it cost the process
-// about 300 MB (1 488x the frame).
+// TestDeclareDeepDocumentRefused, end to end: one declare frame of about 200
+// KiB — objects nested 3 000 deep, member names of 64 bytes — is refused at
+// the nesting cap within a bounded allocation. Before the cap and the linear
+// walk it cost the process about 300 MB (1 488x the frame).
 func TestDeclareDeepDocumentRefused(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	const depth, keyLen = 3000, 64
@@ -106,12 +105,11 @@ func (l *sizeLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// TestRefusedRequestLogBounded (SR-P2-bound-42): a refused /bridge
-// request logs fabricserver.bridge.error at Info with its command and
-// details, which quote the client's input ("Unknown command: <command>",
-// "no device type %q"); both are cut (protocol.Clip), so a frame of 1 MiB
-// of control characters is a line of a few KiB. Before, the line held the
-// input whole, escaped: 8 MiB.
+// TestRefusedRequestLogBounded: a refused /bridge request logs
+// fabricserver.bridge.error at Info with its command and details, which quote
+// the client's input ("Unknown command: <command>", "no device type %q"); both
+// are cut (protocol.Clip), so a frame of 1 MiB of control characters is a line
+// of a few KiB. Before, the line held the input whole, escaped: 8 MiB.
 func TestRefusedRequestLogBounded(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -151,18 +149,17 @@ func TestRefusedRequestLogBounded(t *testing.T) {
 	}
 }
 
-// TestStalledClientClosed (SR-P2-bound-83, decision 33): a client that
-// sends requests and reads none of the answers is closed once more reply
-// bytes are in flight than the reply ceiling (1 MiB here, so the test is
-// quick; protocol's tests cover the default), and the half holds no more
-// than about that: the bytes the half has handed to the client's socket
-// and not yet written (protocol.MetricQueuedBytes) never pass twice the
-// ceiling, and fall to none once the client is closed. The bound is the
-// half's own count, not the process heap, which earlier tests' cleanups
-// move (SR-P3-test-07: TestBridgeWrites before it failed a HeapInuse
-// bound 3 runs in 12 at GOMAXPROCS=1). Before the ceiling the answers bypassed every cap
-// until the 5-minute watchdog: 91 MiB held after 10 s for 100 devices'
-// start_listening dumps of about 17 KiB.
+// TestStalledClientClosed: a client that sends requests and reads none of the
+// answers is closed once more reply bytes are in flight than the reply ceiling
+// (1 MiB here, so the test is quick; protocol's tests cover the default), and
+// the half holds no more than about that: the bytes the half has handed to the
+// client's socket and not yet written (protocol.MetricQueuedBytes) never pass
+// twice the ceiling, and fall to none once the client is closed. The bound is
+// the half's own count, not the process heap, which earlier tests' cleanups
+// move (TestBridgeWrites before it failed a HeapInuse bound 3 runs in 12 at
+// GOMAXPROCS=1). Before the ceiling the answers bypassed every cap until the
+// 5-minute watchdog: 91 MiB held after 10 s for 100 devices' start_listening
+// dumps of about 17 KiB.
 func TestStalledClientClosed(t *testing.T) {
 	var closedOverflow atomic.Int64
 	queued := &gaugeSink{counterSink: counterSink{protocol.MetricClosedOverflow: &closedOverflow}, name: protocol.MetricQueuedBytes}
@@ -230,12 +227,12 @@ func (s *gaugeSink) Gauge(_ context.Context, name string, v int64, _ ...slog.Att
 	}
 }
 
-// TestRefusalsInProgressCapped (SR-P2-bound-140): while a client holds
-// the half, at most MaxRefusing second clients are refused at once with
-// the documented error frame and StatusBusy; one more is answered 503
-// before the upgrade, and a slot freed is served again. Before the cap,
-// every second client held a WebSocket for up to about 15 s (300 at once:
-// 300 goroutines more, 9 MiB of heap).
+// TestRefusalsInProgressCapped: while a client holds the half, at most
+// MaxRefusing second clients are refused at once with the documented error
+// frame and StatusBusy; one more is answered 503 before the upgrade, and a
+// slot freed is served again. Before the cap, every second client held a
+// WebSocket for up to about 15 s (300 at once: 300 goroutines more, 9 MiB of
+// heap).
 func TestRefusalsInProgressCapped(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
@@ -281,13 +278,12 @@ func TestRefusalsInProgressCapped(t *testing.T) {
 	}, "a freed refusal slot to answer with the error frame again")
 }
 
-// TestQueuedRequestsWithinBudget (SR-P4-bound-83, decision 54): requests
-// that wait for a slot of work (here set behind a declare's lock) hold
-// their frames until they return; the connection's request budget stops
-// the reader, so the server holds the frames of the budget's share and
-// the one frame the reader holds parked, and reads no further frame off
-// the connection. Before the budget 16 frames of 3 MiB held 48 MiB (one
-// frame each).
+// TestQueuedRequestsWithinBudget: requests that wait for a slot of work (here
+// set behind a declare's lock) hold their frames until they return; the
+// connection's request budget stops the reader, so the server holds the frames
+// of the budget's share and the one frame the reader holds parked, and reads
+// no further frame off the connection. Before the budget 16 frames of 3 MiB
+// held 48 MiB (one frame each).
 //
 // The bound is on the bytes the server read, not on the heap: every frame
 // read is held (by its call or by the parked reader) until the release,
@@ -339,14 +335,13 @@ func TestQueuedRequestsWithinBudget(t *testing.T) {
 	t.Logf("%d set requests of %d MiB waiting: the server read %d bytes (%d frames)", n, frame>>20, got, got/size)
 }
 
-// TestResultAnsweredBehindFullShare is the bridgeapi form of
-// SR-P4-conc-280's guard (decision 67): a host's result is read and
-// answered while sets that wait for a running declare hold every call
-// slot, or the request budget — it goes into the reader's small-frame
-// lane. Before the lane it waited until a set returned, and the
-// controller's command behind it timed out. (A result read after a large
-// frame the reader holds parked waits behind that frame: the lane keeps
-// arrival order.)
+// TestResultAnsweredBehindFullShare holds the small-frame lane through the
+// bridge half: a host's result is read and answered while sets that wait for a
+// running declare hold every call slot, or the request budget — it goes into
+// the reader's small-frame lane. Before the lane it waited until a set
+// returned, and the controller's command behind it timed out. (A result read
+// after a large frame the reader holds parked waits behind that frame: the
+// lane keeps arrival order.)
 func TestResultAnsweredBehindFullShare(t *testing.T) {
 	for _, tc := range []struct {
 		name string

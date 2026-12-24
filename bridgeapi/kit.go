@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -403,7 +403,7 @@ func (k *kit[P, S, D, T]) responseDecoder(cmd datatype.CommandID) func(json.RawM
 	respType := reflect.TypeFor[D]().Field(idx).Type.Out(0)
 	_, respField := k.commandFields(cmd)
 	// Each result is decoded into a value of its own: a refused one
-	// leaves nothing behind for the next (SR-P4-brdg-80).
+	// leaves nothing behind for the next.
 	return func(raw json.RawMessage) (any, error) {
 		v := reflect.New(respType)
 		if err := decodeResponse(respField, raw, v.Interface()); err != nil {
@@ -431,11 +431,10 @@ func (k *kit[P, S, D, T]) commandFields(cmd datatype.CommandID) (req, resp *spec
 // refused. A command answered with a status only (f nil, dst a
 // *struct{}) takes an empty object or none. An absent response of a
 // command with a response is read as {}: refused while a member is
-// mandatory, as specjson refuses a mandatory member left out
-// (SR-P4-brdg-81). A response is untrusted /bridge input like a
-// declaration or a patch, read by the same rules first (uniqueKeys): a
-// member given twice and a document nested deeper than MaxNesting are
-// refused (SR-P3-brdg-05).
+// mandatory, as specjson refuses a mandatory member left out. A response is
+// untrusted /bridge input like a declaration or a patch, read by the same
+// rules first (uniqueKeys): a member given twice and a document nested deeper
+// than MaxNesting are refused.
 func decodeResponse(f *spec.Field, raw json.RawMessage, dst any) error {
 	if t := bytes.TrimSpace(raw); len(t) == 0 || string(t) == "null" {
 		if f == nil {

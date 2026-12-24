@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi_test
 
@@ -13,7 +13,7 @@ import (
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
 
-// TestBrowserOrigin (held): on a tokenless listener a browser page
+// TestBrowserOrigin: on a tokenless listener a browser page
 // of another origin — a site, the "null" origin of a sandboxed frame or a
 // file, Home Assistant's own frontend on another port of the same host —
 // is refused at the upgrade (coder/websocket's origin rule: Origin host
@@ -42,7 +42,7 @@ func TestBrowserOrigin(t *testing.T) {
 	_ = c.Close()
 }
 
-// TestUnauthenticatedTakesNoSlot (held): on a token listener an
+// TestUnauthenticatedTakesNoSlot: on a token listener an
 // unauthenticated peer is answered 401 before /ws's connection cap, so
 // it cannot hold the slots Home Assistant needs; the token's client is
 // served, and the cap still holds for it.

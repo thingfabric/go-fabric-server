@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
-"""Records Home Assistant's path through the client (decision 40).
+# Copyright (C) 2026 The go-fabric-server Authors.
+"""Records Home Assistant's path through the client.
 
 Every method and event of ha-commands.txt is wrapped on MatterClient: a
 method counts as exercised when it returned or the server answered it with

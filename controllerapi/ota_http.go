@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/matter-server/src/server/OtaUploadHandler.ts (matterjs-server) — the order of its steps is the behaviour, held by TestOTAUploadRoute.
 
 package controllerapi
 
@@ -20,19 +22,19 @@ import (
 // (packages/matter-server/src/server/OtaUploadHandler.ts:15 at 8ceddf9a).
 var uploadPath = regexp.MustCompile(`^/ota-upload/([0-9a-f]{32})$`)
 
-// OTAUploadHandler is the route POST /ota-upload/<upload_id> (decision 76,
-// D5): the body of an upload initiate_ota_upload authorised, streamed into
-// its staging file and stored as a local image — matterjs-server's
-// OtaUploadHandler (OtaUploadHandler.ts:47-239 at 8ceddf9a) in its status
-// codes: 405 for another method, 503 once Shutdown began, 404 without an
-// id, 400 with {error_code, message} for an id that is unknown, spent,
-// expired or another client's and for an image that does not store, 413
-// over the size bound (by Content-Length or as it streams; the connection
-// is closed), 500 when the staging file cannot be written, 200 with the
-// image's MatterSoftwareVersion. Our own: 408 when the body sends nothing
-// for UploadIdleTimeout, 400 {error} when it ends early. Without an OTA push (Services.OTA nil,
-// --disable-ota) the route is not served: 404. The daemon mounts it at
-// /ota-upload and /ota-upload/ behind the token, as every route.
+// OTAUploadHandler is the route POST /ota-upload/<upload_id>: the body of an
+// upload initiate_ota_upload authorised, streamed into its staging file and
+// stored as a local image — matterjs-server's OtaUploadHandler
+// (OtaUploadHandler.ts:47-239 at 8ceddf9a) in its status codes: 405 for another
+// method, 503 once Shutdown began, 404 without an id, 400 with {error_code,
+// message} for an id that is unknown, spent, expired or another client's and
+// for an image that does not store, 413 over the size bound (by Content-Length
+// or as it streams; the connection is closed), 500 for a staging file that does
+// not open or write, 200 with the image's MatterSoftwareVersion. Our own: 408
+// when the body sends nothing for UploadIdleTimeout, 400 {error} when it ends
+// early. Without an OTA push (Services.OTA nil, --disable-ota) the route is not
+// served: 404. The daemon mounts it at /ota-upload and /ota-upload/ behind the
+// token, as every route.
 func (s *Server) OTAUploadHandler() http.Handler {
 	return http.HandlerFunc(s.serveOTAUpload)
 }
@@ -66,9 +68,9 @@ func (s *Server) serveOTAUpload(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error_code": perr.ErrorCode, "message": perr.Details})
 		return
 	}
-	// The slot is free before the client learns the outcome
-	// (OtaUploadHandler.ts:110-111): the answer is written after release;
-	// the deferred release covers a panic.
+	// The answer is written after release, so that a client that reads it can
+	// upload again at once (OtaUploadHandler.ts:110-111); the deferred release
+	// covers a panic.
 	released := false
 	defer func() {
 		if !released {
@@ -92,8 +94,8 @@ func (s *Server) receiveUpload(w http.ResponseWriter, r *http.Request, o *otaSer
 		w.Header().Set("Connection", "close")
 		return http.StatusRequestEntityTooLarge, tooLarge
 	}
-	// O_EXCL: never through a file, or a link, someone else put there
-	// first (OtaUploadHandler.ts:156).
+	// O_EXCL: a path that exists already, a link included, is refused
+	// (OtaUploadHandler.ts:156-157).
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the staging file this server named after the id
 	if err != nil {
 		s.log.Warn("fabricserver.ota.upload_staging_failed", slog.String("upload_id", id), slog.Any("error", err))

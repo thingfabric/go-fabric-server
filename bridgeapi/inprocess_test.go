@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi_test
 
@@ -18,11 +18,11 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
-// declaration is the brief's shape: one ElectricalSensor with a
-// PowerSource (go-fabric's embed-in-a-daemon cookbook, §3) and one
-// OnOffLight whose Toggle the host answers. Since go-fabric v0.12.1 a
-// bridged device's Identify takes the host's handlers (report S2, Q16);
-// TestBridgeErrors holds the declaration and the refusal of anything else.
+// declaration has one ElectricalSensor with a PowerSource (go-fabric's
+// embed-in-a-daemon cookbook, §3) and one OnOffLight whose Toggle the host
+// answers. Since go-fabric v0.12.1 a bridged device's Identify takes the
+// host's handlers; TestBridgeErrors holds the declaration and the refusal of
+// anything else.
 const declaration = `{"devices": [
  {"key": "zendure-1", "type": "ElectricalSensor", "name": "Zendure", "vendor": "Zendure", "device_key": "SN1",
   "clusters": {
@@ -133,7 +133,7 @@ func TestBridgeEndToEnd(t *testing.T) {
 	}
 
 	// The host refuses with a status: the controller gets that status
-	// (contract.StatusError, go-fabric v0.12.1; Q15).
+	// (contract.StatusError, go-fabric v0.12.1).
 	toggle()
 	cmd = e.bridgeEvent("command", "light-1")
 	status := 0x87 // CONSTRAINT_ERROR
@@ -322,7 +322,7 @@ func TestBridgeErrors(t *testing.T) {
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Thermostat":{}}}]}`, "devices[0] (a):"},
 		// The kit's refusal, with its message: the assembler mounts a
 		// bridged device's Identify and takes only its handlers (go-fabric
-		// v0.12.1 closed Q16 for HandleIdentify/HandleTriggerEffect).
+		// v0.12.1: HandleIdentify, HandleTriggerEffect).
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Identify":{"initial":{"identifyTime":1}}}}]}`, "Identify"},
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"handle_commands":["Toggle","Nope"]}}}]}`, `no command "Nope"`},
 		{`{"devices":[{"key":"a","type":"OnOffLight"},{"key":"a","type":"OnOffLight"}]}`, "also the key of devices[0]"},
@@ -348,8 +348,8 @@ func TestBridgeErrors(t *testing.T) {
 	if _, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"a","type":"VideoDoorbell"}]}`)); err != nil {
 		t.Fatalf("a VideoDoorbell: %v", err)
 	}
-	// The host's Identify handler on a bridged device (Q16, go-fabric
-	// v0.12.1): accepted.
+	// The host's Identify handler on a bridged device (go-fabric v0.12.1):
+	// accepted.
 	if _, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Identify":{"handle_commands":["Identify"]}}}]}`)); err != nil {
 		t.Fatalf("an Identify handler: %v", err)
 	}
@@ -455,12 +455,12 @@ func TestForgetAndRemove(t *testing.T) {
 	}
 }
 
-// TestSetRightAfterCommissioning (SR-P2-test-81): a host set right after
-// the harness's commissioning reaches the listening controller client as
-// attribute_updated. The controller half sends changes that way only
-// once its entry of the node is primed, and the harness returned before
-// it was (6 of 10 runs lost the set; TestBridgeEndToEnd's flake on the
-// 386 runner); it waits for that now (env.waitPrimed).
+// TestSetRightAfterCommissioning: a host set right after the harness's
+// commissioning reaches the listening controller client as attribute_updated.
+// The controller half sends changes that way only once its entry of the node
+// is primed, and the harness returned before it was (6 of 10 runs lost the
+// set; TestBridgeEndToEnd's flake on the 386 runner); it waits for that now
+// (env.waitPrimed).
 func TestSetRightAfterCommissioning(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	res, err := e.host.Declare(e.ctx, doc(declaration))
@@ -490,11 +490,11 @@ func TestSetRightAfterCommissioning(t *testing.T) {
 	}
 }
 
-// TestDeclarationScales is server #109 (SR-P4-bound-341, go-fabric#694):
-// a declaration's cost grows about linearly with its device count. Four
-// times the devices take well under sixteen times as long, the quadratic
-// growth of go-fabric v0.33.0's Aggregator.Batch; the ratio, not a wall
-// clock, keeps the test independent of the runner's speed.
+// TestDeclarationScales (#109, go-fabric#694): a declaration's cost grows
+// about linearly with its device count. Four times the devices take well under
+// sixteen times as long, the quadratic growth of go-fabric v0.33.0's
+// Aggregator.Batch; the ratio, not a wall clock, keeps the test independent of
+// the runner's speed.
 func TestDeclarationScales(t *testing.T) {
 	if testing.Short() {
 		t.Skip("declares 2560 devices")

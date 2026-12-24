@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi_test
 
@@ -94,7 +94,7 @@ type envOptions struct {
 	// topologyDebounce is the topology service's debounce; 0 is its
 	// default.
 	topologyDebounce time.Duration
-	// ota starts the server with the OTA push (brief S17): the
+	// ota starts the server with the OTA push: the
 	// controller's update manager over a file-backed image store under
 	// otaDir (t.TempDir() when empty), test and local images allowed, no
 	// ledger; otaConfig configures it further.
@@ -103,7 +103,7 @@ type envOptions struct {
 	otaConfig func(*controllerapi.OTA)
 	// otaProductionOnly runs the OTA push without test images
 	// (AllowTestImages off: the daemon without --enable-test-net-dcl);
-	// local images stay offered (AllowLocalImages, decision 77).
+	// local images stay offered (AllowLocalImages).
 	otaProductionOnly bool
 	// httpServer edits the API listener's server before it starts (the
 	// daemon's timeouts).
@@ -186,7 +186,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	// Site.ControllerConfig): controller.New with the site's network,
 	// DNS-SD and clock, the server's observers on the registry before the
 	// nodes start (ManualStart, Registry().Start after api.Start), the
-	// camera side with outgoing TCP (brief S8 §1).
+	// camera side with outgoing TCP.
 	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: siteLog})
 	cfg.ManualStart = true
 	if o.configure != nil {
@@ -374,12 +374,11 @@ func decode(t *testing.T, raw json.RawMessage, v any) {
 	}
 }
 
-// stallDump is how long an environment may live before watchStall writes
-// every goroutine and the site's debug log to stderr. A test on the simulated site takes seconds;
-// in CI a commissioning occasionally runs into the environment's
-// two-minute deadline (#140), which was never reproduced locally. The
-// dump is taken while the stalled goroutines still wait, before the
-// deadline unwinds them.
+// stallDump is how long an environment may live before watchStall writes every
+// goroutine and the site's debug log to stderr. A test on the simulated site
+// takes seconds; in CI a commissioning occasionally runs into the
+// environment's two-minute deadline (#140). The dump is taken while the
+// stalled goroutines still wait, before the deadline unwinds them.
 var stallDump = 60 * time.Second
 
 // watchStall arms the stall dump for t's environment and returns the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi_test
 
@@ -47,8 +47,8 @@ func wantCode(t *testing.T, err error, code protocol.ErrorCode, details string) 
 	return pe
 }
 
-// TestNodeCommands runs every node-targeted command of the S1 set against
-// a commissioned light, one subtest each.
+// TestNodeCommands runs the node-targeted commands against a commissioned
+// light, one subtest each.
 func TestNodeCommands(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	n := e.commission()
@@ -415,9 +415,8 @@ func TestCommissionFailures(t *testing.T) {
 	// product 0x8000, on-network discovery, discriminator 1234, passcode
 	// 20202021 (a literal, so the test needs no setup-payload encoder).
 	// The site device takes fabrictest's default discriminator 3840; were
-	// it 1234, the device would answer, so that is a failure, not a skip
-	// (SR-P3-test-03: a skip on the short discriminator 15 fired on every
-	// run and left both refusals below unasserted).
+	// it 1234, the device would answer, so that is a failure, not a skip,
+	// which would leave both refusals below unasserted.
 	const notDiscovered, itsDiscriminator = "MT:Y.K90Q1212-10648G00", 1234
 	if e.dev.Discriminator() == itsDiscriminator {
 		t.Fatalf("the site device takes discriminator %d, the one of the code no device may answer", itsDiscriminator)
@@ -433,7 +432,7 @@ func TestCommissionFailures(t *testing.T) {
 		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)
 	}
 	// A passcode the setup codes refuse (all digits the same) is the
-	// caller's argument, not a failed handshake (SR-P4-adpt-40).
+	// caller's argument, not a failed handshake.
 	_, err = e.client.CommissionOnNetwork(e.ctx, 11111111, 2, uint64(e.dev.Discriminator()), "")
 	pe = wantCode(t, err, protocol.InvalidArguments, "Invalid passcode")
 	if pe.Reason == nil || *pe.Reason != protocol.ReasonInvalidPayload {
@@ -464,9 +463,8 @@ func (r *pairRecorder) PairDiscovered(ctx context.Context, dev client.Device, pa
 	return r.Backend.PairDiscovered(ctx, dev, passcode, opts)
 }
 
-// TestCommissionOptionsReachTheBackend is the guard of SR-P4-adpt-40,
-// -test-41 and -api-47 (decisions 49 and 56): the bounds and the policy of
-// a commissioning reach go-fabric on every surface — commission_with_code
+// TestCommissionOptionsReachTheBackend: the bounds and the policy of a
+// commissioning reach go-fabric on every surface — commission_with_code
 // (the search bound from discovery_timeout_s, given and absent, and the
 // backstop), commission_on_network (through PairDiscovered, with the
 // backstop) and the pages' template (PairOptions) — not only a constant.
@@ -515,7 +513,7 @@ func TestErrors(t *testing.T) {
 	wantCode(t, e.client.Call(ctx, "no_such_command", nil, nil), protocol.InvalidCommand, "Unknown command: no_such_command")
 	// Without the OTA push (Services.OTA nil, --disable-ota) the OTA
 	// commands answer as matterjs-server with OTA disabled
-	// (UpdateCheckError, UpdateError, OtaUploadError; SR-P3-api-143),
+	// (UpdateCheckError, UpdateError, OtaUploadError),
 	// with or without arguments, and are not in capabilities.
 	for cmd, code := range map[string]protocol.ErrorCode{"check_node_update": protocol.UpdateCheckError, "update_node": protocol.UpdateError, "initiate_ota_upload": protocol.OtaUploadError} {
 		for _, args := range []any{nil, map[string]any{"node_id": 1, "software_version": 2}} {
@@ -526,7 +524,7 @@ func TestErrors(t *testing.T) {
 		}
 	}
 	for _, cmd := range []string{"get_thread_border_routers", "get_thread_diagnostics"} {
-		wantCode(t, e.client.Call(ctx, cmd, nil, nil), protocol.InvalidCommand, "milestone 6, ADR 0027")
+		wantCode(t, e.client.Call(ctx, cmd, nil, nil), protocol.InvalidCommand, "ADR 0027")
 	}
 	wantCode(t, e.client.Call(ctx, "camera_snapshot", nil, nil), protocol.InvalidArguments, "node_id is required")
 	wantCode(t, e.client.Call(ctx, "send_webrtc_provider_command", nil, nil), protocol.InvalidArguments, "requires command_name")
@@ -655,14 +653,14 @@ func (r *configRefuser) PairDiscovered(context.Context, client.Device, uint32, c
 	return nil, r.err
 }
 
-// TestCommissionConfigurationErrors is SR-P4-adpt-192: only the invalid
-// passcode is error 8 with invalid-payload; a closed controller
-// (controller.ErrClosed) and go-fabric's other ErrConfiguration refusals
-// of a pairing — a discovered device without an address or with one
-// without IP or port, BLE without a network — are NodeCommissionFailed
-// with reason other, as
-// matterjs-server's commissionFailureOf answers a failure it does not
-// classify (ControllerCommandHandler.ts:446-472 at 8ceddf9a).
+// TestCommissionConfigurationErrors: only the invalid passcode is error 8 with
+// invalid-payload; a closed controller (controller.ErrClosed) and go-fabric's
+// other ErrConfiguration refusals of a pairing — a discovered device without an
+// address or with one without IP or port, BLE without a network — are
+// NodeCommissionFailed with reason other, as matterjs-server's
+// commissionFailureOf answers a failure it does not classify
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:446-472 at
+// 8ceddf9a).
 func TestCommissionConfigurationErrors(t *testing.T) {
 	rec := &configRefuser{}
 	e := newEnv(t, envOptions{backend: func(b controllerapi.Backend) controllerapi.Backend {
@@ -700,7 +698,7 @@ func TestCommissionConfigurationErrors(t *testing.T) {
 		t.Errorf("commission_with_code: report_id %q", pe.ReportID)
 	}
 	// A passcode the setup codes refuse is the caller's argument
-	// (decision 64: before the search, TestCommissionOnNetworkPasscodeFirst).
+	// (before the search, TestCommissionOnNetworkPasscodeFirst).
 	rec.err = fmt.Errorf("%w: invalid passcode", controller.ErrConfiguration)
 	_, err = e.client.CommissionOnNetwork(e.ctx, 11111111, 2, uint64(e.dev.Discriminator()), "")
 	pe := wantCode(t, err, protocol.InvalidArguments, "Invalid passcode")
@@ -731,7 +729,7 @@ func (r *searchRecorder) PairDiscovered(ctx context.Context, dev client.Device, 
 	return r.Backend.PairDiscovered(ctx, dev, passcode, opts)
 }
 
-// TestCommissionOnNetworkPasscodeFirst is decision 64: a passcode the
+// TestCommissionOnNetworkPasscodeFirst: a passcode the
 // setup codes refuse (controller.ValidatePasscode) is InvalidArguments with
 // invalid-payload, as an undecodable pairing code, before the search —
 // no Discover and no PairDiscovered reach the backend.
@@ -758,7 +756,7 @@ func TestCommissionOnNetworkPasscodeFirst(t *testing.T) {
 	}
 }
 
-// TestCommissionOnNetworkAddressPreferred (SR-P4-wire-340, -wire-362):
+// TestCommissionOnNetworkAddressPreferred:
 // commission_on_network's ip_addr is a preference, not a condition — a
 // device of the filter that never announces the address is commissioned
 // one search round after it answered (two Discover rounds), not at the

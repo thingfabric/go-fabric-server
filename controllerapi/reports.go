@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -9,8 +9,8 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// The diagnostic report commands of /ws (go-fabric concept v14 §I.6, our
-// extension; matterjs-server has none): get_diagnostic_reports,
+// The diagnostic report commands of /ws (our extension:
+// matterjs-server has none): get_diagnostic_reports,
 // get_diagnostic_report and diagnose answer from Services.Reports in the
 // wire shapes of package protocol, the same on /bridge. A connection
 // that issued one of them gets diagnostic_report from then on — an

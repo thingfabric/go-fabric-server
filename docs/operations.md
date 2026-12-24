@@ -197,8 +197,8 @@ The key is the node's identity (`docs/by_design.md` B23): a rename changes
 the label only, which the pages show at once and the running node takes as
 its NodeLabel (go-fabric `Node.SetNodeLabel`: persisted and reported to the
 controllers' subscriptions, so a controller sees it without a restart). A
-label the node refuses — more than 32 bytes, NodeLabel's limit — stays the
-registry's label and is logged (`fabricserver.registry.rename_label`). **Deleting a node is final**: its client
+label beyond NodeLabel's 32 bytes is cut for the node on a rune boundary; one
+the node cannot store stays the registry's label and is logged (`fabricserver.registry.rename_label`). **Deleting a node is final**: its client
 receives `server_shutdown`, `/bridge/<key>` answers 404, the node removes
 every fabric it holds (go-fabric's `node.FactoryReset`: each controller
 that paired it loses it) and stops, and its store files and its entry are
@@ -222,7 +222,7 @@ and logged at every start (`fabricserver.registry.unnamed_store`, naming the
 file), and it keeps a rotation's previous key
 (`fabricserver.seal.previous_kept` names it). It may be a node's store
 with its fabrics: restore the `nodes.json` that names it, or, once it is
-known to be no node's, remove it by hand (decision 72).
+known to be no node's, remove it by hand.
 
 #### Erasing a node
 
@@ -428,7 +428,7 @@ go-fabric `controller/controller.go:159-168` at v0.32.0):
 `server.json` (the Wi-Fi credentials and Thread datasets), `nodes.json`
 (the registry nodes' passcodes) and `bridge-credentials.json` (the first
 node's drawn passcode) are sealed whole under the same key, with the same
-sealer (decisions 50 and 61, #85): the file is then
+sealer (#85): the file is then
 `{"sealed": "v1", "data": "<base64>"}`, its JSON sealed and bound to the
 file's name (`internal/sealfile`). A file in clear is read and sealed in
 place once the store it belongs beside opened under the key —
@@ -553,6 +553,11 @@ never sealed (`store/seal.go:122-126` at v0.32.0, `:137-138` at v0.32.0).
 
 ## Authentication
 
+The server trusts the client that holds its credential, which for `/ws` is
+Home Assistant: it may use the whole controller. It trusts nobody else:
+neither other services and users of the host, nor the local network, nor a
+paired device.
+
 - A loopback TCP listener without a token admits **every local user and
   every process in the host's network namespace** (another container with
   host networking, a host service). Prefer a Unix socket in a directory of
@@ -580,7 +585,7 @@ never sealed (`store/seal.go:122-126` at v0.32.0, `:137-138` at v0.32.0).
   clear. Put a TLS proxy or an SSH tunnel in front, and prefer the header
   to `?token=`, which lands in URLs and whatever logs them. A TCP
   listener beyond loopback with a token is accepted with a start warning
-  (`fabricserver.api.plain_ws`, decision 63).
+  (`fabricserver.api.plain_ws`).
 - `--token` does not cover the pages, except as their admin secret in
   `--web-admin`: `--web` is a server of its own with its own admin modes
   ([The pages](#the-pages)).
@@ -592,8 +597,7 @@ never sealed (`store/seal.go:122-126` at v0.32.0, `:137-138` at v0.32.0).
   loopback or unspecified listener address, else that address, and its
   port the bound one; on a Unix socket the socket's path replaces the
   URL. Without a token there is nothing to show; in `--web-admin` (token
-  mode) go-fabric-ui never shows them, as that mode's token is in an open
-  answer ([The pages](#the-pages)). The token is in no log line.
+  mode) a request that carries the token reads them too ([The pages](#the-pages)). The token is in no log line.
 
 ## HTTP routes
 
@@ -703,8 +707,7 @@ links there): without it the sealed stores cannot be opened. Sealing is
 one-way — there is no way back to stores in clear. A key handed in with
 `LoadCredential=` is refused: systemd grants the dynamic user an ACL on the
 credential file, which the daemon's mode check reads as group bits.
-Verified on systemd 259 with the unit's hardening unchanged (SR-P4-cfg-205,
-decisions 69 and 71).
+Verified on systemd 259 with the unit's hardening unchanged.
 
 ## Logs
 
@@ -794,8 +797,7 @@ controller and log streams) follows the rule a node page's write follows:
   route is 403 `forbidden` (go-fabric-ui `changelog.md`, 0.13.0, "Admin
   rights on the reading routes");
 - `--web-admin` with an API token — the page's token mode with the API
-  token as its admin secret (go-fabric-ui 0.18.0 `Options.AdminSecret`,
-  decisions 52 and 58): the page asks for the token once, keeps it in the
+  token as its admin secret (go-fabric-ui 0.18.0 `Options.AdminSecret`): the page asks for the token once, keeps it in the
   tab and sends it with every request; a request without it, or with a
   wrong one, is no admin (403 on an admin route). A request that carries
   it also reads the API URL with the token and the token itself (the
@@ -807,14 +809,14 @@ controller and log streams) follows the rule a node page's write follows:
   acceptance is needed, on loopback or beyond; the pages are plain HTTP,
   as `ws://` is — beyond the host, put a TLS proxy in front; a `--web`
   beyond loopback in this mode logs a start warning
-  (`fabricserver.web.plain_http`, decision 63). The token
+  (`fabricserver.web.plain_http`). The token
   must be visible ASCII (the one `--token-file` creates is hex), else the
   start stops (the token in no message);
 - `--web-admin` without an API token — a random per-process token in
   `GET /api/v1/node/status` and `GET /api/v1/controller/status` the page
   sends with every write. That token is in an open answer, so whoever
   reaches the pages is their admin — on a loopback `--web` every local
-  process, which the threat model does not trust (as `--bridge` on a
+  process, which is not trusted (as `--bridge` on a
   tokenless TCP listener, which hands out the same pairing codes, is
   refused): the start stops on every `--web` unless
   `--web-admin-unauthenticated` accepts it, with a start warning
@@ -836,7 +838,7 @@ controller and log streams) follows the rule a node page's write follows:
   token the pages hand it to the source's requests (the status page's
   host secrets) over plain HTTP, and to no other peer: a `--web` beyond
   loopback in this mode logs one info line naming the source
-  (`fabricserver.web.token_to_source`, decision 70), not the warning of
+  (`fabricserver.web.token_to_source`), not the warning of
   token mode — the operator named the only peer the token goes to.
 
 `--web-admin` and `--web-admin-source` together stop the start: one admin
@@ -901,8 +903,8 @@ The controller pages and `/ws` share the controller half's state:
   (`--disable-auto-subscription`) and the BLE central of
   `--bluetooth-proxy` or `--bluetooth-adapter` (the status'
   `capabilities.ble`).
-- **One event stream per side.** go-fabric-ui's node hooks are chained
-  after the half's (`gofabric.Hooks.Wrap` over `controllerapi`'s hooks),
+- **One event stream per side.** go-fabric-ui's hooks (`gofabric.Hooks`)
+  observe the controller's registry beside the half's own observers,
   so `/ws` keeps its events and the pages get theirs. On shutdown the
   daemon closes the pages' hooks (`gofabric.Hooks.Close`) before it closes
   the controller.
@@ -910,8 +912,8 @@ The controller pages and `/ws` share the controller half's state:
 ## Diagnostic reports
 
 go-fabric keeps a diagnostic report of an operation that failed or that
-someone asked to explain (go-fabric's concept v14, schema
-`go-fabric.diagreport/v1`, its `docs/guides/diagnostic-reports.md`): a
+someone asked to explain (schema
+`go-fabric.diagreport/v1`, go-fabric's `docs/guides/diagnostic-reports.md`): a
 pairing, a node's reachability, a device node's composition and
 commands, an update, a camera session, a start — each with a diagnosis
 (a stable code, who acts first, guided steps, the evidence) in a full
@@ -947,8 +949,7 @@ without the connection's addresses. A client's address and a `/bridge`
 node's key (the slug of its label; the text says `/bridge`) are
 attributes, hashed in the public variant, and any mention of either in a
 free text is replaced there too; the versions and counts stay. The server kind is listed on
-`/ws`, on every `/bridge/<key>` and on the controller pages; the device
-node pages list the node's own kinds only.
+`/ws`, on every `/bridge/<key>` and on the pages of both families.
 
 **The server in every report.** Every report go-fabric keeps carries a
 section of the daemon (`go-fabric-server`, go-fabric's
@@ -1031,7 +1032,7 @@ ports (go-fabric's guide
 
 | Flag | Port | go-fabric module |
 | --- | --- | --- |
-| `--bridge-bluetooth-adapter` | the node's BLE peripheral (`node.Network.BLE`) | `ble/bluez` |
+| `--bridge-bluetooth-adapter` | the node's BLE peripheral (`node.Network.GATT`) | `ble/bluez` |
 | `--bridge-wifi-interface` | the node's Wi-Fi driver (`node.Network.WiFi`) | `wifi/wpasupplicant` |
 
 Each works alone. BLE without Wi-Fi commissions the node over BLE onto the
@@ -1109,8 +1110,8 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
   OTA is on (the upload is the user's own act). `--dcl-offline` asks no
   ledger.
 - **Egress.** The ledger is asked when an update is checked
-  (`check_node_update`, and the update manager's own check 5 to 10 minutes
-  after the start and every 24 hours after, none with
+  (`check_node_update`, and the update manager's own check, the first within 10 minutes of the
+  start, no earlier than 5, and then once a day; none with
   `--disable-auto-subscription`), and an image found there is
   downloaded from the HTTPS URL its record names, at most 256 MiB, within
   5 minutes (go-fabric `dcl.DefaultMaxImageSize`, `DefaultDownloadTimeout`).

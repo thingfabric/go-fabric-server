@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from python-matter-server, Copyright 2022 Stefan Agner, Apache-2.0.
 
 package controllerapi
 
@@ -16,7 +16,7 @@ import (
 )
 
 // OTA is the controller's OTA push the update commands answer from
-// (brief S17): go-fabric's update manager (controller.Controller.SoftwareUpdates,
+// — go-fabric's update manager (controller.Controller.SoftwareUpdates,
 // built with controller.Config.OTA), its image store, and the uploads'
 // staging directory and bounds. A backend started without one does not
 // offer OTA: check_node_update, update_node and initiate_ota_upload
@@ -101,7 +101,7 @@ func newOTAService(cfg OTA, log *slog.Logger) *otaService {
 // packages/ws-controller/src/controller/ControllerCommandHandler.ts:834-851
 // at 8ceddf9a), so the next check_node_update or update_node asks the
 // manager again after a failed or cancelled update;
-// and one log line per state change of an update (decision D4: progress
+// and one log line per state change of an update (progress
 // reaches clients as the requestor's attributes, not as an event).
 func (o *otaService) observe(ctx context.Context, ev softwareupdate.UpdateEvent) {
 	switch ev.Kind {
@@ -183,8 +183,8 @@ func (o *otaService) remember(nodeID datatype.NodeID, info softwareupdate.Softwa
 	}
 }
 
-// invalidate drops the cached updates of a product, so a newly stored
-// image is seen by the next check — invalidateAvailableUpdates
+// invalidate drops the cached updates of a product when an image of it was
+// stored: the next check asks the manager again — invalidateAvailableUpdates
 // (ControllerCommandHandler.ts:3293-3299).
 func (o *otaService) invalidate(vid datatype.VendorID, pid uint16) {
 	o.mu.Lock()

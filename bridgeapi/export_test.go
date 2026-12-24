@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -11,7 +11,7 @@ import (
 )
 
 // HasClient reports whether a bridge client holds the half: a test that
-// closes its client waits on it instead of sleeping (SR-P3-test-08).
+// closes its client waits on it instead of sleeping.
 func (s *Server) HasClient() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
-"""The python-client compatibility job (brief S3 §4, S8 §7).
+# Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from Home Assistant Core, Copyright The Home Assistant Authors, Apache-2.0. Portions derived from connectedhomeip, Copyright 2020-2026 Project CHIP Authors, Apache-2.0.
+"""The python-client compatibility job.
 
 matterjs-server's python client at the version Home Assistant's Matter
 integration pins (matter-python-client==1.6.1, core 2026.12.0) against a
@@ -18,7 +18,7 @@ test-control pipe (a button press, a bridged light added and removed).
 
 Home Assistant core 2026.12.0's whole path through the client is in
 ha-commands.txt; conftest.py records what the tests exercise and, with
-COMPAT_REQUIRE_HA_PATH=1, fails the run when an entry was not (decision 40).
+COMPAT_REQUIRE_HA_PATH=1, fails the run when an entry was not.
 """
 
 from __future__ import annotations
@@ -48,8 +48,10 @@ BRIDGE_DISCRIMINATOR = os.environ.get("FABRIC_SERVER_BRIDGE_DISCRIMINATOR")
 BRIDGE_PASSCODE = os.environ.get("FABRIC_SERVER_BRIDGE_PASSCODE")
 APP_PIPE = os.environ.get("COMPAT_APP_PIPE")
 
-# A Thread operational dataset (connectedhomeip's OpenThreadDemo default),
-# hex as Home Assistant sends it.
+# A Thread operational dataset, hex as Home Assistant sends it: the
+# OpenThreadDemo example of connectedhomeip
+# (examples/lighting-app/telink/README.md line 167 at 043d5633) with another
+# mesh-local prefix and security policy.
 THREAD_DATASET = (
     "0e080000000000010000000300000f35060004001fffe0020811111111222222220708fdabcdef0000000005"
     "1000112233445566778899aabbccddeeff030e4f70656e54687265616444656d6f010212340410445f2b5ca6"
@@ -156,7 +158,7 @@ async def test_fabric_label(client):
     """set_default_fabric_label as the integration calls it, and back.
 
     The label set first differs from the default, so the reset with None
-    is seen to act (SR-P4-test-46: a reset that did nothing passed)."""
+    is seen to act (a reset that does nothing would pass otherwise)."""
     await client.set_default_fabric_label("compat-label")
     assert await client.get_fabric_label() == "compat-label"
     await client.set_default_fabric_label(None)
@@ -384,12 +386,12 @@ async def test_commission_a_device(client, session):
     assert node.node_id == node_id
     assert await client.get_node_ip_addresses(node_id)
     # ping_node answers {address: reachable}; a non-empty map of False is
-    # truthy, so at least one address must answer (SR-P4-test-46).
+    # truthy, so at least one address must answer.
     pinged = await client.ping_node(node_id)
     assert any(pinged.values()), pinged
 
-    # The topology as the integration's panel subscribes to it (homeassistant/components/matter/api.py:444):
-    # subscribed before the fetch, which opts this connection in.
+    # The topology the integration's panel shows; the command also makes this
+    # connection one that hears its updates (homeassistant/components/matter/api.py:444).
     topology = await client.get_network_topology()
     assert any(n.node_id == node_id for n in topology.nodes)
 
@@ -456,7 +458,7 @@ async def test_commission_a_device(client, session):
     assert diag.node_id == node_id
     assert diag.ip_adresses
 
-    # The OTA push is on (brief S17): the update entity's check
+    # The OTA push is on: the update entity's check
     # (homeassistant/components/matter/update.py:157 at core 2026.12.0) finds no update for
     # a device no ledger and no stored image has one for, and answers
     # null; its install (homeassistant/components/matter/update.py:275)

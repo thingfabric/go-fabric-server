@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -47,7 +47,7 @@ type sealing struct {
 	// created: this start wrote the key file; opened: a store opened under
 	// it since. A first open that fails ErrUnseal under a key just created
 	// means the store was sealed under a key that is gone, and the file is
-	// removed again (decision Q2, brief S16).
+	// removed again.
 	created, opened bool
 	// resealed are the node store files Reseal ran on in this run: an
 	// erase starts a node on the same file again, which needs no second
@@ -145,7 +145,7 @@ func readSealKey(path string) ([]byte, error) {
 // createSealKey writes a new random key to path, which must not exist,
 // with mode 0600, through createSecret: the file and its directory are
 // synced before the controller seals anything with the key, as the token's
-// file (SR-P1-seal-07).
+// file.
 func createSealKey(path string) ([]byte, error) {
 	key := make([]byte, sealKeySize)
 	if _, err := rand.Read(key); err != nil {
@@ -264,8 +264,7 @@ func (s *sealing) keep(reason string) {
 
 // checkFile opens the settings file at path, when there is one, under
 // the start's keys and discards the content: a file sealed under neither
-// key, or sealed without a key, is refused before a store is rewritten
-// (SR-P4-seal-199).
+// key, or sealed without a key, is refused before a store is rewritten.
 func (s *sealing) checkFile(path string) error {
 	b, err := os.ReadFile(path) //nolint:gosec // the operator's --storage-path
 	switch {
@@ -296,7 +295,7 @@ func (s *sealing) storeOpened(path string) {
 var settingsFiles = []string{controllerapi.SettingsFile, registryFile, bridgeCredentialsFile}
 
 // unproven lists what in --storage-path this start did not prove to be
-// under the current key (SR-P4-seal-190): a store file (*.db) that did
+// under the current key: a store file (*.db) that did
 // not open in this start — a half that is off, a node that did not start,
 // a file no half names — and a sealed settings file that does not open
 // under the current key alone. Only an open under the key proves a store:
@@ -304,7 +303,7 @@ var settingsFiles = []string{controllerapi.SettingsFile, registryFile, bridgeCre
 // already under the current key and for one under neither. The
 // directory is listed, not globbed: a pattern built from --storage-path
 // matches nothing when the path holds a metacharacter ("fabric[prod]"),
-// and an empty list would retire the key (SR-P4-seal-200).
+// and an empty list would retire the key.
 func (s *sealing) unproven() []string {
 	var out []string
 	entries, err := os.ReadDir(s.dir)
@@ -339,7 +338,7 @@ func (s *sealing) unproven() []string {
 }
 
 // removePrevious removes the --seal-key-previous-file file with
-// --seal-key-previous-remove (decision 60), once everything in
+// --seal-key-previous-remove, once everything in
 // --storage-path is under the current key: Run calls it after the opens
 // and before serving, so a start that ends earlier leaves the file and
 // the next one finishes the rotation. A reseal that ended with an error,
@@ -348,7 +347,7 @@ func (s *sealing) unproven() []string {
 // it (fabricserver.seal.previous_kept, with the reasons); the next start
 // with the file finishes the rotation. Removing is the one step that
 // cannot be undone, so the check is of the directory, not of this start's
-// halves (SR-P4-seal-190).
+// halves.
 func (s *sealing) removePrevious() {
 	if s == nil || !s.removePrev || s.previousPath == "" {
 		return
@@ -374,7 +373,7 @@ func (s *sealing) removePrevious() {
 
 // explain turns an open's sealing error into the operator's message; a
 // store that opened marks the key as in use. Nothing is ever deleted but
-// a key file this start created and no store opened under (Q2, Q6).
+// a key file this start created and no store opened under.
 func (s *sealing) explain(err error) error {
 	if s != nil && err == nil {
 		s.mu.Lock()

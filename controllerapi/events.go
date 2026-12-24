@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -15,10 +15,12 @@ import (
 )
 
 // eventHistorySize is matterjs-server's EVENT_HISTORY_SIZE
-// (WebSocketControllerHandler.ts:113), the events diagnostics returns.
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:113), the
+// events diagnostics returns.
 const eventHistorySize = 25
 
-// nodeEventData is MatterNodeEvent (packages/ws-client/src/models/model.ts:1542-1552).
+// nodeEventData is MatterNodeEvent
+// (packages/ws-client/src/models/model.ts:1542-1552).
 type nodeEventData struct {
 	NodeID        uint64 `json:"node_id"`
 	EndpointID    uint16 `json:"endpoint_id"`
@@ -32,13 +34,16 @@ type nodeEventData struct {
 }
 
 // eventData converts an event of a report — matterjs-server's
-// convertEventToWebSocket (Converters.ts:769-779): the epoch timestamp
-// (type 1), else the system timestamp (type 0), else the reception time
-// (type 2). A delta the interaction layer resolved (ResolvedTimestamp, per
-// ReportData message as matter.js) goes out as the absolute time on its
+// convertEventToWebSocket
+// (packages/ws-controller/src/server/Converters.ts:761-795): the epoch
+// timestamp (type 1), else the system timestamp (type 0), else the reception
+// time (type 2). A delta the interaction layer resolved (ResolvedTimestamp,
+// per ReportData message as matter.js) goes out as the absolute time on its
 // clock: type 1 for a delta epoch, type 0 for a delta system timestamp;
-// matterjs-server resolves per peer instead (docs/protocol.md, "Event
-// timestamps"). The raw delta never goes out as a POSIX time.
+// matterjs-server takes the clock from the resolved occurrence instead
+// (packages/ws-controller/src/controller/eventTimestamps.ts:14-44;
+// docs/protocol.md, "Event timestamps"). The raw delta never goes out as a
+// POSIX time.
 func eventData(nodeID datatype.NodeID, e *client.EventData) nodeEventData {
 	d := nodeEventData{
 		NodeID: uint64(nodeID), EndpointID: uint16(e.Path.Endpoint), ClusterID: uint32(e.Path.Cluster), EventID: uint32(e.Path.Event),
@@ -99,8 +104,10 @@ type serverInfoData struct {
 	Capabilities              []string `json:"capabilities"`
 }
 
-// serverInfo builds server_info — WebSocketControllerHandler.ts:1163-1184.
-// sdk_version has matterjs-server's form, "<server>/<version> (<stack>/<version>)".
+// serverInfo builds server_info —
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1163-1183.
+// sdk_version has matterjs-server's form, "<server>/<version>
+// (<stack>/<version>)".
 func (s *Server) serverInfo() serverInfoData {
 	info := serverInfoData{
 		SchemaVersion:             protocol.SchemaVersion,
@@ -108,8 +115,10 @@ func (s *Server) serverInfo() serverInfoData {
 		SDKVersion:                fmt.Sprintf("go-fabric-server/%s (go-fabric/%s)", s.opts.Version, s.opts.GoFabricVersion),
 		Capabilities:              s.Capabilities(),
 		// matterjs-server's commandHandler.bleEnabled: a BLE backend is
-		// configured (WebSocketControllerHandler.ts:1180). ble_proxy_enabled
-		// stays false: it is matterjs-server's /ble endpoint, not ours.
+		// configured
+		// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1180).
+		// ble_proxy_enabled stays false: it is matterjs-server's /ble
+		// endpoint, not ours.
 		BluetoothEnabled: s.opts.BLE != nil,
 	}
 	if b := s.b(); b != nil {
@@ -137,8 +146,8 @@ func (s *Server) serverInfo() serverInfoData {
 }
 
 // broadcastServerInfo sends server_info_updated to every connection
-// (WebSocketControllerHandler.ts:1188-1215; reliable, not only to the
-// listening ones).
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1189-1216;
+// reliable, not only to the listening ones).
 func (s *Server) broadcastServerInfo() {
 	frame := protocol.MustEncode(protocol.Event{Event: "server_info_updated", Data: s.serverInfo()})
 	s.mu.Lock()

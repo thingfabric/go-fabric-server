@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package main
 
@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// TestJudge (SR-P3-test-06, -190): the ratchet's rule — below the floor
+// TestJudge: the ratchet's rule — below the floor
 // fails, up to maxSlack (4) points above it holds, more fails and names
 // the floor to raise to, rounded up.
 func TestJudge(t *testing.T) {
@@ -67,7 +67,7 @@ func TestCheck(t *testing.T) {
 	}
 	delete(floors, "c")
 	if lines, failed = check(pct, floors, map[string]float64{"a": 60}); !failed || !strings.Contains(strings.Join(lines, "\n"), "has no floor") {
-		t.Fatalf("a package without a floor passed (SR-P4-test-117):\n%s", strings.Join(lines, "\n"))
+		t.Fatalf("a package without a floor passed:\n%s", strings.Join(lines, "\n"))
 	}
 	floors["c"] = floor{all: 98}
 	floors["gone"] = floor{all: 50}
@@ -104,6 +104,6 @@ func TestFloorsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !floors["client"].hasOwn {
-		t.Error("client has no own floor (SR-P3-test-06)")
+		t.Error("client has no own floor")
 	}
 }

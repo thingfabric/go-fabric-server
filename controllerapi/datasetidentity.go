@@ -49,6 +49,8 @@ type DatasetIdentity struct {
 }
 
 // invalidTimestamp is OpenThread's invalid timestamp, every bit set.
+// OpenThread's comparison ranks it below every valid one
+// (Timestamp::Compare in its meshcop part, at bc967cb5e).
 const invalidTimestamp = math.MaxUint64
 
 // ActiveSeconds is the seconds part of the active timestamp, the number

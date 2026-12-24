@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -164,10 +164,10 @@ func (s *Server) ThreadDataset(id string) (dataset []byte, ok bool) {
 	return b, true
 }
 
-// SetFabricLabel is set_default_fabric_label for a host surface: the label
-// is normalized as the command's (trimmed, empty is "HomeAssistant", at
-// most 32 bytes, cut on a rune boundary), stored for the next start, set on the fabric at
-// once and pushed to the nodes in the background. It does not claim the
+// SetFabricLabel is set_default_fabric_label for a host surface: the label is
+// normalized as the command's (trimmed, empty is "HomeAssistant", at most 32
+// bytes, cut on a rune boundary), stored for the next start, set on the fabric
+// at once and pushed to the nodes in the background. It does not claim the
 // label for a connection; a pinned --default-fabric-label refuses it with
 // [ErrLabelPinned], and one after Shutdown began with [ErrServerClosed].
 func (s *Server) SetFabricLabel(ctx context.Context, label string) error {

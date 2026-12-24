@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -24,8 +24,8 @@ import (
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
 
-// The API listener's and the pages' gates (review phase 2): the rule of a
-// shared source address (decision 31), the token's rule, and the guards
+// The API listener's and the pages' gates: the rule of a
+// shared source address, the token's rule, and the guards
 // that held.
 
 // secretsFrom is GET /api/v1/node/status's host_secrets as seen by a
@@ -52,11 +52,11 @@ func stubHostAddrs(t *testing.T) {
 	t.Cleanup(func() { hostAddrs = was })
 }
 
-// TestAdminSourceShared (SR-P2-auth-01, decision 31): a --web-admin-source
+// TestAdminSourceShared: a --web-admin-source
 // every local process shares — loopback, unspecified, an address of this
 // host — would make every local process the pages' admin, and the admin
-// in host mode reads the API token (Options.HostSecrets), past decision
-// 16. It is refused at start unless --web-admin-unauthenticated accepts
+// in host mode reads the API token (Options.HostSecrets), which no
+// unauthenticated peer may have over TCP. It is refused at start unless --web-admin-unauthenticated accepts
 // it; the add-on's Ingress proxy (172.30.32.2) stays valid. Where a
 // start would get through, the pages must not hand a local process the
 // token.
@@ -108,7 +108,7 @@ func TestAdminSourceShared(t *testing.T) {
 	}
 }
 
-// TestProxySourceSharedRebinding (SR-P2-auth-02, decision 31): a
+// TestProxySourceSharedRebinding: a
 // --web-proxy-source every local process shares hands go-fabric-ui's host
 // check to "the proxy", but every browser on the host connects from that
 // address too: a page of another site whose name is rebound to 127.0.0.1
@@ -154,7 +154,7 @@ func TestProxySourceSharedRebinding(t *testing.T) {
 	}
 }
 
-// TestTokenRules (SR-P2-auth-03): --token and FABRIC_SERVER_TOKEN are
+// TestTokenRules: --token and FABRIC_SERVER_TOKEN are
 // trimmed as --token-file is; white space only, or fewer than
 // protocol.MinTokenLength bytes, stops the start before a listener opens
 // on every interface.
@@ -180,7 +180,7 @@ func TestTokenRules(t *testing.T) {
 	}
 }
 
-// TestIngressSpoofedHeaders (held): behind the add-on's gate
+// TestIngressSpoofedHeaders: behind the add-on's gate
 // (--web-admin-source and --web-proxy-source 172.30.32.2) a LAN peer is
 // refused on every route whatever it claims in X-Forwarded-For,
 // X-Real-IP, Forwarded or X-Ingress-Path; only the peer address counts,
@@ -215,7 +215,7 @@ func TestIngressSpoofedHeaders(t *testing.T) {
 	}
 }
 
-// TestAPIHostRules (held): a tokenless TCP listener's Host check
+// TestAPIHostRules: a tokenless TCP listener's Host check
 // against rebinding forms — case, trailing dots, ports, IPv6 literals,
 // look-alike names, an empty Host — on /ws, /bridge and /health.
 func TestAPIHostRules(t *testing.T) {
@@ -251,7 +251,7 @@ func TestAPIHostRules(t *testing.T) {
 	}
 }
 
-// TestTokenForms (held): the token's forms on a token listener —
+// TestTokenForms: the token's forms on a token listener —
 // the header wins over the query, a wrong header with the right query is
 // 401, a scheme other than Bearer falls back to the query, a second
 // ?token= is not read, and every route (the status route too) needs it.
@@ -295,8 +295,7 @@ func TestTokenForms(t *testing.T) {
 	}
 }
 
-// TestEveryRouteBehindTheToken (SR-P3-test-01; decision 16,
-// SR-P0-auth-31): every route apiRoutes registers, with both halves
+// TestEveryRouteBehindTheToken: every route apiRoutes registers, with both halves
 // served (the controller half and two bridge halves, so /bridge and
 // /bridge/{key} exist), refuses a request without the token and with a
 // wrong one (query and header) before any handler sees it, and lets the
@@ -361,9 +360,10 @@ func TestEveryRouteBehindTheToken(t *testing.T) {
 	}
 }
 
-// TestStartRefusalsFromEnvironment (held): decisions 16, 23 and 26
+// TestStartRefusalsFromEnvironment: the refusals of --bridge, of the pages'
+// admin and of a weak token
 // hold when the flags arrive through FABRIC_SERVER_* only, and a token
-// read from FABRIC_SERVER_TOKEN_FILE satisfies decision 16.
+// read from FABRIC_SERVER_TOKEN_FILE is the token --bridge asks for.
 func TestStartRefusalsFromEnvironment(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi_test
 
@@ -218,11 +218,10 @@ func (e *env) controller() uint64 {
 // primed: a change reported before it is folded into node_updated, never
 // sent as attribute_updated (controllerapi cache.go nodeState.primed), so
 // a host set right after the commissioning was lost and
-// TestBridgeEndToEnd timed out (SR-P2-test-81). The entry primes on a
-// refresh that sees the node Connected, and get_node refreshes it: the
-// wait polls get_node while go-fabric reports every node Connected, as
-// controllerapi's harness waits (#78) through a test seam this package
-// does not reach.
+// TestBridgeEndToEnd timed out. The entry primes on a refresh that sees the
+// node Connected, and get_node refreshes it: the wait polls get_node while
+// go-fabric reports every node Connected, as controllerapi's harness waits
+// (#78) through a test seam this package does not reach.
 func (e *env) waitPrimed(nodeID uint64) {
 	e.t.Helper()
 	connected := func() bool {

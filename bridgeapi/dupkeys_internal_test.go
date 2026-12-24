@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -16,16 +16,15 @@ import (
 )
 
 // TestDuplicateKeysRefused: a member given twice in a declaration or a
-// patch is refused with its path, not taken last-wins (SR-P1-data-90).
+// patch is refused with its path, not taken last-wins.
 func TestDuplicateKeysRefused(t *testing.T) {
 	s := New(Options{})
 	for in, want := range map[string]string{
 		`{"devices":[{"key":"k","type":"OnOffLight","clusters":{"OnOff":{},"OnOff":{}}}]}`:                            `devices[0].clusters`,
 		`{"devices":[{"key":"k","key":"j","type":"OnOffLight"}]}`:                                                     `devices[0]`,
 		`{"devices":[{"key":"k","type":"OnOffLight","clusters":{"OnOff":{"initial":{"onOff":true,"onOff":false}}}}]}`: `initial`,
-		// Names that differ only in case are one member (SR-P4-data-82):
-		// encoding/json took the last, so the second document removed
-		// every device.
+		// Names that differ only in case are one member: encoding/json took
+		// the last, so the second document removed every device.
 		`{"devices":[{"key":"a","KEY":"b","type":"OnOffLight"}]}`:                    `devices[0]`,
 		`{"devices":[{"key":"a","type":"OnOffLight"}],"Devices":[]}`:                 `declare`,
 		"{\"devices\":[{\"key\":\"a\",\"type\":\"OnOffLight\",\"\u212aey\":\"b\"}]}": `devices[0]`,
@@ -93,11 +92,11 @@ func allocated(f func()) uint64 {
 	return after.TotalAlloc - before.TotalAlloc
 }
 
-// TestUniqueKeysLinear (SR-P2-bound-43): the duplicate-member walk costs
-// the same for a document of the same size whether it nests 2 levels or
-// as deep as it may. The walk it replaced built every level's path as it
-// went and held them all at once (L·D²/2 bytes: 16x this document at the
-// cap, 1 472x a 200 KiB frame of depth 3 000).
+// TestUniqueKeysLinear: the duplicate-member walk costs the same for a
+// document of the same size whether it nests 2 levels or as deep as it may.
+// The walk it replaced built every level's path as it went and held them all
+// at once (L·D²/2 bytes: 16x this document at the cap, 1 472x a 200 KiB frame
+// of depth 3 000).
 func TestUniqueKeysLinear(t *testing.T) {
 	cost := func(depth, keyLen int) (uint64, int) {
 		raw := nested(depth, keyLen)
@@ -122,10 +121,10 @@ func TestUniqueKeysLinear(t *testing.T) {
 	}
 }
 
-// TestNestingCapped (SR-P2-bound-43, decision 32): a declaration or a
-// patch nested deeper than MaxNesting is refused, naming the cap, within a
-// bounded allocation — also a whole request frame of depth 9 990, which
-// DecodeRequest still accepts (encoding/json's own limit is 10 000).
+// TestNestingCapped: a declaration or a patch nested deeper than MaxNesting is
+// refused, naming the cap, within a bounded allocation — also a whole request
+// frame of depth 9 990, which DecodeRequest still accepts (encoding/json's own
+// limit is 10 000).
 func TestNestingCapped(t *testing.T) {
 	if err := uniqueKeys(nested(MaxNesting-1, 1), "declare"); err != nil {
 		t.Fatalf("depth %d: %v", MaxNesting, err)
@@ -160,11 +159,10 @@ func TestNestingCapped(t *testing.T) {
 	}
 }
 
-// TestFoldKeyAgreesWithEqualFold is SR-P4-data-196: two names fold to
-// the same key exactly when strings.EqualFold, the rule encoding/json
-// matches a member by, says they are equal — over every rune against its
-// simple-fold orbit and its lower and upper case, and the one pair that
-// diverged (İ, U+0130, is no case of I).
+// TestFoldKeyAgreesWithEqualFold: two names fold to the same key exactly when
+// strings.EqualFold, the rule encoding/json matches a member by, says they are
+// equal — over every rune against its simple-fold orbit and its lower and
+// upper case, and the one pair that diverged (İ, U+0130, is no case of I).
 func TestFoldKeyAgreesWithEqualFold(t *testing.T) {
 	if foldKey("İ") == foldKey("I") || foldKey("İ") == foldKey("i") {
 		t.Errorf("İ folds with I: %q %q", foldKey("İ"), foldKey("I"))

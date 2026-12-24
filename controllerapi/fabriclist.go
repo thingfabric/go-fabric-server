@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -19,42 +19,43 @@ import (
 )
 
 // fabricIndexOnPeer is our fabric's index on the node, 0 while it is not
-// known: go-fabric's record of it, filled at commissioning and backfilled
-// from the node's CurrentFabricIndex (client.Record.FabricIndexOnPeer) —
-// the index matterjs-server's writes check against
+// known: go-fabric's record of it, filled at commissioning and backfilled from
+// the node's CurrentFabricIndex (client.Record.FabricIndexOnPeer) — the index
+// matterjs-server's writes check against
 // (this.#nodes.get(nodeId).fabricIndexOnPeer,
-// ControllerCommandHandler.ts:1807 at 8ceddf9a). One difference remains:
-// matter.js reads CurrentFabricIndex live when it has no record
-// (packages/node/src/node/ClientNode.ts:98-105 at matter.js db91886c);
-// go-fabric copies it into the record only for a node with a peer address,
-// after a report (controller/client/opcreds.go:79-96 at v0.41.1), so a
-// node restored without the record counts as not known until then.
-// A variable, so a test can take the index away: a node commissioned
+// packages/ws-controller/src/controller/ControllerCommandHandler.ts:1807 at
+// 8ceddf9a). One difference remains: matter.js reads CurrentFabricIndex live
+// when it has no record (packages/node/src/node/ClientNode.ts:98-105 at
+// matter.js effbe2151); go-fabric copies it into the record only for a node
+// with a peer address, after a report (controller/client/opcreds.go:79-96 at
+// v0.41.1), so a node restored without the record counts as not known until
+// then. A variable, so a test can take the index away: a node commissioned
 // here always has it.
 var fabricIndexOnPeer = func(n *client.Node) datatype.FabricIndex {
 	return n.Record().FabricIndexOnPeer
 }
 
 // ourFabricEntries is matterjs-server's ourFabricEntriesOf
-// (ControllerCommandHandler.ts:400-440 at 8ceddf9a) over a write's JSON
-// value of a fabric-scoped list: the write takes only entries of our
-// fabric, as the device stores every written entry under the writer's
-// fabric. An entry whose FabricIndex is absent or ours is kept; one with
-// 0 or null (the CHIP Python cluster classes' default) loses the field,
-// so it goes without one and the device fills it; any other FabricIndex
-// is a refusal — of an entry of another fabric while ours is known, of
-// one the server cannot check while it is not (ours is 0).
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:400-440
+// at 8ceddf9a) over a write's JSON value of a fabric-scoped list: the write
+// takes only entries of our fabric, since whatever we write becomes ours on
+// the device. An entry whose FabricIndex is absent or ours is kept; one with 0
+// or null (the CHIP Python cluster classes' default) loses the field, so it
+// goes without one and the device fills it; any other FabricIndex is a refusal
+// — of an entry of another fabric while ours is known, of one the server
+// cannot check while it is not (ours is 0).
 //
-// It fails closed on what go-fabric's JSON encoder would send. The
-// FabricIndex member is the entry struct's fabricIndex, named by its name
-// in any case (go-fabric's memberOf, where matterjs-server matches the
-// property case-sensitively, Converters.ts:160-168) or by its id in any
-// base an object key may take (encodeAny parses keys with their prefix);
-// its value is read as go-fabric's jsonUint reads one — a number, or a
-// string in decimal or 0x hex — and one it cannot read refuses the write.
-// So does a value that is not a list, and an entry that is not an object:
-// a shape this pass cannot read is not sent. matterjs-server leaves those
-// to its converter and the write.
+// It fails closed on what go-fabric's JSON encoder would send. The FabricIndex
+// member is the entry struct's fabricIndex, named by its name in any case
+// (go-fabric's memberOf, where matterjs-server matches the property
+// case-sensitively, packages/ws-controller/src/server/Converters.ts:159-162)
+// or by its id in any base an object key may take (encodeAny parses keys with
+// their prefix); its value is read as go-fabric's jsonUint reads one — a
+// number, or a string in decimal or 0x hex — and one it cannot read refuses
+// the write. So does a value that is not a list, and an entry that is not an
+// object: a shape this pass cannot read is not sent. matterjs-server leaves
+// those to its converter and the write. It also keeps an entry with -1, matter.js's
+// FabricIndex.OMIT_FABRIC (:431); here -1 is no fabric index and refused.
 //
 // The value comes back unchanged when no entry lost its FabricIndex.
 func ourFabricEntries(attr *schema.Attribute, raw json.RawMessage, ours datatype.FabricIndex) (value json.RawMessage, refusal string, err error) {
@@ -145,10 +146,10 @@ func fabricIndexValue(v any) (uint64, bool) {
 	return u, err == nil
 }
 
-// fabricIndexField is the FabricIndex field of a fabric-scoped list's
-// entry struct — matter.js's fabricIndex property, which
-// ourFabricEntriesOf reads (ControllerCommandHandler.ts:426 at 8ceddf9a);
-// nil for an attribute that is no fabric-scoped list of structs.
+// fabricIndexField is the FabricIndex field of a fabric-scoped list's entry
+// struct — matter.js's fabricIndex property, which ourFabricEntriesOf reads
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:426 at
+// 8ceddf9a); nil for an attribute that is no fabric-scoped list of structs.
 func fabricIndexField(attr *schema.Attribute) *schema.Field {
 	if attr == nil || !attr.FabricScopedList || attr.Type.Entry == nil || attr.Type.Entry.Struct == nil {
 		return nil
@@ -161,10 +162,10 @@ func fabricIndexField(attr *schema.Attribute) *schema.Field {
 	return nil
 }
 
-// fabricListWrite is a write's fabric-scoped list pass
-// (#attributeWriteOf, ControllerCommandHandler.ts:1784-1817 at 8ceddf9a):
-// the value to send and the refusal, logged at notice there and at
-// warning here (slog has no notice level).
+// fabricListWrite is a write's fabric-scoped list pass (#attributeWriteOf,
+// packages/ws-controller/src/controller/ControllerCommandHandler.ts:1784-1817
+// at 8ceddf9a): the value to send and the refusal, logged at notice there and
+// at warning here (slog has no notice level).
 func (s *Server) fabricListWrite(command string, n *client.Node, attr *schema.Attribute, raw json.RawMessage) (value json.RawMessage, refusal string, err error) {
 	if attr == nil || !attr.FabricScopedList {
 		return raw, "", nil

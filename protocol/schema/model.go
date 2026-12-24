@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Package schema is the data model of the protocol, generated from
 // go-fabric's snapshot of the matter.js model (parity/schema.json, read

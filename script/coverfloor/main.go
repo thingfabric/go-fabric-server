@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Command coverfloor checks the statement coverage of each package
 // against its floor. It reads a profile of
@@ -8,12 +8,15 @@
 // beside this file ("<package> <percent>" per line, optionally followed
 // by "own <percent>"; # comments).
 //
+// The tool began here (f1b2be0). go-hamapping, go-ha2fabric and go-fabric-ui
+// took it over the same day, and each has changed its copy since.
+//
 // Usage: go run ./script/coverfloor FILE
 //
-// The floors are a ratchet, and the tool keeps it (SR-P3-test-06): a
+// The floors are a ratchet, and the tool keeps it: a
 // package below its floor fails, and so does one more than maxSlack
 // points above it, and one with statements but no floor
-// (SR-P4-test-117: a new package is not unguarded until someone
+// (a new package is not unguarded until someone
 // remembers its line) — raise the floor in the commit that raises the
 // coverage, never lower one without a reason in that commit.
 //
@@ -43,7 +46,7 @@ import (
 // coverage minus 2: the 2 points below it are the room for a test that
 // covers less on one run, and the 2 above it (up to 4) the room for a run
 // that covers more — the same code measures a few tenths apart from run
-// to run (bridgeapi 90.8 and 91.1, SR-P3-test-190), which a slack of 3
+// to run (bridgeapi 90.8 and 91.1), which a slack of 3
 // over a floor of measured − 3 did not leave.
 const maxSlack = 4
 

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from python-matter-server, Copyright 2022 Stefan Agner, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/controller/ControllerCommandHandler.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -81,16 +83,18 @@ func cmdGetNode(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	return d, nil
 }
 
-// cmdRemoveNode decommissions the node (client.Registry.Decommission: the
-// node removes our fabric, and the registry deletes the node); node_removed
-// follows from the registry's change. A node whose stored record failed to
-// load (client.ErrLoadFailed, hidden on /ws) is forgotten locally instead
+// cmdRemoveNode decommissions the node (client.Registry.Decommission: the node
+// removes our fabric, and the registry deletes the node); node_removed follows
+// from the registry's change. A node whose stored record failed to load
+// (client.ErrLoadFailed, hidden on /ws) is forgotten locally instead
 // (client.Registry.Forget: no fabric operation reaches it), without a
-// node_removed, as no node_added announced it (decision 34, #75): a
-// deliberate difference from matterjs-server, which answers NodeNotExists
-// (ControllerCommandHandler.ts:2789-2792 at 8ceddf9a; docs/protocol.md). So is
-// one whose earlier removal was cut short and whose device is not reached
-// (removeNode).
+// node_removed, as no node_added announced it (#75): a deliberate difference from
+// matterjs-server, which answers NodeNotExists
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2789-2792 at
+// 8ceddf9a; docs/protocol.md). One whose earlier removal was cut short and whose
+// device is not reached is forgotten locally too (removeNode): matterjs-server
+// does that on the first removal (:2800-2815), this server only on a repeated
+// one.
 func cmdRemoveNode(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a nodeArg
 	if err := c.args(&a); err != nil {
@@ -187,10 +191,11 @@ func addresses(n *client.Node, scoped bool) []string {
 	return out
 }
 
-// cmdGetNodeIPAddresses lists the node's addresses from its record. The
-// fresh DNS-SD lookup matterjs-server makes without prefer_cache needs a
-// discovery route the facade does not offer (Questions Q3); prefer_cache
-// is accepted and the record answers either way.
+// cmdGetNodeIPAddresses lists the node's addresses from its record.
+// matterjs-server looks the node up anew over DNS-SD without prefer_cache
+// (getNodeIpAddresses, ControllerCommandHandler.ts:2675-2707 at 8ceddf9a);
+// go-fabric's facade offers no route for that, so prefer_cache is accepted
+// and the record answers either way.
 func cmdGetNodeIPAddresses(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -207,8 +212,10 @@ func cmdGetNodeIPAddresses(_ context.Context, s *Server, c *call) (any, *protoco
 	return addresses(n, a.Scoped), nil
 }
 
-// pingArgs are ping_node's arguments: matterjs-server's node_id and
-// attempts (map 1795-1806), and the details extension.
+// pingArgs are ping_node's arguments: matterjs-server's node_id and attempts
+// (#handlePingNode,
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:2231-2235 at
+// 8ceddf9a), and the details extension.
 type pingArgs struct {
 	nodeArg
 	Attempts *int `json:"attempts"`
@@ -250,18 +257,17 @@ type pingFunc func(context.Context, netip.AddrPort) (time.Duration, error)
 type readFunc func(context.Context) error
 
 // cmdPingNode probes each address of the node's record with go-fabric's
-// client.Node.PingAddress, all addresses in parallel, up to attempts
-// times each, as matterjs-server pings each address in parallel
-// (ControllerCommandHandler.ts:2748-2787). matterjs-server sends ICMP
-// echoes (pingIp), independent of any Matter session; a non-root daemon in
-// a distroless image has no raw socket, so an attempt is an empty Matter
-// read over the session the server holds, sent to that address (B1). A
-// node without a session therefore does not fail closed: the attempts fall
-// back to one session-opening read of DataModelRevision, whose outcome
-// answers every address (pingFallback). The answer is matterjs-server's
-// NodePingResult, {ip: reachable} (ws-client models/model.ts:1927), an IP
-// reachable when any of its ports answered; with details, one pingResult
-// per address.
+// client.Node.PingAddress, all addresses in parallel, up to attempts times each,
+// as matterjs-server pings each address in parallel
+// (ControllerCommandHandler.ts:2748-2787). matterjs-server sends ICMP echoes
+// (pingIp), independent of any Matter session; a non-root daemon in a distroless
+// image has no raw socket, so an attempt is an empty Matter read over the session
+// the server holds, sent to that address (docs/by_design.md B1). A node without a session therefore
+// does not fail closed: the attempts fall back to one session-opening read of
+// DataModelRevision, whose outcome answers every address (pingFallback). The
+// answer is matterjs-server's NodePingResult, {ip: reachable}
+// (packages/ws-client/src/models/model.ts:1927), an IP reachable when any of its
+// ports answered; with details, one pingResult per address.
 func cmdPingNode(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a pingArgs
 	if err := c.args(&a); err != nil {
@@ -417,10 +423,9 @@ func cmdGetMatterFabrics(ctx context.Context, s *Server, c *call) (any, *protoco
 	return fabricList(rep.Attributes)
 }
 
-// fabricList answers the first Fabrics list of the read; a read that
-// brought none is matterjs-server's "No or invalid response received while
-// querying fabrics" (ControllerCommandHandler.ts:2888-2901), not an empty
-// list (SR-P1-wire-46).
+// fabricList answers the first Fabrics list of the read; a read that brought none
+// is matterjs-server's SDKStackError (ControllerCommandHandler.ts:2888-2901), not
+// an empty list.
 func fabricList(attrs []client.AttributeData) (any, *protocol.Error) {
 	for i := range attrs {
 		d := &attrs[i]
@@ -475,8 +480,9 @@ func cmdRemoveMatterFabric(ctx context.Context, s *Server, c *call) (any, *proto
 	return struct{}{}, nil
 }
 
-// windowData is CommissioningParameters (python client models.py:281-291):
-// every key present, commissioning_timeout in seconds.
+// windowData is CommissioningParameters
+// (python_client/matter_server/common/models.py:281-291): every key present,
+// commissioning_timeout in seconds.
 type windowData struct {
 	SetupPinCode         uint32 `json:"setup_pin_code"`
 	SetupManualCode      string `json:"setup_manual_code"`

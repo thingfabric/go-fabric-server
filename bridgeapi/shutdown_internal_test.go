@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -17,8 +17,7 @@ import (
 )
 
 // TestShutdownWaitsForCallsInFlight: Shutdown is a barrier — a call of
-// the client in flight when it begins has ended when it returns
-// (SR-P1-conc-41).
+// the client in flight when it begins has ended when it returns.
 func TestShutdownWaitsForCallsInFlight(t *testing.T) {
 	s := New(Options{})
 	s.started.Store(true)
@@ -66,8 +65,7 @@ func TestShutdownWaitsForCallsInFlight(t *testing.T) {
 }
 
 // TestShutdownRefusesALateClient: a client past ServeHTTP's check when
-// Shutdown begins is not admitted after it (SR-P1-conc-08, folded into
-// SR-P1-conc-41).
+// Shutdown begins is not admitted after it.
 func TestShutdownRefusesALateClient(t *testing.T) {
 	s := New(Options{})
 	s.Shutdown(context.Background())

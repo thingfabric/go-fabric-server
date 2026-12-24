@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -67,7 +67,7 @@ func TestDecodePatch(t *testing.T) {
 		{`{"nope": 1}`, `initial.nope: the PowerSource cluster has no attribute "nope"`},
 		{`{"order": null}`, "initial.order: the attribute is not nullable"},
 		{`{"order": 300}`, "initial.order: JSON value does not fit its type: value: 300 is not a uint8"},
-		// Two spellings of one name are one member (SR-P4-data-82).
+		// Two spellings of one name are one member.
 		{`{"order": 1, "Order": 2}`, `member "Order" is given twice`},
 		{`{"null": [1]}`, `has no attribute "null"`},
 		{`[1]`, "a patch is an object"},
@@ -93,10 +93,9 @@ func TestDecodePatch(t *testing.T) {
 	}
 }
 
-// TestWireNames renders go-fabric's own generated struct, not a stand-in
-// (SR-P1-test-82 d), through go-fabric's codec: members by the snapshot's
-// property names, nested lists of structs included, and an absent
-// optional member left out (SR-P1-brdg-81, decision 27, #93).
+// TestWireNames renders go-fabric's own generated struct, not a stand-in,
+// through go-fabric's codec: members by the snapshot's property names, nested
+// lists of structs included, and an absent optional member left out (#93).
 func TestWireNames(t *testing.T) {
 	k := kits[epmdef.ClusterID].(*kit[epmdef.Patch, epmdef.State, epmdef.Declare, *epmdef.Server])
 	pct := uint16(50)
@@ -175,7 +174,7 @@ func TestPatchWithNull(t *testing.T) {
 }
 
 // TestWireFieldsRefusesAForeignValue: a request that is no generated
-// payload is an error the caller logs, not a silent null (SR-P1-err-89).
+// payload is an error the caller logs, not a silent null.
 func TestWireFieldsRefusesAForeignValue(t *testing.T) {
 	if v, err := wireFields(nil, struct{ X float32 }{X: float32(math.Inf(1))}); err == nil || v != nil {
 		t.Fatalf("a foreign value: %v %v", v, err)

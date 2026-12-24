@@ -1,3 +1,4 @@
+# The form is go-zendure2mqtt's (2068081), after openccu-loom's; go-fabric-ui, go-ha2fabric and go-hamapping share it.
 version: "2"
 run:
   go: "1.27"

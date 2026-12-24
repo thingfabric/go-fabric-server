@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/server/WebSocketControllerHandler.ts (matterjs-server) — the order of its steps is the behaviour, held by TestSubscribeMode.
 
 package controllerapi
 
@@ -15,7 +17,7 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// subKey names a subscription: an id is only unique per node
+// subKey names a subscription by its node too: two devices may assign the same id
 // (docs/websockets_api.md:865-867).
 type subKey struct {
 	node datatype.NodeID
@@ -86,7 +88,7 @@ func (o *ownedSub) respondedNow() {
 	o.pending = nil
 }
 
-// onClosed is the subscription's end: one the connection did not ask for
+// onClosed is the subscription's end: unless the connection itself ended it, it
 // is announced with subscription_ended, never dropped
 // (docs/websockets_api.md:2245, :2249-2258).
 func (o *ownedSub) onClosed() {
@@ -211,8 +213,8 @@ func cmdSubscribe(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 	}{sub.ID(), d}, nil
 }
 
-// cmdUnsubscribe ends a subscription of this connection; Matter has no
-// unsubscribe message, the device ends it at its next report
+// cmdUnsubscribe ends a subscription of this connection; the device learns of it
+// when its next report is refused, as the protocol has no message for it
 // (docs/websockets_api.md:886-901).
 func cmdUnsubscribe(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if !s.opts.DisableAutoSubscription {

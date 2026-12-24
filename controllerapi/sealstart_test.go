@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi_test
 
@@ -18,7 +18,7 @@ import (
 )
 
 // TestStartSealsSettings is the guard of the server.json migration at
-// Start (decision 50, SR-P4-test-193): a server.json in clear stays in
+// Start: a server.json in clear stays in
 // clear through New and is sealed by Start, once the controller's
 // database opened under the same key.
 func TestStartSealsSettings(t *testing.T) {
@@ -56,7 +56,7 @@ func TestStartSealsSettings(t *testing.T) {
 	}
 }
 
-// TestStartAgainAfterAFailedStart is the guard of SR-P4-conc-240: a Start
+// TestStartAgainAfterAFailedStart: a Start
 // that fails past its once-only check (here server.json cannot be sealed:
 // the directory is read-only) leaves the server startable, and the next
 // Start, with the cause gone, seals it and serves.

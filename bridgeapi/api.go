@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -22,13 +22,13 @@ import (
 )
 
 // BridgeSchemaVersion is the schema number of the bridge half, apart from
-// the controller half's (concept v8 C.1). It moves on a change a client
-// must follow: 2 since 0.14.0, whose declaration takes device_key in place
-// of device_address and channel_address (go-fabric v0.37.0, E17).
+// the controller half's. It moves on a change a client must follow: 2 since
+// 0.14.0, whose declaration takes device_key in place of device_address and
+// channel_address (go-fabric v0.37.0).
 const BridgeSchemaVersion = 2
 
 // StatusBusy is the WebSocket close status of a second bridge client: the
-// daemon's node has one author (brief S2 §1.1).
+// daemon's node has one author.
 const StatusBusy websocket.StatusCode = 4409
 
 // Options configures a [Server].
@@ -78,8 +78,8 @@ type Options struct {
 	// Reports, when set, is the diagnostic report source of the node the
 	// server binds to, built by Start from the node: get_diagnostic_reports,
 	// get_diagnostic_report and diagnose answer from it, and
-	// diagnostic_report follows it (go-fabric concept v14). Nil answers
-	// the three commands InvalidCommand.
+	// diagnostic_report follows it. Nil answers the three commands
+	// InvalidCommand.
 	Reports func(*node.Node) protocol.ReportSource
 	// Connections hears every client connection open and end, for the
 	// server's own diagnostic report (kind server); nil hears none.
@@ -216,7 +216,7 @@ func (s *Server) primeLocked() {
 
 // poll reads the node's subscription count and sends the subscriptions
 // event when it moved: the node has no hook for a subscription's start or
-// end the host may take (report S2, Questions Q17).
+// end the host may take.
 func (s *Server) poll() {
 	defer close(s.done)
 	t := time.NewTicker(s.opts.SubscriptionPoll)
@@ -293,7 +293,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 // MaxRefusing bounds the second clients being refused at once: each
 // costs a WebSocket, an error frame and a closing handshake of up to
 // about 10 s. Beyond it a second client is answered 503 before the
-// upgrade, as /ws answers one beyond its connection cap (SR-P2-bound-140).
+// upgrade, as /ws answers one beyond its connection cap.
 const MaxRefusing = 4
 
 // beforeAdmit runs between the upgrade and admit; a variable so a test
@@ -306,9 +306,8 @@ const refusedLogEvery = 10 * time.Second
 
 // ServeHTTP serves the bridge client's WebSocket. A second client while
 // one is connected receives an error frame stating that the half has a
-// client (the holder goes to the log only, SR-P0-leak-83) and the close
-// status [StatusBusy]; beyond MaxRefusing such refusals in
-// progress, a 503 before the upgrade.
+// client (the holder goes to the log only) and the close status [StatusBusy];
+// beyond MaxRefusing such refusals in progress, a 503 before the upgrade.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	closing, held := s.closing, s.conn != nil
@@ -321,7 +320,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// half; a client that takes the half between this check and admit is
 	// refused without one. The slot is held until the refusal ends, or
 	// given back at once when the holder left before admit and this
-	// client is admitted (SR-P2-bound-190).
+	// client is admitted.
 	slot := false
 	if held {
 		if s.refusing.Add(1) > MaxRefusing {

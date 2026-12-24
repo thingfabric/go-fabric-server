@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/server/WebSocketControllerHandler.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -23,7 +25,7 @@ import (
 )
 
 // readBatch is matterjs-server's batch of read_attribute paths per Read
-// (ControllerCommandHandler.ts:1427).
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1427).
 const readBatch = 9
 
 func attributePath(p wirePath) client.AttributePath {
@@ -68,9 +70,10 @@ func stringOrList(raw json.RawMessage) ([]string, bool) {
 	return nil, false
 }
 
-// cmdReadAttribute reads attribute paths, wildcards allowed, in batches of
-// nine without data version filters, unfiltered unless fabric_filtered
-// (ControllerCommandHandler.ts:1413-1462, WebSocketControllerHandler.ts:1492-1506).
+// cmdReadAttribute reads attribute paths, wildcards allowed, in batches of nine
+// without data version filters, unfiltered unless fabric_filtered
+// (ControllerCommandHandler.ts:1420-1470,
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1492-1506).
 func cmdReadAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -133,7 +136,7 @@ type readArgs struct {
 	} `json:"data_version_filters"`
 }
 
-// paths checks and converts the read arguments
+// request checks and converts the read arguments
 // (docs/websockets_api.md:727-746): strict paths, at least one path,
 // event_min only with event paths, version filters only with attribute
 // paths.
@@ -180,7 +183,7 @@ func (a *readArgs) request(command string) (client.ReadRequest, *protocol.Error)
 }
 
 // reportData is InteractionReportData
-// (packages/ws-client/src/models/model.ts:435-444).
+// (packages/ws-client/src/models/model.ts:435-442).
 type reportData struct {
 	Attributes      map[string]json.RawMessage `json:"attributes"`
 	Events          []nodeEventData            `json:"events"`
@@ -262,9 +265,9 @@ func cmdRead(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 }
 
 // writeResult is one entry of the write_attribute result, in the casing
-// docs/websockets_api.md:627 documents (PascalCase; the AttributeWriteResult
-// type of packages/ws-client/src/models/model.ts:1536 is snake_case — read
-// map 1498, report S1 Decisions D4).
+// docs/websockets_api.md:627 documents: PascalCase, unlike the
+// AttributeWriteResult of set_acl_entry and set_node_binding
+// (packages/ws-client/src/models/model.ts:1536, listWriteResult).
 type writeResult struct {
 	Path struct {
 		EndpointID  uint16 `json:"EndpointId"`
@@ -288,10 +291,10 @@ func timedTimeout(command string, raw *json.Number) (time.Duration, *protocol.Er
 	return time.Duration(v) * time.Millisecond, nil
 }
 
-// cmdWriteAttribute writes one attribute on one endpoint, or on every
-// endpoint with "*" (WebSocketControllerHandler.ts:1651-1691). While a
-// write_atomic_attribute of the cluster is open, a write to an attribute
-// with the Atomic quality is not sent and answers BUSY (atomicBusy).
+// cmdWriteAttribute writes one attribute on one endpoint, or on every endpoint
+// with "*" (WebSocketControllerHandler.ts:1651-1691). An attribute the model
+// marks Atomic is answered BUSY, unsent, until a write_atomic_attribute under way
+// on its cluster ends (atomicBusy).
 func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -352,10 +355,10 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	if busy := s.atomicBusy(n, nodeID, wp); len(busy) > 0 {
 		return busy, nil
 	}
-	// A write to a specific endpoint without timed_request_timeout_ms goes
-	// through the node's state there, which takes no fabric-scoped list
-	// while our fabric index on the node is unknown: 135 even without a
-	// FabricIndex (docs/websockets_api.md:615-617 at 8ceddf9a).
+	// matterjs-server writes an untimed value for one endpoint to the node's
+	// state, which refuses a fabric-scoped list as long as our fabric index there
+	// is unknown: 135, whether or not an entry has a FabricIndex
+	// (docs/websockets_api.md:615-617 at 8ceddf9a).
 	if attr != nil && attr.FabricScopedList && wp.Endpoint != nil && timed == 0 && fabricIndexOnPeer(n) == 0 {
 		s.log.Warn("fabricserver.write.fabric_index_unknown", slog.String("command", c.req.Command), slog.Uint64("node_id", uint64(nodeID)), slog.String("attribute", attr.Name))
 		return constraintError(*wp.Endpoint, *wp.Cluster, *wp.Element), nil
@@ -455,9 +458,10 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 	return responseJSON(clusterID, res.Command, res.Fields), nil
 }
 
-// batchedResult is BatchedCommandResult (python client models.py:904-910):
-// the command's status, its cluster status when the device sent one, its
-// response's fields by name when it answered with data.
+// batchedResult is BatchedCommandResult
+// (python_client/matter_server/common/models.py:904-910): the command's status,
+// the cluster's own beside it if the answer had one, its response's fields by
+// name when it answered with data.
 type batchedResult struct {
 	Status        int             `json:"status"`
 	ClusterStatus *int            `json:"cluster_status,omitempty"`
@@ -465,13 +469,13 @@ type batchedResult struct {
 }
 
 // cmdBatchedDeviceCommands invokes several commands on one node in one
-// InvokeRequest, in their order (client.Node.InvokeBatch, go-fabric
-// v0.12.1) — matterjs-server's #handleBatchedDeviceCommands
-// (WebSocketControllerHandler.ts:1903-1965, ControllerCommandHandler.ts:2308-2393):
-// every entry is checked before anything is sent; more commands than the
-// node's MaxPathsPerInvoke are refused, so the batch is never split; one
-// command failing does not fail the others, a failed exchange fails the
-// request.
+// InvokeRequest, in their order (client.Node.InvokeBatch, go-fabric v0.12.1) —
+// matterjs-server's #handleBatchedDeviceCommands
+// (WebSocketControllerHandler.ts:1903-1965,
+// ControllerCommandHandler.ts:2308-2393): every entry is checked before the
+// request goes out; a batch above the node's MaxPathsPerInvoke is refused, not
+// split; a failed command leaves the others' results as they are, a failed
+// exchange fails the request.
 func cmdBatchedDeviceCommands(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -565,7 +569,7 @@ func batchRequests(command string, raw []json.RawMessage) (reqs []client.Command
 // interactionTimeout reads interaction_timeout_ms: an integer from 0 to
 // 2^53-1, the JSON bound matterjs-server accepts. A value beyond what a
 // time.Duration holds (about 292 years) is the longest one, never a
-// wrapped product (SR-P1-bound-43).
+// wrapped product.
 func interactionTimeout(command string, raw *json.Number) (time.Duration, *protocol.Error) {
 	if raw == nil {
 		return 0, nil
@@ -580,14 +584,13 @@ func interactionTimeout(command string, raw *json.Number) (time.Duration, *proto
 	return time.Duration(v) * time.Millisecond, nil //nolint:gosec // bounded just above
 }
 
-// cmdSetAutoSubscription switches the server's own subscription to one
-// node on or off (client.Node.SetAutoSubscribe, go-fabric v0.12.1) — only
-// with --disable-auto-subscription, as matterjs-server
-// (ControllerCommandHandler.ts:2975-3049): enabling ends the node's
-// subscriptions opened with subscribe (each gets subscription_ended), and
-// subscribe to the node is refused while it is on. go-fabric persists the
-// choice in the node's settings, matterjs-server does not (report S3,
-// by_design candidate).
+// cmdSetAutoSubscription turns the subscription this server holds to a node on or
+// off (client.Node.SetAutoSubscribe, go-fabric v0.12.1) — only with
+// --disable-auto-subscription, as matterjs-server
+// (ControllerCommandHandler.ts:2975-3049): turning it on closes the clients' own
+// subscriptions to the node (each gets subscription_ended), and subscribe to the
+// node is refused while it is on. go-fabric persists the choice in the node's
+// settings, matterjs-server does not keep it across a restart (:2967-2969).
 func cmdSetAutoSubscription(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if !s.opts.DisableAutoSubscription {
 		return nil, invalidArgs(c.req.Command, "requires the server to run with --disable-auto-subscription")

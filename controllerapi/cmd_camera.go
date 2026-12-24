@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/server/WebSocketControllerHandler.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -19,12 +21,13 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// The camera commands of schema 14 and send_webrtc_provider_command, each
-// one call of go-fabric's controller/camera (brief S8 §3). The keys each
-// command takes, in matterjs-server's order: cameraCommands.ts:188-199
-// (video hints), :203-208 (audio hints), :212-220 (snapshot), :222-235
-// (start), :237-268 (capabilities, stop, answer, ICE candidates, release),
-// :271-279 (CAMERA_ARG_KEYS); send_webrtc_provider_command's
+// The camera commands of schema 14 and send_webrtc_provider_command, each one
+// call of go-fabric's controller/camera. The keys each command takes, in
+// matterjs-server's order:
+// packages/ws-controller/src/camera/cameraCommands.ts:188-199 (video hints),
+// :203-208 (audio hints), :212-220 (snapshot), :222-235 (start), :237-268
+// (capabilities, stop, answer, ICE candidates, release), :271-279
+// (CAMERA_ARG_KEYS); send_webrtc_provider_command's
 // packages/ws-controller/src/server/WebSocketControllerHandler.ts:175-180.
 var (
 	capabilitiesKeys  = []string{"node_id", "endpoint_id"}
@@ -97,9 +100,9 @@ func (a *cameraArgs) clientSessionKey() (string, *protocol.Error) {
 	return *k, nil
 }
 
-// payloadOf is the arguments without the target: the provider command's
-// fields as the client named them, which providerRequest matches with case
-// and word separators ignored.
+// payloadOf is the arguments without the target: the provider command's fields as
+// the client named them, which providerRequest matches in any case, with or
+// without separators.
 func (a *cameraArgs) payloadOf() json.RawMessage {
 	fields := map[string]json.RawMessage{}
 	for k, v := range a.fields {
@@ -255,8 +258,8 @@ func cmdCameraStopStream(ctx context.Context, s *Server, c *call) (any, *protoco
 	return cameraStopResult{Ended: ended}, nil
 }
 
-// cmdCameraProvideAnswer sends ProvideAnswer on the raw route: the id
-// need not be one this server opened (docs/websockets_api.md:1734-1758).
+// cmdCameraProvideAnswer sends ProvideAnswer on the raw route: the session may be
+// another controller's (docs/websockets_api.md:1734-1758).
 func cmdCameraProvideAnswer(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, perr := decodeCameraArgs(c.req.Command, c.req.Args, provideAnswerKeys...)
 	if perr != nil {
@@ -350,7 +353,8 @@ func cmdCameraStartStream(ctx context.Context, s *Server, c *call) (any, *protoc
 }
 
 // startRequest reads camera_start_stream's arguments in matterjs-server's
-// order; every range is go-fabric's (brief S8 §3b).
+// order (parseStartStreamArgs, cameraCommands.ts:439-481 at 8ceddf9a);
+// every range is go-fabric's.
 func (a *cameraArgs) startRequest() (camera.StartRequest, *protocol.Error) {
 	var req camera.StartRequest
 	usage, _ := a.str("stream_usage", "stream_usage")
@@ -517,13 +521,13 @@ func (a *cameraArgs) iceServers() ([]wpdef.ICEServerStruct, *protocol.Error) {
 	return out, nil
 }
 
-// iceCandidates reads ice_candidates by the converter
-// ProvideIceCandidates' iceCandidates field has (iceCandidatesOf;
-// matterjs-server cameraCommands.ts:342-366 at 8ceddf9a): a list of
-// {candidate, sdpMid, sdpMLineIndex}, keys matched with case and word
-// separators ignored (docs/websockets_api.md:1760-1788). The model's
-// bounds (at least one candidate, a non-null sdpMid of at least one
-// character) are go-fabric's to hold the command to.
+// iceCandidates reads ice_candidates by the converter ProvideIceCandidates'
+// iceCandidates field has (iceCandidatesOf; matterjs-server
+// cameraCommands.ts:342-366 at 8ceddf9a): a list of {candidate, sdpMid,
+// sdpMLineIndex}, keys matched in any case, with or without separators
+// (docs/websockets_api.md:1760-1788). The model's bounds (at least one candidate,
+// a non-null sdpMid of at least one character) are go-fabric's to hold the
+// command to.
 func (a *cameraArgs) iceCandidates() ([]wpdef.ICECandidateStruct, *protocol.Error) {
 	return iceCandidatesOf(a.raw("ice_candidates"))
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -14,7 +14,7 @@ import (
 
 // TestUpdateCarriesEveryField: update's copy holds every field of the
 // settings, so a field server.json gains later is not dropped by the next
-// change (SR-P1-data-194). The fixture sets every field: a new one fails
+// change. The fixture sets every field: a new one fails
 // here until it is set.
 func TestUpdateCarriesEveryField(t *testing.T) {
 	st, err := openSettings(t.TempDir(), slog.New(slog.DiscardHandler), sealfile.Keys{})
@@ -44,7 +44,7 @@ func TestUpdateCarriesEveryField(t *testing.T) {
 // TestUpdateAfterAFailedDirectorySync: when the rename put the new
 // server.json in place and only the directory's sync failed, the file
 // holds the new value, so memory follows it and the change is answered
-// as stored; the failed sync is logged (SR-P1-data-193).
+// as stored; the failed sync is logged.
 func TestUpdateAfterAFailedDirectorySync(t *testing.T) {
 	dir := t.TempDir()
 	st, err := openSettings(dir, slog.New(slog.DiscardHandler), sealfile.Keys{})

@@ -6,7 +6,7 @@ name: "Release: Create from Tag"
 # the multi-arch image to ghcr.io. The template is the sibling
 # repositories' release-on-tag.yml (go-zendure2mqtt).
 #
-# Integrity (decision 42): a tag whose commit is not on main is refused;
+# Integrity: a tag whose commit is not on main is refused;
 # the archives, SHA256SUMS and the image get a build provenance
 # attestation (Sigstore, verifiable with `gh attestation verify`,
 # docs/operations.md). The workflow token is read-only; each job holds only
@@ -112,7 +112,7 @@ jobs:
           echo "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       # `:latest` moves only when this is the highest release tag (vX.Y.Z),
       # so a patch release of an older line does not move it back
-      # (SR-P4-sup-09, as addon-image.yml).
+      # (as addon-image.yml).
       - name: Tag latest only from the highest release tag
         id: latest
         run: |

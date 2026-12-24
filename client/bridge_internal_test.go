@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package client
 
 import "testing"
 
 // TestBridgeURL: the node's key is one path segment of the URL's path,
-// whatever the URL's query or trailing slash (SR-P1-api-91).
+// whatever the URL's query or trailing slash.
 func TestBridgeURL(t *testing.T) {
 	for _, c := range []struct{ url, node, dial, path string }{
 		{"ws://h/bridge", "", "ws://h/bridge", "/bridge"},

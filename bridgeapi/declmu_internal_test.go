@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -36,7 +36,7 @@ func waitsForTopology(t *testing.T, command, args string) bool {
 
 // TestDeclareDecodesUnderTheLock: a declaration is decoded and built only
 // once it holds declMu, so concurrent declares are built one at a time,
-// not 64 documents of up to 16 MiB at once (SR-P1-bound-84).
+// not 64 documents of up to 16 MiB at once.
 func TestDeclareDecodesUnderTheLock(t *testing.T) {
 	if !waitsForTopology(t, "declare", `{"devices":"not a list"}`) {
 		t.Fatal("declare decoded beside a topology change")
@@ -44,8 +44,7 @@ func TestDeclareDecodesUnderTheLock(t *testing.T) {
 }
 
 // TestSetAndHostWaitForTopology: set and host act on the device a
-// replacing declare leaves served, not on the outgoing one
-// (SR-P1-conc-85).
+// replacing declare leaves served, not on the outgoing one.
 func TestSetAndHostWaitForTopology(t *testing.T) {
 	for _, cmd := range []string{"set", "host"} {
 		if !waitsForTopology(t, cmd, `{"device":"x"}`) {

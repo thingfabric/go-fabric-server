@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0.
 
 package controllerapi_test
 
@@ -481,7 +481,8 @@ func TestCameraStartRefusals(t *testing.T) {
 		{"stream_usage": "LiveView", "video": map[string]any{"min_frame_rate": 70000}},
 		// A stated 0 below the model's floor of 1 (go-fabric holds a stated
 		// bound to its field's range, as matterjs-server's toOptionalNumber
-		// does, cameraCommands.ts:378-382 at 8ceddf9a).
+		// does, packages/ws-controller/src/camera/cameraCommands.ts:115-118 at
+		// 8ceddf9a).
 		{"stream_usage": "LiveView", "sdp": testOffer, "video": map[string]any{"min_frame_rate": 0}},
 		{"stream_usage": "LiveView", "sdp": testOffer, "audio": map[string]any{"channel_count": 0}},
 		// A codec name go-fabric's codec enums do not carry
@@ -622,7 +623,7 @@ func TestCameraWithoutService(t *testing.T) {
 	}
 }
 
-// TestCameraProviderModelRefusals (go-fabric v0.37.0, E15, issue #129): a
+// TestCameraProviderModelRefusals (go-fabric v0.37.0, #129): a
 // provider command's JSON form is this server's (provider_payload.go),
 // the cluster's model go-fabric's — a value of the right JSON type past
 // its field's bounds is refused with go-fabric's text, which names the

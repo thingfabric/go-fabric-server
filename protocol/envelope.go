@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from python-matter-server, Copyright 2022 Stefan Agner, Apache-2.0.
 
 package protocol
 
@@ -19,9 +19,10 @@ const (
 )
 
 // ErrorCode is the error_code of a failure — matterjs-server's
-// ServerErrorCode (packages/ws-controller/src/types/WebSocketMessageTypes.ts:73-110),
-// which keeps python-matter-server's numbers 0-11 and adds its own from
-// 100.
+// ServerErrorCode
+// (packages/ws-controller/src/types/WebSocketMessageTypes.ts:78-117), which
+// has the numbers and names 0-11 of python-matter-server's exceptions
+// (matter_server/common/errors.py) and adds its own from 100.
 type ErrorCode int
 
 // The error codes, with matterjs-server's names.
@@ -71,9 +72,9 @@ const (
 // MessageID is a request's message_id as the client sent it: a JSON
 // string, or a JSON number, which is answered as the same number literal
 // — matterjs-server echoes the parsed value (WebSocketControllerHandler.ts
-// :939, :1142, :1152 at 8ceddf9a), so a client comparing ids by type and
-// value matches its answer. The zero value is the empty string, the id of
-// a frame that stated none (matterjs-server's `messageId ?? ""`).
+// :934, :1140, :1152 at 8ceddf9a), so a client comparing ids by type and value
+// matches its answer. The zero value is the empty string, the id of a frame
+// that stated none (matterjs-server's `messageId ?? ""`).
 type MessageID struct {
 	text   string
 	number bool

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors. Portions derived from Home Assistant's example add-on (home-assistant/addons-example, example/apparmor.txt at 78c6864; its licence file names no holder), Apache-2.0.
 #
 # AppArmor profile of the go-fabric-server add-on (#143). The Supervisor
 # loads apparmor.txt from the add-on's folder at install, update and

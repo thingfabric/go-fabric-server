@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Package controllerapi is the controller half of go-fabric-server: the
 // WebSocket API at /ws, wire-compatible with matterjs-server's (schema 15,
 // the python-matter-server contract Home Assistant's Matter integration
 // speaks), over go-fabric's controller facade.
 //
-// The shapes are the read map's (notes/reads/read-v8-matterjs-server.md,
-// matterjs-server 8ceddf9a): the dispatch table (§1.7), the arguments
-// (§1.8), the results (§1.9), the node data (§2), the events (§1.5-1.6)
-// and the connection model (§3.3-3.7) — server_info on connect, events
-// only after start_listening has answered, the backpressure send path of
-// protocol.Conn.
+// The command set, the arguments, the results, the node data and the
+// events have the shapes of matterjs-server's docs/websockets_api.md and
+// of its packages/ws-controller/src/server/WebSocketControllerHandler.ts.
+// The connection model is its too: server_info on connect, events only
+// after start_listening has answered, the backpressure send path of
+// protocol.Conn. Where a comment of this package names lines without a
+// commit, they are matterjs-server's at 8ceddf9a (docs is its docs
+// directory) or matter.js's at effbe2151.
 //
 // Lifecycle: [New] → build the controller with controller.Config's
 // ManualStart → [Server.Observe] its registry → [Server.Start] → start the
@@ -62,7 +64,7 @@ type Options struct {
 	DisableAutoSubscription bool
 	// Sealer seals server.json at rest — the Wi-Fi passwords and Thread
 	// datasets it holds — with the sealer of the controller's database
-	// (controller.Config.Sealer, --seal-key-file; decision 50, #85): a
+	// (controller.Config.Sealer, --seal-key-file, #85): a
 	// file in clear is read and sealed when Start runs, after the
 	// controller's database opened under the same key; one sealed under
 	// another key fails New. PreviousSealer opens one sealed before a
@@ -103,8 +105,9 @@ type Options struct {
 	// Declaration) do not. An embedder that refuses every finding sets
 	// Decide: attestation.Reject is the zero value.
 	Attestation attestation.Policy
-	// BLE is the Bluetooth LE central commission_with_code finds a device
-	// on BLE through (--bluetooth-adapter or --bluetooth-proxy); nil commissions over DNS-SD only.
+	// BLE is the Bluetooth LE central commission_with_code finds a device on
+	// BLE through (--bluetooth-adapter or --bluetooth-proxy); nil commissions
+	// over DNS-SD only.
 	BLE ble.Central
 	// Connections hears every /ws connection open and end, for the
 	// server's own diagnostic report (kind server); nil hears none.
@@ -125,13 +128,13 @@ type Server struct {
 	// holds it answers with a dump no event overtakes.
 	mu    sync.Mutex
 	nodes map[string]*nodeState // by the registry's local id
-	// left are the nodes whose Decommissioned hook ran — the peer left
-	// our fabric or a decommission removed it —, dropped from the cache
-	// at once, as matterjs-server drops a node on its decommissioned event
-	// (ControllerCommandHandler.ts:1083-1089, :2828-2849 at 8ceddf9a): the
-	// registry deletes the node only after its subscription ended
-	// (go-fabric client.Registry onLeave, deleteNode), and no hook
-	// follows that deletion (#54). An entry goes once the registry no
+	// left are the nodes whose Decommissioned hook ran — the peer left our
+	// fabric or a decommission removed it —, dropped from the cache at once,
+	// as matterjs-server drops a node on its decommissioned event
+	// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1083-1089,
+	// :2828-2849 at 8ceddf9a): the registry deletes the node only after its
+	// subscription ended (go-fabric client.Registry onLeave, deleteNode), and
+	// no hook follows that deletion (#54). An entry goes once the registry no
 	// longer holds the node.
 	left    map[string]bool
 	conns   map[*wsConn]struct{}
@@ -165,8 +168,7 @@ type Server struct {
 	// atomicWrites are the server's open atomic writes (write_atomic_attribute).
 	atomicWrites atomicLocks
 	// applyMu serialises label changes (applyLabel): the store, the
-	// fabric and the last push carry the label of the last change
-	// (SR-P4-conc-44).
+	// fabric and the last push carry the label of the last change.
 	applyMu sync.Mutex
 	// labelOwner is the connection whose set_default_fabric_label owns
 	// the label (docs/websockets_api.md:275-283).
@@ -211,22 +213,21 @@ type Services struct {
 	// controller/camera, built with camera.New over a controller with
 	// controller.Config.Camera and TCP.Outgoing, its Reports installed and
 	// its Observer the server's [Server.CameraObserver]): the camera_*
-	// commands and send_webrtc_provider_command map onto it (brief S8). A
+	// commands and send_webrtc_provider_command map onto it. A
 	// backend without one does not offer those commands: they are left out
 	// of capabilities and answered InvalidCommand naming the service.
 	Camera *camera.Service
-	// OTA is the controller's OTA push (brief S17): check_node_update,
+	// OTA is the controller's OTA push: check_node_update,
 	// update_node and initiate_ota_upload map onto it, and the upload
 	// route (OTAUploadHandler) stores into its image store. Nil is OTA
 	// off (--disable-ota): the commands answer as matterjs-server with OTA
 	// disabled. The server follows its manager (Manager.Observe) until
 	// Shutdown.
 	OTA *OTA
-	// Reports are the diagnostic reports /ws serves (go-fabric concept
-	// v14): the controller's, which go-fabric keeps, and the server's own
-	// kind; get_diagnostic_reports, get_diagnostic_report and diagnose
-	// answer from it, and diagnostic_report follows it. Nil leaves the
-	// three commands out of capabilities.
+	// Reports are the diagnostic reports /ws serves : the controller's, which
+	// go-fabric keeps, and the server's own kind; get_diagnostic_reports,
+	// get_diagnostic_report and diagnose answer from it, and diagnostic_report
+	// follows it. Nil leaves the three commands out of capabilities.
 	Reports protocol.ReportSource
 }
 
@@ -333,7 +334,7 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 	// server.json in clear, or under the previous key, is sealed now.
 	if err := s.cfg.sealAtRest(); err != nil {
 		// Nothing is bound yet: the server stays startable, and a
-		// Shutdown does not wait for a loop that never ran (SR-P4-conc-240).
+		// Shutdown does not wait for a loop that never ran.
 		s.started.Store(false)
 		return err
 	}

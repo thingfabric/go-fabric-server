@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -15,7 +15,7 @@ import (
 // TestWarnWebAdmin: the unauthenticated admin is announced only where
 // pages are served (--web), where checkWebAdmin has made sure
 // --web-admin-unauthenticated was given; --web-admin without --web serves
-// no page and names no flag that was not given (SR-P1-cfg-196).
+// no page and names no flag that was not given.
 func TestWarnWebAdmin(t *testing.T) {
 	stubHostAddrs(t)
 	for _, c := range []struct {
@@ -24,16 +24,16 @@ func TestWarnWebAdmin(t *testing.T) {
 	}{
 		{Config{WebAdmin: true}, false},
 		{Config{Web: "127.0.0.1:8080", WebAdmin: true, WebAdminUnauthenticated: true}, true},
-		// With the API token the pages ask for it (decision 52): no
+		// With the API token the pages ask for it: no
 		// warning, with or without the override.
 		{Config{Web: "127.0.0.1:8080", WebAdmin: true, Token: "t0k3nt0k3nt0k3nt0k3n"}, false},
 		{Config{Web: "127.0.0.1:8080", WebAdmin: true, Token: "t0k3nt0k3nt0k3nt0k3n", WebAdminUnauthenticated: true}, false},
 		{Config{Web: "127.0.0.1:8080"}, false},
-		// A shared --web-admin-source the override accepted (decision 31).
+		// A shared --web-admin-source the override accepted.
 		{Config{Web: "127.0.0.1:8080", WebAdminSource: "127.0.0.1", WebAdminUnauthenticated: true}, true},
 		{Config{Web: "127.0.0.1:8080", WebAdminSource: "172.30.32.2"}, false},
 		// The override with a source only a proxy produces does nothing:
-		// no warning (SR-P2-auth-197), an info line instead.
+		// no warning, an info line instead.
 		{Config{Web: "127.0.0.1:8080", WebAdminSource: "172.30.32.2", WebAdminUnauthenticated: true}, false},
 		// A host address, as read at start, is shared.
 		{Config{Web: "127.0.0.1:8080", WebAdminSource: "192.0.2.7", WebAdminUnauthenticated: true}, true},
@@ -51,14 +51,13 @@ func TestWarnWebAdmin(t *testing.T) {
 	}
 }
 
-// TestWarnPlainToken is decision 63's "the start warns" (SR-P4-auth-191):
+// TestWarnPlainToken holds what the start says of a token in clear:
 // the API token crossing plain HTTP beyond loopback — the /ws listener on
 // a non-loopback TCP address, the pages beyond loopback with the token as
 // their admin secret — is a warning advising a TLS proxy; loopback, a
 // Unix socket, no token or no token mode is none, and the token is in no
 // line. In source mode the pages hand the token to the named source
-// only: one info line naming it, never the warning (SR-P4-leak-206,
-// decision 70).
+// only: one info line naming it, never the warning.
 func TestWarnPlainToken(t *testing.T) {
 	const token = "t0k3nt0k3nt0k3nt0k3n"
 	tcp := func(a string) protocol.Listen { return protocol.Listen{Network: "tcp", Address: a} }

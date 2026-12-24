@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi_test
 
@@ -20,8 +20,7 @@ import (
 // TestTestNodeInterviewBesideReads runs interview_node on a test node
 // beside get_node, get_nodes and diagnostics, whose answers are encoded
 // after the server's lock is released: under make race an interview
-// that wrote into the node those answers hold is a data race
-// (SR-P1-conc-42).
+// that wrote into the node those answers hold is a data race.
 func TestTestNodeInterviewBesideReads(t *testing.T) {
 	e := newEnv(t, envOptions{noDial: true})
 	c := e.dial(fsclient.Options{NoListen: true})
@@ -66,7 +65,7 @@ func TestTestNodeInterviewBesideReads(t *testing.T) {
 	}
 }
 
-// TestLabelChangesSerialised (SR-P4-conc-44): two label changes at once —
+// TestLabelChangesSerialised: two label changes at once —
 // the label owner's set_default_fabric_label and a page's SetFabricLabel —
 // leave the store and the fabric on the same label, also with a window
 // between the store and the fabric wide enough to interleave them. Before
@@ -87,7 +86,7 @@ func TestLabelChangesSerialised(t *testing.T) {
 	}
 }
 
-// TestTestNodeRemovedOnce (SR-P4-conc-45): two remove_node calls for one
+// TestTestNodeRemovedOnce: two remove_node calls for one
 // test node at once remove it once: one node_removed, and the other call
 // answers NodeNotExists as one that came after it does.
 func TestTestNodeRemovedOnce(t *testing.T) {

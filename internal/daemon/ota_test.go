@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -15,8 +15,7 @@ import (
 	"thingfabric.dev/go-fabric/dcl"
 )
 
-// TestOTAFlags: the OTA flags' defaults (decisions 75, 76) and their
-// values.
+// TestOTAFlags: the OTA flags' defaults and their values.
 func TestOTAFlags(t *testing.T) {
 	c, err := ParseFlags(nil, io.Discard)
 	if err != nil {
@@ -42,10 +41,10 @@ func TestOTAFlags(t *testing.T) {
 	}
 }
 
-// TestOpenOTA: the composition of decision 75 — off with --disable-ota,
+// TestOpenOTA: what the flags compose — off with --disable-ota,
 // the store under --storage-path/ota, the ledgers per --dcl-offline and
 // --enable-test-net-dcl, test images with the test net, local images
-// always (decision 77), the check on request only with
+// always, the check on request only with
 // --disable-auto-subscription.
 func TestOpenOTA(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)

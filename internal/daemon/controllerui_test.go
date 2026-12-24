@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from connectedhomeip, Copyright 2020-2026 Project CHIP Authors, Apache-2.0.
 
 package daemon
 
@@ -399,8 +399,9 @@ func TestControllerPagesReadOnly(t *testing.T) {
 	e.json(http.MethodPut, "/controller/fabric/label", `{"label":"Pages"}`, http.StatusForbidden, nil)
 }
 
-// openThreadDemo is chip's OpenThreadDemo dataset (controllerapi's
-// TestThreadDataset).
+// openThreadDemo is the OpenThreadDemo dataset of connectedhomeip's
+// examples (examples/lighting-app/telink/README.md:167 at 043d5633) with
+// another mesh-local prefix.
 const openThreadDemo = "0e080000000000010000000300000f35060004001fffe0020811111111222222220708fd000000000000000510001122334455667788" +
 	"99aabbccddeeff030e4f70656e54687265616444656d6f010212340410445f2b5ca6f2a93a55ce570a70efeecb0c0402a0f7f8"
 

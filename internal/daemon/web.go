@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -86,7 +86,7 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 	o.Admin = admin
 	if c.WebAdmin && c.Token != "" {
 		// Token mode with the API token as the pages' admin secret
-		// (go-fabric-ui 0.18.0, issue 102; decisions 52, 58): one
+		// (go-fabric-ui 0.18.0, issue 102): one
 		// credential for the API and the pages; a request that carries
 		// it is an admin and reads HostSecrets and the onboarding codes.
 		o.AdminSecret = c.Token
@@ -148,7 +148,8 @@ func livez(src netip.Addr, next http.Handler) http.Handler {
 	})
 }
 
-// localHost reports whether r's Host, its port stripped, is the IP literal
+// localHost is go-ha2fabric's (internal/web/web.go, 67a3302), as livez
+// follows its health there: it reports whether r's Host, its port stripped, is the IP literal
 // of the local address the connection arrived at.
 func localHost(r *http.Request) bool {
 	local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
@@ -165,11 +166,11 @@ func localHost(r *http.Request) bool {
 	return err == nil && ip.Unmap() == local.AddrPort().Addr().Unmap()
 }
 
-// apiSecrets is Options.HostSecrets (go-fabric-ui 0.17.0, issue 100;
-// decisions 16 and 22): the API's integration URL with its token and the
+// apiSecrets is Options.HostSecrets (go-fabric-ui 0.17.0, issue
+// 100): the API's integration URL with its token and the
 // token itself, which go-fabric-ui hands to an admin's request in host
 // mode (--web-admin-source) and to a request that carries the admin secret
-// in token mode (0.18.0, decision 58), and never logs. Nil — no host_secrets —
+// in token mode (0.18.0), and never logs. Nil — no host_secrets —
 // without a token: nothing on the API is then a secret. On a Unix socket
 // the URL is the socket's path, the token beside it.
 func apiSecrets(token string, api net.Addr) func(context.Context) []fabricui.HostSecret {

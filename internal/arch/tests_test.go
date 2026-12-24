@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package arch
 
@@ -16,14 +16,14 @@ import (
 	"testing"
 )
 
-// Guards on the tests themselves: classes of test defect the reviews
-// found once and that no test of the code would catch coming back.
+// Guards on the tests themselves: classes of test defect that
+// occurred once and that no test of the code would catch coming back.
 
 // sleepGuarded are the packages whose tests TestNoSleepAfterClose reads:
 // the two halves and the daemon, whose tests close a client and go on.
 var sleepGuarded = []string{"controllerapi", "bridgeapi", "internal/daemon"}
 
-// TestNoSleepAfterClose (SR-P3-test-08): no test sleeps a fixed time
+// TestNoSleepAfterClose: no test sleeps a fixed time
 // right after a Close and then relies on what the close did. A half drops
 // a closed client asynchronously (its read loop ends after the client's
 // Close returns), so a fixed sleep is a race a slower runner loses
@@ -157,8 +157,8 @@ func isCall(call *ast.CallExpr, pkg, name string) bool {
 // -fuzz '^FuzzName$$' … ./dir/.
 var fuzzLine = regexp.MustCompile(`-fuzz '\^(Fuzz\w+)\$\$' .* \./([\w/]+)/\s*$`)
 
-// TestFuzzSmokeListsEveryTarget (SR-P3-test-12; decision 14: every fuzz
-// target joins make fuzz-smoke): the Makefile's fuzz-smoke recipe runs
+// TestFuzzSmokeListsEveryTarget (every fuzz target joins
+// make fuzz-smoke): the Makefile's fuzz-smoke recipe runs
 // exactly the Fuzz functions of the tree, each in its package. A new
 // target not added to the list would run only its seeds.
 func TestFuzzSmokeListsEveryTarget(t *testing.T) {

@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors.
 #
-# The add-on entrypoint script/run.sh under a stub bashio (SR-P3-test-10):
-# decision 16's add-on half — the token drawn into /data/api_token (64 hex
-# digits, mode 0600), its copy to /config/api_token, a malformed token
-# drawn again, the stop when no token can be drawn — the option
-# mapping onto the daemon's environment, lists included (#45), and
-# seal_databases (#84): the key drawn into /config/seal.key, kept, never
-# drawn over sealed stores, the refusals, and the rotation through
-# seal.key.previous (decision 60), which the add-on performs itself from
-# seal.key.new and refuses while seal.key.previous is still there
-# (decision 68, SR-P4-seal-201).
+# The add-on entrypoint script/run.sh under a stub bashio: the token drawn
+# into /data/api_token (64 hex digits, mode 0600), its copy to
+# /config/api_token, a malformed token drawn again, the stop when no token can
+# be drawn; the option mapping onto the daemon's environment, lists included
+# (#45), and seal_databases (#84): the key drawn into /config/seal.key, kept,
+# never drawn over sealed stores, the refusals, and the rotation through
+# seal.key.previous, which the add-on performs itself from seal.key.new and
+# refuses while seal.key.previous is still there.
 #
 # run.sh runs under the Supervisor with fixed paths; the test runs a copy
 # whose /data, /config and /usr/bin/fabric-server point into a temporary
@@ -349,7 +347,7 @@ grep -q 'renamed to seal.key.previous, seal.key.new to seal.key' "$T/out" || fai
 grep -q '^WARN:' "$T/out" && fail "sealnew: a warning in the rotating start: $(cat "$T/out")"
 grep -qE 'b{64}|d{64}' "$T/out" && fail "sealnew: a key is in the log"
 
-# 19. V1's path (SR-P4-seal-201): the daemon kept seal.key.previous after
+# 19. An unfinished rotation: the daemon kept seal.key.previous after
 # case 18's rotation (the bridge off); the next start warns, and a second
 # rotation requested then is refused with all three files unchanged.
 run

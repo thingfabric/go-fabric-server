@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package protocol
 
@@ -12,7 +12,7 @@ import (
 // half: a command name, a message id, the details of a refusal. A request
 // may be 16 MiB, and a log line that quotes it whole (control characters
 // escape to six bytes each) is up to eight times that, once per refused
-// request (SR-P2-bound-42).
+// request.
 const LoggedInputBytes = 256
 
 // Clip returns s cut to at most n bytes at a rune boundary, the cut marked

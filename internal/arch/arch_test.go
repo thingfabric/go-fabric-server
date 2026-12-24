@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Package arch holds the architecture guard of the module: go-fabric is
 // used through its facades only, go-fabric-ui by the daemon only, and the
-// layers of the server keep their order (concept v8 B.1, E.3); every
+// layers of the server keep their order (CONCEPT.md B.1, E.3); every
 // package of the module is ruled. It is the counterpart of go-fabric's
 // script/archcheck, as a test. Beside it, guards on the tests themselves
 // (tests_test.go).
@@ -62,28 +62,25 @@ var facade = map[string]bool{
 	"controller/attestation":  true,
 	// The embedded DCL snapshot's vendor names under get_vendor_names
 	// (controllerapi dclVendors, snapshot.Vendors). The trust stores left
-	// it with go-fabric v0.33.0's controller.Trust (go-fabric#667,
-	// SR-P1-adpt-115); moving get_vendor_names onto dcl's
+	// it with go-fabric v0.33.0's controller.Trust (go-fabric#667); moving get_vendor_names onto dcl's
 	// VendorInfoService, which would let it go, is a change of its own.
 	"controller/dcl/snapshot": true,
-	// The DCL client of get_vendor_names (brief S2 §2): the ledger's
-	// vendor records, as matterjs-server's vendor info service reads them
-	// (role-neutral package since go-fabric v0.26.0, brief S15 §2).
+	// The DCL client of get_vendor_names: the ledger's
+	// vendor records (a role-neutral package since go-fabric v0.26.0).
 	"dcl": true,
-	// The network graph of the controller's nodes (brief S §2): the
+	// The network graph of the controller's nodes: the
 	// service get_network_topology and the controller pages answer from
 	// (go-fabric-ui's gofabric.ControllerOptions.Topology takes it).
 	"controller/topology": true,
-	// The type of controller.Config.Diagnostics (brief S11 §3, go-fabric
-	// #483): the diagnostic trace's capacity, --controller-diagnostics-capacity.
+	// The type of controller.Config.Diagnostics (go-fabric #483): the diagnostic trace's capacity, --controller-diagnostics-capacity.
 	"diag": true,
-	// The diagnostic reports' types (go-fabric concept v14, wave G): the
+	// The diagnostic reports' types (go-fabric docs/guides/diagnostic-reports.md): the
 	// type package the node and controller facades' report aliases point
 	// at (node.DiagnosticReport = diagreport.Report, AddDiagnosticSection's
 	// diagreport.SectionSource), which the daemon's server report builds
 	// on; go-fabric-ui's import guard admits it for the same reason.
 	"diagreport": true,
-	// The controller's OTA push (brief S17, decision 28): the type of
+	// The controller's OTA push: the type of
 	// controller.OTAConfig.Images and of Controller.SoftwareUpdates, the
 	// update manager check_node_update and update_node map onto, and the
 	// image store the server's file-backed store (internal/otastore)
@@ -94,25 +91,23 @@ var facade = map[string]bool{
 	// internal/otastore implements the interface, and a Go method set
 	// must name the type.
 	"bdx": true,
-	// The controller side of cameras (brief S8, go-fabric #410): the
+	// The controller side of cameras (go-fabric #410): the
 	// service camera_* and send_webrtc_provider_command map onto; #410
 	// expects the server to import this package only.
 	"controller/camera": true,
-	// The daemon's log ring (brief S-U5 §3, go-fabric #393): the
+	// The daemon's log ring (go-fabric #393): the
 	// slog.Handler in front of the daemon's own, whose records, level and
 	// stream go-fabric-ui's Operations port reads.
 	"logring": true,
 	// The BLE central type of controller.PairOptions.BLE, and the Thread
-	// dataset codec the CJ report names as the dataset reader (go-fabric
-	// notes/briefs/reports/CJ.md, 1.13: then controller/thread.DecodeDataset;
-	// moved to thread in go-fabric v0.13.7, CHANGELOG "Removed").
+	// dataset codec that reads a set_thread_dataset (thread.DecodeDatasetHex;
+	// in controller/thread before go-fabric v0.13.7, CHANGELOG "Removed").
 	"controller/ble": true,
 	"ble/bluez":      true,
-	// The central over ESPHome Bluetooth proxies (brief S5): the second
+	// The central over ESPHome Bluetooth proxies: the second
 	// ble.Central platform, beside ble/bluez.
 	"ble/esphome": true,
-	// The first device node's Wi-Fi driver through wpa_supplicant (brief
-	// S13, go-fabric ADR 0031): node.Network.WiFi's Driver,
+	// The first device node's Wi-Fi driver through wpa_supplicant (go-fabric ADR 0031): node.Network.WiFi's Driver,
 	// --bridge-wifi-interface; ble/bluez above is also its BLE peripheral
 	// (node.Network.GATT, --bridge-bluetooth-adapter).
 	"wifi/wpasupplicant": true,
@@ -124,27 +119,26 @@ var facade = map[string]bool{
 
 // exceptions are imports below the facade one package may make, each a
 // reported facade gap. go-fabric v0.12.1's JSON route
-// (client.EncodeJSON/DecodeJSON) closed Q1 (S3), and internal/wire is gone.
+// (client.EncodeJSON/DecodeJSON) closed the value codec's, and internal/wire is gone.
 // go-fabric v0.34.0's specjson lookup by ids (go-fabric#674) closed
-// bridgeapi's cluster/spec exception (decision 48). None is open.
+// bridgeapi's cluster/spec exception. None is open.
 var exceptions = map[string]map[string]string{}
 
 // testOnly are the go-fabric packages a test may import besides.
 var testOnly = map[string]bool{
 	"fabrictest": true, "clock": true,
-	// The in-process pairing through a fake ESPHome proxy (brief S5 §1):
+	// The in-process pairing through a fake ESPHome proxy:
 	// the fake proxy, the peripheral it fronts, and the BTP side of the
-	// site device that serves it — fabrictest has no BLE device (report
-	// S5, Questions).
+	// site device that serves it — fabrictest has no BLE device.
 	"ble/esphome/esphometest": true, "controller/ble/bletest": true,
-	// The border-router registry's entries (brief S9 §2, go-fabric #461):
+	// The border-router registry's entries (go-fabric #461):
 	// the type of controller.Controller.BorderRouters and of
-	// topology.Build's second input, which only a test builds (S14).
+	// topology.Build's second input, which only a test builds.
 	"thread/brdiscovery": true,
-	// go-fabric's test camera for a host's in-process tests (brief S9 §3,
-	// go-fabric #460 (d)): the camera of the controllerapi env.
+	// go-fabric's test camera for a host's in-process tests (go-fabric
+	// #460): the camera of the controllerapi env.
 	"controller/camera/cameratest": true,
-	// The OTA image builder (brief S17): the tests build the images they
+	// The OTA image builder: the tests build the images they
 	// store and upload; production code reads a header through
 	// softwareupdate.UpdateInfoFromImage only.
 	"bdx/otaimage": true,
@@ -155,25 +149,25 @@ var testOnly = map[string]bool{
 // entry (TestImports fails on one without, and on an entry without a
 // package), so a new package is ruled when it is added.
 var layers = map[string][]string{
-	"protocol":          {},
-	"protocol/schema":   {},
-	"internal/gen":      {},
-	"internal/arch":     {},
-	"internal/version":  {},
-	"internal/sealfile": {},
-	"internal/otastore": {},
-	"client":            {"protocol"},
-	"controllerapi":     {"protocol", "protocol/schema", "internal/sealfile", "internal/otastore"},
-	"bridgeapi":         {"protocol", "protocol/schema"},
-	"internal/daemon":   {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile", "internal/otastore"},
-	"cmd/fabric-server": {"internal/daemon"},
-	"script/coverfloor": {},
-	"script/citecheck":  {},
+	"protocol":           {},
+	"protocol/schema":    {},
+	"internal/gen":       {},
+	"internal/arch":      {},
+	"internal/version":   {},
+	"internal/sealfile":  {},
+	"internal/otastore":  {},
+	"client":             {"protocol"},
+	"controllerapi":      {"protocol", "protocol/schema", "internal/sealfile", "internal/otastore"},
+	"bridgeapi":          {"protocol", "protocol/schema"},
+	"internal/daemon":    {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile", "internal/otastore"},
+	"cmd/fabric-server":  {"internal/daemon"},
+	"script/coverfloor":  {},
+	"script/citecheck":   {},
+	"script/headercheck": {},
 }
 
 // testLayers widen layers for a package's tests. The halves' tests drive
-// the daemon's surface through its one test seam, daemon.Mux
-// (SR-P3-api-11).
+// the daemon's surface through its one test seam, daemon.Mux.
 var testLayers = map[string][]string{
 	"controllerapi":   {"client", "internal/daemon"},
 	"bridgeapi":       {"client", "internal/daemon", "controllerapi"},
@@ -292,7 +286,9 @@ func goModModule(t *testing.T, root string) string {
 	return ""
 }
 
-// layerImport reports whether the module package pkg may import the
+// layerImport follows go-ha2fabric's layerAllows (internal/arch, 59eeca5);
+// that repository's facade guard follows this file's. It
+// reports whether the module package pkg may import the
 // module package dep. A package without an entry in layers may import
 // none.
 func layerImport(pkg, dep string, isTest bool) bool {
@@ -341,13 +337,13 @@ func TestGuardRefuses(t *testing.T) {
 		{"bridgeapi", "endpoint", false},
 		{"bridgeapi", "bridge", false},
 		{"bridgeapi", "im", false},
-		// Decision 48's exception was cluster/spec's codec internals,
+		// An exception once held for cluster/spec's codec internals,
 		// closed by go-fabric v0.34.0 (#674); its types are a facade
 		// since v0.36.0, a nested package below it is not.
 		{"bridgeapi", "cluster/spec/onoff/internal", false},
 		// go-fabric's root package is no facade.
 		{"controllerapi", "", false},
-		// Test-only since S14: no production file builds the registry.
+		// Test-only: no production file builds the registry.
 		{"controllerapi", "thread/brdiscovery", false},
 	} {
 		if facadeImport(c.pkg, c.dep, c.test) {
@@ -375,7 +371,7 @@ func TestGuardRefuses(t *testing.T) {
 	}
 }
 
-// TestLayersRefuse holds the layer rule itself (SR-P3-test-04): what it
+// TestLayersRefuse holds the layer rule itself: what it
 // must refuse, it does, and what it must allow, it does.
 func TestLayersRefuse(t *testing.T) {
 	for _, c := range []struct {
@@ -434,8 +430,7 @@ func testLayersFor(pkg string, isTest bool) []string {
 }
 
 // TestProtocolKnowsNoGoFabric: protocol and every package under it
-// import no go-fabric or go-fabric-ui package at all (concept v8 E.3:
-// "protocol kennt kein Matter").
+// import no go-fabric or go-fabric-ui package at all (CONCEPT.md E.3).
 func TestProtocolKnowsNoGoFabric(t *testing.T) {
 	read := 0
 	err := filepath.WalkDir(filepath.Join("..", "..", "protocol"), func(path string, d fs.DirEntry, err error) error {
