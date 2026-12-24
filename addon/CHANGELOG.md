@@ -3,6 +3,20 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.22.0
+
+**Take a backup before the update if you use the bridge.** Its databases are
+converted at the first start, and 0.21.0 cannot open them afterwards.
+
+- **Links:** in the web UI a wall switch can be linked with a light, which it then
+  controls also while the add-on or Home Assistant is off. Tried with simulated
+  devices only so far.
+- The credentials page shows channel, IDs and timestamp of a Thread dataset and
+  warns when a newer one of the same network is known.
+- A device whose removal was interrupted by a restart is listed as "Removal
+  interrupted" and can be removed again, forgotten or kept.
+- Pairing over Bluetooth tries up to three times to connect to the device.
+
 ## 0.21.0
 
 - **Open issue** on a diagnostic report opens the bug form with the report

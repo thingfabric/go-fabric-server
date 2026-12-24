@@ -6,79 +6,80 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-24
+
+A wall switch can control a light without the server: the controller pages
+create, check and remove such links. The pages and the API say which Thread
+network a pairing uses, and a removal that a restart interrupted can be
+finished. go-fabric v0.47.0 and go-fabric-ui v0.32.0.
+
+**Take a backup before the update if you use the bridge half.** Its databases
+(`bridge.db`, `bridge-<key>.db`) move to schema 13 at the first start, and
+0.21.0 refuses to open them afterwards; the backup is the only way back.
+
 ### Added
 
-- **Which Thread dataset a pairing used is visible** (#168).
-  `fabricserver.commission.ble` names the dataset's network name, channel, PAN
-  ID, Extended PAN ID and active timestamp, and a commissioning from the pages
-  logs the same as `fabricserver.commission.thread_dataset`. The network key,
-  the PSKc and the raw dataset are never logged.
-- The Thread entries of `get_all_credentials` carry `channel`, `panId`,
-  `activeTimestamp` and `activeTimestampSeconds`, and `unreadable` or
-  `damaged` for an entry that cannot be trusted, in addition to matterjs-server's fields. For an embedder,
-  `controllerapi.Credential` has the same as `Dataset`.
-- A Thread dataset that is stored or used while a newer one of the same
-  network (Extended PAN ID) is known gives a warning: `fabricserver.thread.stale`
-  in the log and `warning` in the answer of `set_thread_dataset`. Nothing is
-  refused.
+- **Links between devices.** The new tab **Links** of the controller pages shows
+  which device controls which, creates a link after showing what it writes on
+  which device, waits for a switch that sleeps, repairs a link that lacks its
+  permission and cleans up what is left of a removed device. A link keeps working
+  while this server is off. It was tried with simulated devices only so far.
+  Clients of `/ws` see the result in the devices' Binding and AccessControl
+  attributes; there is no command of its own for it.
+- **Which Thread network a dataset is of.** The credentials page and
+  `get_all_credentials` name channel, PAN IDs and active timestamp of each stored
+  dataset, and mark one that is damaged. When a newer dataset of the same network
+  is known, storing or using the older one gives a warning on the page, in the
+  answer of `set_thread_dataset` and in the log; nothing is refused. The log of a
+  commissioning names the dataset it used. Keys are never shown or logged. (#168)
+- **An interrupted removal can be finished.** When the server stopped while it
+  removed a node, the node came back as an ordinary one, whether or not its device
+  had left. It is now listed as "Removal interrupted" (not available on `/ws`),
+  and the pages offer to remove it again, to forget it or to keep it. Another
+  `remove_node` removes it from the device or, when the device is not reached,
+  forgets it here. A device that was only switched off then has to be reset to its
+  factory settings before it pairs again.
+- A bridged device of a `/bridge` declaration may state its `uniqueId`. One that
+  another device already has refuses that device alone.
 
 ### Changed
 
-- The source files name the go-fabric-server authors ([`AUTHORS`](AUTHORS)) in their
-  copyright line, and a file with portions of another project names it there.
-  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) lists these works;
-  [`docs/provenance.md`](docs/provenance.md) has the rules and the check.
-- The repository's sponsor file and the sponsoring line at the top of each release note are removed.
-- go-fabric v0.45.0 → v0.46.0, with its `ble/bluez`, `ble/esphome` and
-  `wifi/wpasupplicant` v0.41.1 → v0.46.0. For an embedder of `controllerapi`:
-  `Options.Attestation` is go-fabric's new `attestation.Policy`; its zero value
-  stays the server's own rule, so an embedder that refuses every finding sets
-  `Decide`. What reaches a client of this server:
-  - A commissioning over Bluetooth makes up to three attempts to open the
-    channel to the device; one lost connection ended it.
-  - A pairing report of a Thread device that formed a partition of its own
-    carries the code `thread-isolated-partition`.
-  - The JSON of a Thermostat's AtomicRequest and AtomicResponse names its
-    request type and attribute status by the model's types.
-  - The text of an error in a `/bridge` declaration, patch or result is worded
-    anew where go-fabric words it; the codes are unchanged.
-  - A bridged device of a `/bridge` declaration may state its `uniqueId`; an
-    empty product name, label or serial number that is stated is served as
-    empty, where it was left out.
-  - A `/bridge` device that a "with On/Off" level command switches runs its
-    On/Off cluster's timed rules too, and OnTime countdowns no longer run late
-    on a busy machine.
-  - The connection to an ESPHome Bluetooth proxy has bounds of its own: 15
-    seconds for the connect, 20 for the handshake, the end after a minute of
-    silence; the wait before a reconnect goes from 2 to 32 seconds.
-  - The archives and images carry the licence texts of further parts of
-    go-fabric and its Bluetooth and Wi-Fi modules (zeroconf,
-    cie-rgb-converter, OpenThread, aioesphomeapi and others).
-  - A bridge node with Wi-Fi commissioning gives a join 30 seconds, 20 before,
-    and reports why one failed.
-  - The bridge half's store moves to schema 13 at the first start, and v0.21.0
-    refuses to open it afterwards: a way back needs the backup taken before.
-- go-fabric-ui v0.30.0 → v0.31.0 (contract 0.27.0): the controller pages list a
-  node whose removal a restart interrupted as "Removal interrupted" and offer to
-  remove it again, to forget it or to keep it. The compatibility report's and
-  the mDNS findings' messages are worded anew; codes and severities are
-  unchanged.
+- Pairing over Bluetooth makes up to three attempts to connect to the device; one
+  lost connection ended it.
+- A failed pairing with one of the bridge half's nodes always counts as one
+  attempt towards the limit that closes the pairing window.
+- A Thread device that formed a network of its own instead of joining yours is
+  named as such in the pairing report (`thread-isolated-partition`).
+- The connection to an ESPHome Bluetooth proxy ends after a minute of silence, and
+  the wait before a reconnect goes from 2 to 32 seconds.
+- A bridge node with Wi-Fi commissioning gives a join 30 seconds instead of 20 and
+  reports why one failed.
+- The controller pages call opening a node to another system "Share".
+- For a client of `/bridge`: a level command that switches a device on or off
+  follows the device's On/Off timers too; an empty product name, label or serial
+  number that is declared is served as empty instead of being left out; the
+  texts of refusals are worded anew, their codes are unchanged.
+- For a client of `/ws`: the JSON of a Thermostat's AtomicRequest and
+  AtomicResponse has the names of its request type and attribute status.
+- For a Go program that embeds `controllerapi`: `Options.Attestation` is
+  go-fabric's new `attestation.Policy`, whose zero value stays the server's own
+  rule; one that refuses every finding sets `Decide`. `Server.SetThreadDataset`
+  takes a context and returns the warning. `Credential` has `Dataset`.
+- The archives and images carry the licence texts of more of the works they
+  contain ([`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)).
+- go-fabric v0.45.0 → v0.47.0, its `ble/bluez`, `ble/esphome` and
+  `wifi/wpasupplicant` v0.41.1 → v0.46.0, go-fabric-ui v0.30.0 → v0.32.0.
 
 ### Fixed
 
 - The refusal of a device by its attestation names every finding that stops it.
   A test certificate beside another finding hid the others and advised
-  `--enable-test-net-dcl`, which would not have helped; the option is now named
-  only when test certificates alone stop the device. What is refused is
+  `--enable-test-net-dcl`, which would not have helped. What is refused is
   unchanged.
-- The argument log at debug level masks an SDP's `ice-ufrag` and `ice-pwd` lines
-  also after a bare CR, U+2028 or U+2029, not only after a line feed.
-- **An interrupted `remove_node` can be finished.** A removal that a restart
-  cut short leaves the node listed as not available, and another `remove_node`
-  removes it from the device or, when the device is not reached, forgets it
-  locally with a warning (`fabricserver.node.forgotten`). It came back as an
-  ordinary node before, whether or not its device had left the fabric.
-- An update consent store that fails is logged as a warning.
+- The argument log at debug level masks the credentials of a camera session
+  (`ice-ufrag`, `ice-pwd`) after every kind of line break.
+- A consent to an update that could not be stored is logged as a warning.
+- An On/Off countdown of a bridged device no longer runs late on a busy machine.
 
 ## [0.21.0] - 2026-12-20
 
