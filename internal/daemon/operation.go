@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -16,8 +16,8 @@ import (
 )
 
 // exposureReason is fabricui.Options.ExposureReason: the daemon serves no
-// selection, a /bridge client declares what a node exposes (issue #34,
-// scope 4; docs/by_design.md B11).
+// selection, a /bridge client declares what a node exposes (issue #34;
+// docs/by_design.md B11).
 const exposureReason = "the server keeps no host item model; selection is the client's"
 
 // newLogger is the daemon's logger: go-fabric's log ring in front of the
@@ -30,7 +30,7 @@ func newLogger(stderr io.Writer, lvl *slog.LevelVar) (*slog.Logger, *logring.Han
 }
 
 // operations is go-fabric-ui's Operations port over the daemon's log
-// ring: the level, the ring's records and their stream, and what the
+// ring (go-ha2fabric's internal/web/operation.go follows this file): the level, the ring's records and their stream, and what the
 // daemon is.
 type operations struct {
 	ring    *logring.Handler

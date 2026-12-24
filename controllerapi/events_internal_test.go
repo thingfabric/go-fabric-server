@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -11,9 +11,11 @@ import (
 )
 
 // TestEventDataTimestamp pins the event timestamp of the wire
-// (SR-P1-wire-40): an absolute variant as it came, a resolved delta as the
-// absolute time on its clock (epoch type 1, system type 0), anything else
-// at reception time (type 2) — never a raw delta as a POSIX time.
+// (matterjs-server's timestamp_type,
+// packages/ws-controller/src/server/Converters.ts:768-779 at 8ceddf9a): an
+// absolute variant as it came, a resolved delta as the absolute time on its
+// clock (epoch type 1, system type 0), anything else at reception time (type
+// 2) — never a raw delta as a POSIX time.
 func TestEventDataTimestamp(t *testing.T) {
 	u := func(v uint64) *uint64 { return &v }
 	cases := []struct {

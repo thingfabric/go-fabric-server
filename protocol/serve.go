@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package protocol
 
@@ -9,23 +9,21 @@ import (
 )
 
 // DefaultRequestBudget is ConnOptions.RequestBudget's default: the bytes
-// of request frames one connection's calls hold at once (SR-P4-bound-83,
-// decision 54). A call holds its frame, or the copy of its args the
-// decode makes, until its handler returns — also while it waits for a
-// lock or a device — so without a budget a connection holds MaxInFlight
-// frames of up to the read limit (64 × 16 MiB). A client that sends its
-// requests one by one, as the Home Assistant integration and a bridge host
-// do, never reaches it.
+// of request frames one connection's calls hold at once. A call holds its
+// frame, or the copy of its args the decode makes, until its handler returns —
+// also while it waits for a lock or a device — so without a budget a
+// connection holds MaxInFlight frames of up to the read limit (64 × 16 MiB). A
+// client that sends its requests one by one, as the Home Assistant integration
+// and a bridge host do, never reaches it.
 const DefaultRequestBudget = 32 << 20
 
-// The small-frame lane of [Conn.Serve] (SR-P4-conc-280, decision 67): a
-// frame of at most SmallFrameLimit bytes is admitted into a reserve of
-// SmallFrameSlots calls of its own when the slots and the byte budget are
-// taken, so a short request — a bridge host's result, a server_info —
-// is answered while long calls hold the connection's share. The lane is
-// keyed on the size alone; the reader knows no command, so short requests
-// that wait fill the lane as well, and past SmallFrameSlots of them a
-// short request waits too (SR-P4-conc-360). It holds at most
+// The small-frame lane of [Conn.Serve]: a frame of at most SmallFrameLimit
+// bytes is admitted into a reserve of SmallFrameSlots calls of its own when
+// the slots and the byte budget are taken, so a short request — a bridge
+// host's result, a server_info — is answered while long calls hold the
+// connection's share. The lane is keyed on the size alone; the reader knows no
+// command, so short requests that wait fill the lane as well, and past
+// SmallFrameSlots of them a short request waits too. It holds at most
 // SmallFrameSlots × SmallFrameLimit bytes (1 MiB) past the budget.
 const (
 	SmallFrameLimit = 64 << 10

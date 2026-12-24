@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -169,7 +169,7 @@ func TestWebStreamEndsAtStop(t *testing.T) {
 	}
 }
 
-// TestWebAdminSecret (#97, decisions 52 and 58): in token mode with an
+// TestWebAdminSecret (#97): in token mode with an
 // API token the pages' admin credential is that token
 // (fabricui.Options.AdminSecret): an admin route answers 403 without it
 // and with a wrong one, and works with it; the status asks for the secret

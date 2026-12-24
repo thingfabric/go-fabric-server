@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -16,8 +16,7 @@ import (
 // TestFailedSaveIsNoInvalidArgument: a setting the store cannot save
 // (here a read-only storage directory) is UnknownError on /ws and an
 // unwrapped error on the host surface, not InvalidArguments or
-// ErrInvalidCredential; a refused value still is (SR-P1-err-06, -err-45,
-// the wire part).
+// ErrInvalidCredential; a refused value still is.
 func TestFailedSaveIsNoInvalidArgument(t *testing.T) {
 	dir := t.TempDir()
 	s, err := New(Options{StoragePath: dir})

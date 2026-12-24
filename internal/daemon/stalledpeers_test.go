@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
-// SR-P1-conc-80's fix on
-// a whole daemon (Run: its listener, both halves, its teardown) with two
+// Backpressure on a whole daemon (Run: its listener, both halves, its teardown) with two
 // stalled peers — a /ws client (Home Assistant) and a /bridge client
-// (go-ha2fabric) that stop reading. The unit tests of conc-80
+// (go-ha2fabric) that stop reading. The unit tests
 // (TestBackpressureDoesNotBlockTheHalf) run one half behind daemon.Mux
 // over httptest; this runs Run.
 
@@ -200,7 +199,7 @@ func TestWholeDaemonStalledPeers(t *testing.T) {
 		b, err := fsclient.DialBridge(cctx, base+"/bridge", fsclient.Options{Token: token})
 		if err == nil {
 			// The half dropped the stalled client (its cap on answers in
-			// flight, SR-P2-bound-83): the slot is free again.
+			// flight): the slot is free again.
 			t.Log("a second /bridge client was admitted: the stalled one was dropped")
 			return b.Close()
 		}
@@ -255,7 +254,7 @@ func TestWholeDaemonStalledPeers(t *testing.T) {
 	}
 
 	// The stop: the daemon's teardown with both peers still stalled
-	// (SR-P1-conc-190: each half within its own 5 s, the HTTP server
+	// (each half within its own 5 s, the HTTP server
 	// within its own 5 s, at once).
 	begin := time.Now()
 	cancel()

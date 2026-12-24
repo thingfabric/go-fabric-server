@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -128,10 +128,10 @@ func TestOTACacheGeneration(t *testing.T) {
 	}
 }
 
-// TestOTACacheDroppedOnFailure: a failed or cancelled update drops the
-// node's cached update, as updateFailed does in matterjs-server
-// (ControllerCommandHandler.ts:848-851 at 8ceddf9a), and so does a done
-// one (:843-846); another node's stays.
+// TestOTACacheDroppedOnFailure: a failed or cancelled update drops the node's
+// cached update, as updateFailed does in matterjs-server
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:848-851 at
+// 8ceddf9a), and so does a done one (:843-846); another node's stays.
 func TestOTACacheDroppedOnFailure(t *testing.T) {
 	o, _ := testOTAService(t)
 	info := softwareupdate.SoftwareUpdateInfo{VendorID: 0xFFF1, ProductID: 0x8001, SoftwareVersion: 2}
@@ -151,7 +151,7 @@ func TestOTACacheDroppedOnFailure(t *testing.T) {
 // TestOTAStoreStreams: an upload's store never reads the image whole — a
 // 64 MiB staged image is stored through Images.StoreFrom into the file
 // store (a BlobStreamer) with far less allocated than its size, and the
-// stored file is the staged one (decision 74).
+// stored file is the staged one.
 func TestOTAStoreStreams(t *testing.T) {
 	if testing.Short() {
 		t.Skip("writes 64 MiB twice")

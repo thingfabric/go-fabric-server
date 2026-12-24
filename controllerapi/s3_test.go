@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0. Portions derived from connectedhomeip, Copyright 2020-2026 Project CHIP Authors, Apache-2.0.
 
 package controllerapi_test
 
@@ -23,8 +23,9 @@ import (
 )
 
 // icdNodeConfig is a LIT ICD node of the program's own composition
-// (fabrictest.Site.AddNode), with matter.js IcdManagementServerTest's LIT
-// timings and room for two clients.
+// (fabrictest.Site.AddNode), with the timings of the LIT device of matter.js's
+// packages/node/test/behaviors/icd-management/IcdManagementServerTest.ts:530-536
+// at effbe2151 and room for two clients.
 func icdNodeConfig() node.Config {
 	return node.Config{
 		Network: node.Network{Listen: "[::]:5540"},
@@ -64,7 +65,7 @@ func TestICDCommands(t *testing.T) {
 	}
 	ctx := e.ctx
 	// A node without ICD Management: not supported, not an error
-	// (ControllerCommandHandler.ts:3062-3075).
+	// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:3062-3075).
 	var st icdState
 	if err := e.client.Call(ctx, "get_icd_state", map[string]any{"node_id": light.NodeID}, &st); err != nil || st.Supported || st.OperatingMode != nil {
 		t.Fatalf("the light: %+v %v", st, err)
@@ -78,7 +79,8 @@ func TestICDCommands(t *testing.T) {
 		return e.client.Call(ctx, "get_icd_state", map[string]any{"node_id": n.NodeID}, &st) == nil && st.Supported
 	})
 	// A LIT node without a registered client may operate as SIT (matter.js
-	// IcdMode.ts); the mode is one of the two.
+	// packages/node/src/behaviors/icd-management/IcdManagementServer.ts:456-472 at
+	// effbe2151); the mode is one of the two.
 	if st.OperatingMode == nil || (*st.OperatingMode != "LIT" && *st.OperatingMode != "SIT") || !st.LITSupported || st.Awake == nil || st.Available == nil {
 		t.Fatalf("the ICD node: %+v", st)
 	}
@@ -94,8 +96,8 @@ func TestICDCommands(t *testing.T) {
 	if err := e.client.Call(ctx, "unregister_icd", map[string]any{"node_id": n.NodeID}, &st); err != nil && st.Registered {
 		t.Fatalf("unregister_icd: %+v %v", st, err)
 	}
-	// available is true while Reconnecting too (matterjs-server's rule,
-	// S16), so under load the subscription may be re-established right
+	// available is true while Reconnecting too (matterjs-server's rule),
+	// so under load the subscription may be re-established right
 	// then and go-fabric refuses the registration as stale: retry that
 	// refusal only, until the subscription is active again.
 	var regErr error
@@ -132,7 +134,10 @@ func waitFor(t *testing.T, ok func() bool) {
 }
 
 // testDump is a Home Assistant diagnostics dump of one node
-// (TestNodeCommandHandler.ts:118-141: data.node).
+// (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:133-134:
+// data.node), after the dump of matterjs-server's test
+// (packages/ws-controller/test/TestNodeCommandHandlerTest.ts:10-26 at
+// 8ceddf9a) with other attributes.
 const testDump = `{"data":{"node":{"node_id":5,"date_commissioned":"2026-01-01T00:00:00.000000","last_interview":"2026-01-01T00:00:00.000000","interview_version":6,"available":true,"is_bridge":false,` +
 	`"attributes":{"0/40/1":"Vendor","1/6/0":true,"1/8/0":128,"0/49/65532":4},"attribute_subscriptions":[],"endpoint_parents":null}}}`
 
@@ -165,8 +170,9 @@ func TestImportTestNode(t *testing.T) {
 		t.Fatalf("write_attribute %v %v", w, err)
 	}
 	wantCode(t, e.client.Call(ctx, "write_attribute", map[string]any{"node_id": id, "attribute_path": "*/6/0", "value": false}, nil), protocol.InvalidArguments, "needs a specific endpoint")
-	// write_atomic_attribute is checked as for a node, then answered
-	// success without a write (TestNodeCommandHandler.ts:205-211).
+	// write_atomic_attribute is checked as for a node, then answered success
+	// without a write
+	// (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:205-211).
 	if err := e.client.Call(ctx, "write_atomic_attribute", map[string]any{"node_id": id, "attribute_path": "1/513/80", "value": []any{}, "skip_data_version_check": true}, &w); err != nil || len(w) != 1 || fmt.Sprint(w[0]["Status"]) != "0" {
 		t.Fatalf("write_atomic_attribute %v %v", w, err)
 	}
@@ -237,16 +243,15 @@ func TestNetworkTopologyCommand(t *testing.T) {
 	}
 }
 
-// TestNetworkTopologyRemovalTold is server #106 (SR-P4-conc-42,
-// go-fabric#676): a node the client was shown by get_network_topology and
-// that is removed before the debounced rebuild of its commissioning ran
-// is told as removed. An imported node first sets the change gate (its
-// own network_topology_updated); the light is then commissioned, shown
-// and removed inside one debounce. get_network_topology answers through
-// Service.Snapshot, which moves the gate to the graph it answers, so the
-// removal's rebuild differs from it. Through the pure read
-// Service.Topology the light never entered the gate, the rebuild equals
-// it and no network_topology_updated followed.
+// TestNetworkTopologyRemovalTold is #106 (go-fabric#676): a node the client
+// was shown by get_network_topology and that is removed before the debounced
+// rebuild of its commissioning ran is told as removed. An imported node first
+// sets the change gate (its own network_topology_updated); the light is then
+// commissioned, shown and removed inside one debounce. get_network_topology
+// answers through Service.Snapshot, which moves the gate to the graph it
+// answers, so the removal's rebuild differs from it. Through the pure read
+// Service.Topology the light never entered the gate, the rebuild equals it and
+// no network_topology_updated followed.
 func TestNetworkTopologyRemovalTold(t *testing.T) {
 	e := newEnv(t, envOptions{topologyDebounce: 5 * time.Second})
 	if err := e.client.Call(e.ctx, "get_network_topology", nil, nil); err != nil {
@@ -294,7 +299,10 @@ func TestFabricLabelPushed(t *testing.T) {
 
 func TestThreadDataset(t *testing.T) {
 	e := newEnv(t, envOptions{})
-	// chip's OpenThreadDemo dataset: network name and extended PAN id.
+	// The example dataset of connectedhomeip's Telink apps
+	// (examples/lighting-app/telink/README.md:167 at 043d5633, network name
+	// OpenThreadDemo), its mesh-local prefix zeroed and its security policy
+	// changed.
 	const ds = "0e080000000000010000000300000f35060004001fffe0020811111111222222220708fd000000000000000510001122334455667788" +
 		"99aabbccddeeff030e4f70656e54687265616444656d6f010212340410445f2b5ca6f2a93a55ce570a70efeecb0c0402a0f7f8"
 	if err := e.client.SetThreadDataset(e.ctx, ds); err != nil {
@@ -331,7 +339,7 @@ func (l *logBuffer) String() string {
 }
 
 // TestSecretsNotLogged: passcodes, Wi-Fi credentials and Thread datasets
-// never reach the log (brief S3, hard rule 4), at debug level.
+// never reach the log, at debug level.
 func TestSecretsNotLogged(t *testing.T) {
 	var logs logBuffer
 	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))

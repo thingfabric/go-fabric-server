@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi_test
 
@@ -50,14 +50,13 @@ func (a *restartApplier) ApplyUpdate(_ context.Context, version uint32, _ string
 	return nil
 }
 
-// TestOTAEndToEnd (brief S17 §7): a commissioned device with an OTA
+// TestOTAEndToEnd: a commissioned device with an OTA
 // requestor; a local image uploaded through initiate_ota_upload and POST
 // /ota-upload/<id> is found by check_node_update (a second upload of the
 // product drops the cached answer), update_node pushes it,
 // the device restarts into it and reports the new SoftwareVersion; the
 // image store keeps the image for a second start. The server runs as the
-// daemon without --enable-test-net-dcl: an upload needs no test images
-// (decision 77).
+// daemon without --enable-test-net-dcl: an upload needs no test images.
 func TestOTAEndToEnd(t *testing.T) {
 	var version atomic.Uint32
 	version.Store(1)
@@ -118,7 +117,7 @@ func TestOTAEndToEnd(t *testing.T) {
 	}
 
 	// The version as a string of digits, as Home Assistant may send it;
-	// another string is refused (decision D1).
+	// another string is refused.
 	wantCode(t, e.client.Call(e.ctx, "update_node", map[string]any{"node_id": n.NodeID, "software_version": "2.0"}, nil), protocol.InvalidArguments, `"2.0"`)
 	var pushed softwareVersion
 	if err := e.client.Call(e.ctx, "update_node", map[string]any{"node_id": n.NodeID, "software_version": "3"}, &pushed); err != nil {
@@ -177,7 +176,7 @@ func TestOTAEndToEnd(t *testing.T) {
 
 // TestOTATestImagesNeedTheFlag: a stored test-net image is offered only
 // with test images (the daemon with --enable-test-net-dcl); an uploaded
-// (local) image needs no flag (TestOTAEndToEnd, decision 77).
+// (local) image needs no flag (TestOTAEndToEnd).
 func TestOTATestImagesNeedTheFlag(t *testing.T) {
 	for _, flag := range []bool{false, true} {
 		t.Run(fmt.Sprintf("test-net=%v", flag), func(t *testing.T) {
@@ -263,7 +262,7 @@ func (a *blockingApplier) ApplyUpdate(ctx context.Context, version uint32, _ str
 	return nil
 }
 
-// TestOTAConsentSurvivesRestart (brief S18 §6, decision 73): the consent
+// TestOTAConsentSurvivesRestart: the consent
 // update_node gives is kept in the controller's database (go-fabric
 // v0.35.0, settings key controller.ota.consents) and is the manager's
 // again after a restart of the controller half on the same database and

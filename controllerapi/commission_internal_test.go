@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -122,7 +122,7 @@ func attrMap(attrs []slog.Attr) map[string]string {
 }
 
 // TestDiscoveryTimeoutBound pins discovery_timeout_s against the
-// time.Duration conversion (SR-P1-data-02): a value beyond 48 hours is
+// time.Duration conversion: a value beyond 48 hours is
 // refused before it is converted, never wrapped into a negative duration
 // that falls back to the default.
 func TestDiscoveryTimeoutBound(t *testing.T) {
@@ -140,7 +140,7 @@ func TestDiscoveryTimeoutBound(t *testing.T) {
 	}
 }
 
-// TestSearchTimeoutBoundsTheSearchOnly (#95, SR-P1-wire-01):
+// TestSearchTimeoutBoundsTheSearchOnly (#95):
 // discovery_timeout_s, else the daemon's PairTimeout (go-fabric's
 // DefaultPairTimeout unless set), bounds the search; the commissioning's
 // context carries no deadline of its own.
@@ -159,7 +159,7 @@ func TestSearchTimeoutBoundsTheSearchOnly(t *testing.T) {
 	}
 }
 
-// TestCommissionBackstop pins the owner's bound on a commissioning a
+// TestCommissionBackstop pins the server's bound on a commissioning a
 // device can stretch (go-fabric v0.33.0 lift): generous, above the search
 // and above go-fabric's own handshake budgets. That every commissioning
 // carries it is TestCommissionOptionsReachTheBackend's.
@@ -169,10 +169,10 @@ func TestCommissionBackstop(t *testing.T) {
 	}
 }
 
-// TestCommissionFilter pins commission_on_network's filter (SR-P1-wire-04,
-// SR-P1-data-05): a filter_type outside 1 to 4 commissions without a
-// filter, as matterjs-server (WebSocketControllerHandler.ts:1428-1432); a
-// filter beyond its field's width is refused, not truncated.
+// TestCommissionFilter pins commission_on_network's filter: a filter_type
+// outside 1 to 4 commissions without a filter, as matterjs-server
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1428-1432);
+// a filter beyond its field's width is refused, not truncated.
 func TestCommissionFilter(t *testing.T) {
 	i := func(v int) *int { return &v }
 	u := func(v uint64) *uint64 { return &v }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package protocol_test
 
@@ -33,11 +33,10 @@ func TestDefaultListenNeedsRuntimeDir(t *testing.T) {
 	}
 }
 
-// TestDefaultListenRefusesSharedRuntimeDir (SR-P2-auth-04): the default
-// socket goes into $XDG_RUNTIME_DIR only when that directory is the
-// daemon user's own: one every local user may write (an inherited or
-// misset variable, /tmp) is refused as auth-33 refused /tmp, and so is a
-// symlink to a directory.
+// TestDefaultListenRefusesSharedRuntimeDir: the default socket goes into
+// $XDG_RUNTIME_DIR only when that directory is the daemon user's own: one
+// every local user may write (an inherited or misset variable, /tmp) is
+// refused, and so is a symlink to a directory.
 func TestDefaultListenRefusesSharedRuntimeDir(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no modes")
@@ -70,9 +69,9 @@ func TestDefaultListenRefusesSharedRuntimeDir(t *testing.T) {
 	}
 }
 
-// TestCheckToken (SR-P2-auth-03): a token has no surrounding white space
-// and at least MinTokenLength bytes; the daemon trims --token and
-// --token-file before the rule (internal/daemon TestTokenRules).
+// TestCheckToken: a token has no surrounding white space and at least
+// MinTokenLength bytes; the daemon trims --token and --token-file before the
+// rule (internal/daemon TestTokenRules).
 func TestCheckToken(t *testing.T) {
 	for _, tok := range []string{"", " ", "\t", "x", "0123456789abcde", " 0123456789abcdef", "0123456789abcdef\n"} {
 		if protocol.CheckToken(tok) == nil {
@@ -213,11 +212,10 @@ func TestAllowHosts(t *testing.T) {
 }
 
 // FuzzAllowHosts holds the Host check of a tokenless listener against an
-// attacker-chosen Host header (SR-P1-test-13, decision 14): a Host that is
-// served names, once its port, brackets and one trailing dot are gone and
-// its case folded, a loopback IP literal, "localhost", a name under
-// ".localhost" or the one listed name — never a rebinding page's name or a
-// LAN address.
+// attacker-chosen Host header: a Host that is served names, once its port,
+// brackets and one trailing dot are gone and its case folded, a loopback IP
+// literal, "localhost", a name under ".localhost" or the one listed name —
+// never a rebinding page's name or a LAN address.
 func FuzzAllowHosts(f *testing.F) {
 	for _, s := range []string{
 		"127.0.0.1:5580", "[::1]:5580", "localhost", "x.localhost:1", "fabric.lan", "FABRIC.LAN.:80",

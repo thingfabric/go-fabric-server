@@ -257,14 +257,14 @@ the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-serve
   go-ha2fabric bridge, works again: the attestation policy is now
   matterjs-server's, which refuses only an untrusted test certificate
   (naming the `enable_test_net_dcl` option) or an error-level finding.
-- The server pings every client every 30 seconds, so proxies and remote
-  access relays no longer close idle connections.
-- Setting the fabric label to the value it already has, as Home Assistant
-  does on every connect, no longer sends it to every node again.
+- An idle client stays connected through a proxy or a remote access relay:
+  the server sends it a ping twice a minute.
+- Home Assistant states the fabric label at each connect; the nodes now get
+  it only when it changed.
 - An icon and a logo, and option labels in English and German on the
   configuration page.
 - The matterjs-server pin of the API contract moves to 1.5.6-alpha
-  (`8ceddf9a`); the API is unchanged.
+  (`0bd06f22`); the API is unchanged.
 
 ## 0.4.6
 

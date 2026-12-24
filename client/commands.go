@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from python-matter-server, Copyright 2022 Stefan Agner, Apache-2.0.
+
+// Structure: parallel to packages/ws-client/src/client.ts (matterjs-server) — pin lifts are followed function by function.
+//
+// Structure: parallel to packages/ws-controller/src/server/WebSocketControllerHandler.ts (matterjs-server) — pin lifts are followed function by function.
+//
+// Structure: parallel to python_client/matter_server/client/client.py (matterjs-server) — pin lifts are followed function by function.
 
 package client
 
@@ -69,27 +75,27 @@ func (c *Client) WriteAttribute(ctx context.Context, nodeID uint64, path string,
 // WriteAtomicOptions are write_atomic_attribute's options. Exactly one
 // of DataVersion and SkipDataVersionCheck is given.
 type WriteAtomicOptions struct {
-	// DataVersion is the cluster's data version as read reports it in
-	// data_versions; the device refuses the write with 146
-	// (DATA_VERSION_MISMATCH) when the cluster changed since.
+	// DataVersion is the version the value was read at (data_versions of a
+	// read). A cluster that has moved on answers 146, DATA_VERSION_MISMATCH.
 	DataVersion *uint32
-	// SkipDataVersionCheck writes without a data version.
+	// SkipDataVersionCheck writes whatever the cluster's version is.
 	SkipDataVersionCheck bool
-	// IgnoreDataVersionMismatch writes again without the data version, in
-	// the same atomic write, when the device refused it with 146.
+	// IgnoreDataVersionMismatch turns a 146 into a second attempt that
+	// states no version; both are inside one atomic write.
 	IgnoreDataVersionMismatch bool
 	// TimedRequestTimeout sends the write timed; 0 is untimed (unless the
 	// attribute requires timed writes). Sent in milliseconds, rounded up.
 	TimedRequestTimeout time.Duration
-	// AtomicTimeout is how long the device holds the pending write; 0 is
-	// the server's default (30 s). Sent in milliseconds, rounded up.
+	// AtomicTimeout is the time asked of the device to keep the write
+	// pending; 0 is the server's default (30 s). Sent in milliseconds,
+	// rounded up.
 	AtomicTimeout time.Duration
 }
 
-// WriteAtomicAttribute is write_atomic_attribute (schema 15): the server
-// writes the attribute with the Atomic quality inside one atomic write —
-// BeginWrite, the write, CommitWrite or RollbackWrite. The result is one
-// entry; Status 0 once the device committed the value.
+// WriteAtomicAttribute is write_atomic_attribute (schema 15), for an attribute
+// that only an atomic write may change: the server begins one, writes, and
+// commits it or rolls it back. The one entry of the result has Status 0 when
+// the commit succeeded.
 func (c *Client) WriteAtomicAttribute(ctx context.Context, nodeID uint64, path string, value any, o WriteAtomicOptions) ([]WriteResult, error) {
 	args := map[string]any{"node_id": nodeID, "attribute_path": path, "value": value}
 	if o.DataVersion != nil {

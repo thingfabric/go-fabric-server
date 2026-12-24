@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/camera/webRtcProviderArguments.ts (matterjs-server) — pin lifts are followed function by function.
+//
+// Structure: parallel to packages/ws-controller/src/camera/wireArgumentChecks.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -26,12 +30,14 @@ import (
 // camera_provide_ice_candidates' fields): matterjs-server's
 // toProviderCommandFields
 // (packages/ws-controller/src/camera/webRtcProviderArguments.ts:52-344 at
-// 8ceddf9a). Since go-fabric v0.37.0 (PR D, E15) the module takes the
+// 8ceddf9a). Since go-fabric v0.37.0 the module takes the
 // generated requests and holds them to the cluster's model; the matching
 // of a client's JSON — key spellings ignoring case and separators, the
 // ICE server keys, JSON types, null, the mandatory fields a typed request
 // cannot leave out — is this server's, ported from go-fabric v0.36.1
-// controller/camera/provider_arguments.go and field_ranges.go. A value of
+// controller/camera/provider_arguments.go and field_ranges.go, which
+// ported that file and packages/ws-controller/src/camera/cameraFieldRanges.ts.
+// A value of
 // the right JSON type is the module's to judge against its field's
 // constraint (camera.ErrInvalidArgument, its text passed through); a
 // refusal here keeps the wording the module gave it before. The fields,
@@ -78,10 +84,11 @@ func payloadError(format string, args ...any) *protocol.Error {
 
 var nonAlphanumeric = regexp.MustCompile(`[^A-Za-z0-9]`)
 
-// canonicalKey drops case and separators, so webrtc_session_id matches
-// webRtcSessionId and sdpMLineIndex matches sdpmLineIndex. Mirrors
-// matterjs-server packages/ws-controller/src/camera/webRtcProviderArguments.ts:55-61
-// at 8ceddf9a.
+// canonicalKey is a key's letters and digits in lower case: a client may write
+// webrtc_session_id for webRtcSessionId, or sdpMLineIndex for sdpmLineIndex.
+// Mirrors matterjs-server
+// packages/ws-controller/src/camera/webRtcProviderArguments.ts:55-61 at
+// 8ceddf9a.
 func canonicalKey(key string) string {
 	return strings.ToLower(nonAlphanumeric.ReplaceAllString(key, ""))
 }
@@ -94,10 +101,11 @@ func propertyName(f *spec.Field) string {
 	return strings.ToLower(f.Name[:1]) + f.Name[1:]
 }
 
-// originatingEndpointID is controller-owned: go-fabric states the
-// requestor's own endpoint over any value, so a stated one is dropped.
-// Mirrors matterjs-server packages/ws-controller/src/camera/webRtcProviderArguments.ts:119-120
-// at 8ceddf9a.
+// originatingEndpointID is not the client's to set: go-fabric fills in the
+// endpoint of its requestor, so a stated one is dropped. Mirrors
+// matterjs-server
+// packages/ws-controller/src/camera/webRtcProviderArguments.ts:119-120 at
+// 8ceddf9a.
 var originatingEndpointID = canonicalKey("originatingEndpointId")
 
 // fieldConverter converts a client's JSON value for one field into dst, a
@@ -131,8 +139,9 @@ type fieldsContract struct {
 	dropped   string
 }
 
-// isMandatory is matter.js's Conformance.isMandatory: M, or an otherwise
-// list whose first M comes before any P.
+// isMandatory is matter.js's Conformance.isMandatory
+// (packages/model/src/aspects/Conformance.ts:84-100 at effbe2151): M, or an
+// otherwise list whose first M comes before any P.
 func isMandatory(c schema.Conformance) bool {
 	switch c.Op {
 	case schema.ConfMandatory:
@@ -152,9 +161,9 @@ func isMandatory(c schema.Conformance) bool {
 	return false
 }
 
-// contractFor builds the contract of fields decoded into typ, panicking
-// when two fields share a canonical key or a field has no Go field of
-// its name: a regenerated model this API cannot describe stops the
+// contractFor builds the contract of fields decoded into typ. It panics
+// when one canonical key would name two of them, or when typ lacks a Go
+// field of a model field's name: a regenerated model this API cannot describe stops the
 // program at start. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:237-269 at
 // 8ceddf9a.
@@ -344,11 +353,11 @@ func converterFor(f *spec.Field) fieldConverter {
 	}
 }
 
-// listConverter reads a JSON array into a slice and every entry by the
-// entry's type. Its length is the module's to hold to the field; the
-// bounds word the refusal of a value that is no array. Mirrors
-// matterjs-server packages/ws-controller/src/camera/webRtcProviderArguments.ts:139-160
-// at 8ceddf9a.
+// listConverter reads a JSON array into a slice and every entry by the entry's
+// type. Its length is the module's to hold to the field; the bounds word the
+// refusal of a value that is no array. Mirrors matterjs-server
+// packages/ws-controller/src/camera/webRtcProviderArguments.ts:139-160 at
+// 8ceddf9a.
 func listConverter(f *spec.Field) fieldConverter {
 	if f.Type.Entry == nil {
 		panic("controllerapi: the Matter model states no entry type for " + f.Name)
@@ -381,8 +390,8 @@ func listConverter(f *spec.Field) fieldConverter {
 	}
 }
 
-// structConverter reads a struct spelled the way this API's events emit
-// it. Mirrors matterjs-server
+// structConverter reads a struct in the spelling of the webrtc_callback
+// event. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:271-278 at
 // 8ceddf9a.
 func structConverter(f *spec.Field) fieldConverter {
@@ -422,8 +431,8 @@ func isNullable(t reflect.Type) bool {
 // 8ceddf9a.
 func (c *fieldsContract) toValue(members []jsonMember, subject, keyPrefix string) (reflect.Value, *protocol.Error) {
 	out := reflect.New(c.typ).Elem()
-	// seen includes keys whose null was dropped, so a duplicate is caught
-	// even then; set are the fields the request carries.
+	// seen are the keys read, those of an unset null among them, so a second
+	// spelling is always found; set are the fields the request carries.
 	seen, set := map[string]bool{}, map[string]bool{}
 	for _, m := range members {
 		canonical := canonicalKey(m.key)
@@ -445,7 +454,7 @@ func (c *fieldsContract) toValue(members []jsonMember, subject, keyPrefix string
 		}
 		if jsonKind(m.value) == 'n' && !f.nullable {
 			if !f.mandatory {
-				continue // null on a non-nullable optional field means "unset"
+				continue // unset
 			}
 			return reflect.Value{}, payloadError("%s must not be null", named)
 		}
@@ -562,11 +571,10 @@ func toIceServer(value json.RawMessage, field string) (wpdef.ICEServerStruct, *p
 	return out, nil
 }
 
-// providerRequest converts a client's payload of the provider command
-// name (a JSON object, keys matched with case and word separators
-// ignored) into its generated request, as *wpdef.<Command>Request's
-// value. subject names the payload in a refusal ("" for "<command>
-// payload"). Mirrors matterjs-server
+// providerRequest converts a client's payload of the provider command name (a
+// JSON object, its keys matched by canonicalKey) into its generated request,
+// as *wpdef.<Command>Request's value. subject names the payload in a refusal
+// ("" for "<command> payload"). Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:331-344 at
 // 8ceddf9a.
 func providerRequest(name string, payload json.RawMessage, subject string) (any, *protocol.Error) {
@@ -590,7 +598,7 @@ func providerRequest(name string, payload json.RawMessage, subject string) (any,
 
 // iceCandidatesOf converts camera_provide_ice_candidates' ice_candidates —
 // a list of ICECandidateStruct objects (candidate, sdpMid, sdpMLineIndex,
-// keys matched with case and word separators ignored) — by the converter
+// matched by canonicalKey) — by the converter
 // ProvideIceCandidates' iceCandidates field has, so a refusal is worded as
 // there ("ice_candidates[0] requires sdpMid"). Mirrors matterjs-server
 // packages/ws-controller/src/camera/cameraCommands.ts:342-366 at 8ceddf9a.

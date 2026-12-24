@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -18,8 +18,8 @@ import (
 )
 
 // TestCommissionErrorProxy: a pairing that fails at an ESPHome proxy
-// surfaces as NodeCommissionFailed with the module's text as it is (brief
-// S5 §1), reason other.
+// surfaces as NodeCommissionFailed with the module's text as it is,
+// reason other.
 func TestCommissionErrorProxy(t *testing.T) {
 	for _, cause := range []error{esphome.ErrProxyBusy, esphome.ErrNoActiveConnections, esphome.ErrInvalidKey} {
 		e := commissionError(fmt.Errorf("controller: ble: %w", cause))

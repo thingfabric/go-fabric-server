@@ -1,7 +1,7 @@
 #!/usr/bin/with-contenv bashio
 # shellcheck shell=bash
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors.
 #
 # Home Assistant add-on entrypoint for go-fabric-server: maps the add-on
 # options (/data/options.json, read with bashio) onto the daemon's
@@ -12,9 +12,9 @@
 # S6_CMD_RECEIVE_SIGNALS=1, so the TERM of a `docker stop` reaches the
 # daemon at once and the container ends when it exits; without it the CMD
 # got TERM only at the end of s6's shutdown and KILL 3 s later, which cut
-# the teardown (SR-P3-cfg-40, decisions 39 and 46). s6 waits for the
-# daemon's exit before its final stage, so its kill grace stays at the 3 s
-# default; the manifest's timeout: 60 is the outer bound.
+# the teardown. s6 waits for the daemon's exit before its final stage, so its
+# kill grace stays at the 3 s default; the manifest's timeout: 60 is the outer
+# bound.
 #
 # tests: test/addon/run_test.sh runs this script with a stub bashio
 # (`make test-addon`, part of `make ci`).
@@ -34,12 +34,13 @@ export FABRIC_SERVER_TOKEN_FILE="/data/api_token"
 
 # The user reads the token in the add-on's public config folder
 # (app_config, mounted at /config; app_configs/<slug>/api_token in the
-# File editor or Samba, addon_configs/ on older Supervisors): /data is not visible to them (decision 22). The
-# token is created here when missing, in the daemon's format (64 hex digits,
-# mode 0600), so the copy exists before the daemon starts; the copy is
-# rewritten only when missing or different. Never logged. A file that is
-# not 64 hex digits (a failed earlier draw) is drawn again; a draw that does
-# not give 64 hex digits stops the add-on instead of leaving an empty token.
+# File editor or Samba, addon_configs/ on older Supervisors): /data is not
+# visible to them. The token is created here when missing, in the daemon's
+# format (64 hex digits, mode 0600), so the copy exists before the daemon
+# starts; the copy is rewritten only when missing or different. Never logged.
+# A file that is not 64 hex digits (a failed earlier draw) is drawn again; a
+# draw that does not give 64 hex digits stops the add-on instead of leaving an
+# empty token.
 token_valid() { grep -qxE '[0-9a-f]{64}' "$1" 2>/dev/null; }
 if ! token_valid "${FABRIC_SERVER_TOKEN_FILE}"; then
     (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"${FABRIC_SERVER_TOKEN_FILE}.new" \
@@ -67,14 +68,14 @@ export FABRIC_SERVER_STORAGE_PATH="/data"
 export FABRIC_SERVER_BACKUP_SOCKET="/run/fabric-server/backup.sock"
 export FABRIC_SERVER_SNAPSHOT_ON_STOP="true"
 
-# --- Sealing at rest (seal_databases, #84, decisions 51 and 57) ---
+# --- Sealing at rest (seal_databases, #84) ---
 # The key lives in the add-on config folder (/config/seal.key,
 # app_configs/<slug>/seal.key in the File editor or Samba), outside /data,
 # where the daemon refuses it (it would sit beside the stores it seals),
 # and where a user can put a saved key back. It is kept in the add-on's
 # backup: a restore, which empties /data and /config before it copies the
-# backup in (Supervisor 2026.12.0, decision 57), then brings the key back
-# with the stores; a leaked backup carries it too (DOCS.md).
+# backup in (Supervisor 2026.12.0), then brings the key back with the stores;
+# a leaked backup carries it too (DOCS.md).
 #
 # /data/sealed marks that the stores were opened sealed; sealing is
 # one-way, so with the mark the start is refused when the option is off
@@ -83,28 +84,27 @@ export FABRIC_SERVER_SNAPSHOT_ON_STOP="true"
 # A key file is never overwritten; its mode is set to 0600, as the daemon
 # refuses one readable by others (a key copied back through Samba).
 #
-# Rotation (decisions 60 and 68): the add-on owns it. The user puts the
-# new key as /config/seal.key.new; this script renames seal.key to
-# seal.key.previous and seal.key.new to seal.key itself (renames in the
-# one folder, so each is atomic) and refuses, both files unchanged, while
-# seal.key.previous is still there: that file is then the only key of a
-# store the last rotation did not reach (the bridge off), and renaming
-# seal.key over it would lose that store (SR-P4-seal-201). Every start
-# warns while it is there. A start that stopped between the two renames
-# (seal.key missing, seal.key.previous and seal.key.new there) finishes
-# the second one. seal.key.previous is passed as --seal-key-previous-file
-# and the daemon reseals every store to seal.key at start. run.sh exec's
-# the daemon and cannot see the rotation finish, so it asks the daemon to
-# remove the file (--seal-key-previous-remove, exported below): the daemon
-# removes it once everything in /data is under seal.key and keeps it
-# otherwise (the bridge off, a store that did not open), saying why
+# Rotation: the add-on owns it. The user puts the new key as
+# /config/seal.key.new; this script renames seal.key to seal.key.previous and
+# seal.key.new to seal.key itself (renames in the one folder, so each is
+# atomic) and refuses, both files unchanged, while seal.key.previous is still
+# there: that file is then the only key of a store the last rotation did not
+# reach (the bridge off), and renaming seal.key over it would lose that store.
+# Every start warns while it is there. A start that stopped between the two
+# renames (seal.key missing, seal.key.previous and seal.key.new there)
+# finishes the second one. seal.key.previous is passed as
+# --seal-key-previous-file and the daemon reseals every store to seal.key at
+# start. run.sh exec's the daemon and cannot see the rotation finish, so it
+# asks the daemon to remove the file (--seal-key-previous-remove, exported
+# below): the daemon removes it once everything in /data is under seal.key and
+# keeps it otherwise (the bridge off, a store that did not open), saying why
 # (fabricserver.seal.previous_kept); passing it again on a later start is
 # harmless (a store already under seal.key is left as it is). A missing
 # seal.key beside seal.key.previous is refused, never drawn: the stores
 # rotated already are under the missing key. A drawn key is written to
 # seal.key.draw and renamed, so an interrupted draw leaves no half key in
-# seal.key (defensive: no test can interrupt it; a seal.key.new is
-# refused before any draw, SR-P4-test-361).
+# seal.key (defensive: no test can interrupt it; a seal.key.new is refused
+# before any draw).
 seal_key=/config/seal.key
 seal_prev=/config/seal.key.previous
 seal_new=/config/seal.key.new
@@ -171,8 +171,7 @@ FABRIC_SERVER_LOG_LEVEL="$(bashio::config 'log_level')"
 export FABRIC_SERVER_LOG_LEVEL
 FABRIC_SERVER_ENABLE_TEST_NET_DCL="$(bashio::config 'enable_test_net_dcl')"
 export FABRIC_SERVER_ENABLE_TEST_NET_DCL
-# The OTA push (decision 75): on unless disable_ota; dcl_offline asks no
-# ledger.
+# The OTA push: on unless disable_ota; dcl_offline asks no ledger.
 FABRIC_SERVER_DISABLE_OTA="$(bashio::config 'disable_ota')"
 export FABRIC_SERVER_DISABLE_OTA
 FABRIC_SERVER_DCL_OFFLINE="$(bashio::config 'dcl_offline')"

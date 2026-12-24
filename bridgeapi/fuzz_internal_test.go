@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -99,8 +99,8 @@ func depth(data []byte) int {
 }
 
 // foldedTwice finds two members of one object of the JSON document data
-// whose names are equal under strings.EqualFold (SR-P4-data-82's
-// property); the walk ends at the first token error.
+// whose names are equal under strings.EqualFold; the walk ends at the first
+// token error.
 func foldedTwice(data []byte) (first, second string, found bool) {
 	type frame struct {
 		object, wantKey bool

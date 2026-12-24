@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0.
 
 package main
 
@@ -161,9 +161,9 @@ func goFabricVersion() string {
 	return "unknown"
 }
 
-// camelize is matter.js's camelize (packages/general/src/util/identifier-case.ts:21-101
-// at db91886c, the matter.js checkout of go-fabric v0.32.0's pin) for the property name of
-// an element: pieces split at a lower-to-upper change and before the last
+// camelize is a port of matter.js's camelize (packages/general/src/util/identifier-case.ts:21-101
+// at db91886c) for the property name of an element, without its cache and
+// its upperFirst form: pieces split at a lower-to-upper change and before the last
 // capital of an acronym, a pluralised acronym kept whole, digits pieces of
 // their own, the first piece lower-cased, every other capitalised, and
 // "100Ths" written "100ths".

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0.
 
 package controllerapi_test
 
@@ -21,8 +21,10 @@ import (
 
 // presetThermostat is a thermostat with Presets (PRES), as go-fabric's
 // reference bridge declares one (examples/reference-bridge
-// fleet_climate.go at v0.41.1): three preset types of one preset each,
-// two presets shipped, five at most.
+// fleet_climate.go at v0.41.1), with the presets of matter.js's
+// support/chip-testing/src/AllClustersTestInstance.ts:1087-1131 at
+// effbe2151: three preset types of one preset each, two presets shipped,
+// five at most.
 func presetThermostat(ctx context.Context, t *testing.T) *device.Thermostat {
 	t.Helper()
 	names := thermostatdef.PresetTypeFeaturesAutomatic | thermostatdef.PresetTypeFeaturesSupportsNames
@@ -151,8 +153,8 @@ func TestWriteAtomicAttribute(t *testing.T) {
 	})
 	t.Run("a value the device refuses is rolled back", func(t *testing.T) {
 		list, _ := read(t)
-		// Removing the built-in preset is refused at the commit or the
-		// write (§4.3.11.50); the device keeps its list.
+		// The built-in preset cannot be removed: the commit or the write
+		// fails (Application Clusters §4.3.11.50), and the list stays.
 		var user []map[string]any
 		for _, p := range list {
 			if p["5"] == false {
@@ -203,7 +205,7 @@ func TestWriteAtomicAttribute(t *testing.T) {
 		res, err := e.client.WriteAtomicAttribute(ctx, id, presets, list, fsclient.WriteAtomicOptions{DataVersion: &v})
 		wantStatus(t, res, err, 156)
 		// write_attribute to an Atomic attribute is not sent: BUSY for
-		// the endpoint, and for every endpoint with the cluster.
+		// the endpoint, and for each one that has the cluster.
 		res, err = e.client.WriteAttribute(ctx, id, presets, list)
 		wantStatus(t, res, err, 156)
 		res, err = e.client.WriteAttribute(ctx, id, "*/513/80", list)

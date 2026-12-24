@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -36,9 +36,10 @@ func (c *call) args(dst any) *protocol.Error {
 type handler func(ctx context.Context, s *Server, c *call) (any, *protocol.Error)
 
 // handlers is the command set — the dispatch of matterjs-server's
-// #handleWebSocketRequest (WebSocketControllerHandler.ts:942-1128, read
-// map §1.7) as far as S1 implements it. start_listening is answered by
-// the dispatcher itself (it must hold the server's lock while it answers).
+// #handleWebSocketRequest
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:944-1128),
+// without the commands of planned. start_listening is answered by the
+// dispatcher itself (it must hold the server's lock while it answers).
 var handlers map[string]handler
 
 func init() {
@@ -105,20 +106,20 @@ func init() {
 }
 
 // planned names why a command of matterjs-server's dispatch is not
-// answered (concept v8 C.2): the work it waits for, in go-fabric or here.
+// answered: the work it waits for, in go-fabric or here.
 var planned = map[string]string{
 	"get_thread_border_routers": borderRouterRoute,
 	"get_thread_diagnostics":    threadRoute,
 }
 
-// What the stubs wait for. The Thread routes wait for go-fabric (brief S3 §3; brief S9 §2 for the
-// border routers: go-fabric's registry, thread/brdiscovery.Entry at
-// v0.19.1, carries no addresses, sources, ports or the rest of matter.js's
-// BorderRouterEntry, packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54
-// at db021da0, which get_thread_border_routers answers).
+// What the stubs wait for: routes of go-fabric. Its border-router registry
+// (thread/brdiscovery/registry.go:79-95 at v0.46.0, Entry) has no addresses,
+// sources, ports or the further TXT fields of matter.js's BorderRouterEntry
+// (packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 at
+// effbe2151), which get_thread_border_routers answers.
 const (
-	threadRoute       = "needs a Thread border router route in go-fabric (milestone 6, ADR 0027: the OTBR client and ThreadNetworkDiagnostics)"
-	borderRouterRoute = "needs go-fabric's border-router registry carrying the whole entry (milestone 6, ADR 0027: addresses, sources, the meshcop and TREL ports, the TXT tv, sv, rv, dd/ai, sb, at, pt and dn)"
+	threadRoute       = "needs a Thread border router route in go-fabric (ADR 0027: the OTBR client and ThreadNetworkDiagnostics)"
+	borderRouterRoute = "needs go-fabric's border-router registry carrying the whole entry (ADR 0027: addresses, sources, the meshcop and TREL ports, the TXT tv, sv, rv, dd/ai, sb, at, pt and dn)"
 )
 
 // gap is the answer of a command whose route the backend does not offer:
@@ -141,7 +142,7 @@ func (s *Server) gapOf(command string) *gap {
 }
 
 // Capabilities are the commands this server answers, sorted — the
-// capabilities list of server_info (concept v8 C.1, our extension).
+// capabilities list of server_info (our extension).
 func (s *Server) Capabilities() []string {
 	out := []string{"start_listening"}
 	for name := range handlers {
@@ -176,8 +177,8 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, release
 		s.startListening(conn, req)
 		return
 	}
-	// The camera's opt-ins come before the command runs: the camera can
-	// answer, end a session or evict a stream while it is in flight.
+	// The connection hears the camera's events from here on, not from the
+	// answer on: a command can raise them while it runs.
 	s.cameraOptIn(conn, req.Command)
 	if protocol.IsReportCommand(req.Command) {
 		conn.reports.Store(true)
@@ -190,7 +191,7 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, release
 	if err != nil {
 		err.MessageID = req.MessageID
 		// The command and the details quote the client's input: cut, as
-		// on /bridge (SR-P2-bound-42; a note here, the client is trusted).
+		// on /bridge.
 		s.log.Info("fabricserver.ws.error", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.Int("code", int(err.ErrorCode)), slog.String("details", protocol.Clip(loggedDetails(req.Command, req.Args, err.Details), protocol.LoggedInputBytes)))
 		conn.reply(req.MessageID, err)
 	} else {
@@ -232,9 +233,9 @@ func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protoc
 
 // startListening answers start_listening with every node and switches the
 // connection's events on once the answer is handed to the socket
-// (WebSocketControllerHandler.ts:828-838, :1218-1224). It holds the
-// server's lock throughout, so no event is emitted between the dump and
-// the switch.
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:834-847,
+// :1218-1223). It holds the server's lock throughout, so no event is emitted
+// between the dump and the switch.
 func (s *Server) startListening(conn *wsConn, req protocol.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -25,17 +25,17 @@ func attrsOf(t *testing.T, doc string) map[string]json.RawMessage {
 	return m
 }
 
-// TestWireTopology holds the wire shape of get_network_topology to the
-// one the server's own build answered before go-fabric's
-// controller/topology took over: nodes decoded from dump attributes
-// (testNodeImage), built by go-fabric (topology.Build, which its own
-// tests hold to matterjs-server's rules, NetworkTopologyService.ts:304-430),
-// mapped by wireTopology — two Thread nodes that see each other, an
-// unknown router neighbour, a border router the registry knows
-// (NetworkTopologyService.ts:454-469 at 8ceddf9a) and whose network name
-// the unknown neighbour of its extended PAN id takes (:309-317), a dead
-// link dropped, a Wi-Fi station and its
-// access point, an Ethernet node without links.
+// TestWireTopology holds the wire shape of get_network_topology to the one the
+// server's own build answered before go-fabric's controller/topology took
+// over: nodes decoded from dump attributes (testNodeImage), built by go-fabric
+// (topology.Build, which its own tests hold to matterjs-server's rules,
+// packages/ws-controller/src/controller/NetworkTopologyService.ts:304-430),
+// mapped by wireTopology — two Thread nodes that see each other, an unknown
+// router neighbour, a border router the registry knows
+// (NetworkTopologyService.ts:454-469 at 8ceddf9a) and whose network name the
+// unknown neighbour of its extended PAN id takes (:309-317), a dead link
+// dropped, a Wi-Fi station and its access point, an Ethernet node without
+// links.
 func TestWireTopology(t *testing.T) {
 	// Node 1: a Thread router, ext address 0x0102030405060708 (base64
 	// AQIDBAUGBwg=), rloc16 0x400, neighbours node 2 (by ext address, lqi

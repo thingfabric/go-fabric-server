@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -16,9 +16,9 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// TestAvailableFor is matterjs-server's rule (Nodes.ts:122-137 at
-// 8ceddf9a): Connected or Reconnecting, and a restored node only once it
-// reported (#81).
+// TestAvailableFor is matterjs-server's rule
+// (packages/ws-controller/src/controller/Nodes.ts:122-137 at 8ceddf9a):
+// Connected or Reconnecting, and a restored node only once it reported (#81).
 func TestAvailableFor(t *testing.T) {
 	states := []client.ConnectionState{client.Connected, client.Reconnecting, client.WaitingForDeviceDiscovery, client.Disconnected}
 	for _, state := range states {
@@ -119,10 +119,11 @@ func wantNodeUpdated(t *testing.T, frames []string, available bool) {
 	}
 }
 
-// A restored node that is Reconnecting at Start waits for its first
-// report: unavailable, left out of only_available, and one node_updated
-// with available true on Connected (ControllerCommandHandler.ts:1091-1093,
-// :637-667).
+// A restored node that is Reconnecting at Start waits for its first report:
+// unavailable, left out of only_available, and one node_updated with available
+// true on Connected
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1091-1093,
+// :794-800).
 func TestRestoredNodeWaitsForFirstReport(t *testing.T) {
 	r := newCacheRig(t, true, client.Reconnecting)
 	if r.cur.available || r.listed(true) != 0 || r.listed(false) != 1 {
@@ -134,8 +135,9 @@ func TestRestoredNodeWaitsForFirstReport(t *testing.T) {
 	}
 }
 
-// A commissioned node is available while Reconnecting; its first
-// Connected primes it with one node_updated (ControllerCommandHandler.ts:787-788).
+// A commissioned node is available while Reconnecting; its first Connected
+// primes it with one node_updated
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:787-788).
 func TestCommissionedNodeAvailableWhileReconnecting(t *testing.T) {
 	r := newCacheRig(t, false, client.Reconnecting)
 	if !r.cur.available || r.cur.primed {
@@ -147,9 +149,10 @@ func TestCommissionedNodeAvailableWhileReconnecting(t *testing.T) {
 	}
 }
 
-// Connected -> Reconnecting -> Connected of a primed node changes nothing
-// on the wire (ControllerCommandHandler.ts:1181-1200); Reconnecting ->
-// WaitingForDeviceDiscovery makes it unavailable.
+// Connected -> Reconnecting -> Connected of a primed node changes nothing on
+// the wire
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1181-1200);
+// Reconnecting -> WaitingForDeviceDiscovery makes it unavailable.
 func TestPrimedNodeReconnecting(t *testing.T) {
 	r := newCacheRig(t, true, client.Connected)
 	if f := r.to(client.Reconnecting); len(f) != 0 || !r.cur.available {

@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors.
 #
-# Refuses a workflow step that runs an action by a moving reference
-# (decision 41): every `uses:` in .github/workflows names a 40-hex commit
-# SHA followed by its tag as a comment (`@<sha> # vX.Y.Z`), which
-# Dependabot moves together. A local action (`./…`) has no reference and
-# passes. Run by `make lint` and the lint job; the repository setting
-# `sha_pinning_required` is the server-side half.
+# Refuses a workflow step that runs an action by a moving reference: every
+# `uses:` in .github/workflows names a 40-hex commit SHA followed by its tag
+# as a comment (`@<sha> # vX.Y.Z`), which Dependabot moves together. A local
+# action (`./…`) has no reference and passes. Run by `make lint` and the lint
+# job; the repository setting `sha_pinning_required` is the server-side half.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,7 +26,7 @@ while IFS= read -r line; do
 	fi
 done < <(grep -nHE '^[[:space:]]*-?[[:space:]]*uses:' "$root"/.github/workflows/*.yml)
 if [[ $bad -ne 0 ]]; then
-	echo "pin each action as uses: owner/repo@<40-hex sha> # vX.Y.Z (decision 41)"
+	echo "pin each action as uses: owner/repo@<40-hex sha> # vX.Y.Z"
 	exit 1
 fi
 echo "every action in .github/workflows is pinned by commit SHA"

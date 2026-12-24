@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -12,7 +12,7 @@ import (
 // TestCanonicalDeclaration: a declaration's canonical form is that of
 // what it declares, not of its text — the order of members, of features
 // and of handled commands and the case of names do not change it, so a
-// re-declare that states the same answers unchanged (SR-P1-brdg-83).
+// re-declare that states the same answers unchanged.
 func TestCanonicalDeclaration(t *testing.T) {
 	s := New(Options{})
 	canon := func(doc string) string {

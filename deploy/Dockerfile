@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 The go-fabric-server Authors.
+#
 # go-fabric-server image: a static binary (CGO_ENABLED=0) on distroless,
 # non-root. Multi-arch through BuildKit: the builder cross-compiles for
 # TARGETPLATFORM (linux/amd64, linux/arm64).

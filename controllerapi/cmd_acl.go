@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/controller/ControllerCommandHandler.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -33,20 +35,20 @@ type listWriteResult struct {
 	Status int `json:"status"`
 }
 
-// writeList writes a whole fabric-scoped list attribute, named by
-// cluster and attribute name, in one write, and answers matterjs-server's
-// one-entry result with the status the node answered
-// (ControllerCommandHandler.ts:3131-3143, :3165-3171 at 8ceddf9a;
-// #writeAttribute :1656-1691 returns the first status). The entries go
-// without a FabricIndex, which the device fills with our fabric's
-// (FabricIndex.OMIT_FABRIC, :3106, :3160). While our fabric index on the
-// node is not known, the write is not sent and answers CONSTRAINT_ERROR
-// (135), as matterjs-server's write through the node's state (:3131,
-// :3165) does: its writer requires the index for a fabric-scoped list
+// writeList writes a whole fabric-scoped list attribute, named by cluster and
+// attribute name, in one write, and answers matterjs-server's one-entry result,
+// its status the node's
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:3131-3143,
+// :3165-3171 at 8ceddf9a; #writeAttribute :1656-1691 returns the first status).
+// The entries go without a FabricIndex, which the device fills with our fabric's
+// (FabricIndex.OMIT_FABRIC, :3106, :3160). As long as we do not know our fabric
+// index there, the write is not sent and answers CONSTRAINT_ERROR (135), as
+// matterjs-server's write through the node's state (:3131, :3165) does: its
+// writer requires the index for a fabric-scoped list
 // (packages/node/src/storage/client/RemoteWriter.ts:111-114 at db91886c,
 // FabricScopedListWrite.requireFabricIndex
-// packages/node/src/storage/client/FabricScopedListWrite.ts:59-68 at
-// matter.js db91886c).
+// packages/node/src/storage/client/FabricScopedListWrite.ts:59-68 at matter.js
+// db91886c).
 func (s *Server) writeList(ctx context.Context, command string, n *client.Node, ep datatype.EndpointNumber, cluster, attribute string, entries []map[string]any) (any, *protocol.Error) {
 	cl := schema.ClusterByName(cluster)
 	a := cl.AttributeByName(attribute)
@@ -80,9 +82,9 @@ func (s *Server) writeList(ctx context.Context, command string, n *client.Node, 
 }
 
 // cmdSetACLEntry replaces our fabric's ACL entries on the node
-// (ControllerCommandHandler.ts:3095-3144): a subject naming the node itself
-// is left out, and an entry left without subjects dropped (a node always
-// has access to itself), and the call still succeeds.
+// (ControllerCommandHandler.ts:3095-3144): the node's own id is taken out of the
+// subjects, since a node needs no entry for itself; an entry that then has none
+// is dropped, and the call still succeeds.
 func cmdSetACLEntry(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -192,13 +194,13 @@ func cmdSetNodeBinding(ctx context.Context, s *Server, c *call) (any, *protocol.
 // records ([dcl.Client.Vendors]) unless Options.Vendors sets another.
 type VendorSource func(ctx context.Context) (map[datatype.VendorID]string, error)
 
-// dclVendors is the default VendorSource — matterjs-server's vendor info
-// service (MatterController.ts:683-685, WebSocketControllerHandler.ts:1777-1810):
-// the vendors of go-fabric's embedded ledger snapshot
-// (controller/dcl/snapshot.Vendors, v0.12.1, itself over matter.js's
-// static vendors), with the production ledger's live records over them,
-// fetched once and kept for a day. Without the ledger the snapshot
-// answers alone.
+// dclVendors is the default VendorSource — matterjs-server's vendor info service
+// (packages/ws-controller/src/controller/MatterController.ts:683-685,
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1777-1810): the
+// vendors of go-fabric's embedded ledger snapshot
+// (controller/dcl/snapshot.Vendors, v0.12.1, itself over matter.js's static
+// vendors), with the production ledger's live records over them, fetched once and
+// kept for a day. Without the ledger the snapshot answers alone.
 func dclVendors() VendorSource { return DCLVendors(dcl.NewClient("")) }
 
 // DCLVendors is the default VendorSource over the ledger client ledger,
@@ -230,7 +232,7 @@ func DCLVendors(ledger *dcl.Client) VendorSource {
 // vendorsTTL is how long the ledger's vendors are kept; vendorsRetry how
 // long a failed fetch is remembered before the next one, so an offline
 // server does not fetch again on every get_vendor_names, each under the
-// lock and up to the DCL client's timeout (SR-P1-bound-12).
+// lock and up to the DCL client's timeout.
 const (
 	vendorsTTL   = 24 * time.Hour
 	vendorsRetry = time.Hour

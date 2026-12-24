@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi_test
 
@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// TestHostileLabelReachesWsAsValidJSON (a standing guard of the phase-2 review): a
+// TestHostileLabelReachesWsAsValidJSON: a
 // device's NodeLabel of invalid UTF-8, NUL, an ANSI escape and markup
 // reaches attribute_updated, get_node and diagnostics as valid JSON —
 // invalid bytes as U+FFFD, control characters escaped, "<" and ">" kept
@@ -56,7 +56,7 @@ func TestHostileLabelReachesWsAsValidJSON(t *testing.T) {
 	}
 }
 
-// TestRefusedCodeNotEchoed (a standing guard of the phase-2 review): a pairing code
+// TestRefusedCodeNotEchoed: a pairing code
 // with a wrong check digit, and a QR code cut short, are refused without
 // the code or its passcode in the answer (the details go to the log at
 // Info unchanged, loggedDetails' default).

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -19,7 +19,7 @@ import (
 	"thingfabric.dev/go-fabric/wifi/wpasupplicant"
 )
 
-// The first node's host ports (brief S13, go-fabric ADR 0031 and its
+// The first node's host ports (go-fabric ADR 0031 and its
 // docs/guides/first-boot-without-network.md): the BLE peripheral of
 // --bridge-bluetooth-adapter (node.Network.GATT) and the Wi-Fi driver of
 // --bridge-wifi-interface (node.Network.WiFi.Driver). Both belong to the
@@ -69,9 +69,10 @@ func adapterName(adapter string) string {
 	return adapter
 }
 
-// publicTestPasscode is the setup passcode every Matter test device uses
-// (connectedhomeip's and matter.js's examples), --bridge-passcode's
-// default.
+// publicTestPasscode is the setup passcode of published examples
+// (connectedhomeip examples/all-clusters-app/asr/cfg.gni:20 at 043d5633,
+// matter.js examples/device-bridge-onoff/src/BridgedDevicesNode.ts:214 at
+// effbe2151): with it a node is open to anyone who reaches it.
 const publicTestPasscode = 20202021
 
 // checkNodeRadio refuses the first node's radio flags before anything

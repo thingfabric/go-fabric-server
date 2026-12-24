@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package main
 
@@ -33,6 +33,9 @@ var files = fakeFiles(map[string][]string{
 	"go-fabric@v0.18.0":        {"controller/camera/session.go"},
 	"go-fabric-ui@v0.17.0":     {"fabricui/options.go"},
 	"core@2026.11.0":           {"homeassistant/components/matter/config_flow.py", "homeassistant/components/abode/config_flow.py", "homeassistant/components/matter/models.py"},
+	"matter.js@effbe2151":      {"packages/types/src/schema/PairingCodeSchema.ts"},
+	"matter.js@db91886c":       {"packages/node/src/storage/client/RemoteWriter.ts"},
+	"connectedhomeip@043d5633": {"examples/chip-tool/commands/clusters/CustomArgument.h"},
 })
 
 func cite(t *testing.T, file, text string) citation {
@@ -68,7 +71,7 @@ func TestResolve(t *testing.T) {
 		// The first version after the citation wins over an earlier one.
 		{"x.go", "// go-fabric v0.18.0 removed it; node/surface.go:422-433 at v0.32.0", "go-fabric@v0.32.0:node/surface.go", ""},
 		// A citation that lost its version does not borrow the next
-		// citation's (SR-P3-cite-192), near or far.
+		// citation's, near or far.
 		{"x.go", "// go-fabric's node/surface.go:79, then controller/camera/session.go:22-26 at v0.32.0", "", "without a version"},
 		{"x.go", "// go-fabric's node/surface.go:79 (" + strings.Repeat("x", 200) + ") and controller/camera/session.go:22-26 at v0.32.0", "", "without a version"},
 		// A list shares its version.
@@ -83,6 +86,11 @@ func TestResolve(t *testing.T) {
 		// models.py: the python client's or core's — the nearest hint.
 		{"d.md", "the python client's models.py:28", "matterjs-server@8ceddf9a:python_client/matter_server/client/models/models.py", ""},
 		{"d.md", "Home Assistant's models.py:28", "core@2026.11.0:homeassistant/components/matter/models.py", ""},
+		// matter.js and connectedhomeip at the commit the paragraph states.
+		{"x.go", "// (packages/types/src/schema/PairingCodeSchema.ts:330-345 at effbe2151).", "matter.js@effbe2151:packages/types/src/schema/PairingCodeSchema.ts", ""},
+		{"x.go", "// matter.js RemoteWriter.ts:111-114 at db91886c", "matter.js@db91886c:packages/node/src/storage/client/RemoteWriter.ts", ""},
+		{"x.go", "// CustomArgument.h:32-36 of connectedhomeip at 043d5633", "connectedhomeip@043d5633:examples/chip-tool/commands/clusters/CustomArgument.h", ""},
+		{"x.go", "// connectedhomeip's CustomArgument.h:32-36", "", "connectedhomeip without a version"},
 		// This repository's own files.
 		{"x.go", "// internal/daemon/surface.go:79-83", "self", ""},
 		{"x.go", "// cache.go:383", "self", ""},
@@ -113,7 +121,7 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-// TestResolveAtModulePin (SR-P4-cite-114): a citation without a version
+// TestResolveAtModulePin: a citation without a version
 // recognises go-fabric's files at the build list's pin, so a file new at
 // that pin is refused as unversioned, not as no file of a pinned source;
 // and the pins are the build list's, not a constant.
@@ -204,7 +212,7 @@ var s = "not.go:12" // the trailing comment cites x.ts:5
 	if cs := scanText("changelog.md", string(unreleased([]byte(log)))); len(cs) != 1 || cs[0].token != "foo.ts" {
 		t.Errorf("changelog: %+v", cs)
 	}
-	for _, name := range []string{"notes/x.md", "docs/reports/S1.md", "a/b_gen.go", "x/testdata/f.json", "licenses/x.txt", table, "script/citecheck/main_test.go", "logo.png"} {
+	for _, name := range []string{"held/x.md", "a/b_gen.go", "x/testdata/f.json", "licenses/x.txt", table, "script/citecheck/main_test.go", "logo.png"} {
 		if !skipped(name) {
 			t.Errorf("%s is read", name)
 		}
@@ -286,7 +294,7 @@ func TestHashLines(t *testing.T) {
 	}
 }
 
-// TestTreeCitations is the guard (SR-P3-cite-90): every citation of a
+// TestTreeCitations is the guard: every citation of a
 // pinned source in the tracked tree has its row in citations.txt, within
 // its file's length, with a version where one is owed. It needs git, not
 // the sources.

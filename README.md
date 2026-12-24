@@ -40,7 +40,7 @@ python-matter-server / matterjs-server contract, schema 15), and a
 | Credentials, fabric | `set_/remove_wifi_credentials`, `set_/remove_thread_dataset`, `get_all_credentials`, `set_default_fabric_label`, `get_fabric_label`, `get_matter_fabrics`, `remove_matter_fabric`, `set_acl_entry`, `set_node_binding`, `get_vendor_names` | implemented |
 | ICD, topology | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd`, `get_network_topology` | implemented |
 | OTA | `check_node_update`, `update_node`, `initiate_ota_upload` | implemented (go-fabric's OTA push; images from the DCL and uploads via `POST /ota-upload/<id>`; `--disable-ota` turns it off) |
-| Thread | `get_thread_border_routers`, `get_thread_diagnostics` | waits for go-fabric (milestone 6) |
+| Thread | `get_thread_border_routers`, `get_thread_diagnostics` | waits for a Thread border router route in go-fabric |
 | Camera | `camera_get_capabilities`, `camera_start_stream`, `camera_stop_stream`, `camera_snapshot`, `camera_release_stream`, `camera_provide_answer`, `camera_provide_ice_candidates`, `send_webrtc_provider_command` | implemented (go-fabric `controller/camera`; the daemon serves a Camera Controller endpoint and opens outgoing TCP) |
 
 ## Quickstart
@@ -68,7 +68,7 @@ certified by the Alliance. See go-fabric's README, section "Not certified".
 
 ## Documentation
 
-- [`CONCEPT.md`](CONCEPT.md) — the design (go-fabric's concept v8, parts B–E)
+- [`CONCEPT.md`](CONCEPT.md) — the design
 - [`docs/protocol.md`](docs/protocol.md) — the envelope, the compatibility statement, the commands, the extensions
 - [`docs/operations.md`](docs/operations.md) — flags, files, ports, token, container, systemd
 - [`docs/home-assistant.md`](docs/home-assistant.md) — pointing Home Assistant's Matter integration at the server
@@ -76,7 +76,6 @@ certified by the Alliance. See go-fabric's README, section "Not certified".
 - [`docs/compat.md`](docs/compat.md) — the python-client compatibility job
 - [`docs/by_design.md`](docs/by_design.md) — the deliberate differences, each with its reason
 - go-fabric's [glossary](https://docs.thingfabric.dev/reference/glossary/) — the Matter terms (fabric, commissioner, session, border router) and the family's own (the page families, Topology versus Network, peer, diagnostic trace)
-- [`docs/reports/S1.md`](docs/reports/S1.md), [`docs/reports/S2.md`](docs/reports/S2.md), [`docs/reports/S3.md`](docs/reports/S3.md) — what each bundle delivered and what it left to go-fabric
 
 ## Development
 
@@ -100,11 +99,13 @@ network, and the Go client of this repository drives the API.
 
 ## Acknowledgements
 
-Built on [go-fabric](https://github.com/thingfabric/go-fabric), a semantic port
-of [matter.js](https://github.com/matter-js/matter.js) (Apache-2.0). The
-controller API follows [matterjs-server](https://github.com/matter-js/matterjs-server)
+Built on [go-fabric](https://github.com/thingfabric/go-fabric), which follows
+[matter.js](https://github.com/matter-js/matter.js) (Apache-2.0) as its
+reference implementation. The controller API follows
+[matterjs-server](https://github.com/matter-js/matterjs-server)
 (Apache-2.0), whose documented examples are this repository's compatibility
-fixtures.
+fixtures; files with portions of it, or of another project, name it in their
+copyright line.
 
 ## License
 

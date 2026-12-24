@@ -1,0 +1,25 @@
+# path	work	reason
+protocol/testdata/compat/python/	matterjs-server	JSON has no comments; composed in the shape of its python client (README.md there)
+protocol/testdata/compat/	matterjs-server	JSON has no comments; the examples of its docs/websockets_api.md (README.md there)
+protocol/schema/*.json	matter.js	JSON has no comments; generated from its model, as go-fabric carries it
+*.md	-	a page has no head
+*.png	-	an image
+*.svg	-	an image
+*/testdata/fuzz/*/*	-	an input of a fuzz target
+.gitattributes	-	a list of patterns
+.github/	-	configuration of a service
+.gitignore	-	a list of patterns
+.golangci.yaml	-	configuration of a tool
+AUTHORS	-	the list the heads name
+LICENSE	-	the licence text
+addon/config.yaml	-	the add-on's manifest, which Home Assistant reads
+go.mod	-	written by the go command
+go.sum	-	written by the go command
+licenses/	-	licence texts and notices of others, verbatim
+repository.yaml	-	the add-on repository's manifest, which Home Assistant reads
+script/coverfloor/floors.txt	-	a list a check reads
+script/headercheck/*.tsv	-	a list a check reads
+addon/translations/	-	the add-on's option texts, which Home Assistant reads
+script/citecheck/citations.txt	-	a list a check writes
+test/compat/requirements.in	-	a list of packages
+test/compat/requirements.txt	-	a list of packages, written by pip-compile

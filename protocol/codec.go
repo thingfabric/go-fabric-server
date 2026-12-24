@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package protocol
 
@@ -13,10 +13,10 @@ import (
 )
 
 // Encode is the one encoder of the server: encoding/json without HTML
-// escaping (JSON.stringify escapes nothing either), no trailing newline.
-// uint64 values come out as plain decimal digits at full width, the form
-// matterjs-server's toBigIntAwareJson writes
-// (packages/ws-client/src/json-utils.ts:21-52).
+// escaping (JSON.stringify escapes no HTML character either), no trailing
+// newline. uint64 values come out as plain decimal digits at full width, the
+// form matterjs-server's toBigIntAwareJson writes
+// (packages/ws-client/src/json-utils.ts:28-45).
 func Encode(v any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
@@ -129,10 +129,9 @@ func DecodeArgs(command string, args json.RawMessage, dst any) *Error {
 // Uint64 is an unsigned 64-bit id argument (node_id, fabric ids): a JSON
 // integer literal of up to 20 digits, parsed from its text so it never
 // passes through a float. A negative, fractional or exponent form, a
-// string and an out-of-range number are refused — matterjs-server refuses
-// a large node_id in exponent form for the same reason
-// (docs/websockets_api.md:1933-1967, "Send a large node_id as an integer
-// literal").
+// string and an out-of-range number are refused. matterjs-server states the
+// rule for the node_id of its camera commands, where a number above 2^53 that
+// is no integer literal is error 8 (docs/websockets_api.md:1933-1967).
 type Uint64 uint64
 
 // UnmarshalJSON implements json.Unmarshaler.

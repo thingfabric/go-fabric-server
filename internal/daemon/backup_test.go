@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -26,7 +26,8 @@ import (
 	"thingfabric.dev/go-fabric-server/bridgeapi"
 )
 
-// backupSocketPath is a socket path short enough for a Unix socket (104
+// backupSocketPath is go-ha2fabric's backupSocket
+// (cmd/ha2fabric/backup_test.go, 566af0f): a socket path short enough for a Unix socket (104
 // bytes on darwin), which t.TempDir's is not everywhere.
 func backupSocketPath(t *testing.T) string {
 	t.Helper()

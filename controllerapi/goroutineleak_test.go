@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0.
 
 package controllerapi_test
 
@@ -21,16 +21,16 @@ import (
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
 
-// serverGoroutines counts the goroutines running this repository's code
-// (the controller half, the protocol connection, the client package),
-// not the test's own frames: go-fabric's goroutines are go-fabric's
-// life cycle — an establishment the server cancels mid-subscribe is
-// abandoned by go-fabric, which awaits the device's report for up to the
-// exchange's MaxPeerResponseTime (client/interaction/subscribe.go:270-279,
-// :325-345 at v0.32.0, matter.js ClientInteraction.ts:1084-1097 at
-// v0.18.0), about
-// 11 s here, beyond this test's wait — and the tests parked in
-// t.Parallel change with the package's other tests.
+// serverGoroutines counts the goroutines running this repository's code (the
+// controller half, the protocol connection, the client package), not the
+// test's own frames: go-fabric's goroutines are go-fabric's life cycle — an
+// establishment the server cancels mid-subscribe is abandoned by go-fabric,
+// which awaits the device's report for up to the exchange's
+// MaxPeerResponseTime (client/interaction/subscribe.go:270-279, :325-345 at
+// v0.32.0, matter.js
+// packages/protocol/src/action/client/ClientInteraction.ts:1103-1114 at
+// effbe2151), about 11 s here, beyond this test's wait — and the tests parked
+// in t.Parallel change with the package's other tests.
 func serverGoroutines() int {
 	n := 0
 	for _, g := range strings.Split(goroutineDump(), "\n\n") {

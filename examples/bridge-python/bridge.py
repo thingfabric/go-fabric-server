@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors.
 """A bridge host in Python: one lamp on go-fabric-server's /bridge half.
 
 The host declares an OnOffLight whose Toggle it answers itself, prints the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -12,8 +12,8 @@ import (
 )
 
 // TestNodeCommandsBeforeTheNode: a command that needs the node and finds
-// none answers NodeNotReady, not a recovered nil dereference
-// (SR-P1-err-88: Start set started before it stored the node).
+// none answers NodeNotReady, not a recovered nil dereference: Start stores the
+// node before it sets started.
 func TestNodeCommandsBeforeTheNode(t *testing.T) {
 	s := New(Options{})
 	for _, cmd := range []string{"declare", "remove", "forget", "pairing_codes", "node_info", "surface"} {

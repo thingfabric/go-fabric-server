@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
-// SR-P2-adpt-82, the lift's question 1 (#91,
-// docs/reports/lift-0.32.0.md "Questions" 1) — commissioning with
-// the code of the pages' fresh window, opened over a node's own window
+// Commissioning with the code of the pages' fresh window, opened over a node's own window
 // (go-fabric-ui Options.ReplaceOwnWindow), on the default node and on a
 // registry node. TestTwoNodes closes the fresh window and pairs on the
 // configured codes; this test pairs on the fresh window's code.
@@ -45,8 +43,7 @@ func freshWindowLogger() *slog.Logger {
 // order is the order the nodes are paired in.
 func TestFreshWindowCodeOnEachNode(t *testing.T) {
 	// The discover-first case holds go-fabric's scanner to following a
-	// cached commissionable instance's changed TXT record (decision 36;
-	// thingfabric/go-fabric#669, go-fabric v0.33.0).
+	// cached commissionable instance's changed TXT record (thingfabric/go-fabric#669, go-fabric v0.33.0).
 	for _, order := range [][]string{{"default", "second"}, {"second", "default"}} {
 		t.Run(strings.Join(order, "-"), func(t *testing.T) { freshWindow(t, order, false) })
 	}

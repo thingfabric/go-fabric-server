@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi_test
 
@@ -92,8 +92,8 @@ func (e *env) dialListening() *websocket.Conn {
 // reading — any client of /bridge can: it sends node_info requests and
 // leaves their answers in the socket. An event then goes through the
 // outbox, whose cap reads the device count. GET /health and Shutdown
-// must still answer (SR-P1-conc-80: the count was read through a
-// callback taking the server's lock, which every sender holds).
+// must still answer (the count is read without the server's lock, which every
+// sender holds).
 func TestBackpressureDoesNotBlockTheHalf(t *testing.T) {
 	g := &lastGauge{name: protocol.MetricQueuedBytes}
 	const mark = 4096

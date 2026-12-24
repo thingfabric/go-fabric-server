@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -26,7 +26,7 @@ import (
 )
 
 // serverReports is the server's own diagnostic report, kind server
-// (go-fabric concept v14 §I.6): the protocol versions both halves speak,
+// (beside go-fabric's, docs/guides/diagnostic-reports.md): the protocol versions both halves speak,
 // the consumers connected and the User-Agent each names, and how the
 // connections of both halves ended — the drops a consumer sees as "the
 // server went away". It hears the halves' connections
@@ -44,7 +44,7 @@ import (
 // codes are the server's own (serverCode…).
 //
 // hostSection is the same view as a section of every report go-fabric
-// keeps (Node/Controller.AddDiagnosticSection, concept v14 §I.3), so a
+// keeps (Node/Controller.AddDiagnosticSection), so a
 // failed pairing names the consumer and its version that asked for it.
 type serverReports struct {
 	log *slog.Logger

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -10,12 +10,11 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// The diagnostic report commands of /bridge (go-fabric concept v14 §I.6):
-// the bound node's reports, which go-fabric keeps, and the server's own
-// kind, in the wire shapes of package protocol, the same on /ws. A client
-// that issued one of them gets diagnostic_report from then on (an
-// opt-in: a client that does not know the event never receives it); the
-// bridge half's schema number does not move.
+// The diagnostic report commands of /bridge: the bound node's reports, which
+// go-fabric keeps, and the server's own kind, in the wire shapes of package
+// protocol, the same on /ws. A client that issued one of them gets
+// diagnostic_report from then on (an opt-in: a client that does not know the
+// event never receives it); the bridge half's schema number does not move.
 
 // nodeKey is the key of the node the server binds to.
 func (s *Server) nodeKey() string { return cmp.Or(s.opts.Node, "default") }

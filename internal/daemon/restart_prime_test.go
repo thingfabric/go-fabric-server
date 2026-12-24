@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -35,7 +35,9 @@ import (
 // starts then (nodeLifecycle.launch, primed), as go-fabric's cookbook
 // orders an asynchronous device source (docs/guides/embed-in-a-daemon.md:170-180
 // at v0.38.2); go-fabric's own test of both orders is fabrictest's
-// TestRestartPrimesPartsListFromTheTreeBuiltBeforeStart.
+// TestRestartPrimesPartsListFromTheTreeBuiltBeforeStart, whose helpers
+// subscribePartsList, drain and nextPartsList, and waitPersistedSubscription
+// of its silent restart test, the ones below follow.
 //
 // The device is a fabrictest site device, which builds and starts its node
 // itself on its own Stop and Start (a node.New of the daemon's own cannot

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -11,7 +11,7 @@ import (
 )
 
 // TestInteractionTimeoutBound pins interaction_timeout_ms against the
-// time.Duration conversion (SR-P1-bound-43): every value the JSON bound
+// time.Duration conversion: every value the JSON bound
 // 2^53-1 admits gives a positive wait at least as long as the one asked
 // for, or the longest a time.Duration holds; none wraps.
 func TestInteractionTimeoutBound(t *testing.T) {
@@ -39,8 +39,7 @@ func TestInteractionTimeoutBound(t *testing.T) {
 	}
 }
 
-// TestTimedTimeoutBound pins timed_request_timeout_ms to its 16-bit range
-// (SR-P1-test-48).
+// TestTimedTimeoutBound pins timed_request_timeout_ms to its 16-bit range.
 func TestTimedTimeoutBound(t *testing.T) {
 	for v, want := range map[string]time.Duration{"0": 0, "65535": 65535 * time.Millisecond} {
 		if d, perr := timedTimeout("write_attribute", (*json.Number)(&v)); perr != nil || d != want {

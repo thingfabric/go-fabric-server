@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -12,11 +12,10 @@ import (
 	"thingfabric.dev/go-fabric/datatype"
 )
 
-// TestCachedVendorsBackoff pins get_vendor_names offline
-// (SR-P1-bound-12): a failed ledger fetch is remembered for vendorsRetry,
-// so calls in between answer from the snapshot without fetching again;
-// after it the ledger is asked again, and its answer is kept for
-// vendorsTTL.
+// TestCachedVendorsBackoff pins get_vendor_names offline: a failed ledger
+// fetch is remembered for vendorsRetry, so calls in between answer from the
+// snapshot without fetching again; after it the ledger is asked again, and its
+// answer is kept for vendorsTTL.
 func TestCachedVendorsBackoff(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	fetches := 0

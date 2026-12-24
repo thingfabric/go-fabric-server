@@ -28,7 +28,7 @@ Matter integration pins — `matter-python-client==1.6.1` (core `2026.12.0`,
 
 `test/compat/ha-commands.txt` lists every client call Home Assistant core
 `2026.12.0`'s Matter integration makes that reaches `/ws`, and every event
-it subscribes to, each with its call sites (decision 40). With the bridge
+it subscribes to, each with its call sites. With the bridge
 the job runs all of them and fails when one was not exercised:
 `test/compat/conftest.py` records a call when it returned or the server
 answered it with an error, and an event when the client parsed and
@@ -42,9 +42,9 @@ signalled it.
   `remove_matter_fabric`, `interview_node`, `get_network_topology`,
   `remove_node`, `send_device_command` (OnOff `Toggle`),
   `write_attribute` (the node label), `get_diagnostics`,
-  `check_node_update` and `update_node` (answered with `UpdateCheckError`
-  and `UpdateError`, as matterjs-server with OTA disabled: OTA is not
-  wired yet, decision 28), and the camera's `camera_snapshot`,
+  `check_node_update` and `update_node` (answered `null` and with
+  `UpdateError`: neither a ledger nor a stored image has an update for the
+  device), and the camera's `camera_snapshot`,
   `camera_start_stream`, `camera_provide_ice_candidates` and
   `camera_stop_stream`.
 - **Events:** `attribute_updated` (after the toggle and the write),
@@ -62,8 +62,8 @@ this server never states.
 ## Schema 15: `write_atomic_attribute`
 
 Client 1.6.1 adds `write_atomic_attribute` (`APICommand.WRITE_ATOMIC_ATTRIBUTE`,
-a whole atomic write of an attribute with the Atomic quality, such as the
-Thermostat presets), sent with `require_schema=15`. This server states
+BeginWrite, write and CommitWrite in one command, for the Thermostat's
+presets for instance), sent with `require_schema=15`. This server states
 schema 15, the schema of the matterjs-server pin of the `/ws` contract
 (1.6.1, [protocol.md](protocol.md#atomic-writes)), and serves the command;
 Home Assistant core `2026.12.0` does not call it. The job checks two
@@ -104,7 +104,7 @@ here runs the command against a fixture controller.
 | `get_thread_border_routers`, `get_thread_diagnostics` | yes | `TestErrors` (InvalidCommand until go-fabric's route) |
 | `get_vendor_names` (job) | yes | `TestGetVendorNames` (`controllerapi/acl_test.go`) |
 | `import_test_node` (job) | yes | `TestImportTestNode` (`controllerapi/s3_test.go`) |
-| `initiate_ota_upload` | yes | `TestErrors` (InvalidCommand, decision 28) |
+| `initiate_ota_upload` | yes | `TestOTAEndToEnd` (`controllerapi/ota_e2e_test.go`), `TestErrors` (`--disable-ota`) |
 | `parse_onboarding_payload` (job) | yes | `TestNodeCommands` |
 | `read`, `read_attribute` | yes | `TestNodeCommands`, `TestImportTestNode` |
 | `register_icd`, `unregister_icd`, `resync_icd` | yes | `TestICDCommands` |

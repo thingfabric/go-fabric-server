@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -123,7 +123,7 @@ var batchForget = func(bt *node.Batch, key device.SourceKey) error { return bt.F
 
 // aggregatorRetained and aggregatorForget are node.Aggregator's Retained
 // and Forget as forgetRetained calls them; variables so a test can make
-// the listing or a Forget fail (SR-P4-test-87).
+// the listing or a Forget fail.
 var (
 	aggregatorRetained = func(ctx context.Context, a *node.Aggregator) ([]node.RetainedEndpoint, error) { return a.Retained(ctx) }
 	aggregatorForget   = func(ctx context.Context, a *node.Aggregator, key device.SourceKey) error { return a.Forget(ctx, key) }
@@ -278,8 +278,8 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 			// for good, so its endpoint number is freed (go-fabric v0.13.0
 			// removed Batch.MarkComplete; a stored number is kept until
 			// Forget erases it, as matter.js keeps it until its store is
-			// erased, ServerEndpointInitializer.ts:59-65 eraseDescendant at
-			// matter.js v0.18.0).
+			// erased, eraseDescendant in matter.js v0.18.0
+			// packages/node/src/node/server/ServerEndpointInitializer.ts:59-65).
 			if err := batchForget(bt, device.StringKey(key)); err != nil {
 				forgetErrs = append(forgetErrs, fmt.Errorf("forget %s: %w", key, err))
 				continue
@@ -420,10 +420,9 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 // declaration whose batch committed whole — after the document's Adds, as
 // go-fabric requires: a Forget of a part key still under a reservation
 // frees its parent's whole reserved tree. It frees what an earlier run's
-// declarations kept for keys the document has dropped (SR-P2-brdg-40) and
-// the numbers remove kept for keys the document does not name, so the
-// keys held by remove never outnumber the last document's devices
-// (SR-P2-bound-41, decision D).
+// declarations kept for keys the document has dropped and the numbers remove
+// kept for keys the document does not name, so the keys held by remove never
+// outnumber the last document's devices.
 func forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([]string, error) {
 	retained, err := aggregatorRetained(ctx, n.Aggregator())
 	if err != nil {
@@ -595,7 +594,7 @@ func cmdRemove(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 // tells whether a number was stored; only an empty key is refused. It
 // mirrors go-fabric's Forget beside
 // Remove (node/reserve.go, matter.js Endpoint.delete beside close,
-// endpoint/Endpoint.ts:987-992, :1024-1032 at 862ad75f).
+// packages/node/src/endpoint/Endpoint.ts:987-992, :1024-1032 at 862ad75f).
 func cmdForget(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Device string `json:"device"`
@@ -678,8 +677,8 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 		o.err = &hostError{}
 	case p.decode != nil:
 		// Decoded outside the server's lock, which every event, hook and
-		// Health takes (SR-P4-bound-84); a refusal keeps the event
-		// pending, so the host may answer again.
+		// Health takes; a refusal keeps the event pending, so the host may
+		// answer again.
 		v, err := decodeResult(p, a.Response)
 		if err != nil {
 			return nil, invalidArgs(c.req.Command, "%v", err)
@@ -703,8 +702,7 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 // the server's lock is free while it runs).
 var decodeResult = func(p *pending, raw json.RawMessage) (any, error) { return p.decode(raw) }
 
-// cmdPairingCodes names the codes that pair with the node now (decision
-// 30): those of the open window, by its kind and generation, or the
+// cmdPairingCodes names the codes that pair with the node now: those of the open window, by its kind and generation, or the
 // configured ones while none is open.
 func cmdPairingCodes(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {
 	n := s.node.Load()

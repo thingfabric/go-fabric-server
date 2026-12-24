@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -25,7 +25,7 @@ import (
 // (contract 0.17.0): its host_secrets, read from the module in use. It
 // asks the go tool for the module's directory; a test binary run on its
 // own, without the go tool or the module cache, skips — but never in CI
-// (the CI variable set), where the leak guard must run (SR-P3-test-13).
+// (the CI variable set), where the leak guard must run.
 func uiSecretsFixture(t *testing.T) []fabricui.HostSecret {
 	t.Helper()
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-m", "-f", "{{.Dir}}", "thingfabric.dev/go-fabric-ui").Output()

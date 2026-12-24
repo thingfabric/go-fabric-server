@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi_test
 
@@ -62,9 +62,9 @@ func within(t *testing.T, name string, d time.Duration, f func() error) {
 // stops reading, as a stalled Home Assistant would: node_added frames of
 // imported test nodes fill its socket. The sends that follow go through
 // the outbox, whose cap reads the node count. Every further request, a
-// new client, GET /health and Shutdown must still answer (SR-P1-conc-80:
-// the count was read through a callback taking the server's lock, which
-// every sender holds).
+// new client, GET /health and Shutdown must still answer: a
+// count read under the server's lock, which every sender holds, would block
+// them.
 func TestBackpressureDoesNotBlockTheHalf(t *testing.T) {
 	h := newSignalHandler("fabricserver.ws.backpressure")
 	e := newEnv(t, envOptions{noDial: true, server: controllerapi.Options{Logger: slog.New(h)}})

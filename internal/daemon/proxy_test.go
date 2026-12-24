@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -206,7 +206,7 @@ func TestCommissionThroughProxy(t *testing.T) {
 	}
 	drv.mu.Unlock()
 
-	// The decision is in the log (brief S7 §3.2): the pairing above said
+	// The decision is in the log: the pairing above said
 	// BLE with the default Wi-Fi entry, by id only. Two more attempts on
 	// the commissioned device (its window is closed; a second's timeout
 	// ends each): network_only leaves BLE out, and the node's QR code

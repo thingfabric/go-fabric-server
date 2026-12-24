@@ -24,6 +24,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The source files name the go-fabric-server authors ([`AUTHORS`](AUTHORS)) in their
+  copyright line, and a file with portions of another project names it there.
+  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) lists these works;
+  [`docs/provenance.md`](docs/provenance.md) has the rules and the check.
 - The repository's sponsor file and the sponsoring line at the top of each release note are removed.
 - go-fabric v0.45.0 → v0.46.0, with its `ble/bluez`, `ble/esphome` and
   `wifi/wpasupplicant` v0.41.1 → v0.46.0. For an embedder of `controllerapi`:
@@ -62,6 +66,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The refusal of a device by its attestation names every finding that stops it.
+  A test certificate beside another finding hid the others and advised
+  `--enable-test-net-dcl`, which would not have helped; the option is now named
+  only when test certificates alone stop the device. What is refused is
+  unchanged.
+- The argument log at debug level masks an SDP's `ice-ufrag` and `ice-pwd` lines
+  also after a bare CR, U+2028 or U+2029, not only after a line feed.
 - **An interrupted `remove_node` can be finished.** A removal that a restart
   cut short leaves the node listed as not available, and another `remove_node`
   removes it from the device or, when the device is not reached, forgets it
@@ -206,9 +217,8 @@ demand (go-fabric-ui `v0.26.0`).
   `Schedules` — inside one atomic write: `AtomicRequest` BeginWrite, the
   write with the data version, CommitWrite, or RollbackWrite when the
   device refuses the write, as matterjs-server 1.6.1 runs it. The answer
-  is one entry in `write_attribute`'s shape. The server keeps its own
-  atomic writes apart: while one is open on an endpoint's cluster,
-  another and every `write_attribute` to an Atomic attribute of that
+  is one entry in `write_attribute`'s shape. An endpoint's
+  cluster has one of them at a time: until it ends, a second and every `write_attribute` to an Atomic attribute of that
   cluster answer `156` (BUSY) without anything sent. Test nodes check the
   arguments and answer 0 (docs/protocol.md §Atomic writes).
   `client.WriteAtomicAttribute` with `WriteAtomicOptions` calls it;
@@ -280,7 +290,7 @@ go-fabric `v0.41.1` and go-fabric-ui `v0.24.1`. Diagnostic reports on
 
 ### Added
 
-- **Diagnostic reports** (go-fabric concept v14, wave G): the reports
+- **Diagnostic reports**: the reports
   go-fabric v0.40.0 keeps of a pairing, a node's reachability, a device
   node's composition and commands, an update, a camera session and a
   start, with a diagnosis, guided steps and a full and a public variant.
@@ -395,7 +405,7 @@ node that waits for its bridge client's first declaration.
   under the daemon's context; the node's BlueZ peripheral logs to the
   daemon's log.
 - **`/bridge`:** `surface` passes go-fabric's report through, whose JSON
-  is now one nested form (go-fabric review finding #127): `level_origin`,
+  is now one nested form: `level_origin`,
   a decision's `reason` and a change's `before` and `after` are objects
   where they were text. The shape is go-fabric's `surface.Report`.
 - **`/ws`:** `camera_start_stream` refuses a codec name go-fabric's codec
@@ -419,7 +429,7 @@ first start.
 
 - **Breaking (`/bridge`):** a declared device takes an optional
   `device_key` in place of `device_address` and `channel_address`
-  (go-fabric E17, `device.Options.DeviceKey`, issue #129): an opaque
+  (go-fabric's `device.Options.DeviceKey`, issue #129): an opaque
   string, at most 256 bytes, that groups the declarations that are one
   physical device, so a ConfigurationVersion raise reaches every endpoint
   of the device; absent or empty, the device is its own. It is never
@@ -442,8 +452,7 @@ first start.
   client states them. A stated VendorID of 0 or above 0xFFF4, or
   ProductID 0, refuses the device (`InvalidArguments`).
 - `/ws` camera provider commands (`send_webrtc_provider_command`,
-  `camera_provide_answer`, `camera_provide_ice_candidates`; go-fabric E15,
-  issue #129): the JSON form of a WebRtcTransportProvider command — keys
+  `camera_provide_answer`, `camera_provide_ice_candidates`; issue #129): the JSON form of a WebRtcTransportProvider command — keys
   matched with case and word separators ignored, unknown keys and two
   spellings of one field refused, `originatingEndpointId` dropped, `null`
   on an optional field that is not nullable unset, every mandatory field
@@ -608,7 +617,7 @@ the CSA's ledger and of uploaded images. OTA is on by default
 
 ## [0.11.0] - 2026-12-05
 
-The release after the project's review (phases 0 to 4, notes/review/2026-11-28),
+The release after the project's review,
 on go-fabric `v0.34.0` and go-fabric-ui `v0.18.1`. **The add-on's API needs
 a token from now on** (see *Security*): Home Assistant's Matter integration
 is pointed at its new URL once after the update. No 32-bit archive or image
@@ -640,10 +649,9 @@ turning it on.
   sealed whole under the same key (`{"sealed": "v1", "data": …}`): a file
   in clear is sealed in place once the store beside it opened under the
   key, a rotation moves it to the new key, and one under another key or
-  without the key stops the start naming the file (#85, decision 50); so
-  is `bridge-credentials.json`, the first node's drawn passcode (decision
-  61), written once that node's store opened, so a start that fails
-  before leaves none, and none in clear under a key (SR-P4-leak-203).
+  without the key stops the start naming the file (#85); so
+  is `bridge-credentials.json`, the first node's drawn passcode, written once that node's store opened, so a start that fails
+  before leaves none, and none in clear under a key.
   (`docs/operations.md`, Sealing at rest; #76.)
 - `--seal-key-previous-remove` (env `FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE`,
   needs `--seal-key-previous-file`): the previous key file is removed once
@@ -653,18 +661,15 @@ turning it on.
   reseal with an error, a store this start did not open (a half that is
   off, a registry node that did not start) or a settings file still under
   the old key keeps it (`fabricserver.seal.previous_kept`, with the
-  reasons); the next start with the file finishes the rotation (decision
-  60, SR-P4-seal-190). The check lists `--storage-path` itself, so a path
-  with a glob metacharacter (`fabric[prod]`) is checked as well
-  (SR-P4-seal-200).
+  reasons); the next start with the file finishes the rotation. The check lists `--storage-path` itself, so a path
+  with a glob metacharacter (`fabric[prod]`) is checked as well.
 - The add-on rotates its seal key: put the new key as `seal.key.new`
   beside `seal.key` in the add-on config folder; the next start renames
   `seal.key` to `seal.key.previous` and `seal.key.new` to `seal.key`
   itself, reseals every store to the new key and then removes
   `seal.key.previous`. With the bridge off it keeps the file until a start
   with the bridge has moved the bridge's stores too; every start warns
-  while it is there, and a new rotation is refused until then (decisions
-  60 and 68, SR-P4-seal-201). A missing `seal.key` beside
+  while it is there, and a new rotation is refused until then. A missing `seal.key` beside
   `seal.key.previous` stops the add-on instead of drawing a new key.
 - Add-on option `seal_databases` (off by default) seals the stores at
   rest with a key the first sealed start creates in
@@ -674,7 +679,7 @@ turning it on.
 - Tooling: `coverfloor` fails a package without a floor
   (`cmd/fabric-server` has one now); `check-protection.sh` also checks the
   jobs without `name:`; citecheck reads the go-fabric and go-fabric-ui pins
-  from `go list -m` (SR-P4-test-117, -test-112, -cite-114).
+  from `go list -m`.
 
 - A cap on concurrent `/ws` clients (`controllerapi.Options.MaxConnections`,
   default 32, the new flag `--max-connections`); a client beyond it gets
@@ -711,28 +716,27 @@ turning it on.
   none does, at the window's end) — and an IPv6
   link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores
   one starting with `fe80`; before, an address the device did not announce
-  failed after the whole window (SR-P4-wire-340, -wire-362, -wire-382).
+  failed after the whole window.
 - The systemd unit has a second state directory, `fabric-server-seal`, for
   the seal key (`FABRIC_SERVER_SEAL_KEY_FILE=/var/lib/fabric-server-seal/seal.key`,
   commented out); `docs/operations.md` (systemd) says how to turn sealing
   on, where to back the key up and why not `LoadCredential=`, verified on
-  systemd 259 (SR-P4-cfg-205).
+  systemd 259.
 - go-fabric-ui v0.17.0 → v0.18.0. The pages ask for the API token: with
   `--web-admin` and an API token (`--token-file`, `--token`) the token is
-  the pages' admin secret (`fabricui.Options.AdminSecret`, #97, decisions
-  52 and 58); an admin request carries it, and with it reads the API URL
+  the pages' admin secret (`fabricui.Options.AdminSecret`, #97); an admin request carries it, and with it reads the API URL
   with the token and the kept onboarding codes; wrong tokens are throttled
   per source (429). `--web-admin` with an API token no longer needs
   `--web-admin-unauthenticated`, on loopback or beyond (without a token it
   still does); a token with a byte outside visible ASCII stops the start
   with `--web-admin`. Where the token crosses plain HTTP beyond loopback
-  the start warns and advises a TLS proxy (decision 63):
+  the start warns and advises a TLS proxy:
   `fabricserver.api.plain_ws` for `/ws` on a non-loopback TCP listener,
   `fabricserver.web.plain_http` for `--web` beyond loopback with the
   token as the pages' admin secret. With `--web-admin-source` instead,
   where the pages hand the token to the named source's requests only,
   the start logs one info line naming the source
-  (`fabricserver.web.token_to_source`; SR-P4-leak-206, decision 70).
+  (`fabricserver.web.token_to_source`).
 - The add-on's `bluetooth_proxies` entries are masked in the configuration
   form (they carry the ESPHome API key).
 - **Release integrity.** A release tag whose commit is not on `main` is
@@ -753,7 +757,7 @@ turning it on.
   signalled it last and killed it 3 s later, which cut the teardown
   (s6's own kill grace stays at its 3 s default: s6 waits for the daemon's
   exit before its final stage, so a stop ends about a second after the
-  daemon's teardown, decision 46).
+  daemon's teardown).
 - The add-on needs Supervisor 2026.06.0 or later (its `app_config` folder
   map); before 2026.06 that folder is named `addon_configs`, not before
   2026.07 as the docs said.
@@ -876,7 +880,7 @@ turning it on.
   `ble/esphome`, `wifi/wpasupplicant`) `v0.30.0` → `v0.34.0`, go-fabric-ui
   `v0.18.0` → `v0.18.1`. `/bridge` reads generated values by their ids
   through `cluster/spec/specjson` alone (thingfabric/go-fabric#674), so
-  decision 48's import exception is gone. A declaration's cost grows
+  the exception for a further import is gone. A declaration's cost grows
   about linearly with its device count (thingfabric/go-fabric#694, #109):
   8192 devices take about 16 s instead of about 8 minutes, 1024 about
   1.2 s instead of 4 s, during which the host's `set` and host calls wait.
@@ -910,12 +914,9 @@ turning it on.
   `commission_with_code`; a passcode the setup codes refuse is
   `InvalidArguments` (8, `invalid-payload`, `Invalid passcode: …`),
   refused before the search (go-fabric's `controller.ValidatePasscode`,
-  the check `PairDiscovered` applies, thingfabric/go-fabric#679;
-  decision 64, #107), instead of a failed handshake
-  (SR-P4-adpt-40, -api-47). go-fabric's other refusals of a pairing (a
+  the check `PairDiscovered` applies, thingfabric/go-fabric#679, #107), instead of a failed handshake. go-fabric's other refusals of a pairing (a
   closed controller, a found device without a usable address, BLE without
-  a network) stay `NodeCommissionFailed` with reason `other`
-  (SR-P4-adpt-192).
+  a network) stay `NodeCommissionFailed` with reason `other`.
 - `--trust` and `--enable-test-net-dcl` build the trust store through
   go-fabric's `controller.Trust` (thingfabric/go-fabric#667; #96); a
   malformed embedded snapshot still refuses the start, in both modes.
@@ -925,28 +926,26 @@ turning it on.
   `removed` (go-fabric `Aggregator.Retained`, thingfabric/go-fabric#668;
   #100). Before, only `forget` by key freed them after a restart. A number
   `remove` kept therefore lasts only until the next `declare`, which gives
-  it back when it names the key (SR-P2-bound-41).
+  it back when it names the key.
 - `/ws` and `/bridge`: the requests of one connection hold at most 32 MiB
   of request frames while they are answered; beyond it the server stops
   reading from the connection until one is answered (backpressure, nothing
   is closed; one request always runs). Before, a client could hold 64
-  frames of up to 16 MiB each (SR-P4-bound-83). A request of at most 64
+  frames of up to 16 MiB each. A request of at most 64
   KiB that finds the 64 slots or the budget taken runs in a lane of its
   own (16 at once), so a bridge host's `result` is answered while its
   `set`s wait for a `declare`, as long as fewer than 16 small requests
   wait past the slots — at the defaults up to 78 pipelined `set`s; past
-  that the `result` waits for the declaration (SR-P4-conc-280, -conc-360;
-  the declaration's duration is go-fabric#694); while the server does not
+  that the `result` waits for the declaration (the declaration's duration is go-fabric#694); while the server does not
   read, its keepalive pings do not count, so a waiting connection is not
-  closed (SR-P4-conc-281, decision 67). New
+  closed. New
   `protocol.ConnOptions.RequestBudget`, `protocol.Conn.Serve`, the read
   loop both halves share, and `protocol.SmallFrameLimit` and
   `SmallFrameSlots`.
 - `/bridge` `result`: the `response` may be left out only when the
   command's response has no mandatory member (or the command answers with
   a status only); a result without it is read as `{}` and refused where
-  `{}` is (before: a zero response reached the controller,
-  SR-P4-brdg-81).
+  `{}` is (before: a zero response reached the controller).
 - Go API: `protocol.ConnOptions.Nodes` is an `*atomic.Int64` the caller
   keeps, no longer a callback; `protocol.Request`, `Result` and `Error`
   carry `protocol.MessageID` instead of a string; new
@@ -956,7 +955,7 @@ turning it on.
 
 - `network_topology_updated` follows `remove_node` of a node the client
   was shown by `get_network_topology` before the debounced rebuild of its
-  commissioning ran (#106, thingfabric/go-fabric#676, SR-P3-conc-144):
+  commissioning ran (#106, thingfabric/go-fabric#676):
   `get_network_topology` answers through go-fabric's
   `topology.Service.Snapshot`, so the graph a client is handed is the one
   the next rebuild is compared against. Before, the update did not come in
@@ -969,57 +968,52 @@ turning it on.
   seal key's previous file on every start, and the add-on refused every
   new rotation with no way out. A store file no node and no tombstone
   names is never removed: every start logs it
-  (`fabricserver.registry.unnamed_store`) and `previous_kept` names it
-  (SR-P4-seal-365, decision 72). A tombstone holds the key and the time it
+  (`fabricserver.registry.unnamed_store`) and `previous_kept` names it. A tombstone holds the key and the time it
   was saved: a start removes only files not modified after it, and keeps a
   newer one — a later node's of the same key, as an older `nodes.json`
   restored alone may name — clearing the tombstone and naming the file
-  (`fabricserver.registry.tombstone_stale`; SR-P4-seal-380). A `nodes.json`
+  (`fabricserver.registry.tombstone_stale`). A `nodes.json`
   without `removing` loads, and so does a tombstone that is a plain key
   (its files are kept).
 - The pages' Create and Delete of a registry node are refused once the
   daemon's stop began; before, one that arrived during the stop started a
-  node the stop did not end, or reset one (SR-P4-conc-313).
+  node the stop did not end, or reset one.
 - Go API: a `controllerapi.Server.Start` that fails sealing `server.json`
-  leaves the server startable, and `Shutdown` returns within its context
-  (SR-P4-conc-240).
+  leaves the server startable, and `Shutdown` returns within its context.
 - `check-protection.sh` reads a job key with a trailing comment and fails
-  closed on a job line it cannot read (SR-P4-test-312).
+  closed on a job line it cannot read.
 - The `:latest` image tags (add-on and daemon) move only on the highest
   release tag; rebuilding or patching an older release no longer moves them
   back.
 - `docs/operations.md`: a replacement node that finds the BLE service
-  taken is logged as `commissioning.ble.start`, not `matter.ble.serve`
-  (SR-P4-doc-115).
+  taken is logged as `commissioning.ble.start`, not `matter.ble.serve`.
 - `GET /schema/declaration` marks a secret attribute `"x-secret": true`
   (DoorLock's `aliroGroupResolvingKey`), as `docs/protocol.md` says and
-  `GET /schema` does; before, only struct fields carried the mark there
-  (SR-P4-gen-113).
+  `GET /schema` does; before, only struct fields carried the mark there.
 - The daemon's stop cancels an erase or a node deletion a page started,
   and the teardown budget bounds the wait for one still running; before,
-  the stop waited up to the erase's own 30 s past the budget
-  (SR-P4-conc-110). An API listener that fails ends the daemon through the
+  the stop waited up to the erase's own 30 s past the budget. An API listener that fails ends the daemon through the
   ordered shutdown (`server_shutdown` to the clients, the halves closed
   before the controller) and the process exits 1 after it; before, it
-  exited at once under live connections (SR-P4-err-111).
+  exited at once under live connections.
   `docs/operations.md` (Stopping) states the bound: up to about 45 s.
 - `/ws` `set_default_fabric_label` and the pages' label change run one at
   a time: two at once could leave `server.json` on one label and the
-  fabric and the nodes on the other (SR-P4-conc-44). Two `remove_node`
+  fabric and the nodes on the other. Two `remove_node`
   calls for one test node at once send one `node_removed`; the other
-  answers `NodeNotExists` (SR-P4-conc-45).
+  answers `NodeNotExists`.
 - `/bridge` `result`: a refused response leaves no members behind for the
-  next result of the same event (SR-P4-brdg-80); the response is decoded
+  next result of the same event; the response is decoded
   once, outside the half's lock, so a large one no longer stalls the
-  half's events and hooks (SR-P4-bound-84).
+  half's events and hooks.
 - `/bridge`: a member given twice under names that differ only in case
   (`"devices"` and `"Devices"`) is refused as a member given twice;
-  before, the last one won (SR-P4-data-82). "Differ only in case" is
+  before, the last one won. "Differ only in case" is
   `strings.EqualFold`'s rule, the one the decoder matches by (`İ` is no
-  case of `I`; SR-P4-data-196).
+  case of `I`).
 - `docs/protocol.md` states what reaches the controller for a refused
   `write` or `command`: the host's status and cluster status, TIMEOUT for
-  a missed deadline, FAILURE otherwise (SR-P4-doc-86).
+  a missed deadline, FAILURE otherwise.
 - `FABRIC_SERVER_VERSION` and `FABRIC_SERVER_HEALTH_CHECK` are no longer
   read from the environment: `--version` and `--health-check` are actions,
   and such a variable stopped the start or turned the daemon into a probe.
@@ -1296,8 +1290,7 @@ Files).
   logs these commands' details `"[redacted]"` when their target holds a
   secret.
 
-- The first device node without a network at first boot (brief S13,
-  [`docs/reports/S13.md`](docs/reports/S13.md); go-fabric ADR 0031):
+- The first device node without a network at first boot (go-fabric ADR 0031):
   `--bridge-bluetooth-adapter <adapter>` gives the `--bridge-*` node a BLE
   peripheral (go-fabric `ble/bluez`, `node.Network.BLE`; `0` is `hci0`), so
   while it has no fabric it is commissioned over Bluetooth LE and its QR
@@ -1425,7 +1418,7 @@ Files).
 ### Fixed
 
 - go-fabric `v0.22.1` → `v0.22.2`, `ble/esphome` `v0.22.1` → `v0.22.2`
-  (a bump, no brief; `ble/bluez` stays at `v0.22.1`, go-fabric tagged no
+  (`ble/bluez` stays at `v0.22.1`, go-fabric tagged no
   `v0.22.2` of it). What reaches the daemon: a device that leaves BLE the
   moment it is told to join its network (`ConnectNetwork`) no longer fails
   its commissioning through an ESPHome Bluetooth proxy — the proxy's GATT
@@ -1442,8 +1435,8 @@ Files).
 
 - Built with Go 1.27.4: `GO-2026-6859` (`net/http`, fixed in 1.27.4); `go.mod`, the workflows and the Dockerfiles move together.
 - go-fabric `v0.21.0` → `v0.22.1`, `ble/bluez` and `ble/esphome`
-  `v0.21.0` → `v0.22.1` (a bump, no brief; first `v0.22.0`): go-fabric's milestone 7
-  (BLE and Wi-Fi commissioning on the device side; not wired here). What
+  `v0.21.0` → `v0.22.1` (first `v0.22.0`): go-fabric's BLE and Wi-Fi
+  commissioning on the device side (not wired here). What
   reaches the daemon: `Controller.Pair` without a context deadline bounds
   only the device search by `DefaultPairTimeout`, the commissioner resets
   the fail-safe after the caller's context ended, and the mDNS responder
@@ -1468,8 +1461,7 @@ Files).
 
 ### Changed
 
-- go-fabric `ble/bluez` `v0.12.1` → `v0.21.0` (brief S12, no report: a
-  bump): the BlueZ connection reports the ATT_MTU exchange from BlueZ's
+- go-fabric `ble/bluez` `v0.12.1` → `v0.21.0` (a bump): the BlueZ connection reports the ATT_MTU exchange from BlueZ's
   `MTU` property (BlueZ 5.62 and later), so a BLE commissioning sizes its
   BTP segments from the exchanged MTU instead of the pre-exchange 23 for
   the whole session; an older BlueZ settles at the minimum (go-fabric
@@ -1529,7 +1521,7 @@ Files).
 ### Fixed
 
 - Erasing a device node no longer waits about 14 s for a report the
-  controller never answers (S9's question, go-fabric #473).
+  controller never answers (go-fabric #473).
 
 ## [0.8.0] - 2026-11-09
 
@@ -1581,7 +1573,7 @@ Files).
 ### Added
 
 - The camera API of schema 14 on `/ws`, on go-fabric's `controller/camera`
-  (brief S8, issue #40): `camera_get_capabilities`, `camera_start_stream`,
+  (issue #40): `camera_get_capabilities`, `camera_start_stream`,
   `camera_stop_stream`, `camera_snapshot`, `camera_release_stream`,
   `camera_provide_answer`, `camera_provide_ice_candidates` and
   `send_webrtc_provider_command`, in matterjs-server's shapes. A session
@@ -1765,7 +1757,7 @@ The milestone-9 release of the daemon: several device nodes per daemon, the oper
   `v0.16.1-0.20261104200735-c2dc83da3d2a` (main at `c2dc83da`, `logring`)
   and go-fabric-ui `v0.3.1-0.20261103135546-2d326bdcf180` →
   `v0.3.1-0.20261104202028-11bd64b23b6a` (main at `11bd64b`, contract
-  0.5.0, wave U5a): pseudo-versions until both modules tag, the next release lifts
+  0.5.0): pseudo-versions until both modules tag, the next release lifts
   them to the tags; `protocol/schema` regenerated (`GoFabricVersion`
   only).
 - `/health`'s `device_count` sums the devices of every device node.
@@ -1879,8 +1871,8 @@ Dependency release: go-fabric `v0.15.6`, go-fabric-ui `v0.2.9`.
   and warning findings. Before, go-fabric's `Reject` policy refused every
   finding, the test Certification Declaration included, so such a device
   failed with "Device attestation produced 1 finding(s) and was rejected by
-  policy" even with the test roots trusted. Report S3's decision D4 was
-  wrong about matterjs-server.
+  policy" even with the test roots trusted. That policy was
+  not matterjs-server's.
 
 ### Changed
 
@@ -2034,7 +2026,7 @@ go-fabric-ui `v0.2.4`.
 
 ## [0.4.1] - 2026-10-27
 
-On go-fabric v0.13.5 and its nested module `ble/esphome` (brief S5).
+On go-fabric v0.13.5 and its nested module `ble/esphome`.
 
 ### Added
 
@@ -2051,7 +2043,7 @@ On go-fabric v0.13.5 and its nested module `ble/esphome` (brief S5).
 
 ## [0.4.0] - 2026-10-27
 
-On go-fabric-ui v0.2.1 (the controller family of v0.2.0, building on 32-bit targets; go-fabric stays v0.13.3; brief S4).
+On go-fabric-ui v0.2.1 (the controller family of v0.2.0, building on 32-bit targets; go-fabric stays v0.13.3).
 
 ### Added
 
@@ -2073,7 +2065,7 @@ On go-fabric-ui v0.2.1 (the controller family of v0.2.0, building on 32-bit targ
 ## [0.3.1] - 2026-10-26
 
 On go-fabric v0.13.3, go-fabric-ui v0.1.2 and go-fabric's BlueZ central
-`github.com/SukramJ/go-fabric/ble/bluez` v0.12.1 (brief F1 §2).
+`github.com/SukramJ/go-fabric/ble/bluez` v0.12.1.
 
 ### Added
 
@@ -2124,7 +2116,7 @@ The release of 0.2.0: its tag pointed at the commit before the version bump, so 
 
 ## [0.2.0] - 2026-10-25
 
-Bundle S2 of go-fabric's concept v8, on go-fabric v0.11.0.
+The bridge half, on go-fabric v0.11.0.
 
 ### Added
 
@@ -2148,7 +2140,7 @@ Bundle S2 of go-fabric's concept v8, on go-fabric v0.11.0.
 ### Changed
 
 - The ICD commands' `details` name go-fabric v0.12.0, the OTA commands'
-  go-fabric phase 25; `import_test_node` stays planned for S3.
+  go-fabric OTA push; `import_test_node` stays planned.
 
 ### Fixed
 
@@ -2158,17 +2150,17 @@ Bundle S2 of go-fabric's concept v8, on go-fabric v0.11.0.
 
 ## [0.1.0] - 2026-10-25
 
-Bundle S1 of go-fabric's concept v8, on go-fabric v0.11.0.
+The server core, on go-fabric v0.11.0.
 
 ### Added
 
 - The controller half at `/ws`, wire-compatible with matterjs-server's
   WebSocket API at schema 14 (minimum 11): `server_info` on connect,
   `start_listening`, the node, attribute, command, subscription, commissioning,
-  credential, fabric and log-level commands of the S1 set, the node, attribute,
+  credential, fabric and log-level commands, the node, attribute,
   endpoint, subscription and server events. Commands without a go-fabric
-  facade route yet answer `InvalidCommand` naming the route; commands of later
-  bundles answer `InvalidCommand` naming the bundle.
+  facade route yet answer `InvalidCommand` naming the route; commands
+  planned for a later version answer `InvalidCommand` saying so.
 - `capabilities` in `server_info`; `GET /health`, `GET /metrics` (expvar) and
   `GET /schema` (the JSON Schema of the node data values, generated from
   go-fabric's snapshot of the matter.js model).

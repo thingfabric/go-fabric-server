@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -18,11 +18,12 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
-// The OTA commands run on go-fabric's update manager
-// (controller/softwareupdate, v0.34.0) — matterjs-server's checkNodeUpdate
-// and updateNode (packages/ws-controller/src/controller/ControllerCommandHandler.ts:3178-3287
-// at 8ceddf9a) and initiateOtaUpload (OtaUploadRegistry.ts:140-175). The
-// differences are docs/protocol.md's (decisions D1-D3).
+// The OTA commands run on go-fabric's update manager (controller/softwareupdate,
+// v0.34.0) — matterjs-server's checkNodeUpdate and updateNode
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:3178-3287 at
+// 8ceddf9a) and initiateOtaUpload
+// (packages/ws-controller/src/controller/OtaUploadRegistry.ts:140-175). The
+// differences are in docs/protocol.md, section OTA.
 
 var (
 	otaRequestor    = schema.ClusterByName("OtaSoftwareUpdateRequestor")
@@ -31,7 +32,7 @@ var (
 )
 
 // The refusals of matterjs-server's text (ControllerCommandHandler.ts:3180,
-// :2792).
+// :3261 at 8ceddf9a).
 const (
 	otaDisabled      = "OTA is disabled"
 	errNoUpdateFound = "No update available for this node"
@@ -57,8 +58,7 @@ var otaCommands = map[string]bool{"check_node_update": true, "update_node": true
 // UpdateCheckError (ControllerCommandHandler.ts:3179-3180 at 8ceddf9a),
 // update_node with UpdateError (:3231-3232), initiate_ota_upload with
 // OtaUploadError (OtaUploadRegistry.ts:141-143), not InvalidCommand —
-// Home Assistant's update entity catches the update errors only
-// (SR-P3-api-143).
+// Home Assistant's update entity catches the update errors only.
 var otaRefused = map[string]protocol.ErrorCode{
 	"check_node_update":   protocol.UpdateCheckError,
 	"update_node":         protocol.UpdateError,
@@ -66,11 +66,11 @@ var otaRefused = map[string]protocol.ErrorCode{
 }
 
 // cmdCheckNodeUpdate is checkNodeUpdate (ControllerCommandHandler.ts:3178-3223):
-// the cached update, else a check of the node over the ledgers and the
-// stored images, a hit cached. A failed check answers null, logged at
-// warning with the products whose check failed (decision D2); an unknown
-// node answers NodeNotExists, where matterjs-server checks every node and
-// answers null.
+// the cached update, else a check of the node over the ledgers and the stored
+// images, a hit cached. A failed check answers null, logged at warning with the
+// products whose check failed; an unknown node answers NodeNotExists, as
+// matterjs-server's registry does
+// (packages/ws-controller/src/controller/Nodes.ts:44-50).
 func cmdCheckNodeUpdate(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	o := s.otaService()
 	var a nodeArg
@@ -119,16 +119,16 @@ func (o *otaService) check(ctx context.Context, n *client.Node, nodeID datatype.
 }
 
 // updateArgs are update_node's arguments; software_version is an integer
-// or a string of decimal digits (decision D1).
+// or a string of decimal digits.
 type updateArgs struct {
 	NodeID          *protocol.Uint64 `json:"node_id"`
 	SoftwareVersion json.RawMessage  `json:"software_version"`
 }
 
-// targetVersion is update_node's software_version: a JSON integer, or a
-// string of decimal digits only, within uint32. matterjs-server's
-// parseInt reads "1.2.3" as 1 (WebSocketControllerHandler.ts:2511-2515);
-// such a string is refused here, naming the value (decision D1).
+// targetVersion is update_node's software_version: a JSON integer, or a string of
+// decimal digits only, within uint32. matterjs-server's parseInt reads "1.2.3" as
+// 1 (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2511-2515);
+// such a string is refused here, naming the value.
 func targetVersion(command string, raw json.RawMessage) (uint32, *protocol.Error) {
 	t := bytes.TrimSpace(raw)
 	if len(t) == 0 || bytes.Equal(t, []byte("null")) {
@@ -156,10 +156,11 @@ func targetVersion(command string, raw json.RawMessage) (uint32, *protocol.Error
 // its order and codes: an unknown node NodeNotExists; a node not
 // connected, one whose requestor reports an update under way (UpdateState
 // not Idle, 0/42/2) or whose update the manager runs, a node without an
-// update, and a refusal of the manager UpdateError with its text (decision
-// D3: matterjs-server answers the last as code 0). The update is forced to
-// the version — the consent update_node gives (decision 73) — and the
-// answer is the update found, without waiting for it.
+// update, and a refusal of the manager UpdateError with its text;
+// matterjs-server answers matter.js's OtaUpdateError so and passes any
+// other error on (:3279-3284). The update is forced to the version, which
+// is the consent update_node gives, and the answer is the update found,
+// without waiting for it.
 func cmdUpdateNode(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	o := s.otaService()
 	var a updateArgs

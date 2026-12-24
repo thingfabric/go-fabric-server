@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/controller/ControllerCommandHandler.ts (matterjs-server) — the order of its steps is the behaviour, held by TestAtomicHandshakeHolds.
 
 package controllerapi
 
@@ -24,9 +26,9 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
-// defaultAtomicTimeout is how long the device holds a pending atomic
-// write when the client states no atomic_timeout_ms — matterjs-server's
-// DEFAULT_ATOMIC_WRITE_TIMEOUT (ControllerCommandHandler.ts:304-305 at
+// defaultAtomicTimeout is the timeout a BeginWrite asks for without
+// atomic_timeout_ms — matterjs-server's DEFAULT_ATOMIC_WRITE_TIMEOUT
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:304-305 at
 // 8ceddf9a).
 const defaultAtomicTimeout = 30 * time.Second
 
@@ -42,9 +44,10 @@ const (
 	atomicRollbackWrite   = "RollbackWrite"
 )
 
-// atomicPathRefusal is matterjs-server's refusal of a path that is not
-// one attribute on one endpoint (WebSocketControllerHandler.ts:1707-1708
-// at 8ceddf9a).
+// atomicPathRefusal is matterjs-server's refusal of a path that is not one
+// attribute on one endpoint
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1707-1708 at
+// 8ceddf9a).
 const atomicPathRefusal = "write_atomic_attribute needs attribute_path as endpoint/cluster/attribute, each a number: an atomic write covers one attribute on one endpoint"
 
 // atomicWrite is a write_atomic_attribute's checked arguments.
@@ -55,8 +58,7 @@ type atomicWrite struct {
 	cl        *schema.Cluster
 	attr      *schema.Attribute
 	value     json.RawMessage
-	// dataVersion is the cluster's data version the write carries; nil
-	// writes without one (skip_data_version_check).
+	// dataVersion goes with the write, nil without one (skip_data_version_check).
 	dataVersion    *datatype.DataVersion
 	ignoreMismatch bool
 	timed          time.Duration
@@ -65,9 +67,8 @@ type atomicWrite struct {
 }
 
 // atomicArgs are write_atomic_attribute's arguments
-// (packages/ws-client/src/models/model.ts:1389-1426 at 8ceddf9a). The
-// flags and numbers are read raw: a value of the wrong type is refused,
-// not dropped.
+// (packages/ws-client/src/models/model.ts:1389-1426 at 8ceddf9a). The flags and
+// numbers are read raw, so that one of another JSON type is refused, not dropped.
 type atomicArgs struct {
 	nodeArg
 	AttributePath             *string         `json:"attribute_path"`
@@ -183,10 +184,10 @@ func atomicWriteOf(c *call) (atomicArgs, atomicWrite, *protocol.Error) {
 		return a, w, perr
 	}
 	w.timed = timed
-	// A timed write that carries a data version is refused, as
-	// matter.js sends it with the version on every list entry
-	// (writesTimed, packages/ws-controller/src/util/atomicWrite.ts:14-16 at
-	// 8ceddf9a; WebSocketControllerHandler.ts:1751-1755).
+	// A data version cannot go with a timed write, as matter.js sends it with the
+	// version on every list entry (writesTimed,
+	// packages/ws-controller/src/util/atomicWrite.ts:14-16 at 8ceddf9a;
+	// WebSocketControllerHandler.ts:1751-1755).
 	if w.dataVersion != nil && w.writesTimed() {
 		return a, w, invalidArgs(cmd, "write_atomic_attribute sends a timed write here, which needs skip_data_version_check instead of data_version")
 	}
@@ -201,21 +202,21 @@ func atomicWriteOf(c *call) (atomicArgs, atomicWrite, *protocol.Error) {
 	return a, w, nil
 }
 
-// writesTimed reports whether the write goes timed: a stated timeout, or
-// an attribute that requires timed writes.
+// writesTimed reports whether the write goes timed, by the client's timeout or by
+// the attribute's access.
 func (w *atomicWrite) writesTimed() bool { return w.timed > 0 || w.attr.Timed }
 
-// cmdWriteAtomicAttribute writes one attribute with the Atomic quality
-// inside one atomic write (schema 15) — matterjs-server's
-// #handleWriteAtomicAttribute and handleWriteAtomicAttribute
-// (WebSocketControllerHandler.ts:1693-1775,
-// ControllerCommandHandler.ts:1932-2023 at 8ceddf9a): BeginWrite, the
-// write, CommitWrite, or RollbackWrite when the write fails. The answer
-// is one entry in write_attribute's shape. The arguments are checked in
-// the order of matterjs-server's WebSocket handler; after them this
-// server checks the value before the node and the endpoint, where
-// matterjs-server converts the value after resolving the node
-// (ControllerCommandHandler.ts:1967) — either way before anything is sent.
+// cmdWriteAtomicAttribute is the write of an attribute the model marks Atomic,
+// with its handshake (schema 15) — matterjs-server's #handleWriteAtomicAttribute
+// and handleWriteAtomicAttribute (WebSocketControllerHandler.ts:1693-1775,
+// ControllerCommandHandler.ts:1932-2023 at 8ceddf9a): BeginWrite, the write, then
+// CommitWrite, and RollbackWrite in its place after a failed write. The answer is
+// one entry in write_attribute's shape. The arguments are checked in the order of
+// matterjs-server's WebSocket handler; after them this server looks the node
+// up, checks the value, then the endpoint's cluster. matterjs-server converts the value first
+// (#attributeWriteOf, ControllerCommandHandler.ts:1797) and looks the node up
+// afterwards (:1807 for a fabric-scoped list, else #clusterEndpoint, :1987).
+// Either way nothing is sent before.
 func cmdWriteAtomicAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	a, w, perr := atomicWriteOf(c)
 	if perr != nil {
@@ -226,8 +227,8 @@ func cmdWriteAtomicAttribute(ctx context.Context, s *Server, c *call) (any, *pro
 		return nil, perr
 	}
 	// A fabric-scoped list's refusal answers 135 before the lock is taken
-	// (ControllerCommandHandler.ts:1984-1986 at 8ceddf9a); no attribute
-	// with the Atomic quality is fabric-scoped today.
+	// (ControllerCommandHandler.ts:1984-1986 at 8ceddf9a); today's model has no
+	// fabric-scoped Atomic attribute.
 	raw, refusal, err := s.fabricListWrite(c.req.Command, n, w.attr, w.value)
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
@@ -257,8 +258,8 @@ func (w *atomicWrite) result(status contract.Status, cluster *uint8) writeResult
 	return r
 }
 
-// clusterOnEndpoint refuses an endpoint the node does not have, or one
-// without the cluster — matterjs-server's #clusterEndpoint
+// clusterOnEndpoint refuses a cluster the node does not serve on the endpoint, or
+// an endpoint it lacks — matterjs-server's #clusterEndpoint
 // (ControllerCommandHandler.ts:1640-1650 at 8ceddf9a).
 func clusterOnEndpoint(command string, n *client.Node, ep datatype.EndpointNumber, cluster datatype.ClusterID, name string) *protocol.Error {
 	for _, e := range n.Endpoints() {
@@ -285,9 +286,9 @@ const atomicStepMargin = 5 * time.Second
 type atomicDevice interface {
 	// request invokes AtomicRequest; a BeginWrite carries timeout.
 	request(ctx context.Context, requestType string, attributes []datatype.AttributeID, timeout time.Duration) (atomicResponse, error)
-	// write sends the attribute's write with version: the first status
-	// that is not Success, nil for none; an error is one the device did
-	// not answer with a status.
+	// write sends the attribute's write with version and answers the first failed
+	// status, nil without one; an error is one the device did not answer with a
+	// status.
 	write(ctx context.Context, version *datatype.DataVersion) (*client.WriteStatus, error)
 }
 
@@ -299,11 +300,11 @@ type atomicHandshake struct {
 	dev  atomicDevice
 	w    *atomicWrite
 	node datatype.NodeID
-	// deviceTimeout is the time the device holds the pending write: the
-	// requested one, then the one the BeginWrite answered.
+	// deviceTimeout is the atomic write's timeout: the requested one until the
+	// BeginWrite's answer grants another.
 	deviceTimeout time.Duration
-	// beginAnswered is when the BeginWrite was answered; the device's
-	// timeout runs from there.
+	// beginAnswered is the time of the BeginWrite's answer, the start of
+	// deviceTimeout.
 	beginAnswered time.Time
 	// hold, when set, keeps the cluster's lock this long after the
 	// handshake: the device may keep an atomic write open that could not
@@ -327,9 +328,9 @@ type atomicAttributeStatus struct {
 	status    contract.Status
 }
 
-// failure is the status of the first attribute that failed, else the
-// answer's — matterjs-server's atomicFailureOf
-// (ControllerCommandHandler.ts:327-330 at 8ceddf9a).
+// failure is the first failed attribute's status, the answer's own without one —
+// matterjs-server's atomicFailureOf (ControllerCommandHandler.ts:327-330 at
+// 8ceddf9a).
 func (r atomicResponse) failure() contract.Status {
 	for _, a := range r.attributes {
 		if a.status != contract.StatusSuccess {
@@ -343,9 +344,9 @@ func (r atomicResponse) failure() contract.Status {
 // AtomicResponse (ControllerCommandHandler.ts:314-317 at 8ceddf9a).
 var errNoAtomicResponse = errors.New("the device answered AtomicRequest without an AtomicResponse")
 
-// run is the handshake: its answer, or the error of a step the device did
-// not answer with a status. h.hold is set when the device may keep the
-// atomic write open.
+// run is the handshake: its answer, or the error of a step the device did not
+// answer with a status. It sets h.hold where the outcome on the device is not
+// known.
 //
 // The BeginWrite goes on the caller's context: a client gone before it
 // was sent leaves nothing open on the device, and an ICD that does not
@@ -433,9 +434,9 @@ func (h *atomicHandshake) run(ctx context.Context) (writeResult, *protocol.Error
 	return h.w.result(commit.failure(), nil), nil
 }
 
-// rollback sends RollbackWrite. One the device refuses, other than with
-// INVALID_IN_STATE (no atomic write open), or does not answer, may leave
-// the atomic write open until its timeout.
+// rollback sends RollbackWrite. INVALID_IN_STATE says that nothing was open,
+// which is as good as Success; after any other refusal, or no answer, the
+// device's timeout has to end the atomic write.
 func (h *atomicHandshake) rollback(ctx context.Context, attributes []datatype.AttributeID) {
 	r, err := h.dev.request(ctx, atomicRollbackWrite, attributes, 0)
 	var failure error
@@ -492,9 +493,9 @@ func (d nodeDevice) write(ctx context.Context, version *datatype.DataVersion) (*
 	return writeFailure(statuses, err)
 }
 
-// writeFailure is a write's first status that is not Success, else the
-// status the error carries, else the error: an error beside statuses
-// that all succeeded is not dropped.
+// writeFailure is a write's first failed status, else the status the error
+// carries, else the error: an error beside statuses that all succeeded is not
+// dropped.
 func writeFailure(statuses client.WriteStatuses, err error) (*client.WriteStatus, error) {
 	for i := range statuses {
 		if statuses[i].Status != contract.StatusSuccess {
@@ -641,13 +642,12 @@ type atomicKey struct {
 	cluster datatype.ClusterID
 }
 
-// atomicLocks are the server's open atomic writes, per node cluster and
-// endpoint — matterjs-server's #atomicWrites and #atomicWriteHolds
-// (ControllerCommandHandler.ts:516-519 at 8ceddf9a). The device knows
-// every client of this server as one writer, so the server keeps its own
-// atomic writes apart: while one is open, another one and a
-// write_attribute to an Atomic attribute of the cluster answer BUSY
-// without being sent.
+// atomicLocks are the server's open atomic writes, per node cluster and endpoint
+// — matterjs-server's #atomicWrites and #atomicWriteHolds
+// (ControllerCommandHandler.ts:516-519 at 8ceddf9a). To the device all clients of
+// this server are the same writer, so the server has to tell their writes apart:
+// until an atomic write ends, a second one and a write_attribute to an Atomic
+// attribute of the cluster are answered BUSY and not sent.
 type atomicLocks struct {
 	mu     sync.Mutex
 	open   map[atomicKey]map[datatype.EndpointNumber]bool
@@ -785,13 +785,12 @@ func endpointsWith(n *client.Node, cluster datatype.ClusterID) []datatype.Endpoi
 	return out
 }
 
-// atomicBusy is write_attribute's answer while a write_atomic_attribute
-// of the cluster is open and the attribute has the Atomic quality: BUSY
-// for the endpoint, or for every endpoint with the cluster for a
-// wildcard, nothing sent — matterjs-server's handleWriteAttribute
-// (ControllerCommandHandler.ts:1838-1870 at 8ceddf9a; the device would
-// take the write into the open atomic write, §7.15.3). Nil when the write
-// goes out.
+// atomicBusy is write_attribute's answer while a write_atomic_attribute of the
+// cluster is open and the attribute has the Atomic quality: BUSY for the
+// endpoint, for a wildcard one entry for each endpoint that has the cluster,
+// nothing sent — matterjs-server's handleWriteAttribute
+// (ControllerCommandHandler.ts:1838-1870 at 8ceddf9a; the device would make the
+// write part of the pending one, §7.15.3). Nil when the write goes out.
 func (s *Server) atomicBusy(n *client.Node, nodeID datatype.NodeID, wp wirePath) []writeResult {
 	cl := schema.ClusterByID(*wp.Cluster)
 	if cl == nil {

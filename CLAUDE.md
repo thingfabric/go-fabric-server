@@ -9,7 +9,7 @@ go-fabric-server (`thingfabric.dev/go-fabric-server`, repository
 with a WebSocket/JSON API — the controller half at `/ws`, wire-compatible with
 matterjs-server (schema 15), and from S2 the bridge half at `/bridge`.
 `CONCEPT.md` is the design (go-fabric's concept v8); `docs/protocol.md` the
-wire; `docs/reports/` what each bundle delivered.
+wire.
 
 ## Commands
 
@@ -33,8 +33,7 @@ make vuln licenses secrets   # the security job
   `protocol/schema`, generated from go-fabric's `parity` snapshot by
   `internal/gen`; never hand-edit `tables_gen.go` or `schema.json`, and
   never write a table of ids.
-- **matterjs-server is the wire contract** of `/ws` (the read map in
-  `notes/reads/`); cite the matterjs-server file and line a shape comes from,
+- **matterjs-server is the wire contract** of `/ws`; cite the matterjs-server file and line a shape comes from,
   with the pin right after a go-fabric or go-fabric-ui citation
   (`file:a-b at v0.32.0`); a new or moved citation needs
   `go run ./script/citecheck -update` where the pinned sources are present
@@ -108,14 +107,14 @@ statement about matterjs-server or go-fabric behaviour that lands in the repo
 (`docs/protocol.md`, `docs/by_design.md`, a report's decisions) is cited
 later as fact, so it comes from the strongest model. But the strongest model
 does only the part that needs it: reading the reference and judging. The
-writing, the mechanics and the code review are Opus. Every brief in
-`notes/briefs/` names its model in the header (`**Model:** …`); an agent
+writing, the mechanics and the code review are Opus. Every brief
+names its model in the header (`**Model:** …`); an agent
 runs on the model the brief names.
 
 | Work | Model |
 | --- | --- |
 | **Coordination** of a bundle: starting agents, integrating, guards, pull requests, status | **Opus**, in a fresh session per bundle (the state is in the notes and the memory, never in a long context) |
-| **Planning and decisions:** the bundle plan and its brief in `notes/briefs/`; the decisions put to the owner, with the architecture reasoning ([The architecture standard](#the-architecture-standard)); *which* guard gets built and its bite line; a facade-gap report to go-fabric; the verdict where matterjs-server, go-fabric and matter.js contradict each other | **Fable**, as a targeted agent |
+| **Planning and decisions:** the bundle plan and its brief; the decisions put to the owner, with the architecture reasoning ([The architecture standard](#the-architecture-standard)); *which* guard gets built and its bite line; a facade-gap report to go-fabric; the verdict where matterjs-server, go-fabric and matter.js contradict each other | **Fable**, as a targeted agent |
 | **Reading the reference and judging:** what matterjs-server (at its pin) or go-fabric (at its tag) do, and whether a difference is a deliberate divergence or a gap — for `docs/protocol.md`, `docs/by_design.md`, `CONCEPT.md`, a report's *Decisions* or *Questions*, and every comment citing a matterjs-server or go-fabric line | **Fable** gives the verdict with the lines as a short fact note; **Opus** writes the entry or the comment in the file's form; **Fable** reads the finished text once against its note. Every reference statement comes from Fable |
 | **Implementation**, also on the commissioning and ACL commands (`controllerapi/cmd_commission.go`, `cmd_acl.go`) and the daemon's HTTP surface (`internal/daemon/http.go`, `web.go`); the add-on and its docs; test ports; a `changelog.md` entry and the bundle report in the fixed shape; rebases and family bumps where go-fabric or go-fabric-ui may have moved under the change | **Opus** (also what fast mode runs on) — with the Fable read of the next row before it merges where it touches the commissioning, ACL or HTTP paths or mirrors matterjs-server or go-fabric |
 | **Review** of a bundle's pull request | **Opus** does the code review — correctness, concurrency, error paths, tests, the fixed report shape. **Fable** reads on top, bounded: behaviour against matterjs-server at its pin and go-fabric at its tag, the commissioning, ACL and HTTP paths of the row above, and every finding of high or medium severity for confirmation before it reaches an implementer |
@@ -137,7 +136,7 @@ below are what keeps that from doubling.
   pattern and `head`; a whole file only when the task is the file. Never
   re-read what is already in context; cite the earlier read.
 - **Delegate first reads.** A source tree's inventory (matterjs-server,
-  go-fabric, this repo) is a Sonnet read written to `notes/reads/read-*.md`
+  go-fabric, this repo) is a Sonnet read written to a local `read-*.md`
   with `file:line` for every fact (`read-v8-matterjs-server.md` is the
   pattern); the owner spot-checks the load-bearing lines and verifies every
   matterjs-server or go-fabric fact before it enters a brief,
@@ -153,7 +152,7 @@ below are what keeps that from doubling.
   starts that do not depend on each other go out together; a wait is a
   `Monitor` or an `until` loop in the background, not polling by hand.
 - **Short artefacts.** A brief names decisions and sections, not prose; a
-  report follows the fixed shape of `docs/reports/` (per §, Guards,
+  report follows the fixed shape (per §, Guards,
   Differences from the brief, Decisions, Left out, Questions, by_design
   candidates); a `by_design.md` entry is one paragraph with the citations
   (map line, clone `file:line`) and one sentence of reasoning; status
@@ -193,8 +192,8 @@ below are what keeps that from doubling.
   moved. A red pipeline costs a round of coordinator turns.
 - **Agents read what the brief names.** An implementing agent gets the
   file list and the pinned sources in the brief, reads those, and reports
-  in the fixed shape; it does not survey the tree. The brief is copied to
-  `notes/briefs/` in the bundle's first commit. One agent per brief; two
+  in the fixed shape; it does not survey the tree. Briefs and reports
+  are kept locally, not in the repository. One agent per brief; two
   agents only on disjoint paths.
 - **Push, pull request and tag are the session's own calls.** An
   implementing agent works locally — branch, commits, guards — and reports;

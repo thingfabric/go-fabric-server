@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -81,8 +81,7 @@ func lifeRegistry(t *testing.T) (*nodeRegistry, context.Context) {
 
 // TestCreateRollbackThatCannotStop: a Create whose save fails and whose
 // rollback cannot stop the node keeps that node held — the next Create of
-// the label gets another key, and the daemon's stop stops it
-// (SR-P1-life-195 a).
+// the label gets another key, and the daemon's stop stops it.
 func TestCreateRollbackThatCannotStop(t *testing.T) {
 	r, ctx := lifeRegistry(t)
 	stops := countStops(t)
@@ -116,7 +115,7 @@ func TestCreateRollbackThatCannotStop(t *testing.T) {
 }
 
 // TestStopAllStopsAnUnresetNode: a node whose reset and stop both failed
-// in Delete still runs; the daemon's stop stops it (SR-P1-life-195 b).
+// in Delete still runs; the daemon's stop stops it.
 func TestStopAllStopsAnUnresetNode(t *testing.T) {
 	r, ctx := lifeRegistry(t)
 	stops := countStops(t)
@@ -140,7 +139,7 @@ func TestStopAllStopsAnUnresetNode(t *testing.T) {
 	}
 }
 
-// TestRegistryRefusesAfterStopping (SR-P4-conc-313): once the daemon's
+// TestRegistryRefusesAfterStopping: once the daemon's
 // stop began, a page's Delete or Create is refused — the stop would not
 // end a node they start, and a Delete would reset a node under it.
 func TestRegistryRefusesAfterStopping(t *testing.T) {
@@ -163,8 +162,7 @@ func TestRegistryRefusesAfterStopping(t *testing.T) {
 	r.stopAll(ctx)
 }
 
-// TestStopBoundedWhileADeleteRuns (SR-P4-test-311, the Delete half of
-// SR-P4-conc-110): a Delete in flight runs under the daemon's stop
+// TestStopBoundedWhileADeleteRuns: a Delete in flight runs under the daemon's stop
 // (bounded), so the stop cancels a reset that honours its context; and
 // stopAll waits for a Delete that does not end only within its budget
 // (lockWithin).
@@ -216,10 +214,9 @@ func TestStopBoundedWhileADeleteRuns(t *testing.T) {
 	}
 }
 
-// TestRunMarksTheLifecycleStopping (SR-P4-test-311, Run's part of
-// SR-P4-conc-110): Run's stop marks the device nodes' lifecycle stopping
-// also when the listener failed and the context did not end
-// (SR-P4-err-111), so an erase or a Delete in flight is cancelled.
+// TestRunMarksTheLifecycleStopping: Run's stop marks the device nodes' lifecycle stopping
+// also when the listener failed and the context did not end,
+// so an erase or a Delete in flight is cancelled.
 func TestRunMarksTheLifecycleStopping(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the daemon's bridge node on the host network: linux only")
@@ -280,7 +277,7 @@ func readRegistry(t *testing.T, dir string) registryData {
 	return d
 }
 
-// TestStoresKeptWithoutNodesJSON (SR-P4-seal-365, decision 72): with no
+// TestStoresKeptWithoutNodesJSON: with no
 // nodes.json — an empty registry — no bridge-<key>.db is removed; each is
 // named in an unnamed_store warning.
 func TestStoresKeptWithoutNodesJSON(t *testing.T) {
@@ -300,7 +297,7 @@ func TestStoresKeptWithoutNodesJSON(t *testing.T) {
 	}
 }
 
-// TestUnnamedStoreNamedInTheReason (decision 72): a store no entry and no
+// TestUnnamedStoreNamedInTheReason: a store no entry and no
 // tombstone names keeps the previous seal key, and previous_kept's reason
 // says why, naming the file.
 func TestUnnamedStoreNamedInTheReason(t *testing.T) {
@@ -318,7 +315,7 @@ func TestUnnamedStoreNamedInTheReason(t *testing.T) {
 	}
 }
 
-// TestTombstoneFinishedAtStart (decision 72): a removal nodes.json
+// TestTombstoneFinishedAtStart: a removal nodes.json
 // records is finished at the next start — the store files go, and so
 // does the tombstone.
 func TestTombstoneFinishedAtStart(t *testing.T) {
@@ -345,7 +342,7 @@ func TestTombstoneFinishedAtStart(t *testing.T) {
 	}
 }
 
-// TestDeleteLeavesTombstoneWhenRemovalFails (decision 72): a Delete whose
+// TestDeleteLeavesTombstoneWhenRemovalFails: a Delete whose
 // store removal fails has saved the tombstone with the entry's removal,
 // and the next start (a registry opened again) finishes it.
 func TestDeleteLeavesTombstoneWhenRemovalFails(t *testing.T) {
@@ -389,7 +386,7 @@ func TestDeleteLeavesTombstoneWhenRemovalFails(t *testing.T) {
 	}
 }
 
-// TestRegistryLoadsWithoutTombstones (decision 72): a nodes.json written
+// TestRegistryLoadsWithoutTombstones: a nodes.json written
 // before the tombstones (no "removing") loads, and one without any
 // tombstone is written without the field; a malformed tombstone is
 // refused naming the file.
@@ -417,10 +414,10 @@ func TestRegistryLoadsWithoutTombstones(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r, err = openRegistry(registryOptions{dir: dir, limit: 4, primary: nodeSpec{Listen: "[::1]:5540", Discriminator: 3840}}); err != nil {
-		t.Fatalf("round 4's plain tombstone: %v", err)
+		t.Fatalf("plain tombstone: %v", err)
 	}
 	if len(r.removing) != 1 || r.removing[0].Key != "ghost" || !r.removing[0].At.IsZero() {
-		t.Fatalf("round 4's plain tombstone loaded as %+v; want ghost without a time", r.removing)
+		t.Fatalf("plain tombstone loaded as %+v; want ghost without a time", r.removing)
 	}
 	for _, bad := range []string{`["../x"]`, `["kitchen"]`, `[""]`, `[{"key":"../x","at":"2026-12-04T00:00:00Z"}]`, `[{"at":"2026-12-04T00:00:00Z"}]`, `["ghost",{"key":"ghost"}]`} {
 		if err := os.WriteFile(filepath.Join(dir, registryFile), []byte(old[:len(old)-1]+`,"removing":`+bad+`}`), 0o600); err != nil {
@@ -451,7 +448,7 @@ func storeWriting(ctx context.Context, r *nodeRegistry, failing bool) *syncBuffe
 	return &log
 }
 
-// TestStaleTombstoneKeepsTheReusedStore (SR-P4-seal-380): an older
+// TestStaleTombstoneKeepsTheReusedStore: an older
 // nodes.json copy holding a tombstone, restored alone after the key was
 // reused, does not remove the new node's store: it was modified after the
 // tombstone, so the start keeps it, clears the tombstone and names the
@@ -520,7 +517,7 @@ func TestStaleTombstoneKeepsTheReusedStore(t *testing.T) {
 	}
 }
 
-// TestTombstoneWithoutTimeKeepsTheStore (SR-P4-seal-380): round 4's plain
+// TestTombstoneWithoutTimeKeepsTheStore: a plain key as the
 // tombstone has no time, so the start cannot tell its store from a later
 // node's: the files are kept, the tombstone is cleared and the start
 // says so; without files it is cleared quietly.
@@ -548,7 +545,7 @@ func TestTombstoneWithoutTimeKeepsTheStore(t *testing.T) {
 	}
 }
 
-// TestTombstonedKeyNotReused (SR-P4-test-381): a partly failed removal
+// TestTombstonedKeyNotReused: a partly failed removal
 // (its -wal left) keeps the tombstone; the next Create of the label gets
 // another key, else nodes.json names the key as entry and tombstone and
 // the next start is refused.
@@ -578,7 +575,7 @@ func TestTombstonedKeyNotReused(t *testing.T) {
 	}
 }
 
-// TestCreateRollbackRemovesTheStore (SR-P4-test-381): a Create whose start
+// TestCreateRollbackRemovesTheStore: a Create whose start
 // fails after the node wrote its store removes that store on a tombstone,
 // and clears the tombstone.
 func TestCreateRollbackRemovesTheStore(t *testing.T) {
@@ -595,7 +592,7 @@ func TestCreateRollbackRemovesTheStore(t *testing.T) {
 	}
 }
 
-// TestCreateRollbackAfterAFailedSave (SR-P4-test-381): a Create whose save
+// TestCreateRollbackAfterAFailedSave: a Create whose save
 // fails stops the node and removes its store on a tombstone (the saves
 // work again by then).
 func TestCreateRollbackAfterAFailedSave(t *testing.T) {
@@ -613,7 +610,7 @@ func TestCreateRollbackAfterAFailedSave(t *testing.T) {
 	}
 }
 
-// TestStrandedCreateTombstoned (SR-P4-test-381, SR-P4-seal-380): a Create
+// TestStrandedCreateTombstoned: a Create
 // whose save fails and whose node does not stop records the store's
 // removal; the daemon's stop, once it stopped the node, gives the
 // tombstone its time, so the next start removes the store the node wrote

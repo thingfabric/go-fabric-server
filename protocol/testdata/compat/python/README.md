@@ -1,11 +1,14 @@
 # Compatibility fixtures in the python client's shape
 
-The results, events and errors of the commands S3 and S8 added that
+Requests, results, events and errors of the commands that
 matterjs-server's `docs/websockets_api.md` has no example of (or only a
 partial one), recorded in the shape of matterjs-server's python client
 (`python_client/matter_server/common/models.py` at
 `8ceddf9acb01d22256a8c4ce81176c192feccaa8`, 1.6.1, the source of
-`matter-python-client` 1.6.1, Home Assistant's pin from 2026.12.0):
+`matter-python-client` 1.6.1, Home Assistant's pin from 2026.12.0). The
+messages in the `details` of the errors 100 and 102 to 106 are the server's own
+texts (`packages/ws-controller/src/types/WebSocketMessageTypes.ts`).
+Copyright 2025-2026 Open Home Foundation, Apache-2.0:
 
 | File | Model (models.py) | Server source (matterjs-server) |
 | --- | --- | --- |
@@ -20,7 +23,7 @@ partial one), recorded in the shape of matterjs-server's python client
 | `import_test_node.request.python.json` | `import_test_node` (client.py, `APICommand.IMPORT_TEST_NODE`) | `TestNodeCommandHandler.ts:118-186` |
 | `get_all_credentials.value.json` | `get_all_credentials` (`matter_server/client/client.py:333-336`) | `WebSocketControllerHandler.ts:2332-2384` |
 | `discover.value.json` | `CommissionableNodeData` :256-277 | `ControllerCommandHandler.ts:2622-2672` |
-| `camera_get_capabilities.value.json` | `CameraCapabilities` :666-679 | `cameraCommands.ts`, `toWireCapabilities` (brief S8 §3) |
+| `camera_get_capabilities.value.json` | `CameraCapabilities` :666-679 | `cameraCommands.ts`, `toWireCapabilities` |
 | `camera_start_stream.value.json` | `CameraStartStreamResult` :744-757, with `evicted_stream_ids` and `narrowed_by_encoder_budget` | `packages/ws-client/src/models/model.ts:704-764` |
 | `camera_stop_stream.value.json` | `CameraStopStreamResult` :759 | `docs/websockets_api.md:1790-1818` |
 | `camera_snapshot.value.json` | `CameraSnapshotResult` :769-780 | `docs/websockets_api.md:1843-1848` |

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -29,11 +29,11 @@ func (r *recordSocket) Write(_ context.Context, frame []byte) error {
 func (r *recordSocket) Ping(context.Context) error { return nil }
 func (r *recordSocket) Abort(string)               {}
 
-// TestReplyFallbackKeepsMessageID: a response that does not encode is
-// replaced by an error frame under the request's message_id, so the
-// caller's call resolves (matterjs-server answers `message_id: messageId
-// ?? ""`, WebSocketControllerHandler.ts:1150-1153 at 8ceddf9a)
-// (SR-P1-err-47, -err-92).
+// TestReplyFallbackKeepsMessageID: a response that does not encode is replaced
+// by an error frame under the request's message_id, so the caller's call
+// resolves; an error answer carries the request's id as in matterjs-server
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1150-1153
+// at 8ceddf9a).
 func TestReplyFallbackKeepsMessageID(t *testing.T) {
 	sock := &recordSocket{}
 	send := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{})

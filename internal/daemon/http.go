@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Package daemon is the composition root of fabric-server: the flags, the
 // controller and the controller half of the API, the node and the bridge
@@ -8,7 +8,6 @@
 package daemon
 
 import (
-	"bytes"
 	"encoding/json"
 	"expvar"
 	"net/http"
@@ -22,7 +21,7 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
-// Mux is a test seam (SR-P3-api-11): the API listener's handler as Run
+// Mux is a test seam: the API listener's handler as Run
 // composes it ([apiHandler] on a loopback TCP listener, so the Host check
 // runs on a tokenless one), with the controller half api and the default
 // node's bridge half br (nil serves none). It is exported because the
@@ -76,7 +75,7 @@ type route struct {
 func apiRoutes(api *controllerapi.Server, bridges *bridgeRoutes, version string) []route {
 	var routes []route
 	if api != nil {
-		// The OTA upload (decision 76): POST /ota-upload/<upload_id>; the
+		// The OTA upload: POST /ota-upload/<upload_id>; the
 		// handler answers a bare /ota-upload 404 and every other method
 		// 405, and is not served (404) with --disable-ota.
 		upload := api.OTAUploadHandler()
@@ -150,26 +149,17 @@ const metricsPrefix = "fabricserver."
 // expvar.Handler would also publish cmdline — the daemon's arguments, so
 // --bridge-passcode and --token when they are given as flags.
 func metricsHandler(w http.ResponseWriter, _ *http.Request) {
-	var b bytes.Buffer
-	b.WriteString("{\n")
-	first := true
-	expvar.Do(func(kv expvar.KeyValue) {
-		if kv.Key != "memstats" && !strings.HasPrefix(kv.Key, metricsPrefix) {
-			return
+	vars := map[string]json.RawMessage{}
+	expvar.Do(func(v expvar.KeyValue) {
+		if v.Key == "memstats" || strings.HasPrefix(v.Key, metricsPrefix) {
+			vars[v.Key] = json.RawMessage(v.Value.String())
 		}
-		key, err := json.Marshal(kv.Key)
-		if err != nil {
-			return
-		}
-		if !first {
-			b.WriteString(",\n")
-		}
-		first = false
-		b.Write(key)
-		b.WriteString(": ")
-		b.WriteString(kv.Value.String())
 	})
-	b.WriteString("\n}\n")
+	body, err := json.Marshal(vars)
+	if err != nil {
+		http.Error(w, "a metric is not JSON", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_, _ = w.Write(b.Bytes())
+	_, _ = w.Write(body)
 }

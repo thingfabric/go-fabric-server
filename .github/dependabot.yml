@@ -1,7 +1,7 @@
 version: 2
 updates:
   # Go modules (root). No `reviewers`: the owner is the sole maintainer and
-  # dependabot-auto-merge.yml decides (SR-P3-sup-142).
+  # dependabot-auto-merge.yml decides.
   - package-ecosystem: gomod
     directory: "/"
     schedule:
@@ -18,7 +18,7 @@ updates:
       # The family (go-fabric, its nested modules, go-fabric-ui) in its own
       # pull request, which dependabot-auto-merge.yml never merges: a 0.x
       # "minor" is a breaking family lift with its own review, `make
-      # generate` run and changelog entry (decision 41).
+      # generate` run and changelog entry.
       thingfabric:
         patterns: ["thingfabric.dev/*"]
       # Bundle the other minor/patch bumps into one PR; majors stay
@@ -28,7 +28,7 @@ updates:
         exclude-patterns: ["thingfabric.dev/*"]
 
   # GitHub Actions, pinned by commit SHA with the tag as a comment
-  # (decision 41; script/check-action-pins.sh refuses anything else):
+  # (script/check-action-pins.sh refuses anything else):
   # Dependabot bumps the SHA and keeps the `# vX.Y.Z` comment in sync.
   - package-ecosystem: github-actions
     directory: "/"
@@ -45,7 +45,7 @@ updates:
       github-actions:
         patterns: ["*"]
 
-  # The images' bases and builders, pinned by tag and digest (SR-P3-sup-51):
+  # The images' bases and builders, pinned by tag and digest:
   # the stand-alone image (deploy/Dockerfile: golang builder, distroless
   # runtime) and the add-on's builder (addon/Dockerfile). The add-on's
   # runtime base is the ARG BUILD_FROM, which Dependabot does not follow;

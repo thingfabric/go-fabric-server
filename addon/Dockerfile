@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 The go-fabric-server Authors.
+#
 # Home Assistant add-on Dockerfile (the local-build fallback; the preferred path
 # is the pre-built image `image:` in addon/config.yaml names, built by
 # .github/workflows/addon-image.yml).
@@ -43,14 +45,13 @@ COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/doc/fabric-server/
 COPY licenses /usr/share/doc/fabric-server/licenses
 COPY script/run.sh /run.sh
 RUN chmod +x /run.sh
-# The stop (SR-P3-cfg-40, decision 39). The base's s6-overlay /init is
-# PID 1 and run.sh, which exec's the daemon, its CMD (config.yaml
-# `init: false`). S6_CMD_RECEIVE_SIGNALS=1 hands the TERM of `docker stop`
-# to the CMD at once, so the daemon's own budgets (5 s per API half, then
-# 30 s for the teardown) govern, and the container's shutdown follows its
-# exit; without it the CMD got TERM only at the end of s6's shutdown and
-# KILL 3 s later (S6_KILL_GRACETIME's default). That grace stays at its
-# default (decision 46): s6 starts its final stage only after the daemon
+# The stop. The base's s6-overlay /init is PID 1 and run.sh, which exec's the
+# daemon, its CMD (config.yaml `init: false`). S6_CMD_RECEIVE_SIGNALS=1 hands
+# the TERM of `docker stop` to the CMD at once, so the daemon's own budgets (5
+# s per API half, then 30 s for the teardown) govern, and the container's
+# shutdown follows its exit; without it the CMD got TERM only at the end of
+# s6's shutdown and KILL 3 s later (S6_KILL_GRACETIME's default). That grace
+# stays at its default: s6 starts its final stage only after the daemon
 # exited, and there s6 waits the whole grace before its KILL, so 45 s made
 # every stop last 46 s (measured in CI on #102). The manifest's timeout: 60
 # bounds Docker's wait.

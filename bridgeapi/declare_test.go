@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi_test
 
@@ -47,13 +47,13 @@ func (e *env) restartHalf(t *testing.T) *fsclient.Bridge {
 	return b
 }
 
-// TestDeclareForgetsAcrossRestart (SR-P2-brdg-40): docs/protocol.md
-// says the document is the whole topology and a key it no longer names is
-// removed and its endpoint number forgotten. After a restart the half
-// knows no device (s.devices is empty), so the first declaration that
-// leaves a key out found nothing to forget there. The first declaration
-// of a run forgets the keys the node retains that the document does not
-// name (node.Aggregator.Retained, go-fabric#668, decision 35, #100).
+// TestDeclareForgetsAcrossRestart: docs/protocol.md says the document is the
+// whole topology and a key it no longer names is removed and its endpoint
+// number forgotten. After a restart the half knows no device (s.devices is
+// empty), so the first declaration that leaves a key out found nothing to
+// forget there. The first declaration of a run forgets the keys the node
+// retains that the document does not name (node.Aggregator.Retained,
+// go-fabric#668, #100).
 func TestDeclareForgetsAcrossRestart(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	const ab = `{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`
@@ -79,10 +79,9 @@ func TestDeclareForgetsAcrossRestart(t *testing.T) {
 	}
 }
 
-// TestRemoveCyclesHoldNumbers (SR-P2-bound-41): a client that cycles
-// fresh keys through declare and remove leaves one stored reservation per
-// key; every declaration forgets those the document does not name
-// (#100, SR-P2-bound-41 decision D), across a restart too, so a removed
+// TestRemoveCyclesHoldNumbers: a client that cycles fresh keys through declare
+// and remove leaves one stored reservation per key; every declaration forgets
+// those the document does not name (#100), across a restart too, so a removed
 // key re-declared later gets a fresh number.
 func TestRemoveCyclesHoldNumbers(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
@@ -124,9 +123,9 @@ func TestRemoveCyclesHoldNumbers(t *testing.T) {
 	}
 }
 
-// TestRemoveKeepsNumberOnlyWhileNamed (SR-P2-bound-41, decision D): a
-// number remove kept comes back when the next declaration names the key,
-// and is forgotten when the next declaration does not.
+// TestRemoveKeepsNumberOnlyWhileNamed: a number remove kept comes back when
+// the next declaration names the key, and is forgotten when the next
+// declaration does not.
 func TestRemoveKeepsNumberOnlyWhileNamed(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	const ab = `{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`
@@ -164,10 +163,10 @@ func TestRemoveKeepsNumberOnlyWhileNamed(t *testing.T) {
 	}
 }
 
-// TestRetainedForgetFailures (SR-P4-test-87): when the node's listing of
-// its retained keys or one of their Forgets fails, the declaration is
-// applied and answered UnknownError, and the next declare forgets the key
-// (docs/protocol.md: "the next declare tries again").
+// TestRetainedForgetFailures: when the node's listing of its retained keys or
+// one of their Forgets fails, the declaration is applied and answered
+// UnknownError, and the next declare forgets the key (docs/protocol.md: "the
+// next declare tries again").
 func TestRetainedForgetFailures(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	const ab = `{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`
@@ -208,9 +207,8 @@ func TestRetainedForgetFailures(t *testing.T) {
 	}
 }
 
-// TestDeclaredStringsReachControllerCapped (a standing guard of the
-// phase-2 review): a declared device's vendor beyond 32 bytes is refused
-// at the door, and a name of 4 KiB reaches a controller as
+// TestDeclaredStringsReachControllerCapped: a declared device's vendor beyond
+// 32 bytes is refused at the door, and a name of 4 KiB reaches a controller as
 // BridgedDeviceBasicInformation strings of at most 32 bytes.
 func TestDeclaredStringsReachControllerCapped(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
@@ -253,12 +251,11 @@ func TestDeclaredStringsReachControllerCapped(t *testing.T) {
 	}
 }
 
-// TestDeviceKey (go-fabric v0.37.0, E17, issue #129): device_key groups
-// the declarations that are one physical device (device.KeyOf) and is part
-// of what a declaration declares, so a changed key replaces the device;
-// one beyond MaxKeyBytes is refused. The retired device_address and
-// channel_address are refused, by declare as any unknown member and by
-// host by name.
+// TestDeviceKey (go-fabric v0.37.0, #129): device_key groups the declarations
+// that are one physical device (device.KeyOf) and is part of what a
+// declaration declares, so a changed key replaces the device; one beyond
+// MaxKeyBytes is refused. The retired device_address and channel_address are
+// refused, by declare as any unknown member and by host by name.
 func TestDeviceKey(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	two := func(key string) json.RawMessage {
@@ -291,11 +288,11 @@ func TestDeviceKey(t *testing.T) {
 	}
 }
 
-// TestBridgedIdentityStated (go-fabric v0.37.0, E17, issue #129): a
-// bridged device's BridgedDeviceBasicInformation serves VendorID,
-// ProductID and ProductName only where the declaration states them (the
-// declared cluster's initial), no longer a fallback of go-fabric's; a
-// stated VendorID 0 or above 0xFFF4, or ProductID 0, refuses the device.
+// TestBridgedIdentityStated (go-fabric v0.37.0, #129): a bridged device's
+// BridgedDeviceBasicInformation serves VendorID, ProductID and ProductName
+// only where the declaration states them (the declared cluster's initial), no
+// longer a fallback of go-fabric's; a stated VendorID 0 or above 0xFFF4, or
+// ProductID 0, refuses the device.
 func TestBridgedIdentityStated(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	res, err := e.host.Declare(e.ctx, doc(`{"devices":[

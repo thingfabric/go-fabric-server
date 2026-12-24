@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package otastore
 
@@ -115,7 +115,9 @@ func TestStoreFiles(t *testing.T) {
 
 // TestStoreCrashLeftovers: a write cut short leaves a temporary file and
 // no file under the real name; the next Open removes it, and the staged
-// uploads of the earlier run, and keeps everything else.
+// uploads of the earlier run, and keeps everything else (for the uploads,
+// matterjs-server's cleanupOrphans tests,
+// packages/ws-controller/test/OtaUploadRegistryTest.ts:323-341 at 8ceddf9a).
 func TestStoreCrashLeftovers(t *testing.T) {
 	ctx := context.Background()
 	dir := filepath.Join(t.TempDir(), "ota")

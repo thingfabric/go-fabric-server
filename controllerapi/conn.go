@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -36,9 +36,10 @@ type wsConn struct {
 	// any more.
 	done chan struct{}
 
-	// topology is set once the connection asked for get_network_topology:
-	// it gets network_topology_updated from then on
-	// (WebSocketControllerHandler.ts:2302-2311).
+	// topology is set once the connection asked for get_network_topology: it
+	// gets network_topology_updated from then on
+	// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:147-149,
+	// :819).
 	topology atomic.Bool
 
 	// cam is the connection's camera events and sessions (camera_events.go).
@@ -63,7 +64,7 @@ type wsConn struct {
 func (c *wsConn) run(ctx context.Context) {
 	defer close(c.done)
 	// On connect the bare server_info object, before any response
-	// (WebSocketControllerHandler.ts:857-861).
+	// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:857-861).
 	c.send.SendReliable(protocol.MustEncode(c.s.serverInfo()))
 	c.send.Serve(ctx, c.read, c.s.opts.MaxInFlight, func(ctx context.Context, frame []byte, ready func()) {
 		c.s.handle(ctx, c, frame, ready)
@@ -86,9 +87,10 @@ func (c *wsConn) readErr() error {
 	return nil
 }
 
-// reply sends the response v to the request id; one that does not encode
-// is replaced by an UnknownError under the same id, so the caller's call
-// resolves (WebSocketControllerHandler.ts:1150-1153).
+// reply sends the response v to the request id; one that does not encode is
+// replaced by an UnknownError under the same id, so the caller's call
+// resolves. matterjs-server logs such a response and sends nothing
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:841-848).
 func (c *wsConn) reply(id protocol.MessageID, v any) {
 	b, err := protocol.Encode(v)
 	if err != nil {

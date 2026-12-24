@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package daemon
 
@@ -126,7 +126,7 @@ type Config struct {
 	// (--seal-key-previous-file): each store is resealed from it to
 	// SealKeyFile's at start (controller.Reseal, node.Reseal).
 	SealKeyPreviousFile string
-	// SealKeyPreviousRemove (--seal-key-previous-remove, decision 60)
+	// SealKeyPreviousRemove (--seal-key-previous-remove)
 	// removes the SealKeyPreviousFile file once everything in StoragePath
 	// is under SealKeyFile's key (sealing.removePrevious), before the
 	// daemon serves; without it the file is never removed.
@@ -150,7 +150,7 @@ type Config struct {
 	// --enable-test-net-dcl): --trust development; and the OTA push asks
 	// the test-net ledger too and offers its test images
 	// (controller.OTAConfig.AllowTestImages); uploaded (local) images are
-	// offered without it (AllowLocalImages, decision 77).
+	// offered without it (AllowLocalImages).
 	EnableTestNetDCL bool
 	// DisableOTA turns the OTA push off (--disable-ota): no update manager,
 	// no provider, no upload route; the OTA commands answer as
@@ -185,7 +185,7 @@ type Config struct {
 	// (--web-proxy-source; go-fabric-ui Options.AllowHost): its requests
 	// pass the host check under any name.
 	// WebAdminUnauthenticated accepts an admin without a credential
-	// (--web-admin-unauthenticated, decisions 26 and 31): --web-admin,
+	// (--web-admin-unauthenticated): --web-admin,
 	// where every client reaching the pages is their admin — every local
 	// process on a loopback --web, every network client beyond it — or a
 	// --web-admin-source every local process shares (loopback,
@@ -229,11 +229,18 @@ func env(flagName string) string {
 
 // actionFlags are the flags that are actions, not configuration: they
 // make the binary print its version or probe a URL instead of running,
-// so no environment variable supplies them (SR-P3-cfg-54) — a
+// so no environment variable supplies them — a
 // FABRIC_SERVER_VERSION left in a unit's environment would otherwise stop
 // the daemon (a parse error) or make it exit 0, which Restart=on-failure
 // does not restart.
 var actionFlags = map[string]bool{"version": true, "health-check": true, "backup": true}
+
+// Eleven flags are matterjs-server's options, taken for compatibility
+// (packages/matter-server/src/cli.ts:208-398 at 8ceddf9a): --storage-path,
+// --log-level, --default-fabric-label, --enable-test-net-dcl, --dcl-offline,
+// --bluetooth-adapter, --disable-ota, --ota-upload-max-in-flight,
+// --ota-upload-max-size-mb and --disable-auto-subscription under their names,
+// --vendor-id for its --vendorid. The others are this daemon's.
 
 // ParseFlags reads the flags; an environment variable FABRIC_SERVER_<FLAG>
 // supplies a flag that is not given, except the actionFlags.
@@ -342,6 +349,8 @@ func defaultStorage() string {
 	return "data"
 }
 
+// levels are the values of --log-level, six of matterjs-server's nine
+// (LOG_LEVELS, packages/matter-server/src/cli.ts:40 at 8ceddf9a).
 var levels = map[string]slog.Level{
 	"critical": slog.LevelError + 4, "error": slog.LevelError, "warning": slog.LevelWarn,
 	"notice": slog.LevelInfo + 2, "info": slog.LevelInfo, "debug": slog.LevelDebug,
@@ -372,7 +381,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	lvl.Set(l)
 	log, ring := newLogger(stderr, lvl)
-	// Every deferred stop below shares one budget (SR-P1-conc-113).
+	// Every deferred stop below shares one budget.
 	td := newTeardown(ctx, teardownBudget, log)
 	defer td.close()
 	ops := operations{ring: ring, started: time.Now()}
@@ -430,9 +439,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	// The default node's passcode: given, or kept in
 	// bridge-credentials.json, or drawn in memory on the first start and
-	// written once the default node's store opened (below; SR-P4-leak-203).
+	// written once the default node's store opened (below).
 	// A file in clear is read here, before the checks that need it; a
-	// sealed one waits for the key (below, after openSealing; decision 61).
+	// sealed one waits for the key (below, after openSealing).
 	var credsSealed, passcodeDrawn bool
 	// passcodeKept: no --bridge-passcode, the file holds the passcode.
 	passcodeKept := c.Bridge && c.BridgePasscode == 0
@@ -468,7 +477,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	// The device nodes' configuration and the registry's nodes.json are
 	// checked here, before the listener, the controller's database or a
-	// node's store opens (SR-P1-cfg-114).
+	// node's store opens.
 	var reg *nodeRegistry
 	if c.Bridge {
 		if err := checkBridgeConfig(c, log); err != nil {
@@ -503,14 +512,14 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// nodes.json opens under the key (decision 50); a sealed file waited
+	// nodes.json opens under the key; a sealed file waited
 	// for it, before any store opens.
 	if reg != nil {
 		if err := reg.unseal(seal.files()); err != nil {
 			return seal.explain(err)
 		}
 	}
-	// The default node's kept passcode under the key (decision 61): a
+	// The default node's kept passcode under the key: a
 	// sealed bridge-credentials.json opens now; one in clear, or under the
 	// previous key, is sealed once the node's store opened.
 	var resealCredentials bool
@@ -559,8 +568,8 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			}
 		})
 		defer closeCentral()
-		// The controller's database through go-fabric's opener (Q11
-		// closed in v0.12.1): no SQLite driver of our own.
+		// The controller's database through go-fabric's opener
+		// (controller.OpenDB, since v0.12.1): no SQLite driver of our own.
 		if c.ControllerKeepOnboardingCodes && c.Web == "" {
 			// The codes are kept, and without --web nothing shows them
 			// (no /ws command, #74).
@@ -568,7 +577,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		// server.json under the keys before the database is touched: one
 		// under a third key is refused before Reseal rewrites
-		// fabric-server.db (SR-P4-seal-199); controllerapi.New opens it
+		// fabric-server.db; controllerapi.New opens it
 		// again below.
 		if err := seal.checkFile(filepath.Join(c.StoragePath, controllerapi.SettingsFile)); err != nil {
 			return seal.explain(err)
@@ -583,7 +592,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := seal.resealController(ctx, db, dbPath, statErr == nil); err != nil {
 			return err
 		}
-		// server.json opens under the key (decision 50); a success marks
+		// server.json opens under the key; a success marks
 		// nothing as opened, since a clear file proves no key.
 		ledger := dclClient(c, log)
 		apiOpts := controllerOptions(c, log, lvl, central, seal, ledger)
@@ -605,7 +614,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			Sealer:              seal.sealer(),
 		}
 		controllerTelemetry(&cfg, c)
-		// The OTA push (brief S17): the update manager and the provider
+		// The OTA push: the update manager and the provider
 		// on the controller's own identity, over the file-backed image
 		// store and the ledger client get_vendor_names shares.
 		ota, err := openOTA(c, ledger, log)
@@ -624,8 +633,8 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		}
 		// The controller side of cameras, always on, as matterjs-server
 		// composes its camera controller endpoint unconditionally
-		// (ControllerNode.ts:147, as go-fabric controller/serve.go:55-59 at
-		// v0.32.0 cites it; brief S8 §1, owner 2026-11-08): the controller serves
+		// (packages/ws-controller/src/controller/ControllerNode.ts:147 at
+		// 8ceddf9a): the controller serves
 		// the Camera Controller endpoint with its requestor, and opens
 		// outgoing TCP, which camera.New requires and which falls back to
 		// UDP for a peer without TCP (go-fabric
@@ -641,7 +650,8 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		// before the services built below see them.
 		stopObserving := api.Observe(ctrl.Registry())
 		// The network graph of the nodes (go-fabric controller/topology,
-		// matterjs-server's NetworkTopologyService): built with or without
+		// matterjs-server's packages/ws-controller/src/controller/
+		// NetworkTopologyService.ts at 8ceddf9a): built with or without
 		// --web, get_network_topology needs it; topology.New observes the
 		// controller's registry itself (go-fabric v0.36.0).
 		topo := topology.New(ctrl, topology.Config{})
@@ -723,7 +733,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := reg.sealAtRest(); err != nil {
 			return err
 		}
-		// The removals nodes.json records are finished (decision 72); a
+		// The removals nodes.json records are finished; a
 		// store file it names neither way is never removed, and keeps a
 		// rotation's previous key with its name in the reason.
 		reg.finishRemovals()
@@ -762,8 +772,8 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 
 	// The stores of this start opened under the key: the previous key
-	// file goes when asked (decision 60), if nothing else in the storage
-	// directory still needs it (SR-P4-seal-190).
+	// file goes when asked, if nothing else in the storage
+	// directory still needs it.
 	seal.removePrevious()
 	if c.BackupSocket != "" {
 		// The hot backup's socket, once every store is open: a snapshot
@@ -796,7 +806,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	log.Info("fabricserver.listening", slog.String("listen", listen.String()))
 	serving = true
 	// A listener that fails ends the daemon like a signal, through the
-	// same shutdown, and Run returns its error after it (SR-P4-err-111).
+	// same shutdown, and Run returns its error after it.
 	var serveErr error
 	select {
 	case <-ctx.Done():
@@ -840,14 +850,14 @@ var serveAPI = func(srv *http.Server, ln net.Listener) error { return srv.Serve(
 var lifecycleCreated = func(*nodeLifecycle) {}
 
 // warnPlainToken warns where the API token crosses plain HTTP beyond
-// loopback (decision 63): /ws on a non-loopback TCP listener (ws://), and
+// loopback: /ws on a non-loopback TCP listener (ws://), and
 // the pages beyond loopback with the token as their admin secret (the
 // browser sends it in a header over http://). Both are accepted, as the
 // same rule for both; the warning advises a TLS proxy in front. In
 // source mode (--web-admin-source) the pages hand the token to the
 // source's requests (HostSecrets) over plain HTTP too, but the operator
 // named the only peer it goes to: one info line naming the source, not
-// the warning (SR-P4-leak-206, decision 70). The token is in no line.
+// the warning. The token is in no line.
 func warnPlainToken(c Config, listen protocol.Listen, log *slog.Logger) {
 	if c.Token == "" {
 		return
@@ -872,12 +882,12 @@ func warnPlainToken(c Config, listen protocol.Listen, log *slog.Logger) {
 // warnWebAdmin logs the accepted unauthenticated admin of the pages:
 // with --web, where checkWebAdmin made --web-admin-unauthenticated a
 // condition of --web-admin and of a --web-admin-source every local
-// process shares (decision 31); without --web no page is served.
+// process shares; without --web no page is served.
 func warnWebAdmin(c Config, log *slog.Logger) {
 	switch {
 	case c.Web == "":
 	case c.WebAdmin && c.Token != "":
-		// The pages ask for the API token (decision 52): nothing to
+		// The pages ask for the API token: nothing to
 		// accept.
 		if c.WebAdminUnauthenticated {
 			log.Info("fabricserver.web.admin_unauthenticated_unused", slog.String("web", c.Web),
@@ -887,9 +897,8 @@ func warnWebAdmin(c Config, log *slog.Logger) {
 		log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web),
 			slog.String("reason", "--web-admin-unauthenticated: every client that reaches the pages is their admin (pairing codes, erase, the controller's admin routes); --web-admin-source with an authenticating proxy on another address needs no such acceptance"))
 	case c.WebAdminSource != "" && c.WebAdminUnauthenticated:
-		// Only a shared source needs the acceptance (decision 31); for a
-		// source only a proxy produces the flag does nothing
-		// (SR-P2-auth-197).
+		// Only a shared source needs the acceptance; for a
+		// source only a proxy produces the flag does nothing.
 		if shared, err := sharedSource("--web-admin-source", c.WebAdminSource); err == nil && shared != "" {
 			log.Warn("fabricserver.web.admin_unauthenticated", slog.String("web", c.Web), slog.String("source", c.WebAdminSource),
 				slog.String("reason", "--web-admin-unauthenticated: --web-admin-source is "+shared+", so every local process is the pages' admin (pairing codes, erase, the API token)"))
@@ -934,8 +943,7 @@ func shutdownHalves(ctx context.Context, api shutdowner, halves []shutdowner) {
 // afterAPIShutdown runs once the API's server is shut down; a variable so a
 // test can bind the next instance's socket there. Nothing removes a Unix
 // socket's path after it: the listener's close unlinked its own file, and
-// the path may already hold the next instance's live socket
-// (SR-P1-conc-09).
+// the path may already hold the next instance's live socket.
 var afterAPIShutdown = func() {}
 
 // bridgeSalt is the PBKDF salt of the bridge node's passcode verifier, a
@@ -1154,7 +1162,7 @@ func probe(ctx context.Context, url, token string) error {
 // checkBridgeConfig is the start check of the default node's configuration
 // (the --bridge-* flags): --node-limit, the field widths, the surface
 // policies and go-fabric's node.Config.Validate, so a typo refuses the
-// start before anything opens (SR-P1-cfg-114). The radio is the node's own
+// start before anything opens. The radio is the node's own
 // start's to open (checkNodeRadio checks its flags).
 func checkBridgeConfig(c Config, log *slog.Logger) error {
 	if c.NodeLimit < 0 {
@@ -1180,8 +1188,8 @@ func checkBridgeConfig(c Config, log *slog.Logger) error {
 	return nil
 }
 
-// trustMode is --trust, checked whether or not --controller is given
-// (SR-P1-cfg-14): production or development; --enable-test-net-dcl makes
+// trustMode is --trust, checked whether or not --controller is given:
+// production or development; --enable-test-net-dcl makes
 // a valid --trust development.
 func trustMode(c Config) (attestation.TrustMode, error) {
 	mode, err := attestation.ParseTrustMode(c.Trust)
@@ -1202,8 +1210,8 @@ var buildTrust = controller.Trust
 // through go-fabric's one-call trust store (controller.Trust, go-fabric
 // v0.33.0, thingfabric/go-fabric#667): production the embedded DCL
 // snapshot, development the snapshot and the CSA test PAAs. A snapshot
-// entry that does not load refuses the start in both modes
-// (SR-P1-adpt-115): the partial store controller.Trust returns beside the
+// entry that does not load refuses the start in both modes:
+// the partial store controller.Trust returns beside the
 // error is not a trust anchor set.
 func trustStore(c Config) (attestation.PAAStore, error) {
 	mode, err := trustMode(c)
@@ -1275,8 +1283,9 @@ func proxyAddrs(proxies []esphome.Proxy) []string {
 // bleCentral is the BLE central commission_with_code commissions over:
 // the ESPHome proxies' of --bluetooth-proxy, the BlueZ adapter's of
 // --bluetooth-adapter, or nil without either; both is a start-up error
-// (one BLE backend; matterjs-server instead prefers --ble-proxy with a
-// warning, MatterServer.ts:88-91, but its proxy is a different mechanism).
+// (one BLE backend; matterjs-server warns and takes --ble-proxy,
+// packages/matter-server/src/MatterServer.ts:85-90 at 8ceddf9a, where the
+// proxy is a different mechanism).
 func bleCentral(ctx context.Context, c Config, log *slog.Logger) (ble.Central, error) {
 	if len(c.BluetoothProxies) > 0 {
 		if c.BluetoothAdapter != "" {

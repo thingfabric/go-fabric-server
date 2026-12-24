@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -12,11 +12,11 @@ import (
 	"github.com/coder/websocket"
 )
 
-// TestAdmittedClientHoldsNoRefusalSlot (SR-P2-bound-190): a client that
-// found the half held takes a refusal slot before the upgrade; when the
-// holder leaves before admit, the client is admitted and gives the slot
-// back at once, not when its session ends — else each such reconnect
-// lowered MaxRefusing by one while it stayed.
+// TestAdmittedClientHoldsNoRefusalSlot: a client that found the half held
+// takes a refusal slot before the upgrade; when the holder leaves before
+// admit, the client is admitted and gives the slot back at once, not when its
+// session ends — else each such reconnect lowered MaxRefusing by one while it
+// stayed.
 func TestAdmittedClientHoldsNoRefusalSlot(t *testing.T) {
 	s := New(Options{})
 	s.started.Store(true)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -58,7 +58,7 @@ func surfacePolicies(c Config) (surface.Policies, error) {
 }
 
 // extensionHelp is --bridge-extensions' list for the help, from
-// go-fabric's rows alone (SR-P3-doc-44): the IDs node.AheadRows declares.
+// go-fabric's rows alone: the IDs node.AheadRows declares.
 func extensionHelp() string {
 	return "known: " + strings.Join(extensionList(), ", ")
 }

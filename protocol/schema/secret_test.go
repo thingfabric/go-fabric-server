@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package schema_test
 
@@ -262,8 +262,7 @@ func TestSecretMarks(t *testing.T) {
 // TestSecretInJSONSchema: every attribute the snapshot marks secret
 // carries "x-secret" in schema.json and, where the bridge half takes a
 // patch of its cluster, in declaration.schema.json (GET /schema and GET
-// /schema/declaration); DoorLock's AliroGroupResolvingKey is one. Before
-// SR-P4-gen-113 the declaration schema marked no attribute.
+// /schema/declaration); DoorLock's AliroGroupResolvingKey is one.
 func TestSecretInJSONSchema(t *testing.T) {
 	dl := schema.ClusterByName("DoorLock")
 	if a := dl.AttributeByName("AliroGroupResolvingKey"); a == nil || !a.Secret {

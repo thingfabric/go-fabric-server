@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -195,7 +195,7 @@ func TestLoggedArgsFailClosed(t *testing.T) {
 
 	wp := schema.ClusterByName("WebRtcTransportProvider")
 	offer := wp.CommandByName("ProvideOffer")
-	const ufrag, pwd = "Xq7ufragZ", "pwdSecret9876543210abcd"
+	const ufrag, pwd = "Xq7ufragZ", "pwd-pwd-pwd-pwd-pwd-pwd"
 	sdp := "v=0\r\na=ice-ufrag:" + ufrag + "\r\nA=ICE-PWD:" + pwd + "\r\na=fingerprint:sha-256 AB:CD\r\n"
 	got = argsJSON(t, "device_command", map[string]any{
 		"cluster_id": wp.ID, "command_name": offer.Name,
@@ -214,5 +214,24 @@ func TestLoggedArgsFailClosed(t *testing.T) {
 	}
 	if got := judgeValue(schema.Type{Meta: schema.MetaStruct}, false, map[string]any{"x": 1}); got != unjudged {
 		t.Errorf("an unresolved struct: %v", got)
+	}
+}
+
+// TestSDPCredentialLineStarts: a credential line is masked after every line
+// terminator, consecutive ones included; the same text inside a line stays.
+func TestSDPCredentialLineStarts(t *testing.T) {
+	const secret = "pwd-pwd-pwd-pwd-pwd-pwd"
+	for name, sep := range map[string]string{"LF": "\n", "CRLF": "\r\n", "bare CR": "\r", "U+2028": "\u2028", "U+2029": "\u2029"} {
+		got, _ := judgeValue(schema.Type{Meta: schema.MetaString}, false, "v=0"+sep+"a=ice-ufrag:"+secret+sep+"a=ice-pwd:"+secret).(string)
+		if strings.Contains(got, secret) || !strings.HasPrefix(got, "v=0"+sep+"a=ice-ufrag:"+redacted) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	if got := judgeValue(schema.Type{Meta: schema.MetaString}, false, "a=ice-pwd:"+secret); got != "a=ice-pwd:"+redacted {
+		t.Errorf("at the beginning: %q", got)
+	}
+	const inside = "s=x a=ice-pwd:y"
+	if got := judgeValue(schema.Type{Meta: schema.MetaString}, false, inside); got != inside {
+		t.Errorf("inside a line: %q", got)
 	}
 }

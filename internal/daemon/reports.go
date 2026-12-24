@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -19,8 +19,8 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// The diagnostic reports the daemon serves (go-fabric concept v14 §I.6,
-// wave G). Each role has one source, in go-fabric-ui's port
+// The diagnostic reports the daemon serves (go-fabric
+// docs/guides/diagnostic-reports.md). Each role has one source, in go-fabric-ui's port
 // (fabricui.DiagnosticReportSource), and every surface reads that one:
 //
 //   - a device node: fabricui.NodeReports(n) — the node's kept reports

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -48,7 +48,7 @@ func (b *bridged) release() {
 	b.unsub = nil
 }
 
-// The declaration document (brief S2 §1.3): names, not ids.
+// The declaration document: names, not ids.
 type declDevice struct {
 	Key       string                     `json:"key"`
 	Type      string                     `json:"type"`
@@ -111,13 +111,13 @@ func strict(raw json.RawMessage, path string, dst any) error {
 // with composite devices taking several); MaxKeyBytes takes a Home
 // Assistant entity id (at most 255 characters), a UUID or a topic path.
 //
-// What the cap costs (SR-P4-bound-341, server #109): a declaration runs in
-// one go-fabric batch (node.Aggregator.Batch), all under declMu, so the
-// host's set and host calls wait for it. Up to go-fabric v0.33.0 its cost
-// grew quadratically with the device count (8192 devices about 8
-// minutes); v0.34.0 indexes the served keys per batch (go-fabric#694).
-// Measured through /bridge at v0.34.0: 1024 devices about 1.2 s, 2048
-// about 3 s, 8192 about 16 s. TestDeclarationScales holds the growth.
+// What the cap costs (#109): a declaration runs in one go-fabric batch
+// (node.Aggregator.Batch), all under declMu, so the host's set and host calls
+// wait for it. Up to go-fabric v0.33.0 its cost grew quadratically with the
+// device count (8192 devices about 8 minutes); v0.34.0 indexes the served keys
+// per batch (go-fabric#694). Measured through /bridge at v0.34.0: 1024 devices
+// about 1.2 s, 2048 about 3 s, 8192 about 16 s. TestDeclarationScales holds
+// the growth.
 const (
 	MaxDeclaredDevices = 8192
 	MaxKeyBytes        = 256
@@ -235,9 +235,9 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	dev, err := device.New(ctx, typ, opts, decls...)
 	// A device the specification level withholds runs on: device.New
 	// returns it with its *surface.WithheldError, it serves nothing and
-	// node.Aggregator.Add records it (go-fabric ADR 0030 decision 3, "a
-	// node never dies of an operator choice"). Mirrors go-fabric's
-	// reference daemon, examples/reference-bridge/surface.go withheldOr.
+	// node.Aggregator.Add records it (go-fabric ADR 0030: an operator's
+	// choice of a level stops no node). Mirrors go-fabric's reference
+	// daemon, examples/reference-bridge/surface.go withheldOr.
 	var w *surface.WithheldError
 	switch {
 	case err == nil:
@@ -326,8 +326,7 @@ func featureBit(cl *schema.Cluster, name string) (int, bool) {
 // value inside initial (devices, a device, clusters, a cluster, initial,
 // the attribute, then the value's own lists and structs), and no cluster
 // value of the snapshot nests beyond a handful of levels; the cap stops a
-// document of thousands of levels at the door, before any decoder walks it
-// (SR-P2-bound-43, decision 32).
+// document of thousands of levels at the door, before any decoder walks it.
 const MaxNesting = 32
 
 // pathKeyBytes bounds a member name quoted in a refusal's path.
@@ -338,17 +337,15 @@ const pathKeyBytes = 64
 // last one silently, while a declaration and a patch are read strictly.
 // Two names that differ only in case are the same member (foldKey): every
 // reader of the half matches names without regard to case, encoding/json
-// as well (SR-P4-data-82).
-// It also refuses a document nested deeper than MaxNesting. A document
-// that is not JSON passes; its decoder reports that.
+// as well. It also refuses a document nested deeper than MaxNesting. A
+// document that is not JSON passes; its decoder reports that.
 //
 // The walk is linear in the document: one frame per open object or array
 // on an explicit stack, each holding its member set and the member or
 // index being read, and a path is built only for a refusal. A walk that
 // built each level's path as it went held every level's path at once,
-// quadratic in the depth (SR-P2-bound-43). It ends at the first token
-// error: a decoder does not move past a syntax error, so going on would
-// read the same bad byte for ever.
+// quadratic in the depth. It ends at the first token error: a decoder does not
+// move past a syntax error, so going on would read the same bad byte for ever.
 func uniqueKeys(raw json.RawMessage, path string) error {
 	type frame struct {
 		object  bool

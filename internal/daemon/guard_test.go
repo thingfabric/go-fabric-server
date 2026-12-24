@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -88,25 +88,23 @@ func TestRunRefusesExposure(t *testing.T) {
 		cfg  Config
 		want string
 	}{
-		// /bridge on a tokenless TCP listener (decision 16).
+		// /bridge on a tokenless TCP listener.
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Bridge: true, StoragePath: t.TempDir()}, "--bridge on the TCP listener 127.0.0.1:0 needs --token"},
-		// The pages' token mode beyond loopback (decision 18).
+		// The pages' token mode beyond loopback.
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "0.0.0.0:0", WebAdmin: true, StoragePath: t.TempDir()}, "--web-admin on --web 0.0.0.0:0 without a credential"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: ":0", WebAdmin: true, StoragePath: t.TempDir()}, "every client that reaches the pages"},
-		// Both admin modes (auth-36).
+		// Both admin modes.
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdmin: true, WebAdminSource: "172.30.32.2", StoragePath: t.TempDir()}, "--web-admin and --web-admin-source"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdminUnauthenticated: true, StoragePath: t.TempDir()}, "--web-admin-unauthenticated needs --web-admin"},
-		// The pages' token mode on loopback too (decision 26,
-		// SR-P1-auth-11): every local process would be their admin.
+		// The pages' token mode on loopback too: every local process would be their admin.
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdmin: true, StoragePath: t.TempDir()}, "--web-admin on --web 127.0.0.1:0 without a credential"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "localhost:0", WebAdmin: true, StoragePath: t.TempDir()}, "every local process"},
-		// The API token as the pages' admin secret (decisions 52, 58): a
+		// The API token as the pages' admin secret: a
 		// byte go-fabric-ui's header cannot carry stops the start, the
 		// token in no message — by the daemon's own check, before a store
-		// opens, not by go-fabric-ui's later in serveWeb
-		// (SR-P4-test-195).
+		// opens, not by go-fabric-ui's later in serveWeb.
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdmin: true, Token: "secret with spaces inside", StoragePath: t.TempDir()}, "--web-admin: the API token has a byte outside visible ASCII at offset 6"},
-		// The seal key inside the storage directory (seal-58).
+		// The seal key inside the storage directory.
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", SealKeyFile: filepath.Join(store, "seal.key"), StoragePath: store}, "inside --storage-path"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", ListenAllowedHosts: "a:1", StoragePath: t.TempDir()}, "--listen-allowed-hosts"},
 	} {
@@ -123,7 +121,7 @@ func TestRunRefusesExposure(t *testing.T) {
 		{Web: "0.0.0.0:0", WebAdmin: true, WebAdminUnauthenticated: true},
 		{Web: "127.0.0.1:0", WebAdmin: true, WebAdminUnauthenticated: true},
 		{Web: "[::1]:8080", WebAdmin: true, WebAdminUnauthenticated: true},
-		// With an API token the pages ask for it (decision 52): no
+		// With an API token the pages ask for it: no
 		// acceptance needed, loopback or not.
 		{Web: "127.0.0.1:0", WebAdmin: true, Token: "t0k3nt0k3nt0k3nt0k3n"},
 		{Web: "0.0.0.0:0", WebAdmin: true, TokenFile: "/run/secrets/api_token"},
@@ -333,7 +331,7 @@ func TestSealKeyInsideStorage(t *testing.T) {
 }
 
 // TestBluetoothProxyEnvList: FABRIC_SERVER_BLUETOOTH_PROXY carries the
-// list, entries separated by white space, so the add-on passes the keys
+// list, one entry per line, so the add-on passes the keys
 // outside the command line.
 func TestBluetoothProxyEnvList(t *testing.T) {
 	t.Setenv("FABRIC_SERVER_BLUETOOTH_PROXY", "proxy-a.local\nproxy-b.local:6054\r\n\n")

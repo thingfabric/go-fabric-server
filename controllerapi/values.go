@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -18,29 +18,29 @@ import (
 
 // The values of the protocol go through go-fabric's JSON route
 // (controller/client json.go, v0.12.1: client.DecodeJSON, client.EncodeJSON,
-// typed by the generated cluster definitions). It renders in
-// matterjs-server's forms (packages/ws-controller/src/server/Converters.ts:430-531
-// at 8ceddf9a): attribute values tag-based (a struct keyed by field id,
-// members the model does not name left out), command responses and event
-// data name-based (camelCase), bytes base64, enums and bitmaps numbers,
-// epoch times the raw TLV value (report S1, D5), and a value the model does
-// not type as decoded from the TLV (a structure keyed by tag number). The
-// server keeps one rule of its own: the FeatureMap of a cluster the
-// snapshot does not know is {} (docs/websockets_api.md:2442-2447 of the
-// clone; go-fabric types FeatureMap globally as a bitmap).
+// typed by the generated cluster definitions). It renders in matterjs-server's
+// forms (packages/ws-controller/src/server/Converters.ts:430-531 at 8ceddf9a):
+// attribute values tag-based (a struct keyed by field id, members the model
+// does not name left out), command responses and event data name-based
+// (camelCase), bytes base64, enums and bitmaps numbers, epoch times the raw
+// TLV value; without a type in the model a value keeps its TLV form, a
+// structure's members under their tags. The server keeps one rule of its own: the
+// FeatureMap of a cluster the snapshot does not know is {}
+// (docs/websockets_api.md:2442-2447; go-fabric types FeatureMap globally as a
+// bitmap).
 //
-// The route types only the clusters go-fabric has a generated definition
-// of (cluster/spec); for the 16 others of the snapshot — AccessControl,
-// OperationalCredentials, GroupKeyManagement, the Thread, camera, TLS and
-// Joint Fabric clusters — client.AttributeField and its siblings are
-// untyped (report S3, Questions Q20). For those the server shapes the
-// untyped form by protocol/schema, the tables generated from the same
-// snapshot: a rendered value is re-keyed by field name or stripped of
-// members the model does not name, and a value to send is put into the
-// untyped encoder's form (decimal member ids, chip's CustomArgument
-// prefixes "base64:", "s:", "f:", "d:" for bytes, signed and float
-// values). The fallback goes the moment go-fabric types the cluster: a
-// typed field is never reshaped.
+// The route types only the clusters go-fabric has a generated definition of
+// (cluster/spec); for any other, client.AttributeField and its siblings are
+// untyped. At go-fabric v0.46.0 that is no attribute of the snapshot. For an
+// untyped field the server shapes the untyped form by protocol/schema, the tables
+// generated from the same snapshot: a rendered value is re-keyed by field name
+// or stripped of members the model does not name, and a value to send is put
+// into the untyped encoder's form (decimal member ids, "base64:" before bytes,
+// and before signed and float values the prefixes "s:", "f:" and "d:" that
+// chip-tool gives them,
+// examples/chip-tool/commands/clusters/CustomArgument.h:32-36 of
+// connectedhomeip at 043d5633). The fallback goes the moment go-fabric types
+// the cluster: a typed field is never reshaped.
 
 // featureMapID is the FeatureMap attribute id, as the snapshot names it.
 var featureMapID, _ = schema.GlobalAttributeID("FeatureMap")
@@ -84,7 +84,7 @@ func structOf(fields []schema.Field) *schema.Type {
 }
 
 // renderJSON renders v by f; an untyped f the snapshot types as t is
-// reshaped (the Q20 fallback).
+// reshaped.
 func renderJSON(f client.Field, t *schema.Type, v client.Value, form client.Form) json.RawMessage {
 	b, err := client.DecodeJSON(f, v, form)
 	if err != nil {
@@ -145,8 +145,7 @@ func reshape(t schema.Type, v any, nameBased bool) any {
 // by decimal id (a null for an optional member that is not nullable left
 // out), bytes "base64:…", signed integers "s:…", floats "f:…" and "d:…".
 // A string the model calls a string goes as it is (a value starting with
-// one of the prefixes would be read as one; none of the 16 clusters has
-// such a value of its own).
+// one of the prefixes would be read as one).
 func untypedForm(t schema.Type, v any) any {
 	switch t.Meta {
 	case schema.MetaBytes:
@@ -209,7 +208,7 @@ func memberField(s *schema.Struct, key string) *schema.Field {
 }
 
 // encodeBy encodes raw by f, or, when f is untyped and the snapshot types
-// the value as t, through the untyped encoder in t's shape (Q20).
+// the value as t, through the untyped encoder in t's shape.
 func encodeBy(f client.Field, t *schema.Type, raw json.RawMessage) (client.Encodable, error) {
 	if f.Typed() || t == nil {
 		return client.EncodeJSON(f, raw)

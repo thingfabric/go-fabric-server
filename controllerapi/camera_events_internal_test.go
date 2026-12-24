@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -45,7 +45,8 @@ func waitQueued(t *testing.T, c *wsConn, st *pendingStart, n int) {
 }
 
 // TestQueuedCandidatesLimit: at most 64 candidates wait for one start
-// (startingSessionSignalling.ts:14-15, :165-170).
+// (packages/ws-controller/src/server/startingSessionSignalling.ts:14-15,
+// :165-170).
 func TestQueuedCandidatesLimit(t *testing.T) {
 	c := &wsConn{}
 	if perr := c.candidatesByKey(context.Background(), 1, 1, "k", candidates(1), noReady); perr == nil || perr.ErrorCode != protocol.InvalidArguments {
@@ -95,7 +96,7 @@ func TestQueuedCandidatesCancelled(t *testing.T) {
 
 // TestEndHeldByID: an end that arrives while starts are unanswered is
 // held on the start whose StartStream returned its id, not on the newest
-// start of the node and endpoint (brief S8 §5).
+// start of the node and endpoint.
 func TestEndHeldByID(t *testing.T) {
 	c := &wsConn{}
 	a := c.beginStart(1, 1, "")
@@ -122,10 +123,11 @@ func TestEndHeldByID(t *testing.T) {
 // TestSignalRefusedIsNoEvent: the requestor's refusal of a command for a
 // session it does not hold (controller.CameraSignalRefused, go-fabric v0.19.1)
 // reaches no connection — matterjs-server forwards the requestor's offer,
-// answer, iceCandidates and end alone (WebRtcCallbackBridge.ts:51-122 at
-// 8ceddf9a). The opted-in connection records its frames: the refusal
-// queues none, and the end signal sent after it queues one, so the
-// absence is not that of a dead send path (SR-P3-test-14).
+// answer, iceCandidates and end alone
+// (packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:51-122 at
+// 8ceddf9a). The opted-in connection records its frames: the refusal queues
+// none, and the end signal sent after it queues one, so the absence is not
+// that of a dead send path.
 func TestSignalRefusedIsNoEvent(t *testing.T) {
 	sock := &recordSocket{}
 	send := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{})

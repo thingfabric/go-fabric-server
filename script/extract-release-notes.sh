@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors.
 #
 # Prints the changelog.md section of a version (Keep a Changelog form,
 # "## [X.Y.Z] - date") as the release notes, with a compare link to the
 # previous version. Shared by `make release` and release-on-tag.yml.
 # Fails when the section is missing, so a release never has an empty body.
+#
+# The script began in go-zendure2mqtt; go-fabric-ui and go-ha2fabric have it too.
 #
 # Usage: script/extract-release-notes.sh <version>
 set -euo pipefail

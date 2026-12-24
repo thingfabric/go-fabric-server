@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi_test
 
@@ -66,12 +66,12 @@ func heapInUse() int64 {
 	return int64(m.HeapAlloc)
 }
 
-// TestQueuedRequestsWithinBudget (SR-P4-bound-83, decision 54, the /ws
-// half): requests that wait (here commission_on_network on a discovery
-// that finds nothing) hold their args, a copy of the frame, until they
-// return; the connection's request budget stops the reader, so the heap
-// they hold stays within the budget plus the frame the reader holds.
-// Before the budget 16 frames of 4 MiB held 64 MiB (one frame each).
+// TestQueuedRequestsWithinBudget (the /ws half): requests that wait (here
+// commission_on_network on a discovery that finds nothing) hold their args, a
+// copy of the frame, until they return; the connection's request budget stops
+// the reader, so the heap they hold stays within the budget plus the frame the
+// reader holds. Before the budget 16 frames of 4 MiB held 64 MiB (one frame
+// each).
 func TestQueuedRequestsWithinBudget(t *testing.T) {
 	const (
 		frame  = 4 << 20

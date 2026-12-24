@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 The go-fabric-server Authors.
+
 # go-fabric-server — make targets. `make help` lists them.
 GO ?= go
 export CGO_ENABLED := 0
@@ -12,7 +15,7 @@ COMMIT     ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS    := -s -w -X $(PKG_VER).Version=$(VERSION) -X $(PKG_VER).Commit=$(COMMIT) -X $(PKG_VER).BuildDate=$(BUILD_DATE)
 
-# The release matrix (concept v8 B.2 / v7 B.2): linux/amd64, linux/arm64;
+# The release matrix: linux/amd64, linux/arm64;
 # no 32-bit targets. RELEASE_VERSION is internal/version's default — bumping it
 # and the changelog section happen in one commit.
 RELEASE_TARGETS ?= linux/amd64 linux/arm64
@@ -72,7 +75,7 @@ lint: fmt-check action-pins shellcheck ## gofumpt check + golangci-lint + go mod
 	$(GO) mod tidy -diff
 	$(GO) mod verify
 
-action-pins: ## fail on a workflow action not pinned by commit SHA with its tag as a comment (decision 41)
+action-pins: ## fail on a workflow action not pinned by commit SHA with its tag as a comment
 	script/check-action-pins.sh
 
 # The shell scripts: the add-on entrypoint, the compat job, the checks.
@@ -164,7 +167,7 @@ addon-image: ## build the add-on image for amd64 (addon/Dockerfile on ADDON_BASE
 	$(DOCKER) build --build-arg BUILD_FROM=$(ADDON_BASE) --build-arg VERSION=$(VERSION) --build-arg BUILD_VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -f addon/Dockerfile -t $(DOCKER_IMAGE)-addon:$(VERSION) .
 
 # The README's status line names the release and the go.mod pins of
-# go-fabric and go-fabric-ui (SR-P3-doc-46).
+# go-fabric and go-fabric-ui.
 version-check: ## fail when internal/version, addon/config.yaml, changelog.md and the README status line disagree
 	@v=$(RELEASE_VERSION); a=$$(awk -F'"' '/^version:/{print $$2; exit}' addon/config.yaml); \
 	test "$$v" = "$$a" || { echo "internal/version $$v, addon/config.yaml $$a"; exit 1; }; \
@@ -195,6 +198,11 @@ release: version-check ## stage the cross-compiled release archives and notes in
 	@cd $(DIST_DIR) && sha256sum *.tar.gz > SHA256SUMS
 	@script/extract-release-notes.sh $(RELEASE_VERSION) > $(DIST_DIR)/RELEASE_NOTES.md
 	@ls -lh $(DIST_DIR)
+
+.PHONY: spectext-check
+spectext-check: ## compare the tracked text with the Matter specification's, whose text files MATTER_SPEC_TEXT names
+	@test -n "$$MATTER_SPEC_TEXT" || { echo "spectext-check: MATTER_SPEC_TEXT names no directory with the text of the specification: not compared"; exit 2; }
+	$(GO) test -count=1 -v -run TestSpecificationText ./script/headercheck
 
 ci: build vet test lint test-addon test-scripts ## everything the pipeline's main jobs run
 

@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors.
 #
-# check-protection.sh against fixture workflows and a stub gh
-# (SR-P4-test-112): the guard must fail when a job is missing from the
-# required checks, also a job without `name:` (it reports under its key)
-# and a matrix job, and pass when every check is required; a job key with
-# a trailing comment is still a job, and a line it cannot read as a job
-# fails the read closed (SR-P4-test-312).
+# check-protection.sh against fixture workflows and a stub gh: the guard must
+# fail when a job is missing from the required checks, also a job without
+# `name:` (it reports under its key) and a matrix job, and pass when every
+# check is required; a job key with a trailing comment is still a job, and a
+# line it cannot read as a job fails the read closed.
 #
 #   script/check-protection_test.sh        (make test-scripts, part of make ci)
 set -euo pipefail
@@ -80,7 +79,7 @@ run "$all"
 [[ $status -eq 0 ]] || fail "all required: status $status: $(cat "$work/out")"
 grep -q '(6 jobs)' "$work/out" || fail "all required: not six jobs: $(cat "$work/out")"
 
-# 2. A job without name: missing from the protection (V13): red, by its key.
+# 2. A job without name: missing from the protection: red, by its key.
 run "$(grep -vx newguard <<<"$all")"
 [[ $status -eq 1 ]] || fail "nameless job not required: status $status, want 1: $(cat "$work/out")"
 grep -qF 'ci.yml job "newguard" is not a required check' "$work/out" || fail "nameless job: not named: $(cat "$work/out")"
@@ -98,7 +97,7 @@ run "$(grep -vx 'test (windows-latest)' <<<"$all")"
 run "$(grep -vx lint <<<"$all")"
 [[ $status -eq 1 ]] || fail "named job not required: status $status, want 1"
 
-# 6. V12 (SR-P4-test-312): a job key with a trailing comment is read as a
+# 6. A job key with a trailing comment is read as a
 # job, not folded into the one before; the job it used to hide is named.
 cat >"$work/tree/.github/workflows/ci.yml" <<'EOF'
 name: ci

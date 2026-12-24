@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
-// Package otastore is the server's OTA image store on disk (decision 74):
+// Package otastore is the server's OTA image store on disk:
 // the files of go-fabric's image store (softwareupdate.Images) under
 // <storage-path>/ota/, written to a temporary name, synced and renamed, so
 // a crash leaves no half image under a real name, and read in place, so a
@@ -90,10 +90,12 @@ func (s *Store) Dir() string { return s.dir }
 // UploadDir is the staging directory of the uploads.
 func (s *Store) UploadDir() string { return filepath.Join(s.dir, UploadsDir) }
 
-// PrepareDir creates dir owner-only (0700) when missing and checks that it
-// is a directory, not a link, owned by this process's user: a directory
-// another local user put there first would relocate what is written and
-// removed in it.
+// PrepareDir creates dir owner-only (0700) when missing and refuses it when
+// it is a link, a file or another user's: whoever owned the target would
+// decide where the images and uploads go. A port of matterjs-server's
+// #prepareStagingDir (packages/ws-controller/src/controller/OtaUploadRegistry.ts:293-309
+// at 8ceddf9a), here for the store's directory too; narrowing a directory
+// too open is this package's own.
 func PrepareDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("otastore: %w", err)
@@ -117,7 +119,9 @@ func PrepareDir(dir string) error {
 }
 
 // IsStagedUpload reports whether name is a staged upload's file name: the
-// 32 hex digits of an upload id and .ota.
+// 32 hex digits of an upload id and .ota, as matterjs-server names it
+// (STAGED_UPLOAD_NAME, packages/ws-controller/src/controller/OtaUploadRegistry.ts:27
+// at 8ceddf9a).
 func IsStagedUpload(name string) bool {
 	id, ok := strings.CutSuffix(name, ".ota")
 	if !ok || len(id) != 32 {
@@ -132,7 +136,8 @@ func IsStagedUpload(name string) bool {
 }
 
 // removeOrphans removes the temporary files of writes a crash cut short
-// and the staged uploads of an earlier run.
+// and the staged uploads of an earlier run, the latter as matterjs-server's
+// cleanupOrphans (OtaUploadRegistry.ts:264-286 at 8ceddf9a).
 func (s *Store) removeOrphans() error {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {

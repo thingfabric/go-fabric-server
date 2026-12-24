@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -74,7 +74,7 @@ func TestParseFlagsAndEnvironment(t *testing.T) {
 	}
 }
 
-// TestActionFlagsNotFromEnvironment (SR-P3-cfg-54): --version and
+// TestActionFlagsNotFromEnvironment: --version and
 // --health-check are actions, not configuration: FABRIC_SERVER_VERSION
 // (a version string, or true) and FABRIC_SERVER_HEALTH_CHECK leave the
 // daemon running as configured; on the command line they still act.
@@ -112,8 +112,7 @@ func TestRunRefuses(t *testing.T) {
 		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", ControllerDiagnosticsCapacity: -1, StoragePath: t.TempDir()}, "--controller-diagnostics-capacity -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "none", StoragePath: t.TempDir()}, "--trust"},
-		// --trust is checked with the test DCL and without --controller
-		// (SR-P1-cfg-14).
+		// --trust is checked with the test DCL and without --controller.
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "bogus", EnableTestNetDCL: true, StoragePath: t.TempDir()}, `--trust "bogus"`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Trust: "bogus", StoragePath: t.TempDir()}, `--trust "bogus"`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", VendorID: 70000, StoragePath: t.TempDir()}, "--vendor-id"},
@@ -356,8 +355,8 @@ func freeTCP(t *testing.T) string {
 	return addr
 }
 
-// TestRunChecksBeforeTheController pins the order of the start checks
-// (SR-P1-cfg-114): a device node's configuration, --node-limit and a
+// TestRunChecksBeforeTheController pins the order of the start checks:
+// a device node's configuration, --node-limit and a
 // malformed nodes.json refuse the start before the controller's database
 // is created.
 func TestRunChecksBeforeTheController(t *testing.T) {
@@ -393,7 +392,7 @@ func TestRunChecksBeforeTheController(t *testing.T) {
 }
 
 // TestTrustStoreMalformedSnapshot pins trust on a snapshot that does not
-// load (SR-P1-adpt-115): refused in both modes, not a partial store.
+// load: refused in both modes, not a partial store.
 func TestTrustStoreMalformedSnapshot(t *testing.T) {
 	saved := buildTrust
 	t.Cleanup(func() { buildTrust = saved })
@@ -472,8 +471,8 @@ func TestWebAdmin(t *testing.T) {
 	}
 }
 
-// TestRunLeavesTheNextSocket pins the end of a run on a Unix socket
-// (SR-P1-conc-09): the listener's close unlinks its own socket file, and
+// TestRunLeavesTheNextSocket pins the end of a run on a Unix socket:
+// the listener's close unlinks its own socket file, and
 // nothing removes the path after it, so the socket of an instance that
 // bound the path in between survives.
 func TestRunLeavesTheNextSocket(t *testing.T) {
@@ -523,7 +522,7 @@ func TestRunLeavesTheNextSocket(t *testing.T) {
 	}
 }
 
-// TestRunServeFailureShutsDown (SR-P4-err-111): an API listener that
+// TestRunServeFailureShutsDown: an API listener that
 // fails ends the daemon through the same shutdown as a signal — the
 // halves' clients get server_shutdown — and Run returns the error after
 // it. Before, Run returned at once, under live connections.

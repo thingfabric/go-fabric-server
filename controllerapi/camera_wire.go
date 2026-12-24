@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/camera/cameraCommands.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -16,14 +18,6 @@ import (
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
-
-// The camera files of this package cite matterjs-server at 8ceddf9a:
-// "docs" (or docs/websockets_api.md) is docs/websockets_api.md;
-// handler.ts packages/ws-controller/src/server/WebSocketControllerHandler.ts;
-// startingSessionSignalling.ts the same directory's file; types.ts
-// packages/ws-controller/src/types/WebSocketMessageTypes.ts; model.ts
-// packages/ws-client/src/models/model.ts; wireNames.ts, cameraCommands.ts
-// and wireArgumentChecks.ts packages/ws-controller/src/camera/.
 
 // The results (docs/websockets_api.md:1386-1470, :1703-1730, :1843-1848;
 // packages/ws-client/src/models/model.ts:608-678, :704-764).
@@ -359,11 +353,11 @@ type cameraStopResult struct {
 }
 
 // The events (docs/websockets_api.md:2355-2369, :2390-2405, :2426;
-// packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:16-25,
-// :55-66, :81-88, :94-107, :114-121; model.ts:836-846, :857-862). An owned
-// session's key goes last, as
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:781
-// spreads it after the data.
+// packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:16-25, :55-66,
+// :81-88, :94-107, :114-121; packages/ws-client/src/models/model.ts:836-846,
+// :857-862). An owned session's key goes last, as
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:781 spreads
+// it after the data.
 
 type webrtcCallbackData struct {
 	EventType        string           `json:"event_type"`
@@ -479,9 +473,11 @@ func wireStreamEvicted(e camera.StreamEvicted) cameraStreamEvicted {
 }
 
 // cameraArgs are the arguments of a camera command, decoded strictly
-// (docs/websockets_api.md:1935-1941; cameraCommands.ts:150-162 parses,
-// wireArgumentChecks.ts:16-22 refuses an unknown key): an object, every key one the command
-// takes; protocol.DecodeArgs stays tolerant for the other commands.
+// (docs/websockets_api.md:1935-1941;
+// packages/ws-controller/src/camera/cameraCommands.ts:150-162 parses,
+// packages/ws-controller/src/camera/wireArgumentChecks.ts:16-23 refuses an
+// unknown key): an object, every key one the command takes;
+// protocol.DecodeArgs stays tolerant for the other commands.
 type cameraArgs struct {
 	command string
 	fields  map[string]json.RawMessage
@@ -535,7 +531,8 @@ func objectFields(b []byte) (keys []string, fields map[string]json.RawMessage, e
 }
 
 // rejectUnknown is matterjs-server's rejectUnknownKeys
-// (wireArgumentChecks.ts:16-22): every key a caller states is a bound.
+// (packages/ws-controller/src/camera/wireArgumentChecks.ts:16-23): a key that
+// is not accepted is refused by name, not ignored.
 func rejectUnknown(keys, accepted []string, subject string) *protocol.Error {
 	var unknown []string
 	for _, k := range keys {

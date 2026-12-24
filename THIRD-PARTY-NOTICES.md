@@ -3,9 +3,10 @@
 go-fabric-server is licensed under the Apache License 2.0 (see
 [`LICENSE`](LICENSE)). It depends on six Go modules directly (go-fabric, its BlueZ central and peripheral thingfabric.dev/go-fabric/ble/bluez, its ESPHome-proxy central thingfabric.dev/go-fabric/ble/esphome, its wpa_supplicant Wi-Fi driver thingfabric.dev/go-fabric/wifi/wpasupplicant, coder/websocket, go-fabric-ui); every
 further dependency is a decision recorded here (MIT, Apache-2.0, BSD and
-the equivalent ISC only). No third-party source is copied into this tree,
-except the documented JSON examples of matterjs-server that serve as test
-fixtures (below).
+the equivalent ISC only). Files with portions of another project name it in
+their copyright line; the works are listed under
+[Works with portions in this tree](#works-with-portions-in-this-tree), and
+[docs/provenance.md](docs/provenance.md) states the rules.
 
 **The texts ship with the binary.** `licenses/<module path>/` holds the
 licence files (and `NOTICE`, `PATENTS`) of every module linked into
@@ -31,18 +32,18 @@ matter.js model the protocol schema is generated from.
 - Copyright (C) 2026 The go-fabric Authors. Apache License 2.0; its own
   notices (matter.js, connectedhomeip, matterjs-server, filippo.io/nistec,
   …) travel in its `NOTICE`, `THIRD-PARTY-NOTICES.md` and `licenses/`.
-- Decision: concept v8 B.1 — the one place of Matter knowledge.
+- Reason: the one place of Matter knowledge.
 
 ### thingfabric.dev/go-fabric/ble/bluez — Apache-2.0
 
 go-fabric's BLE central on BlueZ over the system bus (`--bluetooth-adapter`)
-and its BLE peripheral (`--bridge-bluetooth-adapter`, brief S13),
+and its BLE peripheral (`--bridge-bluetooth-adapter`),
 a module of its own so the D-Bus dependency stays out of go-fabric.
 
 - Source: <https://github.com/thingfabric/go-fabric/tree/main/ble/bluez>
 - Copyright (C) 2026 The go-fabric Authors. Apache License 2.0; its own
   notices (matter.js, connectedhomeip, OpenThread) travel with it.
-- Decision: report S3, Questions Q22; brief F1 §2 (v0.12.1).
+- Reason: commissioning over the host's Bluetooth adapter.
 
 ### thingfabric.dev/go-fabric/ble/esphome — Apache-2.0
 
@@ -53,7 +54,7 @@ dependency stays out of go-fabric.
 - Source: <https://github.com/thingfabric/go-fabric/tree/main/ble/esphome>
 - Copyright (C) 2026 The go-fabric Authors. Apache License 2.0; its own
   notices (matter.js, aioesphomeapi) travel with it.
-- Decision: brief S5 (go-fabric brief BP1, v0.13.5).
+- Reason: commissioning through a Bluetooth proxy on the network.
 
 ### thingfabric.dev/go-fabric/wifi/wpasupplicant — Apache-2.0
 
@@ -64,7 +65,8 @@ module of its own so the D-Bus dependency stays out of go-fabric.
 - Source: <https://github.com/thingfabric/go-fabric/tree/main/wifi/wpasupplicant>
 - Copyright (C) 2026 The go-fabric Authors. Apache License 2.0; its own
   notices (connectedhomeip) travel with it.
-- Decision: brief S13 (go-fabric ADR 0031).
+- Reason: a device node commissioned over BLE joins the Wi-Fi network it is
+  given (go-fabric ADR 0031).
 
 ### github.com/coder/websocket — ISC
 
@@ -73,8 +75,7 @@ The WebSocket transport: pure Go, context-aware, concurrent writes.
 - Source: <https://github.com/coder/websocket>
 - Copyright (c) 2025 Coder. ISC License, see
   [`licenses/github.com/coder/websocket/`](licenses/github.com/coder/websocket/).
-- Decision: brief S1 §1 names it; the ISC licence is the permissive
-  equivalent of MIT (report S1, Differences).
+- The ISC licence is the permissive equivalent of MIT.
 
 ### thingfabric.dev/go-fabric-ui — Apache-2.0
 
@@ -86,8 +87,7 @@ family and, from v0.2.0, the controller family through its adapter
 - Source: <https://github.com/thingfabric/go-fabric-ui>
 - Copyright (C) 2026 SukramJ. Apache License 2.0; the bundle's own notices
   travel in its `THIRD-PARTY-NOTICES.md`.
-- Decision: brief S3 §5 (concept v9, one UI for the family's daemons);
-  the controller family brief S4.
+- Reason: one web interface for the family's daemons.
 
 ## Indirect dependencies
 
@@ -104,7 +104,7 @@ Each linked into the binary; the texts are under `licenses/<module path>/`.
 | `github.com/miekg/dns` | BSD-3-Clause | go-fabric |
 | `golang.org/x/net` | BSD-3-Clause | go-fabric |
 | `golang.org/x/sys` | BSD-3-Clause | go-fabric |
-| `modernc.org/sqlite` | BSD-3-Clause | go-fabric (a direct dependency until S3, when the daemon moved to `controller.OpenDB`) |
+| `modernc.org/sqlite` | BSD-3-Clause | go-fabric (`controller.OpenDB`) |
 | `modernc.org/libc` | MIT | modernc.org/sqlite |
 | `modernc.org/mathutil` | BSD-3-Clause (see below) | modernc.org/sqlite |
 | `modernc.org/memory` | BSD-3-Clause | modernc.org/sqlite |
@@ -119,10 +119,72 @@ The one named exception is `modernc.org/mathutil` (`--ignore`): its
 Authors", whose wording go-licenses' classifier does not match; the text
 is read and shipped (`licenses/modernc.org/mathutil/LICENSE`).
 
-## Test fixtures
+## Works with portions in this tree
 
-`protocol/testdata/compat/*.json` are the JSON examples of matterjs-server's
-`docs/websockets_api.md` (<https://github.com/matter-js/matterjs-server>,
-commit `8ceddf9a`), Copyright 2025-2026 Open Home Foundation, Apache License
-2.0. They are the wire contract this server is compatible with; the README
-there names their origin.
+The files concerned name the work in the second line of their head. All of
+these works are licensed under the Apache License 2.0, whose text is
+[`LICENSE`](LICENSE).
+
+### matterjs-server — Apache-2.0
+
+matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0
+([text](LICENSE)).
+
+- Source: <https://github.com/matter-js/matterjs-server>, read at `8ceddf9a`
+  (1.6.1).
+- Portions: commands, events, camera, topology and firmware upload in
+  `controllerapi/`, the connection and the envelopes in `protocol/`, the client
+  in `client/`, the image store in `internal/otastore/`, and tests of these.
+- `protocol/testdata/compat/*.json`: the 90 JSON examples of its
+  `docs/websockets_api.md` (commit
+  `8ceddf9acb01d22256a8c4ce81176c192feccaa8`), unchanged but for
+  `node_added.event.json`. `protocol/testdata/compat/python/*.json`: 21
+  messages composed here in the shape of its python client; the messages of the
+  errors 100 and 102 to 106 are its texts. The README of each directory names
+  the origin.
+
+### python-matter-server — Apache-2.0
+
+python-matter-server, Copyright 2022 Stefan Agner, Apache-2.0
+([text](LICENSE)).
+
+- Source: <https://github.com/home-assistant-libs/python-matter-server>.
+- Portions: error codes and models of its WebSocket API in `protocol/` and
+  `controllerapi/`.
+
+### matter.js — Apache-2.0
+
+matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0
+([text](LICENSE), [notice](licenses/thingfabric.dev/go-fabric/licenses/NOTICE-matter.js.txt)).
+
+- Source: <https://github.com/matter-js/matter.js>, read at `effbe2151`.
+- Portions: its data model, which go-fabric carries as `parity/schema.json` and
+  `internal/gen` reads, in `protocol/schema/*.json`,
+  `protocol/schema/tables_gen.go` and `bridgeapi/clusters_gen.go`; the
+  conversion of names in `internal/gen/snapshot.go`; rules and values in
+  `controllerapi/` and its tests.
+
+### connectedhomeip — Apache-2.0
+
+connectedhomeip, Copyright 2020-2026 Project CHIP Authors, Apache-2.0
+([text](LICENSE), [notice](licenses/thingfabric.dev/go-fabric/licenses/NOTICE-connectedhomeip.txt)).
+
+- Source: <https://github.com/project-chip/connectedhomeip>, read at `043d5633`.
+- Portions: values and cases in tests.
+
+### Home Assistant Core — Apache-2.0
+
+Home Assistant Core, Copyright The Home Assistant Authors, Apache-2.0
+([text](LICENSE)).
+
+- Source: <https://github.com/home-assistant/core>, read at 2026.12.0. Its
+  licence file names no holder; its `pyproject.toml` names the authors.
+- Portions: the calls its Matter integration makes, in `test/compat/`.
+
+### addons-example — Apache-2.0
+
+Home Assistant's example add-on (home-assistant/addons-example, example/apparmor.txt at 78c6864; its licence file names no holder), Apache-2.0
+([text](LICENSE)).
+
+- Source: <https://github.com/home-assistant/addons-example>.
+- Portions: rules of the AppArmor profile `addon/apparmor.txt`.

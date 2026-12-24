@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -24,12 +24,15 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
-// get_network_topology answers go-fabric's controller/topology graph — a
-// port of matterjs-server's NetworkTopologyService
+// get_network_topology answers the graph go-fabric's controller/topology
+// derives and keeps current; this file maps it to the wire shape of
+// matterjs-server's NetworkTopology and decodes the test nodes' dumps into
+// its inputs. The package has the behaviour of matterjs-server's
+// NetworkTopologyService
 // (packages/ws-controller/src/controller/NetworkTopologyService.ts at
-// 8ceddf9a: debounced rebuilds, a periodic one, a refresh of the
-// diagnostics at a bounded concurrency, a hash-gated change event) — in
-// the wire shape of matterjs-server's NetworkTopology. The imported test
+// 8ceddf9a): debounced rebuilds, a periodic one, a refresh of the
+// diagnostics at a bounded concurrency, an event only when the graph
+// moved. The imported test
 // nodes join the graph as a topology.Source (testnodes.go); a neighbour
 // the controller's border-router registry knows is a border_router node
 // (go-fabric Controller.BorderRouters, on by default). What
@@ -56,12 +59,12 @@ var (
 	attrWifiRssi      = wifiDiag.AttributeByName("Rssi")
 )
 
-// topologyNode is NetworkTopologyNode (python client models.py:319-348;
-// matterjs-server packages/ws-client/src/models/model.ts:273-315 at
-// 8ceddf9a, the border router's host_name, vendor_name, model_name and
-// last_seen in epoch ms), with our
-// ip_addresses extension (the node's known addresses, brief S3 §3; an old
-// client ignores the key).
+// topologyNode is NetworkTopologyNode
+// (python_client/matter_server/common/models.py:319-348; matterjs-server
+// packages/ws-client/src/models/model.ts:273-315 at 8ceddf9a, the border router's
+// host_name, vendor_name, model_name and last_seen in epoch ms), with our
+// ip_addresses extension (the node's known addresses; an old client ignores the
+// key).
 type topologyNode struct {
 	ID          string   `json:"id"`
 	Kind        string   `json:"kind"`
@@ -107,18 +110,18 @@ type networkTopology struct {
 	Connections []topologyConnection `json:"connections"`
 }
 
-// cmdGetNetworkTopology answers the topology and opts the connection in to
-// network_topology_updated (WebSocketControllerHandler.ts:2302-2312).
-// refresh re-reads the diagnostics of every available Thread or Wi-Fi
-// node first (Service.Refresh); a refresh that fails is logged and the
-// graph as it stands is answered, as matterjs-server's refresh is best
-// effort (NetworkTopologyService.ts:196-205).
-// Without refresh it answers through Service.Snapshot, not the pure read
-// matterjs-server's getTopology is (NetworkTopologyService.ts:179-182 at
-// 8ceddf9a): the graph a client is handed is the
-// one the change gate compares the next rebuild against, so a node shown
-// and removed before its commissioning's debounced rebuild ran is told as
-// removed (go-fabric#676, server #106).
+// cmdGetNetworkTopology answers the topology
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2302-2311 at
+// 8ceddf9a) and from then on, also when it fails, network_topology_updated goes
+// to the connection (:819). refresh re-reads the diagnostics of every available
+// Thread or Wi-Fi node first (Service.Refresh); a refresh that fails is logged
+// and the graph as it stands is answered, as matterjs-server's refresh is best
+// effort (NetworkTopologyService.ts:197-207). Without refresh it answers through
+// Service.Snapshot, not the pure read matterjs-server's getTopology is
+// (NetworkTopologyService.ts:179-182 at 8ceddf9a): the graph a client is handed
+// is the one the change gate compares the next rebuild against, so a node shown
+// and removed before its commissioning's debounced rebuild ran is told as removed
+// (go-fabric#676, server #106).
 func cmdGetNetworkTopology(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Refresh bool `json:"refresh"`
@@ -314,10 +317,10 @@ func testNodeImage(nodeID uint64, available, isBridge bool, attrs map[string]jso
 	return img
 }
 
-// neighborTable decodes ThreadNetworkDiagnostics NeighborTable entries:
-// the members go-fabric's Build reads (matterjs-server's
-// parseNeighborTable, topology-utils.ts:251-298); a null or absent RSSI
-// is null.
+// neighborTable decodes ThreadNetworkDiagnostics NeighborTable entries: the
+// members go-fabric's Build reads (matterjs-server's parseNeighborTable,
+// packages/ws-client/src/topology/topology-utils.ts:251-298); a null or absent
+// RSSI is null.
 func neighborTable(raw json.RawMessage) []threaddiagdef.NeighborTableStruct {
 	t := attrNeighborTable.Type
 	extK, rlocK, lqiK := member(t, "extAddress"), member(t, "rloc16"), member(t, "lqi")
@@ -332,7 +335,7 @@ func neighborTable(raw json.RawMessage) []threaddiagdef.NeighborTableStruct {
 			nb.Rloc16 = uint16(v)
 		}
 		if v, ok := uintOf(e[lqiK]); ok {
-			lqi := uint8(math.MaxUint8) // clamped, as before
+			lqi := uint8(math.MaxUint8) // clamped
 			if v <= math.MaxUint8 {
 				lqi = uint8(v)
 			}

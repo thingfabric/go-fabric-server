@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -14,7 +14,7 @@ import (
 )
 
 // TestDeclarationSchemaCaps pins the declaration schema GET
-// /schema/declaration serves to the decoder's caps (SR-P1-gen-116): devices' maxItems is bridgeapi.MaxDeclaredDevices,
+// /schema/declaration serves to the decoder's caps: devices' maxItems is bridgeapi.MaxDeclaredDevices,
 // and key's description states bridgeapi.MaxKeyBytes.
 func TestDeclarationSchemaCaps(t *testing.T) {
 	var doc struct {

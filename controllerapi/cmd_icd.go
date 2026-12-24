@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/controller/ControllerCommandHandler.ts (matterjs-server) — pin lifts are followed function by function.
+//
+// Structure: parallel to packages/ws-controller/src/server/WebSocketControllerHandler.ts (matterjs-server) — pin lifts are followed function by function.
 
 package controllerapi
 
@@ -18,16 +22,20 @@ import (
 
 // The four ICD commands run on go-fabric's ICD client
 // (controller/client.ICDClient, v0.12.0, after matter.js IcdClient.ts) —
-// matterjs-server's ControllerCommandHandler.ts:2913-3089 and
-// WebSocketControllerHandler.ts:2194-2232 at 8ceddf9a.
+// matterjs-server's
+// packages/ws-controller/src/controller/ControllerCommandHandler.ts:2908-2965,
+// :3061-3089 and
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:2189-2229 at
+// 8ceddf9a.
 
 var (
 	icdManagement     = schema.ClusterByName("IcdManagement")
 	attrOperatingMode = icdManagement.AttributeByName("OperatingMode")
 )
 
-// icdState is IcdStateData (python client models.py:294-304): every key
-// present; next_expected_checkin in Unix milliseconds.
+// icdState is IcdStateData
+// (python_client/matter_server/common/models.py:294-304): every key present;
+// next_expected_checkin in Unix milliseconds.
 type icdState struct {
 	Supported           bool    `json:"supported"`
 	LITSupported        bool    `json:"lit_supported"`
@@ -99,9 +107,9 @@ func cmdGetICDState(_ context.Context, s *Server, c *call) (any, *protocol.Error
 	return s.icdStateOf(n), nil
 }
 
-// icdError maps an ICD client error: a multi-admin refusal is
-// IcdMultiAdmin (100) with matterjs-server's JSON details
-// (WebSocketMessageTypes.ts:266-272).
+// icdError maps an ICD client error: a multi-admin refusal is IcdMultiAdmin (100)
+// with matterjs-server's JSON details
+// (packages/ws-controller/src/types/WebSocketMessageTypes.ts:266-272).
 func icdError(command string, err error) *protocol.Error {
 	var ma *client.ICDMultiAdminError
 	if errors.As(err, &ma) {
@@ -227,7 +235,7 @@ func (e resubscribeOffError) Unwrap() error { return e.err }
 
 // restoreBudget bounds resubscribe's restore after a failed switch-off;
 // go-fabric persists the choice before it syncs, so the restore holds even
-// when its sync runs out (SR-P1-err-44).
+// when its sync runs out.
 const restoreBudget = 30 * time.Second
 
 // resubscribe switches the server's subscription off and on again. go-fabric

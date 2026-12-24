@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Package version is the build metadata of go-fabric-server, set at link
-// time (-ldflags -X); the defaults keep go run and the tests working.
+// time (-ldflags -X); the defaults keep go run and the tests working. The
+// variables and the banner began in go-zendure2mqtt's internal/version.
 package version
 
 import "runtime/debug"

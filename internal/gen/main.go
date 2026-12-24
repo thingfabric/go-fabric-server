@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 // Command gen generates protocol/schema from go-fabric's snapshot of the
 // matter.js model (parity.SchemaJSON, the bytes of go-fabric's

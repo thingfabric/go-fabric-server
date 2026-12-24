@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -62,7 +62,7 @@ func TestSurfacePolicies(t *testing.T) {
 	}
 }
 
-// TestExtensionHelpFromGoFabric (SR-P3-doc-44): --bridge-extensions'
+// TestExtensionHelpFromGoFabric: --bridge-extensions'
 // help lists go-fabric's register IDs as go-fabric declares them, and no
 // other.
 func TestExtensionHelpFromGoFabric(t *testing.T) {
@@ -73,10 +73,10 @@ func TestExtensionHelpFromGoFabric(t *testing.T) {
 	}
 }
 
-// registerID is an "Ahead of matter.js" register ID as the docs write it.
+// registerID is an ID of go-fabric's extension register as the docs write it.
 var registerID = regexp.MustCompile("`(BD-[A-Za-z0-9-]+)`")
 
-// TestOperationsDocsNameGoFabricExtensions (SR-P3-doc-44): the
+// TestOperationsDocsNameGoFabricExtensions: the
 // --bridge-extensions row of docs/operations.md names exactly go-fabric's
 // register IDs (node.AheadRows), so the page
 // moves with a go-fabric lift instead of keeping an old pin's list.

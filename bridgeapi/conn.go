@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -50,8 +50,8 @@ type bconn struct {
 // is answered all the same. The lane is keyed on size, so small sets fill
 // it too: behind a running declare, at the default 64 slots, a host that
 // pipelines 79 or more sets (63 slots + 16 lane) parks the reader, and a
-// result behind them waits for the declaration (SR-P4-conc-360). How long
-// that is, is go-fabric's batch cost (SR-P4-bound-341, go-fabric#694).
+// result behind them waits for the declaration. How long that is, is
+// go-fabric's batch cost (go-fabric#694).
 func (c *bconn) run(ctx context.Context) {
 	defer close(c.done)
 	c.send.SendReliable(protocol.MustEncode(c.s.serverInfo()))
@@ -120,8 +120,8 @@ func (c *call) args(dst any) *protocol.Error {
 
 type handler func(ctx context.Context, s *Server, c *call) (any, *protocol.Error)
 
-// handlers are the bridge half's commands (brief S2 §1.2); start_listening
-// is answered by the dispatcher itself, under the server's lock.
+// handlers are the bridge half's commands; start_listening is answered by the
+// dispatcher itself, under the server's lock.
 var handlers map[string]handler
 
 func init() {
@@ -178,8 +178,7 @@ func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 	if err != nil {
 		err.MessageID = req.MessageID
 		// The command and the details quote the client's input: cut, so a
-		// refused frame of 16 MiB is not a log line of 128 MiB
-		// (SR-P2-bound-42).
+		// refused frame of 16 MiB is not a log line of 128 MiB.
 		s.log.Info("fabricserver.bridge.error", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.Int("code", int(err.ErrorCode)), slog.String("details", protocol.Clip(err.Details, protocol.LoggedInputBytes)))
 		conn.reply(req.MessageID, err)
 		return

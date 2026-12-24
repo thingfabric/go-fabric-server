@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi_test
 
@@ -14,8 +14,7 @@ import (
 
 // TestLabelAfterShutdownIsRefused: a host surface's label change after
 // Shutdown starts no push on the closing controller — before, the push
-// ran on a controller whose registry was gone and panicked the process
-// (SR-P1-conc-41).
+// ran on a controller whose registry was gone and panicked the process.
 func TestLabelAfterShutdownIsRefused(t *testing.T) {
 	e := newEnv(t, envOptions{noDial: true})
 	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)

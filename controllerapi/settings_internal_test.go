@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0.
 
 package controllerapi
 
@@ -22,7 +22,8 @@ import (
 )
 
 // validDataset is a Thread operational dataset that reads as MeshCoP TLVs
-// (go-fabric thread's parity vector, dataset_parity_matterjs_test.go).
+// (matter.js packages/protocol/test/thread/OperationalDatasetTest.ts:11-12
+// at effbe2151).
 const validDataset = "00010f02081122334455667788030a4f70656e5468726561640410000102030405060708090a0b0c0d0e0f0e080000000000010000"
 
 // TestStoredThreadDatasetReported: a stored Thread dataset that is not a
@@ -106,7 +107,7 @@ func TestSettingsSaveAtomic(t *testing.T) {
 }
 
 // TestSettingsUnchangedOnFailedSave pins the settings store's memory to
-// what server.json holds (SR-P1-err-06): a change whose save fails leaves
+// what server.json holds: a change whose save fails leaves
 // every entry and the label as they were, and the error is the save's,
 // not a refusal of the value (isInvalidSetting).
 func TestSettingsUnchangedOnFailedSave(t *testing.T) {
@@ -169,7 +170,7 @@ func testSealer(t *testing.T) sealfile.Sealer {
 	return s
 }
 
-// TestSettingsSealedAtRest (#85, decision 50): under a seal key a
+// TestSettingsSealedAtRest (#85): under a seal key a
 // server.json in clear is read and sealed when the server starts
 // (sealAtRest); the sealed file holds no password in clear, opens under
 // its key and is refused without it or under another; a rotation opens
@@ -233,8 +234,9 @@ func TestSettingsSealedAtRest(t *testing.T) {
 }
 
 // TestNormalizeLabel holds matterjs-server's normalizeFabricLabel
-// (ConfigStorage.ts:50-53 at 8ceddf9a): trimmed, empty is the default,
-// cut to 32 UTF-8 bytes on a code point boundary, trimmed at its end again.
+// (packages/ws-controller/src/server/ConfigStorage.ts:50-53 at 8ceddf9a): the
+// spaces around a label go, an empty one is the default, and 32 bytes of whole
+// runes stay, with no space at the end.
 func TestNormalizeLabel(t *testing.T) {
 	for in, want := range map[string]string{
 		"  Home  ":                            "Home",

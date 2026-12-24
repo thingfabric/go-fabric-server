@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package controllerapi
 
@@ -21,10 +21,11 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
-// nodeState is the cache entry of one commissioned node: its attributes
-// in wire form and what the node data derives from them — matterjs-server's
-// AttributeDataCache NodeSnapshot (packages/ws-controller/src/controller/AttributeDataCache.ts:35-38)
-// with the availability Nodes.ts keeps (:21-27).
+// nodeState is the cache entry of one commissioned node: its attributes in
+// wire form and what the node data derives from them — matterjs-server's
+// AttributeDataCache NodeSnapshot
+// (packages/ws-controller/src/controller/AttributeDataCache.ts:35-38) with the
+// availability packages/ws-controller/src/controller/Nodes.ts keeps (:21-27).
 type nodeState struct {
 	nodeID datatype.NodeID
 	local  string
@@ -38,17 +39,19 @@ type nodeState struct {
 	available bool
 	// primed is set once the node was Connected since the server started —
 	// matterjs-server's change bus latching the peer as reporting from its
-	// first established subscription (PeerChangeBus.ts:60-66, :115-117,
-	// :118-129 at 8ceddf9a). Before, a change is sent as node_updated only,
-	// as the values of a first report are not sent as attribute_updated
-	// (docs/websockets_api.md:2165). go-fabric's Connected additionally
-	// needs a session (controller/client/network.go:668 at v0.28.0): an
-	// approximation of the latch, stated.
+	// first established subscription
+	// (packages/ws-controller/src/controller/PeerChangeBus.ts:60-66, :115-117,
+	// :118-129 at 8ceddf9a). Before, a change is sent as node_updated only, as
+	// the values of a first report are not sent as attribute_updated
+	// (docs/websockets_api.md:2165). go-fabric's Connected additionally needs
+	// a session (controller/client/network.go:668 at v0.28.0), so this
+	// approximates the latch.
 	primed bool
 	// restored is set for an entry built at Start from the stored nodes
 	// (matterjs-server registers those with restored=true,
-	// ControllerCommandHandler.ts:1269, a commissioned one with false,
-	// :2114); such a node is not available before it is primed.
+	// packages/ws-controller/src/controller/ControllerCommandHandler.ts:1269,
+	// a commissioned one with false, :2595); such a node is not available
+	// before it is primed.
 	restored      bool
 	commissioned  time.Time
 	lastInterview time.Time
@@ -152,10 +155,11 @@ func (st *nodeState) setState(state client.ConnectionState) {
 }
 
 // availableFor is matterjs-server's availability of a node
-// (Nodes.ts:122-137 at 8ceddf9a): its connection state is Connected or
-// Reconnecting (:127-129), and it does not wait for its first report
-// (:135-137) — only a restored node waits, until it is primed
-// (ControllerCommandHandler.ts:1091-1093).
+// (packages/ws-controller/src/controller/Nodes.ts:122-137 at 8ceddf9a): its
+// connection state is Connected or Reconnecting (:127-129), and it does not
+// wait for its first report (:135-137) — only a restored node waits, until it
+// is primed
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1091-1093).
 func availableFor(state client.ConnectionState, restored, primed bool) bool {
 	if state != client.Connected && state != client.Reconnecting {
 		return false
@@ -178,7 +182,7 @@ type nodeData struct {
 }
 
 // interviewVersion is matterjs-server's constant
-// (ControllerCommandHandler.ts:1406).
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1406).
 const interviewVersion = 6
 
 func (st *nodeState) data() nodeData {
@@ -194,8 +198,9 @@ func (st *nodeState) data() nodeData {
 		MatterVersion:          st.matterVersion(),
 		EndpointParents:        map[string]uint16{},
 	}
-	// endpoint_parents names the endpoints in attributes other than 0
-	// (AttributeDataCache.ts:233-255).
+	// endpoint_parents has an entry per endpoint of attributes whose parent is
+	// known, the root left out
+	// (packages/ws-controller/src/controller/AttributeDataCache.ts:234-254).
 	for k := range st.attrs {
 		ep, err := strconv.ParseUint(k[:strings.IndexByte(k, '/')], 10, 16)
 		if err != nil || ep == 0 {
@@ -208,10 +213,11 @@ func (st *nodeState) data() nodeData {
 	return d
 }
 
-// dateString is matterjs-server's getDateAsString (Converters.ts:657-668):
-// local time, milliseconds and three zero microsecond digits, no zone. A
-// zero time is the current one, as getNodeDetails falls back to Date.now()
-// (ControllerCommandHandler.ts:1403-1405).
+// dateString is matterjs-server's getDateAsString
+// (packages/ws-controller/src/server/Converters.ts:657-668): local time,
+// milliseconds and three zero microsecond digits, no zone. A zero time is the
+// current one, as getNodeDetails falls back to Date.now()
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1403-1405).
 func dateString(t time.Time) string {
 	if t.IsZero() {
 		t = time.Now()
@@ -219,8 +225,9 @@ func dateString(t time.Time) string {
 	return t.Local().Format("2006-01-02T15:04:05.000") + "000"
 }
 
-// isBridge is matterjs-server's isBridgeNode (packages/ws-controller/src/util/bridgeDetection.ts:28-38):
-// any endpoint's DeviceTypeList holds the Aggregator device type.
+// isBridge is matterjs-server's isBridgeNode
+// (packages/ws-controller/src/util/bridgeDetection.ts:28-38): any endpoint's
+// DeviceTypeList holds the Aggregator device type.
 func (st *nodeState) isBridge() bool {
 	if aggregatorType == nil || attrDeviceTypeList == nil {
 		return false
@@ -241,11 +248,11 @@ func (st *nodeState) isBridge() bool {
 }
 
 // matterVersion is matterjs-server's determineMatterVersion
-// (ControllerCommandHandler.ts:203-225): the SpecificationVersion as
-// major.minor.patch (its top three bytes), else an estimate from
-// DataModelRevision. The bytes are go-fabric's client.SpecVersionOf; the
-// string keeps matterjs-server's three components (the reserved byte is
-// not shown, as there).
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:203-225):
+// the SpecificationVersion as major.minor.patch (its top three bytes), else an
+// estimate from DataModelRevision. The bytes are go-fabric's
+// client.SpecVersionOf; the string keeps matterjs-server's three components
+// (the reserved byte is not shown, as there).
 func (st *nodeState) matterVersion() *string {
 	if basicInformation == nil {
 		return nil
@@ -286,8 +293,9 @@ func (s *Server) nodeListLocked(onlyAvailable bool) []any {
 		}
 		out = append(out, st.data())
 	}
-	// The test nodes follow, as matterjs-server lists them after the real
-	// ones (WebSocketControllerHandler.ts, #collectNodes).
+	// The test nodes follow, as matterjs-server lists them after the real ones
+	// (packages/ws-controller/src/server/WebSocketControllerHandler.ts,
+	// #collectNodes).
 	for _, n := range s.testNodeListLocked() {
 		if onlyAvailable && string(n.Available) != "true" {
 			continue
@@ -378,12 +386,12 @@ func (s *Server) refreshAll() {
 }
 
 // refresh brings one node's cache entry up to date and emits what changed:
-// attribute_updated for changed and removed values, node_updated for a
-// change of structure, availability or the set of attributes, then
-// endpoint_added / endpoint_removed (a node_updated carrying an added
-// endpoint goes first, WebSocketControllerHandler.ts:496-504,
-// called at :630), node_added
-// for a node new to the cache and node_removed for one that left it.
+// attribute_updated for changed and removed values, node_updated for a change
+// of structure, availability or the set of attributes, then endpoint_added /
+// endpoint_removed (a node_updated carrying an added endpoint goes first,
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:496-504,
+// called at :625), node_added for a node new to the cache and node_removed for
+// one that left it.
 func (s *Server) refresh(id string) {
 	b := s.b()
 	if b == nil {
@@ -441,8 +449,8 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 			if _, ok := st.attrs[k]; ok {
 				continue
 			}
-			// Attributes of an endpoint the device no longer has are not
-			// sent this way (docs/websockets_api.md:2165).
+			// An endpoint that is gone is told by endpoint_removed, not by
+			// its attributes (docs/websockets_api.md:2165).
 			if ep, err := strconv.ParseUint(k[:strings.IndexByte(k, '/')], 10, 16); err == nil && !st.endpoints[datatype.EndpointNumber(ep)] {
 				continue
 			}
@@ -488,17 +496,18 @@ func (s *Server) emitLocked(send func(c *wsConn)) {
 }
 
 // attributeUpdatedLocked is attribute_updated, coalesced per node and path
-// under backpressure (WebSocketControllerHandler.ts:536-564).
+// under backpressure
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:536-564).
 func (s *Server) attributeUpdatedLocked(nodeID datatype.NodeID, key string, value any) {
 	frame := protocol.MustEncode(protocol.Event{Event: "attribute_updated", Data: []any{nodeID, key, value}})
 	coalesce := "attr:" + strconv.FormatUint(uint64(nodeID), 10) + "/" + key
 	s.emitLocked(func(c *wsConn) { c.send.SendCoalescable(coalesce, func() []byte { return frame }) })
 }
 
-// nodeUpdatedLocked is node_updated, coalesced per node under
-// backpressure (WebSocketControllerHandler.ts:467-471): a later
-// node_updated of the node replaces a queued one, so the frame sent holds
-// the state of the latest change.
+// nodeUpdatedLocked is node_updated, coalesced per node under backpressure
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:467-471): a
+// later node_updated of the node replaces a queued one, so the frame sent
+// holds the state of the latest change.
 func (s *Server) nodeUpdatedLocked(st *nodeState) {
 	key := "node:" + strconv.FormatUint(uint64(st.nodeID), 10)
 	frame := protocol.MustEncode(protocol.Event{Event: "node_updated", Data: st.data()})

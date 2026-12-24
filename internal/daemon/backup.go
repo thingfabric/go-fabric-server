@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
+
+// Structure: parallel to cmd/ha2fabric/backup.go (go-ha2fabric) — both daemons follow go-fabric's recipe of a hot backup.
 
 package daemon
 
@@ -26,15 +28,16 @@ import (
 )
 
 // The hot backup of a running daemon (#134), go-fabric's recipe
-// (docs/guides/persistence.md, "Hot backup of a running node", at
-// v0.38.0), in the shape go-ha2fabric's hot backup has (its #104): the
-// host's pre-backup hook (fabric-server --backup snapshot) asks the
-// daemon over a Unix socket (--backup-socket) for one consistent copy of
-// each store, the host's backup leaves the live store files out and
-// copies the snapshots, its post-backup hook (--backup remove) removes
-// them, and a start adopts a snapshot that lies without its live store:
-// the state a restore leaves. The socket is a file inside the container,
-// beside no API surface: no token, no port.
+// (docs/guides/persistence.md, "Hot backup of a running node", at v0.38.0).
+// Snapshot, adoption and removal began here (dfad23d). The Unix socket and
+// the hook's client began in go-ha2fabric, which had taken those over
+// (566af0f there), and came here with 84d3457. The host's pre-backup hook
+// (fabric-server --backup snapshot) asks the daemon over a Unix socket
+// (--backup-socket) for one consistent copy of each store, the host's backup
+// leaves the live store files out and copies the snapshots, its post-backup
+// hook (--backup remove) removes them, and a start adopts a snapshot that
+// lies without its live store: the state a restore leaves. The socket is a
+// file inside the container, beside no API surface: no token, no port.
 const (
 	// controllerStore is the controller's database under --storage-path.
 	controllerStore = "fabric-server.db"
@@ -139,8 +142,10 @@ type hotBackup struct {
 // is created or deleted meanwhile. Snapshots an earlier backup left go
 // first. It is all or nothing: on a failure the snapshots written are
 // removed again, since the Supervisor runs no post-backup hook after a
-// failed pre-backup hook (supervisor apps/app.py lines 1760-1775, begin_backup
-// and backup, at fdf6e2b0). It answers the snapshot names written.
+// failed pre-backup hook (supervisor supervisor/apps/app.py at fdf6e2b0:
+// lines 1760-1771, _backup_command raises for an exit code other than 0,
+// and line 1915, backup calls begin_backup before the try that ends with
+// the post-backup hook). It answers the snapshot names written.
 func (b *hotBackup) snapshot(ctx context.Context) ([]string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -229,9 +234,9 @@ func (b *hotBackup) remove() ([]string, error) {
 // snapshotAtStop copies every store under dir to its snapshot once the
 // controller and the nodes stopped (--snapshot-on-stop): the Supervisor
 // runs no pre-backup hook for a stopped add-on and its backup still
-// leaves the live stores out (supervisor apps/app.py begin_backup returns
-// before the hook when the add-on is not running; the exclusion applies
-// to every backup, apps/app.py line 1829, at fdf6e2b0). A store that does not
+// leaves the live stores out (supervisor supervisor/apps/app.py at fdf6e2b0:
+// lines 1787-1788, begin_backup returns before the hook when the add-on is
+// not running; lines 1829-1833, the exclusion applies to every backup). A store that does not
 // copy is logged; the others are copied. The next start removes them
 // (adoptSnapshots).
 func snapshotAtStop(dir string, log *slog.Logger) {
@@ -296,7 +301,7 @@ func removeSnapshots(dir string) ([]string, error) {
 // without its live store is what a restore of a hot backup leaves (the
 // backup holds the snapshot and not the live files; the Supervisor
 // removes the data directory before it copies the backup back,
-// supervisor apps/app.py lines 2049 and 2055 at fdf6e2b0): it is renamed onto the
+// supervisor supervisor/apps/app.py lines 2049 and 2055 at fdf6e2b0): it is renamed onto the
 // store, which then opens with the fabrics, keys and endpoint numbers of
 // the snapshot's moment. A snapshot beside its live store — written at
 // the last stop (--snapshot-on-stop), or left by a backup whose

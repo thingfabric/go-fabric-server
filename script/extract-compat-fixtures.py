@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Copyright (C) 2026 SukramJ.
+# Copyright (C) 2026 The go-fabric-server Authors.
 #
 # Extracts the JSON examples of matterjs-server's docs/websockets_api.md into
 # protocol/testdata/compat (see the README there). Run with python3 -I on a

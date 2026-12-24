@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package controllerapi
 
@@ -14,7 +14,7 @@ import (
 func (s *Server) OpenAtomicWrite(nodeID datatype.NodeID, cluster datatype.ClusterID, ep datatype.EndpointNumber) (release func()) {
 	k := atomicKey{node: nodeID, cluster: cluster}
 	if !s.atomicWrites.acquire(k, ep) {
-		panic("an atomic write of the cluster is open")
+		panic("OpenAtomicWrite: the lock is taken")
 	}
 	return func() { s.atomicWrites.release(k, ep) }
 }

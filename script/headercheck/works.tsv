@@ -1,0 +1,7 @@
+# work	notice	licence	texts	named by
+matterjs-server	matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0	Apache-2.0	LICENSE	(?i)\bmatterjs-server\b|\bpackages/(?:ws-controller|ws-client|matter-server)/\S+\.ts\b
+python-matter-server	python-matter-server, Copyright 2022 Stefan Agner, Apache-2.0	Apache-2.0	LICENSE	(?i)\bpython-matter-server\b
+matter.js	matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0	Apache-2.0	LICENSE,licenses/thingfabric.dev/go-fabric/licenses/NOTICE-matter.js.txt	(?i)\bmatter\.js\b|\bpackages/(?:general|model|node|protocol|types|nodejs)/\S+\.ts\b
+connectedhomeip	connectedhomeip, Copyright 2020-2026 Project CHIP Authors, Apache-2.0	Apache-2.0	LICENSE,licenses/thingfabric.dev/go-fabric/licenses/NOTICE-connectedhomeip.txt	(?i)\bconnectedhomeip\b|\bchip-tool\b|\bsrc/\S+\.(?:cpp|h)\b
+Home Assistant Core	Home Assistant Core, Copyright The Home Assistant Authors, Apache-2.0	Apache-2.0	LICENSE	\bhome-assistant/core\b|\bhomeassistant/\S+\.py\b|\bHome Assistant [Cc]ore\b|\b[Cc]ore (?:[a-z_]+/)+\w+\.py\b
+addons-example	Home Assistant's example add-on (home-assistant/addons-example, example/apparmor.txt at 78c6864; its licence file names no holder), Apache-2.0	Apache-2.0	LICENSE	\baddons-example\b

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -383,8 +383,8 @@ func TestTwoNodes(t *testing.T) {
 
 // leaveWindow bounds the wait for the controller to drop an erased node:
 // since go-fabric v0.19.2 the fabric-leaving flush sends one report and
-// waits at most 500 ms for its answer (#473), and a lost report is not
-// retried (#54); the drop measured about 20 ms (S10), the rest is margin.
+// waits at most 500 ms for its answer (thingfabric/go-fabric#473), and a lost report is not
+// retried (#54); the drop measured about 20 ms, the rest is margin.
 const leaveWindow = 3 * time.Second
 
 // awaitNodeGone waits at most within until the controller's get_nodes no

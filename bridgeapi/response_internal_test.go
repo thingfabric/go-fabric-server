@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi
 
@@ -9,11 +9,10 @@ import (
 	"testing"
 )
 
-// TestDecodeResponseRulesAsPatch (SR-P3-brdg-05): a host's command
-// response is untrusted /bridge input like a declaration or a patch, so
-// decodeResponse applies the same rules: a member given twice is refused
-// (SR-P1-data-90), and so is a document nested deeper than MaxNesting
-// (SR-P2-bound-43). Before, encoding/json took the last member and
+// TestDecodeResponseRulesAsPatch: a host's command response is untrusted
+// /bridge input like a declaration or a patch, so decodeResponse applies the
+// same rules: a member given twice is refused, and so is a document nested
+// deeper than MaxNesting. Before, encoding/json took the last member and
 // walked any depth up to its own limit.
 func TestDecodeResponseRulesAsPatch(t *testing.T) {
 	var dst struct {
@@ -53,9 +52,9 @@ type fuzzResponse struct {
 	Data json.RawMessage `json:"data"`
 }
 
-// FuzzDecodeResponse (SR-P3-brdg-05; decision 14: in make fuzz-smoke):
-// decodeResponse never panics, and what it accepts holds the rules — no
-// member twice, no nesting past MaxNesting.
+// FuzzDecodeResponse (in make fuzz-smoke): decodeResponse never panics, and
+// what it accepts holds the rules — no member twice, no nesting past
+// MaxNesting.
 func FuzzDecodeResponse(f *testing.F) {
 	for _, s := range []string{
 		``, `null`, `{}`, `{"status":1}`, `{"status":1,"status":2}`, `{"Status":1}`,

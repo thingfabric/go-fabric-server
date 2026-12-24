@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package daemon
 
@@ -140,6 +140,8 @@ type bridgeHalf struct {
 }
 
 // runPhase is where a run of a device node stands (nodeLifecycle.launch).
+// The phases, and a start that waits for the first batch, are those of
+// go-ha2fabric's cmd/ha2fabric/nodes.go (918f58b), where they came first.
 type runPhase uint8
 
 const (
@@ -225,7 +227,7 @@ func (h *bridgeHalf) live() *liveNode { return h.cur.Load() }
 //
 // An erase in flight holds h.mu: the daemon's stop cancelled it
 // (nodeLifecycle.stopping), and the stop waits for it only within ctx,
-// so the teardown budget bounds it (SR-P4-conc-110).
+// so the teardown budget bounds it.
 func (h *bridgeHalf) stop(ctx context.Context, log *slog.Logger) bool {
 	if !lockWithin(ctx, &h.mu) {
 		log.Warn("fabricserver.node.stop_failed", slog.String("node", h.spec.Key), slog.Any("error", fmt.Errorf("an erase still holds the node: %w", ctx.Err())))
@@ -285,7 +287,7 @@ type nodeLifecycle struct {
 	ctx context.Context // the daemon's: the nodes' lifetime
 	// done ends when the daemon's stop begins (stopping), or with ctx: an
 	// erase or a Delete in flight is cancelled then, so the teardown does
-	// not wait for its own 30 s (SR-P4-conc-110).
+	// not wait for its own 30 s.
 	done   context.Context
 	halt   context.CancelFunc
 	start  startFunc
@@ -458,7 +460,7 @@ func (h *bridgeHalf) show(n *node.Node) {
 }
 
 // ready logs a started node. The pairing codes carry the passcode: never
-// in the log (brief S3, hard rule 4). A client reads them with
+// in the log. A client reads them with
 // pairing_codes on /bridge, an admin on the node pages.
 func (l *nodeLifecycle) ready(h *bridgeHalf) {
 	log := l.log
@@ -546,7 +548,7 @@ func (l *nodeLifecycle) primed(ctx context.Context, h *bridgeHalf) {
 // its store. The error is the reset's joined with the stop's: a node whose
 // reset failed may still be on a controller's fabric, and a node whose
 // stop failed keeps its store (go-fabric node.Stop), so neither is the
-// caller's to delete (SR-P1-err-112).
+// caller's to delete.
 func (l *nodeLifecycle) end(ctx context.Context, h *bridgeHalf, reset bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

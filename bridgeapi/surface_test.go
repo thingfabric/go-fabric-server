@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package bridgeapi_test
 
@@ -150,11 +150,11 @@ func nodeKeys(t *testing.T, e *env) []string {
 }
 
 // TestSurfaceWithheld: a device type the node's specification level does
-// not know runs on (go-fabric ADR 0030 decision 3): the declaration
-// succeeds, the device is added without an endpoint, the answer's
-// withheld list names it with its type and the level, the node serves
-// only the light and the surface report lists the Closure withheld. The
-// same declaration again leaves it as it is and still names it.
+// not know runs on (go-fabric ADR 0030): the declaration succeeds, the device
+// is added without an endpoint, the answer's withheld list names it with its
+// type and the level, the node serves only the light and the surface report
+// lists the Closure withheld. The same declaration again leaves it as it is
+// and still names it.
 func TestSurfaceWithheld(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Level: "1.4.2"}})
 	for _, want := range []string{"added", "unchanged"} {
@@ -388,7 +388,7 @@ type sliceEndpoint struct {
 
 // TestDeclareBesideNonComparableEndpoint: a declaration on a node whose
 // Aggregator also holds an endpoint that cannot be compared answers as
-// usual (review S15 L1: the half's served set must not hash it).
+// usual (the half's served set must not hash it).
 func TestDeclareBesideNonComparableEndpoint(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	typ, _ := device.Lookup(datatype.DeviceTypeID(schema.DeviceTypeByName("OnOffLight").ID))
@@ -408,7 +408,7 @@ func TestDeclareBesideNonComparableEndpoint(t *testing.T) {
 // TestDeclareForgetRefusedAtCall: a key the document no longer names whose
 // Forget fails at its call stays declared — in the next listening
 // client's dump — and the declare answers UnknownError naming the
-// failure (review S15 L2); a later declare forgets it.
+// failure; a later declare forgets it.
 func TestDeclareForgetRefusedAtCall(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	if _, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`)); err != nil {

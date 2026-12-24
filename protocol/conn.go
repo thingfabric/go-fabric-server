@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+
+// Structure: parallel to packages/ws-controller/src/server/WebSocketConnection.ts (matterjs-server) — the order of its steps is the behaviour, held by TestConnCoalescesAndDrops, TestConnWatchdog and TestConnKeepaliveQueuedModeResets.
 
 package protocol
 
@@ -31,10 +33,9 @@ const (
 	// server's own: matterjs-server sends them without a bound
 	// (WebSocketConnection.ts:155-158 sendReliable → #directSend), so a
 	// peer that sends requests and reads no answer grows them until the
-	// watchdog (SR-P2-bound-83, decision 33). A client that reads its
-	// answers holds about one in flight; the bound ratchets up to twice the
-	// largest reply sent, so a large start_listening dump and the answers
-	// behind it always fit.
+	// watchdog. A client that reads its answers holds about one in flight;
+	// the bound ratchets up to twice the largest reply sent, so a large
+	// start_listening dump and the answers behind it always fit.
 	DefaultReplyCeiling = 16 << 20
 )
 
@@ -67,10 +68,10 @@ const (
 	MetricQueuedBytes = "ws.queued_bytes"
 	// MetricDropped counts frames dropped under backpressure.
 	MetricDropped = "ws.dropped"
-	// MetricClosedOverflow counts connections closed by the send path: more
-	// undroppable frames waiting than the cap, more reply bytes in flight
-	// than the reply ceiling, a stalled send, or MaxUnansweredPings
-	// keepalive pings without a pong or a message.
+	// MetricClosedOverflow counts connections closed by the send path:
+	// pinned frames above the cap, reply bytes in flight above the reply
+	// ceiling, a stalled send, or MaxUnansweredPings keepalive pings
+	// without a pong or a message.
 	MetricClosedOverflow = "ws.closed_overflow"
 )
 
@@ -141,15 +142,14 @@ type ConnOptions struct {
 	// Watchdog closes the connection when an in-flight write makes no
 	// progress for this long.
 	Watchdog time.Duration
-	// Keepalive is the interval between pings. Proxies on the path (a
-	// remote access relay, an ingress) close connections that carry no
-	// traffic, and browsers never ping on their own. A peer that leaves
-	// MaxUnansweredPings pings in a row without a pong or a message
-	// ([Conn.Received]) is terminated; a ping sent in queued mode resets the
-	// count, because pongs wait behind the backlog
-	// (WebSocketConnection.ts:44-50), and so does one sent while
-	// [Conn.Serve]'s reader is parked, because a pong is read only by the
-	// reader (SR-P4-conc-281, decision 67).
+	// Keepalive is the interval between pings, which hold an idle connection
+	// open through an ingress or a relay that drops silent ones; a browser
+	// client sends none itself. A pong or a message ([Conn.Received]) is a
+	// sign of life: after MaxUnansweredPings pings without one the peer is
+	// given up. The count starts anew with each ping of a connection that
+	// queues, whose pongs arrive behind the queue
+	// (WebSocketConnection.ts:44-50), and with each ping sent while
+	// [Conn.Serve]'s reader is parked, since only that reader sees pongs.
 	Keepalive time.Duration
 	// Meter receives the gauges and counters.
 	Meter *Meter
@@ -176,24 +176,25 @@ type outEntry struct {
 	policy policy
 }
 
-// Conn is the per-connection send path — matterjs-server's
-// WebSocketConnection (WebSocketConnection.ts:88-349) translated. In direct
-// mode a frame goes to the socket at once, in emit order. When the bytes
-// in flight (handed to the socket, not yet written: the Go form of
-// ws.bufferedAmount) pass the high-water mark, the connection queues:
-// ordered and coalescable frames wait in an outbox that drains while the
-// bytes in flight stay below the mark, so a window of frames is in flight,
-// not one; coalescable frames collapse latest-wins per key, keeping the
-// first position, and are built only when sent; past the cap the oldest
-// droppable frames are dropped, and more pinned (undroppable) frames than
-// the cap close the connection, as does an in-flight write without
-// progress for the watchdog interval. Reliable frames (responses,
-// server_info, server_shutdown) always go to the socket at once; more of
-// them in flight than the reply ceiling close the connection (this
-// server's own bound, see DefaultReplyCeiling). When the
-// outbox and the socket drain, the connection returns to direct mode. A
-// periodic ping keeps idle connections open through proxies and terminates
-// a peer that stopped answering (#onKeepalive).
+// Conn is the send path of one connection, a port of matterjs-server's
+// WebSocketConnection (WebSocketConnection.ts:88-349). It has two modes.
+// Direct: each frame is handed to the socket when it is sent. Queued, from the
+// moment the bytes in flight (handed over and not yet written, what
+// ws.bufferedAmount counts there) exceed the high-water mark: events wait in
+// the outbox, which refills the socket up to the mark, and the connection is
+// direct again once both are empty.
+//
+// What waits is of one of three kinds. A droppable frame may be given up, the
+// oldest first, when the outbox is above its cap. A pinned one never is; if
+// they alone exceed the cap, the connection ends. Of a coalescable one there
+// is a single entry per key, holding the newest value, which is built when its
+// turn comes.
+//
+// Replies (SendReliable: responses, server_info, server_shutdown) do not wait
+// in either mode; this server bounds them by a ceiling of its own
+// (DefaultReplyCeiling). Two timers end a connection that is dead: the
+// watchdog when a write stands still, the keepalive when the peer gives no
+// sign of life.
 type Conn struct {
 	sock Socket
 	opts ConnOptions
@@ -315,10 +316,10 @@ func (c *Conn) setParked(p bool) {
 }
 
 // SendReliable sends a frame that is never queued or dropped: a response,
-// server_info, server_shutdown. Clients match responses by message id, so
-// jumping the outbox is harmless (WebSocketConnection.ts sendReliable).
-// A peer that leaves more replies unread than the reply ceiling is
-// terminated instead: it sends requests and reads no answer.
+// server_info, server_shutdown. A response may overtake the events that wait,
+// since a client finds it by its id (WebSocketConnection.ts sendReliable). A
+// peer that leaves more replies unread than the reply ceiling is terminated
+// instead: it sends requests and reads no answer.
 func (c *Conn) SendReliable(frame []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -356,11 +357,11 @@ func (c *Conn) SendOrdered(frame []byte, isDroppable bool) {
 	c.enqueueLocked(&outEntry{key: "seq:" + strconv.FormatUint(c.seq, 10), build: func() []byte { return frame }, policy: p})
 }
 
-// SendCoalescable sends the frame build returns; under backpressure
-// repeated sends with the same key collapse to the latest, at the first
-// one's position, and build runs once, when the frame is sent. build may
-// return nil to send nothing. It runs with the connection's lock held: it
-// must not call back into the connection.
+// SendCoalescable sends the frame build returns. While the connection queues,
+// a key has one entry: a later call replaces its build, not its place, and the
+// build that is left runs once, when its turn comes. build may return nil to
+// send nothing. It runs with the connection's lock held: it must not call back
+// into the connection.
 func (c *Conn) SendCoalescable(key string, build func() []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -450,9 +451,10 @@ func (c *Conn) enqueueLocked(e *outEntry) {
 	c.drainLocked()
 }
 
-// enforceCapLocked mirrors WebSocketConnection.ts #enforceCap: only
-// droppable entries are dropped; coalescable ones are bounded by their
-// keys; more pinned ones than the cap close the connection.
+// enforceCapLocked holds the outbox to its cap, as WebSocketConnection.ts
+// #enforceCap does: it gives up droppable entries, the oldest first, and
+// ends the connection when the pinned ones alone are too many. Coalescable
+// entries need no bound, a key having one.
 func (c *Conn) enforceCapLocked() {
 	if c.disposed {
 		return
@@ -489,9 +491,9 @@ func (c *Conn) enforceCapLocked() {
 	}
 }
 
-// drainLocked moves outbox entries to the socket while the window has
-// room; one frame always goes when nothing is in flight, so a frame larger
-// than the mark cannot wedge the drain (WebSocketConnection.ts #drain).
+// drainLocked hands outbox entries to the socket until the bytes in flight
+// reach the mark. An empty socket always takes one, whatever its size, so an
+// oversized frame gets out too (WebSocketConnection.ts #drain).
 func (c *Conn) drainLocked() {
 	if !c.queued || c.disposed {
 		return
@@ -553,13 +555,13 @@ func (c *Conn) keepaliver() {
 	}
 }
 
-// onKeepalive is one tick: in queued mode the count resets (pongs wait
-// behind the backlog), and so it does while Serve's reader is parked (no
-// pong is read until it reads again; decision 54's "no close"); else
-// MaxUnansweredPings unanswered pings terminate the connection, and
-// otherwise the count grows. A ping goes out in every other case; its pong
-// resets the count. The wait for the pong is bounded, so a pong that never
-// comes leaves no goroutine behind.
+// onKeepalive is one tick: the count is reset while the connection queues and
+// while Serve's reader is parked, when a pong can only come late (a parked
+// reader is backpressure on the client and closes nothing); else
+// MaxUnansweredPings unanswered pings terminate the connection, and otherwise
+// the count grows. A ping goes out in every other case; its pong resets the
+// count. The wait for the pong is bounded, so a pong that never comes leaves
+// no goroutine behind.
 func (c *Conn) onKeepalive(ctx context.Context) {
 	c.mu.Lock()
 	if c.disposed {

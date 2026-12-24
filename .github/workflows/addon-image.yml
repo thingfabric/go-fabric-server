@@ -4,7 +4,7 @@ name: "Add-on: Build and Push"
 # run.sh entrypoint) once per architecture and pushes per-arch tags to ghcr.io.
 # The add-on manifest references ghcr.io/thingfabric/go-fabric-server-addon-{arch};
 # the Supervisor substitutes {arch} (amd64/aarch64) and pulls it. No armv7:
-# Home Assistant publishes no armv7 base after 2025.11.1 (decision 24), and
+# Home Assistant publishes no armv7 base after 2025.11.1, and
 # the stand-alone archives and image (release.yml) are 64-bit only too.
 #
 # This is deliberately separate from the distroless daemon image
@@ -14,13 +14,13 @@ name: "Add-on: Build and Push"
 #
 # A dispatch builds only from a release tag (`Use workflow from` → the tag
 # vX.Y.Z), to rebuild that release's images: from a branch the job fails
-# at its first step with that reason (SR-P3-sup-194), so no branch build
+# at its first step with that reason, so no branch build
 # replaces the <version> or latest image every installed
-# add-on pulls (SR-P3-sup-50). There is no input: the version is the tag's.
-# The tag's commit must be on main, as release.yml requires (decision 42),
+# add-on pulls. There is no input: the version is the tag's.
+# The tag's commit must be on main, as release.yml requires,
 # and each image gets a build provenance attestation. `:latest` moves only
 # when the tag is the highest release tag, so rebuilding an older release
-# does not move it back (SR-P4-sup-09).
+# does not move it back.
 # yamllint disable-line rule:truthy
 on:
   push:

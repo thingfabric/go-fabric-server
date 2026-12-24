@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 SukramJ.
+// Copyright (C) 2026 The go-fabric-server Authors.
 
 package protocol_test
 
@@ -34,10 +34,10 @@ func (f *frameFeed) next(ctx context.Context) ([]byte, error) {
 	return make([]byte, f.size), nil
 }
 
-// TestServeRequestBudget is the guard of SR-P4-bound-83 in the loop both
-// halves share: calls that wait hold their frames, so the reader admits
-// only as many as the budget holds and stops reading — one frame beyond
-// them waits in the reader — until a call returns.
+// TestServeRequestBudget holds the request budget in the loop both halves
+// share: calls that wait hold their frames, so the reader admits only as many
+// as the budget holds and stops reading — one frame beyond them waits in the
+// reader — until a call returns.
 func TestServeRequestBudget(t *testing.T) {
 	// Frames above the small-frame limit, so the lane takes none of them.
 	size := protocol.SmallFrameLimit + 1
@@ -150,11 +150,11 @@ func (f *scriptedFeed) next(ctx context.Context) ([]byte, error) {
 	}
 }
 
-// TestServeSmallFrameLane is the guard of SR-P4-conc-280 (decision 67): a
-// small frame is answered while large calls hold every slot or the byte
-// budget — a bridge host's result behind sets that wait for a declare —
-// and the lane is bounded: past its SmallFrameSlots calls a small frame
-// waits as well, until a call returns.
+// TestServeSmallFrameLane holds the small-frame lane: a small frame is
+// answered while large calls hold every slot or the byte budget — a bridge
+// host's result behind sets that wait for a declare — and the lane is bounded:
+// past its SmallFrameSlots calls a small frame waits as well, until a call
+// returns.
 func TestServeSmallFrameLane(t *testing.T) {
 	large := protocol.SmallFrameLimit + 1
 	for _, tc := range []struct {
@@ -218,11 +218,10 @@ func TestServeSmallFrameLane(t *testing.T) {
 	}
 }
 
-// TestServeParkedReaderKeepsConnection is the guard of SR-P4-conc-281
-// (decision 67) over a real WebSocket pair: a peer that answers every ping
-// is not terminated while the reader is parked behind calls that do not
-// return — the pongs are not read then — and the connection serves again
-// once they return.
+// TestServeParkedReaderKeepsConnection runs over a real WebSocket pair: a peer
+// that answers every ping is not terminated while the reader is parked behind
+// calls that do not return — the pongs are not read then — and the connection
+// serves again once they return.
 func TestServeParkedReaderKeepsConnection(t *testing.T) {
 	const keepalive = 100 * time.Millisecond
 	gate := make(chan struct{})
