@@ -92,8 +92,7 @@ const CommissionBackstop = 15 * time.Minute
 func (s *Server) pairOptions() controller.PairOptions {
 	o := controller.PairOptions{OnAttestationFailure: s.opts.Attestation, CommissionTimeout: CommissionBackstop}
 	if s.opts.DisableAutoSubscription {
-		off := false
-		o.AutoSubscribe = &off
+		o.AutoSubscribe = client.AutoSubscribeOff
 	}
 	return o
 }

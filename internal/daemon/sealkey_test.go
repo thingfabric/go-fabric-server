@@ -244,7 +244,7 @@ func TestSealedControllerDatabase(t *testing.T) {
 	if err := r.open(nil, true, func(c *controller.Controller) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		if _, err := c.Pair(ctx, code, controller.PairOptions{OnAttestationFailure: attestation.Accept()}); err != nil {
+		if _, err := c.Pair(ctx, code, controller.PairOptions{OnAttestationFailure: attestation.Policy{On: attestation.Accept}}); err != nil {
 			t.Fatalf("pair: %v", err)
 		}
 	}); err != nil {

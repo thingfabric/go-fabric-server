@@ -222,7 +222,7 @@ func subscribePartsList(ctx context.Context, t *testing.T, p *fabrictest.Pair, a
 		Attributes:       []client.AttributePath{client.AttributeAt(agg, datatype.ClusterID(desc.ID), datatype.AttributeID(parts.ID))},
 		MinIntervalFloor: client.Interval(time.Second), MaxIntervalCeiling: client.Interval(time.Minute),
 		Updated: func(_ context.Context, r *client.Report) error { reports <- r; return nil },
-		Sustain: true,
+		Sustain: &client.SustainOptions{},
 	})
 	if err != nil {
 		t.Fatalf("Subscribe: %v", err)

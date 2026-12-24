@@ -28,9 +28,9 @@ matter.js model the protocol schema is generated from.
 
 - Module: `thingfabric.dev/go-fabric` (from v0.25.0).
 - Source: <https://github.com/thingfabric/go-fabric>
-- Copyright (C) 2026 SukramJ. Apache License 2.0; its own notices
-  (matter.js, filippo.io/nistec, …) travel in its `THIRD-PARTY-NOTICES.md`
-  and `licenses/`.
+- Copyright (C) 2026 The go-fabric Authors. Apache License 2.0; its own
+  notices (matter.js, connectedhomeip, matterjs-server, filippo.io/nistec,
+  …) travel in its `NOTICE`, `THIRD-PARTY-NOTICES.md` and `licenses/`.
 - Decision: concept v8 B.1 — the one place of Matter knowledge.
 
 ### thingfabric.dev/go-fabric/ble/bluez — Apache-2.0
@@ -40,7 +40,8 @@ and its BLE peripheral (`--bridge-bluetooth-adapter`, brief S13),
 a module of its own so the D-Bus dependency stays out of go-fabric.
 
 - Source: <https://github.com/thingfabric/go-fabric/tree/main/ble/bluez>
-- Copyright (C) 2026 SukramJ. Apache License 2.0.
+- Copyright (C) 2026 The go-fabric Authors. Apache License 2.0; its own
+  notices (matter.js, connectedhomeip, OpenThread) travel with it.
 - Decision: report S3, Questions Q22; brief F1 §2 (v0.12.1).
 
 ### thingfabric.dev/go-fabric/ble/esphome — Apache-2.0
@@ -50,8 +51,8 @@ API (`--bluetooth-proxy`), pure Go, a module of its own so the Noise
 dependency stays out of go-fabric.
 
 - Source: <https://github.com/thingfabric/go-fabric/tree/main/ble/esphome>
-- Copyright (C) 2026 SukramJ. Apache License 2.0; its notices travel in
-  its `THIRD-PARTY-NOTICES.md`.
+- Copyright (C) 2026 The go-fabric Authors. Apache License 2.0; its own
+  notices (matter.js, aioesphomeapi) travel with it.
 - Decision: brief S5 (go-fabric brief BP1, v0.13.5).
 
 ### thingfabric.dev/go-fabric/wifi/wpasupplicant — Apache-2.0
@@ -61,7 +62,8 @@ go-fabric's Wi-Fi driver through wpa_supplicant's D-Bus interface
 module of its own so the D-Bus dependency stays out of go-fabric.
 
 - Source: <https://github.com/thingfabric/go-fabric/tree/main/wifi/wpasupplicant>
-- Copyright (C) 2026 SukramJ. Apache License 2.0.
+- Copyright (C) 2026 The go-fabric Authors. Apache License 2.0; its own
+  notices (connectedhomeip) travel with it.
 - Decision: brief S13 (go-fabric ADR 0031).
 
 ### github.com/coder/websocket — ISC

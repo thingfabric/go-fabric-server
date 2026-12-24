@@ -85,7 +85,11 @@ func TestCameraCommands(t *testing.T) {
 	if err := e.client.Call(ctx, "camera_get_capabilities", at(nil), &caps); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(caps.Features, ",") != "Audio,Video,Snapshot" || strings.Join(caps.Video.Codecs, ",") != "H264" || caps.Video.Sensor.Width != 1920 ||
+	sensor := e.camera.Device().CameraAvStreamManagement().Get(ctx).VideoSensorParams
+	if sensor.SensorWidth == 0 {
+		t.Fatal("the test camera states no sensor")
+	}
+	if strings.Join(caps.Features, ",") != "Audio,Video,Snapshot" || strings.Join(caps.Video.Codecs, ",") != "H264" || caps.Video.Sensor.Width != int(sensor.SensorWidth) ||
 		len(caps.Snapshot.Capabilities) != 1 || caps.Snapshot.Capabilities[0].ImageCodec != "JPEG" ||
 		strings.Join(caps.Limits.SupportedStreamUsages, ",") != "LiveView,Recording" || len(caps.Allocated.Video) != 1 ||
 		caps.Allocated.Video[0].StreamUsage != "LiveView" || caps.Allocated.Video[0].AllocatedByServer || caps.Sessions == nil {

@@ -68,8 +68,7 @@ func TestOTAEndToEnd(t *testing.T) {
 		v := version.Load()
 		cfg.BasicInformation.SoftwareVersion = v
 		cfg.BasicInformation.SoftwareVersionString = "v" + strconv.FormatUint(uint64(v), 10) + ".0"
-		delay := 10 * time.Millisecond
-		cfg.OTA = &node.OTAConfig{Dir: devDir, Applier: applier, AnnouncedUpdateQueryDelay: &delay}
+		cfg.OTA = &node.OTAConfig{Dir: devDir, Applier: applier, AnnouncedUpdateQueryDelay: 10 * time.Millisecond}
 	}})
 	applier.dev.Store(e.dev)
 	applier.ctx = e.ctx
@@ -272,12 +271,11 @@ func (a *blockingApplier) ApplyUpdate(ctx context.Context, version uint32, _ str
 func TestOTAConsentSurvivesRestart(t *testing.T) {
 	applier := &blockingApplier{applying: make(chan uint32, 1), release: make(chan struct{})}
 	t.Cleanup(func() { close(applier.release) })
-	delay := 10 * time.Millisecond
 	devDir := t.TempDir()
 	r := newLifeRigWith(t, fabrictest.Topology{Configure: func(cfg *node.Config) {
 		cfg.BasicInformation.SoftwareVersion = 1
 		cfg.BasicInformation.SoftwareVersionString = "v1.0"
-		cfg.OTA = &node.OTAConfig{Dir: devDir, Applier: applier, AnnouncedUpdateQueryDelay: &delay}
+		cfg.OTA = &node.OTAConfig{Dir: devDir, Applier: applier, AnnouncedUpdateQueryDelay: 10 * time.Millisecond}
 	}})
 	dev := r.dev
 	otaDir := filepath.Join(t.TempDir(), "ota")

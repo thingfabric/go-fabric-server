@@ -133,7 +133,7 @@ type fieldsContract struct {
 
 // isMandatory is matter.js's Conformance.isMandatory: M, or an otherwise
 // list whose first M comes before any P.
-func isMandatory(c spec.Conformance) bool {
+func isMandatory(c schema.Conformance) bool {
 	switch c.Op {
 	case schema.ConfMandatory:
 		return true

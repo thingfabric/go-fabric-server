@@ -100,7 +100,8 @@ type Options struct {
 	// findings; the zero value is matterjs-server's rule (attestationPolicy):
 	// a test certificate the trust store does not accept and any error-level
 	// finding refuse, info and warning findings (a test Certification
-	// Declaration) do not.
+	// Declaration) do not. An embedder that refuses every finding sets
+	// Decide: attestation.Reject is the zero value.
 	Attestation attestation.Policy
 	// BLE is the Bluetooth LE central commission_with_code finds a device
 	// on BLE through (--bluetooth-adapter or --bluetooth-proxy); nil commissions over DNS-SD only.
@@ -254,7 +255,7 @@ func New(opts Options) (*Server, error) {
 	if opts.Vendors == nil {
 		opts.Vendors = dclVendors()
 	}
-	if opts.Attestation.Decide == nil && opts.Attestation.OnFailure == nil {
+	if opts.Attestation.Decide == nil && opts.Attestation.On == attestation.Reject {
 		l := opts.Logger
 		if l == nil {
 			l = slog.New(slog.DiscardHandler)
@@ -282,7 +283,7 @@ func New(opts Options) (*Server, error) {
 // registry, one per event (go-fabric v0.36.0 replaced the per-node hook
 // set, client.Hooks, by client.Registry's OnNode… registrations): a
 // change refreshes the node's cache entry, a node event is forwarded as
-// node_event, a decommission drops the node. stop ends them all; the
+// node_event, a decommission or a delete drops the node. stop ends them all; the
 // registry's Close ends them too.
 func (s *Server) Observe(reg *client.Registry) (stop func()) {
 	mark := func(_ context.Context, n *client.Node) { s.markDirty(n.ID()) }
@@ -296,6 +297,8 @@ func (s *Server) Observe(reg *client.Registry) (stop func()) {
 		reg.OnNodeSeeded(mark),
 		reg.OnNodeCommissioned(mark),
 		reg.OnNodeDecommissioned(func(_ context.Context, n *client.Node) { s.decommissioned(n.ID()) }),
+		// A node forgotten on the web UI's pages is deleted, not decommissioned.
+		reg.OnNodeDeleted(mark),
 		reg.OnNodeEvent(func(_ context.Context, n *client.Node, e client.RecordedEvent) { s.nodeEvent(n.ID(), e.EventData) }),
 	}
 	return func() {
