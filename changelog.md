@@ -65,7 +65,7 @@ finished. go-fabric v0.47.0 and go-fabric-ui v0.32.0.
   go-fabric's new `attestation.Policy`, whose zero value stays the server's own
   rule; one that refuses every finding sets `Decide`. `Server.SetThreadDataset`
   takes a context and returns the warning. `Credential` has `Dataset`.
-- The archives and images carry the licence texts of more of the works they
+- The archives and images carry the licence texts of the works they
   contain ([`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)).
 - go-fabric v0.45.0 → v0.47.0, its `ble/bluez`, `ble/esphome` and
   `wifi/wpasupplicant` v0.41.1 → v0.46.0, go-fabric-ui v0.30.0 → v0.32.0.
