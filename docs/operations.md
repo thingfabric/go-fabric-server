@@ -930,9 +930,10 @@ too, and a link works while the server is off.
 - `/ws` has no command for a link. A client reads the result from the Binding
   and AccessControl attributes, and what it writes there itself
   (`set_node_binding`, `set_acl_entry`) shows in the tab.
-- A stop of the server waits at most five seconds for an operation. What it had
-  written by then may stand; the tab shows it after the next start, a permission
-  without a link under "Clean up".
+- A stop of the server cancels a running operation, which takes back what it
+  wrote; the server waits up to four seconds for that, before the controller
+  stops. What a device did not confirm in that time may stand; the tab shows it
+  after the next start, a permission without a link under "Clean up".
 
 ## Diagnostic reports
 
