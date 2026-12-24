@@ -167,6 +167,26 @@ FabricIndex, so the pass must run first; a FabricIndex it would send and
 the pass could not check is the case to exclude, and either answer sends
 nothing.
 
+**B30 — a stored Thread dataset says which one it is.** The Thread entries
+of `get_all_credentials` add `channel`, `panId`, `activeTimestamp`,
+`activeTimestampSeconds`, `unreadable` and `damaged` to matterjs-server's `id`,
+`networkName` and `extPanId` (clone `WebSocketControllerHandler.ts:2332-2351`),
+and `set_thread_dataset` answers `{warning}` instead of `{}` (clone
+`WebSocketControllerHandler.ts:2255-2274`) when a dataset known until then is
+a newer one of the same network. A network that moved to another channel
+keeps its name and Extended PAN ID, so those two do not tell a stale dataset
+from the current one, and a device commissioned with the stale one may form
+a network of its own. Both are additions an old client ignores: the python
+client returns the entries as a plain dict (clone
+`python_client/matter_server/client/client.py:333-336`) and drops the answer
+of `set_thread_dataset` (clone
+`python_client/matter_server/client/client.py:302-309`), as matterjs-server's
+own `ws-client` does (clone `packages/ws-client/src/client.ts:400-405`). A
+damaged entry, one that decodes but is not well formed, leaves out the
+`networkName` and `extPanId` matterjs-server would answer: they may hold
+bytes of a key. The warning never refuses: the server cannot know which dataset
+the border routers run. The network key and the PSKc are in no answer.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

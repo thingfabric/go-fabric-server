@@ -123,7 +123,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `get_node_ip_addresses` | implemented | from the node's record |
 | `open_commissioning_window` | implemented | an enhanced window (`client.Node.OpenCommissioningWindow`), `timeout` in seconds; `iteration`, `option`, `discriminator` accepted and not used, as matterjs-server |
 | `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only |
-| `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs; `get_all_credentials` names its `networkName` and `extPanId` |
+| `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
 | `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background |
 | `get_matter_fabrics`, `remove_matter_fabric` | implemented | |
 | `diagnostics` | implemented | `{info, nodes, events}`, the last 25 node events |
@@ -361,6 +361,38 @@ addresses), `interview_node` (`node_updated`) and `remove_node`
 (`node_removed`); `read` and `subscribe` are 8, the ICD and
 auto-subscription commands 8, every other node command 5. Test nodes are
 lost on a restart, as in matterjs-server.
+
+### Thread datasets
+
+A Thread entry of `get_all_credentials` says which dataset is stored. `id`,
+`networkName` and `extPanId` are matterjs-server's; the others are this
+server's addition ([by_design.md](by_design.md) B30). A field the dataset
+does not carry is absent.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | string | the entry; `default` is always listed, alone when nothing is stored in it |
+| `networkName` | string | the network's name |
+| `extPanId` | string | the Extended PAN ID, 16 upper-case hex digits |
+| `channel` | number | the channel |
+| `panId` | string | the PAN ID, 4 upper-case hex digits |
+| `activeTimestamp` | number | the active timestamp's 64-bit value, the one a diagnostic report names `thread_active_timestamp`; a client that reads JSON numbers as doubles has it exactly only below 2^53 (seconds below 2^37); absent for the invalid timestamp (every bit set) |
+| `activeTimestampSeconds` | number | its seconds, the upper 48 bits: the number OpenThread's command line prints; absent for the invalid timestamp |
+| `unreadable` | `true` | the stored entry is not an operational dataset (a damaged `server.json`); absent otherwise |
+| `damaged` | `true` | the entry decodes, but is not well formed: a field occurs twice, the PSKc is not 16 bytes, or the network name is longer than 16 bytes or no printable text. A wrong length byte can put bytes of a key into another field, so only `id` stands beside it; absent otherwise |
+
+The network key, the PSKc and the raw dataset are in no answer and no log
+line.
+
+A dataset is stale when another known one has the same Extended PAN ID and a
+newer active timestamp, as after the network moved to another channel.
+`set_thread_dataset` stores such a dataset all the same and answers
+`{"warning": "<text>"}` in place of `{}`; the dataset it replaces counts as
+known. A commissioning that uses one goes on. Both log
+`fabricserver.thread.stale` ([operations.md](operations.md)), and the log is
+the only place of the warning for a commissioning (the answer of
+`commission_with_code` is the node's data) and for a dataset stored from the
+controller pages (their route answers 204 without a body).
 
 ### The network topology
 
@@ -739,6 +771,8 @@ payload decoder in `packages/ws-controller/src` and
   (go-fabric's `SetAutoSubscribe`); matterjs-server forgets it on a restart.
 - `set_thread_dataset` refuses a dataset that is hex but no MeshCoP TLVs;
   matterjs-server checks the hex only.
+- `get_all_credentials` and `set_thread_dataset` answer more about a Thread
+  dataset than matterjs-server does ([Thread datasets](#thread-datasets)).
 - `commission_on_network` with `ip_addr` searches by DNS-SD for the device
   of the filter that announces the address and, when the filter's device
   answers without it, commissions that device once a later 2-second

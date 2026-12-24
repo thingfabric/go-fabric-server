@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Which Thread dataset a pairing used is visible** (#168).
+  `fabricserver.commission.ble` names the dataset's network name, channel, PAN
+  ID, Extended PAN ID and active timestamp, and a commissioning from the pages
+  logs the same as `fabricserver.commission.thread_dataset`. The network key,
+  the PSKc and the raw dataset are never logged.
+- The Thread entries of `get_all_credentials` carry `channel`, `panId`,
+  `activeTimestamp` and `activeTimestampSeconds`, and `unreadable` or
+  `damaged` for an entry that cannot be trusted, in addition to matterjs-server's fields. For an embedder,
+  `controllerapi.Credential` has the same as `Dataset`.
+- A Thread dataset that is stored or used while a newer one of the same
+  network (Extended PAN ID) is known gives a warning: `fabricserver.thread.stale`
+  in the log and `warning` in the answer of `set_thread_dataset`. Nothing is
+  refused.
+
 ### Changed
 
 - The repository's sponsor file and the sponsoring line at the top of each release note are removed.

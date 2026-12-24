@@ -485,6 +485,7 @@ cite matterjs-server@8ceddf9a:packages/matter-server/src/server/OtaUploadHandler
 cite matterjs-server@8ceddf9a:packages/matter-server/src/server/OtaUploadHandler.ts:47-239 c4da1c827a8dc2f8
 cite matterjs-server@8ceddf9a:packages/matter-server/src/server/OtaUploadHandler.ts:88-96 760313e6074a16af
 cite matterjs-server@8ceddf9a:packages/ws-client/src/client.ts:1069-1078 31cf4a96aa37a70d
+cite matterjs-server@8ceddf9a:packages/ws-client/src/client.ts:400-405 2c9ea44833c9929e
 cite matterjs-server@8ceddf9a:packages/ws-client/src/json-utils.ts:21-52 f03848e4ecdd6aa6
 cite matterjs-server@8ceddf9a:packages/ws-client/src/logging-redaction.ts:120-123 29a9af3072c1d87a
 cite matterjs-server@8ceddf9a:packages/ws-client/src/logging-redaction.ts:143-148 4f60d8bb8db9c18c
@@ -751,10 +752,12 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControl
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2175-2175 d32a6c971cb4abb8
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2189-2193 b6fc0cf911215041
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2194-2232 7e514f974d67c34a
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2255-2274 9472d57e89b6f30b
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2255-2282 ed4dce769047b68a
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2302-2311 401df6f71aad03ea
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2302-2312 45b875c4af520306
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:233-245 c8c048eaa3c8702f
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2332-2351 fe4fa96ed8c6bf48
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2332-2384 9607e7758e65c3c4
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2398-2412 04923b8ad94b8167
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:248-250 967f8db83295ea76
@@ -801,6 +804,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/test/WebRtcProviderArgument
 cite matterjs-server@8ceddf9a:packages/ws-controller/test/WebRtcProviderArgumentsTest.ts:209-462 8ebaf549e59260d7
 cite matterjs-server@8ceddf9a:packages/ws-controller/test/WebRtcProviderArgumentsTest.ts:262-323 602e5c906c8f0e2a
 cite matterjs-server@8ceddf9a:packages/ws-controller/test/WebRtcProviderArgumentsTest.ts:43-96 b460af44074ce3f2
+cite matterjs-server@8ceddf9a:python_client/matter_server/client/client.py:302-309 a7ecd8642f7e135d
 cite matterjs-server@8ceddf9a:python_client/matter_server/client/client.py:333-336 1c1ee041e8c655f9
 cite matterjs-server@8ceddf9a:python_client/matter_server/client/client.py:437-460 cc29a786dff756a8
 cite matterjs-server@8ceddf9a:python_client/matter_server/client/client.py:961-1002 d4d6f7673ab22b79

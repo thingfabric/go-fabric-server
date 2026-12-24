@@ -137,7 +137,7 @@ func cmdSetWifiCredentials(_ context.Context, s *Server, c *call) (any, *protoco
 	return struct{}{}, nil
 }
 
-func cmdSetThreadDataset(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
+func cmdSetThreadDataset(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Dataset *string `json:"dataset"`
 		ID      *string `json:"id"`
@@ -158,10 +158,14 @@ func cmdSetThreadDataset(_ context.Context, s *Server, c *call) (any, *protocol.
 	if _, err := thread.DecodeDatasetHex(*a.Dataset); err != nil {
 		return nil, invalidArgs(c.req.Command, "Invalid Thread operational dataset: %v", err)
 	}
-	if err := s.cfg.setThread(credentialID(a.ID), *a.Dataset); err != nil {
+	stale, err := s.storeThread(ctx, credentialID(a.ID), *a.Dataset)
+	if err != nil {
 		return nil, settingError(c.req.Command, err)
 	}
 	s.broadcastServerInfo()
+	if stale != nil {
+		return map[string]any{"warning": stale.String()}, nil
+	}
 	return struct{}{}, nil
 }
 

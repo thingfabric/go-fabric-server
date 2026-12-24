@@ -102,7 +102,7 @@ func (c credentialStore) SetWiFi(_ context.Context, id, ssid, passphrase string)
 }
 
 func (c credentialStore) SetThread(_ context.Context, id string, dataset []byte) error {
-	return credentialError(c.api.SetThreadDataset(id, dataset))
+	return credentialError(c.api.SetThreadDataset(id, dataset)) //nolint:contextcheck // the host surface takes none: its context would only reach a log line
 }
 
 func (c credentialStore) Remove(_ context.Context, kind fabricui.CredentialKind, id string) error {
@@ -113,8 +113,9 @@ func (c credentialStore) WiFi(_ context.Context, id string) (ssid, passphrase st
 	return c.api.WiFiCredential(id)
 }
 
-func (c credentialStore) Thread(_ context.Context, id string) ([]byte, bool) {
-	return c.api.ThreadDataset(id)
+// Thread is asked for once per commissioning that names the entry.
+func (c credentialStore) Thread(ctx context.Context, id string) ([]byte, bool) {
+	return c.api.CommissioningDataset(ctx, id)
 }
 
 // credentialError maps the store's errors to the port's kinds.

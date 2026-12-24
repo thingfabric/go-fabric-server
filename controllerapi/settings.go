@@ -461,9 +461,15 @@ func (s *settingsStore) summaries() (wifi, threads []map[string]any) {
 // dataset's network name and extended PAN id (uppercase hex) when it
 // decodes (thread.DecodeDatasetHex, go-fabric's port of
 // matter.js OperationalDataset.ts) — matterjs-server's
-// WebSocketControllerHandler.ts:2332-2384. The secrets are never returned.
+// WebSocketControllerHandler.ts:2332-2384. The fields beyond those are
+// DatasetIdentity.addTo's. The secrets are never returned.
 func threadSummary(e threadCredential) map[string]any {
 	m := map[string]any{"id": e.ID}
+	d := datasetIdentityHex(e.Dataset)
+	d.addTo(m)
+	if d.Damaged {
+		return m // the name may hold bytes of a key
+	}
 	ds, err := thread.DecodeDatasetHex(e.Dataset)
 	if err != nil {
 		return m

@@ -885,7 +885,9 @@ The controller pages and `/ws` share the controller half's state:
 - **One credential list.** The pages' credentials are `server.json`'s, the
   entries `set_wifi_credentials` and `set_thread_dataset` store and
   `get_all_credentials` lists: an entry set on either side is listed on
-  the other, by name only (SSID, the dataset's network name); a secret is
+  the other, by name only (SSID, the dataset's network name; over `/ws` also
+  the dataset's channel, PAN ID and active timestamp,
+  [protocol.md](protocol.md#thread-datasets)); a secret is
   never read back. A dataset set on the pages must be MeshCoP TLVs, as
   over `/ws`; removing an entry the store does not hold is 404 on the pages
   (the commands succeed without effect). Every change broadcasts
@@ -986,8 +988,11 @@ is the full description.
 - **The log says whether a pairing used BLE** (with a proxy or an adapter
   alike). `commission_with_code` logs `fabricserver.commission.ble` when
   it hands BLE to go-fabric — `network=wifi|thread|wifi+thread` and
-  `wifi_id`/`thread_id` as the request named them or `default`; never an
-  SSID, a password or a dataset — and `fabricserver.commission.ble_skipped`
+  `wifi_id`/`thread_id` as the request named them or `default`; with Thread
+  also which dataset it hands over (`thread_network_name`, `thread_channel`,
+  `thread_pan_id`, `thread_ext_pan_id`, `thread_active_timestamp`,
+  `thread_active_timestamp_seconds`); never an SSID, a password, a Thread
+  network key, a PSKc or the raw dataset — and `fabricserver.commission.ble_skipped`
   with `reason` when the daemon has a central and BLE was left out:
   `network_only` (the request's flag), `code_without_ble` (a QR code
   without the BLE capability) or `no_network` (no credential named and no
@@ -1001,7 +1006,16 @@ is the full description.
   `no_network`): the Commission page preselects the host's default or only
   credential, hints while none is picked on a host with a central, and the
   commissioning's progress says whether BLE was used and why not (`ble` on
-  `commissioning_progress`, `fabricui.pair.ble_skipped` in the log).
+  `commissioning_progress`, `fabricui.pair.ble_skipped` in the log). A
+  Thread dataset a page's commissioning names is logged as
+  `fabricserver.commission.thread_dataset` with the same `thread_…` fields.
+- **A stale Thread dataset is warned about.** When the dataset a
+  commissioning uses, or one being stored, has the Extended PAN ID of
+  another known dataset and an older active timestamp, the log has
+  `fabricserver.thread.stale` at warning level: the dataset's fields, the
+  newer entry's id (`newer_id`) and its fields (`newer_channel`, …). Nothing
+  is refused. Store the border routers' current dataset under the entry the
+  commissioning uses.
 
 ```sh
 fabric-server --bluetooth-proxy proxy-office.local,<base64 key> --bluetooth-proxy 10.0.0.42:6053,<key>

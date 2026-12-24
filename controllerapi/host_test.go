@@ -66,7 +66,12 @@ func TestHostCredentials(t *testing.T) {
 		t.Fatalf("thread mesh: %v", ok)
 	}
 	want := []controllerapi.Credential{{Kind: "wifi", ID: "home", Name: "HomeNet"}, {Kind: "thread", ID: "mesh", Name: "OpenThreadDemo"}}
-	if got := s.Credentials(); len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+	got := s.Credentials()
+	if len(got) != 2 || got[1].Dataset == nil || *got[1].Dataset.Channel != 15 {
+		t.Fatalf("credentials %+v", got)
+	}
+	got[1].Dataset = nil // TestCredentialDataset holds the rest of it
+	if got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("credentials %+v", got)
 	}
 
