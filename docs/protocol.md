@@ -390,8 +390,8 @@ newer active timestamp, as after the network moved to another channel.
 known. A commissioning that uses one goes on. Both log
 `fabricserver.thread.stale` ([operations.md](operations.md)), and the log is
 the only place of the warning for a commissioning (the answer of
-`commission_with_code` is the node's data) and for a dataset stored from the
-controller pages (their route answers 204 without a body).
+`commission_with_code` is the node's data). The controller pages show it when a
+dataset is stored there.
 
 ### The network topology
 

@@ -394,7 +394,9 @@ the upgraded files (this server has no downgrade). The same holds for
 0.14.0 (go-fabric v0.37.0): its first start moves the controller's
 registry in `fabric-server.db` from schema v3 to v4 (go-fabric
 `controller/client/sqlstore`, `matter_client_entries`), which 0.13 does
-not read; back up `fabric-server.db` before the update.
+not read; back up `fabric-server.db` before the update. 0.22.0 (go-fabric
+v0.47.0) moves the device stores to schema v13, and an older version refuses
+them (`store.ErrSchemaNewer`): back up `bridge*.db` before the update.
 
 A fabric label of 0.9.3 beyond 32 bytes in `server.json` is cut to 32
 bytes on a rune boundary at the first start, logged at Warn
@@ -774,8 +776,11 @@ the pages use are defined in go-fabric's [glossary](https://docs.thingfabric.dev
   read through go-fabric-ui's adapter; `/ws` `ping_node` probes each
   address instead),
   commissioning by code
-  or from a discovery, the fabric label, the Wi-Fi and Thread credentials
-  and software updates, and a Diagnostics tab (go-fabric-ui 0.9.0, from
+  or from a discovery, the fabric label, the Wi-Fi and Thread credentials —
+  a Thread entry with its channel, PAN IDs and active timestamp, and the
+  warning of an older dataset as it is stored —,
+  the links between devices ([Links](#links)) and software updates, and a
+  Diagnostics tab (go-fabric-ui 0.9.0, from
   go-fabric's controller diagnostics): the sessions per peer with each
   peer's connection state, operational address and host, DNS-SD names and
   ICD Check-Ins; the mDNS findings (among them `no_operational_names`, a
@@ -908,6 +913,27 @@ The controller pages and `/ws` share the controller half's state:
   so `/ws` keeps its events and the pages get theirs. On shutdown the
   daemon closes the pages' hooks (`gofabric.Hooks.Close`) before it closes
   the controller.
+
+### Links
+
+The controller pages' tab **Links** lets a switch control a light without the
+server: a Binding on the switch names the light, and an entry in the light's
+access control lets the switch in. The daemon passes go-fabric-ui's adapter on
+(`fabricui/gofabric.ControllerOf`) and keeps nothing of a link itself: the list
+comes from what the devices report, so a link made by another program shows
+too, and a link works while the server is off.
+
+- Every route of the links is an admin's, the reading ones included.
+- Creating shows first what is written on which device. A switch that sleeps is
+  waited for, two minutes unless the page asks for another time (at most 15);
+  press a button on it. The operation goes on when the page is closed.
+- `/ws` has no command for a link. A client reads the result from the Binding
+  and AccessControl attributes, and what it writes there itself
+  (`set_node_binding`, `set_acl_entry`) shows in the tab.
+- A stop of the server cancels a running operation, which takes back what it
+  wrote; the server waits up to four seconds for that, before the controller
+  stops. What a device did not confirm in that time may stand; the tab shows it
+  after the next start, a permission without a link under "Clean up".
 
 ## Diagnostic reports
 

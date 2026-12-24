@@ -92,17 +92,35 @@ func (c credentialStore) List(context.Context) ([]fabricui.Credential, error) {
 	cs := c.api.Credentials()
 	out := make([]fabricui.Credential, 0, len(cs))
 	for _, e := range cs {
-		out = append(out, fabricui.Credential{Kind: fabricui.CredentialKind(e.Kind), ID: e.ID, Name: e.Name, Default: e.Default})
+		out = append(out, fabricui.Credential{Kind: fabricui.CredentialKind(e.Kind), ID: e.ID, Name: e.Name, Default: e.Default, Dataset: threadIdentity(e.Dataset)})
 	}
 	return out, nil
+}
+
+// threadIdentity is a stored dataset's identity for the pages, nil for a Wi-Fi
+// entry. They have one word for bytes that cannot be trusted, whether they
+// decode or not.
+func threadIdentity(d *controllerapi.DatasetIdentity) *fabricui.ThreadDatasetIdentity {
+	switch {
+	case d == nil:
+		return nil
+	case d.Unreadable || d.Damaged:
+		return &fabricui.ThreadDatasetIdentity{Damaged: true}
+	}
+	out := &fabricui.ThreadDatasetIdentity{Channel: d.Channel, PANID: d.PANID, ExtPANID: d.ExtPANID}
+	if _, valid := d.ActiveSeconds(); valid {
+		out.ActiveTimestamp = d.ActiveTimestamp
+	}
+	return out
 }
 
 func (c credentialStore) SetWiFi(_ context.Context, id, ssid, passphrase string) error {
 	return credentialError(c.api.SetWiFiCredential(id, ssid, passphrase))
 }
 
-func (c credentialStore) SetThread(_ context.Context, id string, dataset []byte) error {
-	return credentialError(c.api.SetThreadDataset(id, dataset)) //nolint:contextcheck // the host surface takes none: its context would only reach a log line
+func (c credentialStore) SetThread(ctx context.Context, id string, dataset []byte) (warning string, err error) {
+	warning, err = c.api.SetThreadDataset(ctx, id, dataset)
+	return warning, credentialError(err)
 }
 
 func (c credentialStore) Remove(_ context.Context, kind fabricui.CredentialKind, id string) error {

@@ -85,8 +85,9 @@ family and, from v0.2.0, the controller family through its adapter
 `fabricui/gofabric`.
 
 - Source: <https://github.com/thingfabric/go-fabric-ui>
-- Copyright (C) 2026 SukramJ. Apache License 2.0; the bundle's own notices
-  travel in its `THIRD-PARTY-NOTICES.md`.
+- Copyright (C) 2026 The go-fabric-ui Authors. Apache License 2.0; its own
+  notices (matter.js, matterjs-server, the bundle's works) travel in its
+  `THIRD-PARTY-NOTICES.md` and `licenses/`.
 - Reason: one web interface for the family's daemons.
 
 ## Indirect dependencies

@@ -46,9 +46,11 @@ import (
 type pagesEnv struct {
 	t   *testing.T
 	ctx context.Context
-	dev *fabrictest.Device
-	api *controllerapi.Server
-	ws  *fsclient.Client
+	// site is where a test adds a device beside dev.
+	site *fabrictest.Site
+	dev  *fabrictest.Device
+	api  *controllerapi.Server
+	ws   *fsclient.Client
 	// httpURL is the API listener's (Mux: /ws, /health, /metrics).
 	httpURL string
 	pages   *httptest.Server
@@ -154,7 +156,7 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 		ws.Close()
 		pages.Close()
 	})
-	e := &pagesEnv{t: t, ctx: ctx, dev: dev, api: api, ota: ota, httpURL: ws.URL, pages: pages, events: make(chan fabricui.ControllerEvent, 256), log: log, lvl: lvl, out: out}
+	e := &pagesEnv{t: t, ctx: ctx, site: site, dev: dev, api: api, ota: ota, httpURL: ws.URL, pages: pages, events: make(chan fabricui.ControllerEvent, 256), log: log, lvl: lvl, out: out}
 	e.ws, err = fsclient.Dial(ctx, "ws"+strings.TrimPrefix(ws.URL, "http")+"/ws", fsclient.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -427,7 +429,7 @@ func TestControllerPagesCredentials(t *testing.T) {
 		t.Fatalf("credentials %+v", list.Credentials)
 	}
 
-	e.json(http.MethodPut, "/controller/credentials", `{"kind":"thread","id":"mesh","dataset_hex":"`+openThreadDemo+`"}`, http.StatusNoContent, nil)
+	e.json(http.MethodPut, "/controller/credentials", `{"kind":"thread","id":"mesh","dataset_hex":"`+openThreadDemo+`"}`, http.StatusOK, nil)
 	e.json(http.MethodPut, "/controller/credentials", `{"kind":"thread","id":"bad","dataset_hex":"0e"}`, http.StatusBadRequest, nil)
 	e.json(http.MethodPut, "/controller/credentials", `{"kind":"wifi","id":"new","ssid":"Other"}`, http.StatusBadRequest, nil)
 	all, err := e.ws.GetAllCredentials(e.ctx)
@@ -446,6 +448,44 @@ func TestControllerPagesCredentials(t *testing.T) {
 	}
 	if ds, ok := (credentialStore{e.api}).Thread(e.ctx, "mesh"); !ok || hex.EncodeToString(ds) != openThreadDemo {
 		t.Fatal("the pages' dataset is not the half's")
+	}
+
+	// An older dataset of the network is stored with the warning set_thread_dataset
+	// answers, and each entry says which one it is.
+	var stored struct {
+		Warning string `json:"warning"`
+	}
+	newer := strings.Replace(openThreadDemo, "0e080000000000010000", "0e080000000000040000", 1)
+	e.json(http.MethodPut, "/controller/credentials", `{"kind":"thread","id":"now","dataset_hex":"`+newer+`"}`, http.StatusOK, &stored)
+	if stored.Warning != "" {
+		t.Errorf("the newer dataset warned: %q", stored.Warning)
+	}
+	e.json(http.MethodPut, "/controller/credentials", `{"kind":"thread","id":"mesh","dataset_hex":"`+openThreadDemo+`"}`, http.StatusOK, &stored)
+	if !strings.Contains(stored.Warning, `"now"`) || strings.Contains(stored.Warning, "445f2b5c") {
+		t.Errorf("warning %q", stored.Warning)
+	}
+	type identity struct {
+		Channel         int    `json:"channel"`
+		PANID           string `json:"pan_id"`
+		ExtPANID        string `json:"ext_pan_id"`
+		ActiveTimestamp string `json:"active_timestamp"`
+		Damaged         bool   `json:"damaged"`
+	}
+	var identities struct {
+		Credentials []struct {
+			ID      string    `json:"id"`
+			Dataset *identity `json:"dataset"`
+		} `json:"credentials"`
+	}
+	e.json(http.MethodGet, "/controller/credentials", "", http.StatusOK, &identities)
+	for _, c := range identities.Credentials {
+		want := map[string]*identity{
+			"mesh": {Channel: 15, PANID: "1234", ExtPANID: "1111111122222222", ActiveTimestamp: "65536"},
+			"now":  {Channel: 15, PANID: "1234", ExtPANID: "1111111122222222", ActiveTimestamp: "262144"},
+		}[c.ID]
+		if (c.Dataset == nil) != (want == nil) || want != nil && *c.Dataset != *want {
+			t.Errorf("%s: dataset %+v, want %+v", c.ID, c.Dataset, want)
+		}
 	}
 
 	e.json(http.MethodDelete, "/controller/credentials?kind=wifi&id=home", "", http.StatusNoContent, nil)

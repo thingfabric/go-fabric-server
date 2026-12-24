@@ -130,7 +130,8 @@ a restore, the add-on starts from the copies, with the fabrics, keys and
 devices of the backup's moment, so the controllers do not pair again. If
 the add-on cannot write the copies, Home Assistant reports the add-on's
 part of the backup as failed rather than store it without its databases. The add-on's web UI (Ingress) shows the controller's pages — the
-commissioned nodes, commissioning, the Wi-Fi and Thread credentials, the
+commissioned nodes, commissioning, the links between devices (a switch that
+controls a light without Home Assistant), the Wi-Fi and Thread credentials, the
 fabric label — and the bridge node's pages when **bridge** is on; it
 answers the Ingress proxy only: the proxy's address is the admission, so
 the pages answer under the name your browser uses. A reverse proxy in
