@@ -24,6 +24,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- The source files name the go-fabric-server authors ([`AUTHORS`](AUTHORS)) in their
+  copyright line, and a file with portions of another project names it there.
+  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) lists these works;
+  [`docs/provenance.md`](docs/provenance.md) has the rules and the check.
 - The repository's sponsor file and the sponsoring line at the top of each release note are removed.
 - go-fabric v0.45.0 → v0.46.0, with its `ble/bluez`, `ble/esphome` and
   `wifi/wpasupplicant` v0.41.1 → v0.46.0. For an embedder of `controllerapi`:
