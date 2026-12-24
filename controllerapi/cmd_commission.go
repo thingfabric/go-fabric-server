@@ -162,7 +162,15 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 	switch {
 	case use:
 		opts.BLE, opts.WiFi, opts.Thread = s.opts.BLE, wifi, thread
-		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble", bleUsed(wifi, thread, a.WifiCredentialsID, a.ThreadDatasetID)...)
+		attrs := bleUsed(wifi, thread, a.WifiCredentialsID, a.ThreadDatasetID)
+		var stale *staleDataset
+		if thread != nil {
+			d := datasetIdentity(thread.OperationalDataset)
+			attrs = append(attrs, d.attrs("thread_")...)
+			stale = s.cfg.staleThread(credentialID(a.ThreadDatasetID), d)
+		}
+		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble", attrs...)
+		s.logStale(ctx, "commission", stale)
 	case s.opts.BLE != nil:
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble_skipped", bleSkipped(reason)...)
 	}

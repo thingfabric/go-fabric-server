@@ -6,6 +6,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -442,7 +443,7 @@ func TestControllerPagesCredentials(t *testing.T) {
 	if len(list.Credentials) != 2 || list.Credentials[1].Name != "OpenThreadDemo" {
 		t.Fatalf("credentials %+v", list.Credentials)
 	}
-	if _, ok := e.api.ThreadDataset("mesh"); !ok {
+	if ds, ok := (credentialStore{e.api}).Thread(e.ctx, "mesh"); !ok || hex.EncodeToString(ds) != openThreadDemo {
 		t.Fatal("the pages' dataset is not the half's")
 	}
 

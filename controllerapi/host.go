@@ -43,10 +43,12 @@ var (
 // Credential is a stored credential's name, never its secret: Name is the
 // Wi-Fi SSID or the Thread dataset's network name ("" when it names none).
 // Default marks the entry commission_with_code falls back to when the
-// request names no id (the id "default", bleNetwork).
+// request names no id (the id "default", bleNetwork). Dataset says which
+// network a Thread dataset is of, nil for a Wi-Fi entry.
 type Credential struct {
 	Kind, ID, Name string
 	Default        bool
+	Dataset        *DatasetIdentity
 }
 
 // Credentials lists the stored credentials, Wi-Fi first, each kind by id —
@@ -66,7 +68,8 @@ func (s *Server) Credentials() []Credential {
 	}
 	for _, e := range ts {
 		name, _ := threadSummary(e)["networkName"].(string)
-		out = append(out, Credential{Kind: CredentialThread, ID: e.ID, Name: name, Default: e.ID == defaultCredentialID})
+		d := datasetIdentityHex(e.Dataset)
+		out = append(out, Credential{Kind: CredentialThread, ID: e.ID, Name: name, Default: e.ID == defaultCredentialID, Dataset: &d})
 	}
 	return out
 }
@@ -104,7 +107,7 @@ func (s *Server) SetThreadDataset(id string, dataset []byte) error {
 	if _, err := thread.DecodeDataset(dataset); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidCredential, err)
 	}
-	if err := s.cfg.setThread(credentialID(&id), hex.EncodeToString(dataset)); err != nil {
+	if _, err := s.storeThread(context.Background(), credentialID(&id), hex.EncodeToString(dataset)); err != nil {
 		return credentialError(err)
 	}
 	s.broadcastServerInfo()
