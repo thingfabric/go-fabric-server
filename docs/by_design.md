@@ -199,6 +199,14 @@ damaged entry, one that decodes but is not well formed, leaves out the
 bytes of a key. The warning never refuses: the server cannot know which dataset
 the border routers run. The network key and the PSKc are in no answer.
 
+**B31 — links between devices are on the pages, not on `/ws`.** A link is a
+Binding on one device and an access-control entry on another, written as one
+operation. The controller pages have it through go-fabric's `controller/link`;
+`/ws` keeps the two commands matterjs-server has for the halves,
+`set_node_binding` and `set_acl_entry`, and no third one that only this server
+would answer. A client sees a link made on the pages as changed attributes of
+the two devices.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

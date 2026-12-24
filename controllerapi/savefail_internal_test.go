@@ -53,7 +53,7 @@ func TestFailedSaveIsNoInvalidArgument(t *testing.T) {
 	if err := s.SetWiFiCredential("", "home", "secret"); err == nil || errors.Is(err, ErrInvalidCredential) {
 		t.Fatalf("host, a failed save: %v", err)
 	}
-	if err := s.SetThreadDataset("", []byte{0x0e, 0x08, 0, 0, 0, 0, 0, 1, 0, 0}); err == nil || errors.Is(err, ErrInvalidCredential) {
+	if _, err := s.SetThreadDataset(t.Context(), "", []byte{0x0e, 0x08, 0, 0, 0, 0, 0, 1, 0, 0}); err == nil || errors.Is(err, ErrInvalidCredential) {
 		t.Fatalf("host thread, a failed save: %v", err)
 	}
 	if got := s.Credentials(); len(got) != 0 {

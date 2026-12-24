@@ -276,7 +276,7 @@ func TestCredentialDataset(t *testing.T) {
 		t.Fatal(err)
 	}
 	for id, ds := range map[string][]byte{"": testDataset(t, meshID, 11, 1), "ha": testDataset(t, meshID, 25, 4)} {
-		if err := s.SetThreadDataset(id, ds); err != nil {
+		if _, err := s.SetThreadDataset(t.Context(), id, ds); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -284,7 +284,7 @@ func TestCredentialDataset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetThreadDataset("long", long); err != nil {
+	if _, err := s.SetThreadDataset(t.Context(), "long", long); err != nil {
 		t.Fatal(err)
 	}
 	cs := s.Credentials()

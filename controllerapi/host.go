@@ -99,19 +99,24 @@ func credentialError(err error) error {
 
 // SetThreadDataset is set_thread_dataset with the dataset's bytes: it must
 // read as MeshCoP TLVs (thread.DecodeDataset); it is stored as
-// the hex string the command stores.
-func (s *Server) SetThreadDataset(id string, dataset []byte) error {
+// the hex string the command stores. warning is the command's: one sentence
+// when a newer dataset of the same network is known, "" otherwise.
+func (s *Server) SetThreadDataset(ctx context.Context, id string, dataset []byte) (warning string, err error) {
 	if len(dataset) == 0 {
-		return fmt.Errorf("%w: the dataset is empty", ErrInvalidCredential)
+		return "", fmt.Errorf("%w: the dataset is empty", ErrInvalidCredential)
 	}
 	if _, err := thread.DecodeDataset(dataset); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidCredential, err)
+		return "", fmt.Errorf("%w: %w", ErrInvalidCredential, err)
 	}
-	if _, err := s.storeThread(context.Background(), credentialID(&id), hex.EncodeToString(dataset)); err != nil {
-		return credentialError(err)
+	stale, err := s.storeThread(ctx, credentialID(&id), hex.EncodeToString(dataset))
+	if err != nil {
+		return "", credentialError(err)
 	}
 	s.broadcastServerInfo()
-	return nil
+	if stale != nil {
+		warning = stale.String()
+	}
+	return warning, nil
 }
 
 // RemoveCredential is remove_wifi_credentials or remove_thread_dataset; a

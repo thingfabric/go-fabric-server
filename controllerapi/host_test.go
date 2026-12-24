@@ -51,15 +51,15 @@ func TestHostCredentials(t *testing.T) {
 	if _, _, ok := s.WiFiCredential("other"); ok {
 		t.Fatal("an unknown wifi id is found")
 	}
-	if err := s.SetThreadDataset("mesh", nil); !errors.Is(err, controllerapi.ErrInvalidCredential) {
+	if _, err := s.SetThreadDataset(t.Context(), "mesh", nil); !errors.Is(err, controllerapi.ErrInvalidCredential) {
 		t.Fatalf("empty dataset: %v", err)
 	}
-	if err := s.SetThreadDataset("mesh", []byte{0x0e}); !errors.Is(err, controllerapi.ErrInvalidCredential) {
+	if _, err := s.SetThreadDataset(t.Context(), "mesh", []byte{0x0e}); !errors.Is(err, controllerapi.ErrInvalidCredential) {
 		t.Fatalf("truncated dataset: %v", err)
 	}
 	ds, _ := hex.DecodeString("0e080000000000010000000300000f35060004001fffe0020811111111222222220708fd000000000000000510001122334455667788" +
 		"99aabbccddeeff030e4f70656e54687265616444656d6f010212340410445f2b5ca6f2a93a55ce570a70efeecb0c0402a0f7f8")
-	if err := s.SetThreadDataset("mesh", ds); err != nil {
+	if warning, err := s.SetThreadDataset(t.Context(), "mesh", ds); err != nil || warning != "" {
 		t.Fatal(err)
 	}
 	if got, ok := s.ThreadDataset("mesh"); !ok || hex.EncodeToString(got) != hex.EncodeToString(ds) {
