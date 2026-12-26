@@ -8,13 +8,18 @@
 # 9df552b; the default device differs (there chip-local).
 #
 #   script/cert/run-cert.sh [--tc TC-OO-3.2]... [--device matterjs|chip-local]
-#                           [--matterjs-ref <ref>] [--no-setup]
+#                           [--interface en0] [--matterjs-ref <ref>] [--no-setup]
 #
 # --tc            one case, test/cert/<id>.test.ts; repeatable (default: the
 #                 whole suite)
 # --device        the devices the suite commissions: matterjs (default) are
 #                 matter.js test devices; chip-local are the CHIP apps, which
 #                 on macOS need MATTER_CERT_APP_DIR
+# --interface     the one interface the suite's own nodes speak mDNS on
+#                 (default: all). A host with tunnels (utun* on macOS) needs
+#                 it: there every multicast times out, and a test device that
+#                 waits for its announcement to end leaves a command
+#                 unanswered. The controller under test is not limited
 # --matterjs-ref  branch, tag or full commit sha of matter.js (default: the
 #                 sha in test/cert/matterjs.ref)
 # --no-setup      reuse .cert/matter.js as the last run built it; refused when
@@ -35,10 +40,10 @@ built="$cert/built-ref"
 fail() { echo "cert: $*" >&2; exit 2; }
 step() { echo "cert: [$1]" >&2; }
 
-tcs=() device=matterjs ref="" setup=1
+tcs=() device=matterjs interface="" ref="" setup=1
 while (($#)); do
 	case "$1" in
-	--tc | --device | --matterjs-ref)
+	--tc | --device | --interface | --matterjs-ref)
 		(($# > 1)) || fail "$1 needs a value"
 		case "$1" in
 		--tc)
@@ -46,6 +51,10 @@ while (($#)); do
 			tcs+=("$2")
 			;;
 		--device) device=$2 ;;
+		--interface)
+			[[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || fail "invalid --interface \"$2\", expected e.g. en0"
+			interface=$2
+			;;
 		--matterjs-ref) ref=$2 ;;
 		esac
 		shift 2
@@ -97,6 +106,12 @@ export MATTER_CERT_CONTROLLER=matterjs-server # the adapter's name for a server 
 export MATTER_CERT_SERVER_ENTRY="$entry"
 export MATTER_CERT_DEVICE="$device"
 export MATTER_CERT_EVIDENCE_DIR="$evidence"
+if [[ -n "$interface" ]]; then
+	# Not MATTER_MDNS_NETWORKINTERFACE: the adapter would pass that on to the
+	# controller as --primary-interface, which the launcher refuses.
+	printf '{"mdns":{"networkInterface":"%s"}}\n' "$interface" >"$cert/config.json"
+	export MATTER_PATH_CONFIG="$cert/config.json"
+fi
 cd "$matterjs/support/chip-testing"
 status=0
 if ((${#tcs[@]})); then
