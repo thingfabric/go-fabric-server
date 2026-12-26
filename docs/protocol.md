@@ -109,7 +109,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
 | `read` | implemented | strict paths, `attribute_status`, `event_status`, `data_versions` |
-| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)) |
+| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; one entry per endpoint, for a list its first failure; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)) |
 | `write_atomic_attribute` | implemented | schema 15: BeginWrite, the write, CommitWrite or RollbackWrite for one attribute with the Atomic quality ([Atomic writes](#atomic-writes)) |
 | `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; no group ids |
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |

@@ -37,9 +37,10 @@ type listWriteResult struct {
 
 // writeList writes a whole fabric-scoped list attribute, named by cluster and
 // attribute name, in one write, and answers matterjs-server's one-entry result,
-// its status the node's
+// its status the node's first failure, else 0: a list written in chunks answers
+// once per chunk
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:3131-3143,
-// :3165-3171 at 8ceddf9a; #writeAttribute :1656-1691 returns the first status).
+// :3165-3171, #writeAttribute :1672-1690 at 8ceddf9a).
 // The entries go without a FabricIndex, which the device fills with our fabric's
 // (FabricIndex.OMIT_FABRIC, :3106, :3160). As long as we do not know our fabric
 // index there, the write is not sent and answers CONSTRAINT_ERROR (135), as
@@ -72,11 +73,12 @@ func (s *Server) writeList(ctx context.Context, command string, n *client.Node, 
 	}
 	path := client.AttributePath{Endpoint: ep, Cluster: datatype.ClusterID(cl.ID), Attribute: datatype.AttributeID(a.ID), HasEndpoint: true, HasCluster: true, HasAttribute: true}
 	statuses, err := n.Write(ctx, []client.WriteRequest{{Path: path, Value: value}}, client.WriteOptions{Timed: timed})
-	if err != nil && len(statuses) == 0 {
+	failed := firstFailed(statuses)
+	if err != nil && failed == nil {
 		return nil, nodeError(command, err)
 	}
-	if len(statuses) > 0 {
-		r.Status = int(statuses[0].Status)
+	if failed != nil {
+		r.Status = int(failed.Status)
 	}
 	return []listWriteResult{r}, nil
 }

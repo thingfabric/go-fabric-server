@@ -16,6 +16,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `write_attribute` answers one entry per endpoint when it writes a list, with
+  the first failure if the device refused part of it; it answered one entry per
+  element and one more.
+- `write_attribute` with `*` as endpoint sends a list whole. It sent the
+  elements one by one after emptying the list, and a device that refuses this
+  was left with an empty list.
+- `set_node_binding` reports a binding the device refused; it answered status 0
+  when the device had accepted the emptying of the list before.
+- A write that broke off after the device had accepted its first part is an
+  error; it was answered as a success.
 - The log line `fabricserver.listening` names the address the server is
   reachable at. With port 0 in `--listen` it named port 0, and the port the
   system had chosen was nowhere to be found.

@@ -170,6 +170,34 @@ func TestFabricScopedListWriteIndexUnknown(t *testing.T) {
 	}
 }
 
+// TestListWriteStatus: a list goes to one endpoint in chunks, each with its own
+// status, and the answer is one entry, the first failure if there is one
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1899-1913 at
+// 8ceddf9a); to every endpoint it goes whole.
+func TestListWriteStatus(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	n := e.commission()
+	// GroupKeyMap: a mapping to the IPK, key set 0, is refused.
+	good := map[string]any{"groupId": 1, "groupKeySetId": 42}
+	bad := map[string]any{"groupId": 2, "groupKeySetId": 0}
+	for name, c := range map[string]struct {
+		path   string
+		value  []any
+		failed bool
+	}{
+		"accepted":           {"0/63/0", []any{good}, false},
+		"empty":              {"0/63/0", []any{}, false},
+		"an element refused": {"0/63/0", []any{good, bad}, true},
+		"wildcard":           {"*/63/0", []any{good}, false},
+		"wildcard refused":   {"*/63/0", []any{good, bad}, true},
+	} {
+		res, err := writeACL(t, e, n.NodeID, c.path, c.value, nil)
+		if err != nil || len(res) != 1 || (res[0].Status != 0) != c.failed {
+			t.Errorf("%s: %+v, %v", name, res, err)
+		}
+	}
+}
+
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

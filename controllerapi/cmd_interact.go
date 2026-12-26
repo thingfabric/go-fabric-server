@@ -16,6 +16,7 @@ import (
 	"time"
 
 	wpdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportprovider"
+	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
@@ -363,14 +364,18 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 		s.log.Warn("fabricserver.write.fabric_index_unknown", slog.String("command", c.req.Command), slog.Uint64("node_id", uint64(nodeID)), slog.String("attribute", attr.Name))
 		return constraintError(*wp.Endpoint, *wp.Cluster, *wp.Element), nil
 	}
-	opts := client.WriteOptions{Timed: timed > 0 || attrTimed, TimedTimeout: timed}
+	// A list goes out in chunks to one endpoint only: with "*" the device
+	// expands the path per endpoint, and matterjs-server sends the list whole
+	// (ControllerCommandHandler.ts:1892-1893 at 8ceddf9a).
+	opts := client.WriteOptions{Timed: timed > 0 || attrTimed, TimedTimeout: timed, DisableListChunking: wp.Endpoint == nil}
 	w := client.WriteRequest{Path: attributePath(wp), Value: value}
 	statuses, err := n.Write(ctx, []client.WriteRequest{w}, opts)
-	if err != nil && len(statuses) == 0 {
+	if err != nil && firstFailed(statuses) == nil {
 		return nil, nodeError(c.req.Command, err)
 	}
-	out := make([]writeResult, 0, len(statuses))
-	for _, st := range statuses {
+	merged := endpointStatuses(statuses)
+	out := make([]writeResult, 0, len(merged))
+	for _, st := range merged {
 		var r writeResult
 		r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = uint16(st.Path.Endpoint), uint32(st.Path.Cluster), uint32(st.Path.Attribute)
 		r.Status = int(st.Status)
@@ -381,6 +386,38 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// endpointStatuses is a write's answer with one status per endpoint, in the
+// order the endpoints first appear: a list written in chunks answers once per
+// chunk, and an endpoint's first failure is its status
+// (ControllerCommandHandler.ts:1899-1913 at 8ceddf9a). The statuses are those of
+// one attribute.
+func endpointStatuses(statuses client.WriteStatuses) client.WriteStatuses {
+	out := make(client.WriteStatuses, 0, 1)
+	at := map[datatype.EndpointNumber]int{}
+	for _, st := range statuses {
+		i, known := at[st.Path.Endpoint]
+		switch {
+		case !known:
+			at[st.Path.Endpoint] = len(out)
+			out = append(out, st)
+		case out[i].Status == contract.StatusSuccess:
+			out[i] = st
+		}
+	}
+	return out
+}
+
+// firstFailed is a write's first status that is no success, nil when there is
+// none.
+func firstFailed(statuses client.WriteStatuses) *client.WriteStatus {
+	for i := range statuses {
+		if statuses[i].Status != contract.StatusSuccess {
+			return &statuses[i]
+		}
+	}
+	return nil
 }
 
 // cmdDeviceCommand invokes a command by name with its payload by field
