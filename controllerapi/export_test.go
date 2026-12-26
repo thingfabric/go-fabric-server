@@ -4,6 +4,8 @@
 package controllerapi
 
 import (
+	"context"
+
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
 )
@@ -58,4 +60,12 @@ func SetFabricIndexOnPeer(f func(n *client.Node) datatype.FabricIndex) (restore 
 	prev := fabricIndexOnPeer
 	fabricIndexOnPeer = f
 	return func() { fabricIndexOnPeer = prev }
+}
+
+// SetWriteToNode replaces the write of write_attribute, set_acl_entry and
+// set_node_binding; the returned function restores it.
+func SetWriteToNode(f func(*client.Node, context.Context, []client.WriteRequest, client.WriteOptions) (client.WriteStatuses, error)) (restore func()) {
+	prev := writeToNode
+	writeToNode = f
+	return func() { writeToNode = prev }
 }

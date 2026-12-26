@@ -369,9 +369,17 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	// (ControllerCommandHandler.ts:1892-1893 at 8ceddf9a).
 	opts := client.WriteOptions{Timed: timed > 0 || attrTimed, TimedTimeout: timed, DisableListChunking: wp.Endpoint == nil}
 	w := client.WriteRequest{Path: attributePath(wp), Value: value}
-	statuses, err := n.Write(ctx, []client.WriteRequest{w}, opts)
+	statuses, err := writeToNode(n, ctx, []client.WriteRequest{w}, opts)
 	if err != nil && firstFailed(statuses) == nil {
-		return nil, nodeError(c.req.Command, err)
+		// A device that refuses the write as a whole gives one endpoint its
+		// status; with "*" there is none to name, and it is an error
+		// (ControllerCommandHandler.ts:1688-1689, :1914-1922 at 8ceddf9a).
+		st, _ := writeFailure(nil, err)
+		if st == nil || wp.Endpoint == nil {
+			return nil, nodeError(c.req.Command, err)
+		}
+		st.Path.Endpoint, st.Path.Cluster, st.Path.Attribute = datatype.EndpointNumber(*wp.Endpoint), datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element)
+		statuses = client.WriteStatuses{*st}
 	}
 	merged := endpointStatuses(statuses)
 	out := make([]writeResult, 0, len(merged))
@@ -408,6 +416,10 @@ func endpointStatuses(statuses client.WriteStatuses) client.WriteStatuses {
 	}
 	return out
 }
+
+// writeToNode sends a write to a node; a variable for the tests, whose
+// devices do not refuse a write as a whole.
+var writeToNode = (*client.Node).Write
 
 // firstFailed is a write's first status that is no success, nil when there is
 // none.

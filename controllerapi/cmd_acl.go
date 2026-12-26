@@ -38,7 +38,7 @@ type listWriteResult struct {
 // writeList writes a whole fabric-scoped list attribute, named by cluster and
 // attribute name, in one write, and answers matterjs-server's one-entry result,
 // its status the node's first failure, else 0: a list written in chunks answers
-// once per chunk
+// once per chunk, and a node may refuse the write as a whole
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:3131-3143,
 // :3165-3171, #writeAttribute :1672-1690 at 8ceddf9a).
 // The entries go without a FabricIndex, which the device fills with our fabric's
@@ -72,9 +72,9 @@ func (s *Server) writeList(ctx context.Context, command string, n *client.Node, 
 		return nil, invalidArgs(command, "%v", err)
 	}
 	path := client.AttributePath{Endpoint: ep, Cluster: datatype.ClusterID(cl.ID), Attribute: datatype.AttributeID(a.ID), HasEndpoint: true, HasCluster: true, HasAttribute: true}
-	statuses, err := n.Write(ctx, []client.WriteRequest{{Path: path, Value: value}}, client.WriteOptions{Timed: timed})
-	failed := firstFailed(statuses)
-	if err != nil && failed == nil {
+	statuses, err := writeToNode(n, ctx, []client.WriteRequest{{Path: path, Value: value}}, client.WriteOptions{Timed: timed})
+	failed, err := writeFailure(statuses, err)
+	if err != nil {
 		return nil, nodeError(command, err)
 	}
 	if failed != nil {

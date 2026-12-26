@@ -4,12 +4,14 @@
 package controllerapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
+	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
 
@@ -195,6 +197,47 @@ func TestListWriteStatus(t *testing.T) {
 		if err != nil || len(res) != 1 || (res[0].Status != 0) != c.failed {
 			t.Errorf("%s: %+v, %v", name, res, err)
 		}
+	}
+}
+
+// TestWriteRefusedAsAWhole: a device that answers a write with a status alone
+// gives one endpoint that status in the result, set_acl_entry and
+// set_node_binding too, and is an error for a wildcard endpoint
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1688-1689,
+// :1914-1922 at 8ceddf9a). Any other failure is an error.
+func TestWriteRefusedAsAWhole(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	n := e.commission()
+	var fail error
+	t.Cleanup(controllerapi.SetWriteToNode(func(*client.Node, context.Context, []client.WriteRequest, client.WriteOptions) (client.WriteStatuses, error) {
+		return nil, fail
+	}))
+	ctrlID := *e.client.ServerInfo().ControllerNodeID
+	acl := map[string]any{"node_id": n.NodeID, "entry": []any{map[string]any{"privilege": 5, "auth_mode": 2, "subjects": []uint64{ctrlID}, "targets": nil}}}
+	binding := map[string]any{"node_id": n.NodeID, "endpoint": 1, "bindings": []any{map[string]any{"node": ctrlID, "group": nil, "endpoint": 1, "cluster": 6}}}
+
+	fail = &client.StatusError{Status: contract.StatusResourceExhausted}
+	res, err := writeACL(t, e, n.NodeID, "0/63/0", []any{}, nil)
+	if err != nil || len(res) != 1 || res[0].Status != 0x89 || res[0].Path.ClusterID != 63 {
+		t.Errorf("one endpoint: %+v, %v", res, err)
+	}
+	if res, err = writeACL(t, e, n.NodeID, "*/63/0", []any{}, nil); err == nil {
+		t.Errorf("wildcard: %+v", res)
+	}
+	for command, args := range map[string]map[string]any{"set_acl_entry": acl, "set_node_binding": binding} {
+		var lres []listResult
+		if err := e.client.Call(e.ctx, command, args, &lres); err != nil || len(lres) != 1 || lres[0].Status != 0x89 {
+			t.Errorf("%s: %+v, %v", command, lres, err)
+		}
+	}
+
+	fail = client.ErrClosed
+	if res, err = writeACL(t, e, n.NodeID, "0/63/0", []any{}, nil); err == nil {
+		t.Errorf("a write not sent: %+v", res)
+	}
+	var lres []listResult
+	if err := e.client.Call(e.ctx, "set_node_binding", binding, &lres); err == nil {
+		t.Errorf("a binding not sent: %+v", lres)
 	}
 }
 
