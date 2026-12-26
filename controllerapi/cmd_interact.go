@@ -584,40 +584,6 @@ func interactionTimeout(command string, raw *json.Number) (time.Duration, *proto
 	return time.Duration(v) * time.Millisecond, nil //nolint:gosec // bounded just above
 }
 
-// cmdSetAutoSubscription turns the subscription this server holds to a node on or
-// off (client.Node.SetAutoSubscribe, go-fabric v0.12.1) — only with
-// --disable-auto-subscription, as matterjs-server
-// (ControllerCommandHandler.ts:2975-3049): turning it on closes the clients' own
-// subscriptions to the node (each gets subscription_ended), and subscribe to the
-// node is refused while it is on. go-fabric persists the choice in the node's
-// settings, matterjs-server does not keep it across a restart (:2967-2969).
-func cmdSetAutoSubscription(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
-	if !s.opts.DisableAutoSubscription {
-		return nil, invalidArgs(c.req.Command, "requires the server to run with --disable-auto-subscription")
-	}
-	var a nodeArg
-	if err := c.args(&a); err != nil {
-		return nil, err
-	}
-	if a.NodeID != nil && isTestNodeID(uint64(*a.NodeID)) {
-		return nil, protocol.Errorf(protocol.InvalidArguments, "Auto subscription commands are not supported for test nodes")
-	}
-	n, nodeID, perr := s.node(c.req.Command, a.NodeID)
-	if perr != nil {
-		return nil, perr
-	}
-	on := c.req.Command == "enable_auto_subscription"
-	if err := n.SetAutoSubscribe(ctx, on); err != nil {
-		return nil, nodeError(c.req.Command, err)
-	}
-	if on {
-		s.mu.Lock()
-		s.endNodeSubscriptions(nodeID)
-		s.mu.Unlock()
-	}
-	return nil, nil
-}
-
 // endSessionOf reads an EndSession payload's session id and reason, keys
 // matched as the invoke matched them (case and separators ignored).
 func endSessionOf(raw json.RawMessage) (wpdef.EndSessionRequest, bool) {

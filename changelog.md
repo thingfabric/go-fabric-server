@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `enable_auto_subscription` answers once the server's subscription to the node
+  is active, as matterjs-server does; it answered at once before. It fails when
+  the device turns out unreachable, when the subscription is not active within
+  4 minutes 15 seconds, when the node is removed, when the server stops, and
+  when `disable_auto_subscription` switches the node off meanwhile.
+
 ### Fixed
 
 - The log line `fabricserver.listening` names the address the server is

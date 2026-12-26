@@ -217,7 +217,12 @@ func cmdResyncICD(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 		if errors.As(err, &off) {
 			return nil, nodeError(c.req.Command, off.err)
 		}
-		return nil, protocol.Errorf(protocol.NodeNotReady, "%s: %v", c.req.Command, err)
+		// Not switched back on: an enable_auto_subscription waiting for the
+		// node fails with it, as at matterjs-server
+		// (docs/websockets_api.md:938-940 at 8ceddf9a).
+		notOn := protocol.Errorf(protocol.NodeNotReady, "%s: %v", c.req.Command, err)
+		s.failAutoSubscriptionWaits(nodeID, notOn)
+		return nil, notOn
 	}
 	return nil, nil
 }

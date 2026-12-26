@@ -491,6 +491,9 @@ cite matterjs-server@8ceddf9a:docs/websockets_api.md:821-884 86bd833fc0e29798
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:865-867 39dbec00c904f235
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:877-880 a5f9eb3b79c1da3f
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:886-901 69232d3fe0417eee
+cite matterjs-server@8ceddf9a:docs/websockets_api.md:925-942 b044a36fc722fba3
+cite matterjs-server@8ceddf9a:docs/websockets_api.md:932-933 f854295d25c926d6
+cite matterjs-server@8ceddf9a:docs/websockets_api.md:938-940 625dfa791cac17e4
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:945-949 91031b594d34df3b
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:955-1005 403100b36a041245
 cite matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts:178-181 8643c9f9b0032ce2
@@ -600,6 +603,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2235-2235 0a8840d0eef2bae1
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2235-2241 40c3c154c71d83b8
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2308-2393 4f61fac7741623fa
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2408-2444 220d47e5e22b5f61
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2447-2602 ea85599301414e68
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2507-2510 e5434ba2b6cfb82f
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2517-2534 14aebcd6da8899ca
@@ -728,6 +732,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/Converters.ts:13
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/Converters.ts:135-178 02abe189c1280571
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/Converters.ts:159-162 896a2724b639cda7
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/Converters.ts:160-168 743babbcacaac737
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/Converters.ts:215-217 600a8229b74b4bc8
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/Converters.ts:430-531 a78205bfd8377e7e
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/Converters.ts:492-496 132091f9865e9aad
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/Converters.ts:657-668 8001d7d9bf2c4e27
