@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The log line `fabricserver.listening` names the address the server is
+  reachable at. With port 0 in `--listen` it named port 0, and the port the
+  system had chosen was nowhere to be found.
+
 ## [0.23.0] - 2026-12-26
 
 go-fabric v0.48.0 and go-fabric-ui v0.33.0. A battery device that misses its

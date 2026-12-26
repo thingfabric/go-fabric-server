@@ -21,3 +21,4 @@ protocol          94
 protocol/schema   87
 script/citecheck  69
 script/coverfloor 66
+test/cert/dut     50

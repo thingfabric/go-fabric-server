@@ -212,6 +212,12 @@ type Config struct {
 	// open: the pages' admin reads the integration URL from it
 	// (apiSecrets). Not a flag.
 	apiAddr net.Addr
+
+	// Ready, when set, is called once, on Run's goroutine, when the
+	// daemon serves the API: with the listener's bound address, the real
+	// port also for a --listen on port 0. A start that fails never calls
+	// it. For a caller of Run in the same process; not a flag.
+	Ready func(bound net.Addr)
 }
 
 // The migrations of the flags the node registry replaced (go-fabric-ui
@@ -803,8 +809,11 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	srv := newHTTPServer(handler)
 	served := make(chan error, 1)
 	go func() { served <- serveAPI(srv, ln) }()
-	log.Info("fabricserver.listening", slog.String("listen", listen.String()))
+	log.Info("fabricserver.listening", slog.String("listen", protocol.Listen{Network: listen.Network, Address: ln.Addr().String()}.String()))
 	serving = true
+	if c.Ready != nil {
+		c.Ready(ln.Addr())
+	}
 	// A listener that fails ends the daemon like a signal, through the
 	// same shutdown, and Run returns its error after it.
 	var serveErr error

@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 The go-fabric-server Authors.
+#
+# Runs matter.js's controller certification suite (support/chip-testing,
+# test/cert) with this server as the controller under test. The steps and the
+# environment are those of matterjs-server's own runner, cert/run-cert.mjs at
+# 9df552b.
+#
+#   script/cert/run-cert.sh [--tc TC-OO-3.2] [--device matterjs|chip-local]
+#                           [--matterjs-ref <ref>] [--no-setup]
+#
+# --tc            one case, test/cert/<id>.test.ts (default: the whole suite)
+# --device        the devices the suite commissions: matterjs (default) are
+#                 matter.js test devices; chip-local are the CHIP apps, which
+#                 on macOS need MATTER_CERT_APP_DIR
+# --matterjs-ref  branch, tag or full commit sha of matter.js (default: the
+#                 sha in test/cert/matterjs.ref)
+# --no-setup      reuse .cert/matter.js as the last run built it; refused when
+#                 it is not at the ref
+#
+# Needs node, npm, git and a running Docker (the suite's harness containers,
+# with either device). The containers stay up for the next run; one run at a
+# time. Evidence: .cert/evidence/<timestamp>-<case>/result.json and the logs.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cert="$root/.cert"
+matterjs="$cert/matter.js"
+entry="$cert/dut"
+evidence="$cert/evidence"
+built="$cert/built-ref"
+
+fail() { echo "cert: $*" >&2; exit 2; }
+step() { echo "cert: [$1]" >&2; }
+
+tc="" device=matterjs ref="" setup=1
+while (($#)); do
+	case "$1" in
+	--tc | --device | --matterjs-ref)
+		(($# > 1)) || fail "$1 needs a value"
+		case "$1" in
+		--tc) tc=$2 ;;
+		--device) device=$2 ;;
+		--matterjs-ref) ref=$2 ;;
+		esac
+		shift 2
+		;;
+	--no-setup) setup=0; shift ;;
+	*) fail "unknown argument $1" ;;
+	esac
+done
+
+[[ -z "$tc" || "$tc" =~ ^TC-[A-Za-z0-9._-]+$ ]] || fail "invalid --tc \"$tc\", expected e.g. TC-OO-3.2"
+[[ -n "$ref" ]] || ref=$(tr -d '[:space:]' <"$root/test/cert/matterjs.ref")
+[[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$ref" != *..* ]] || fail "invalid matter.js ref \"$ref\""
+# The adapter splits the entry on white space.
+[[ ! "$entry" =~ [[:space:]] ]] || fail "the path $entry holds white space, which the suite's adapter does not take"
+case "$device" in
+matterjs) ;;
+chip-local)
+	case "$(uname -s)" in
+	Linux) export MATTER_CHIP_BINS_SOURCE=cert-bins MATTER_CHIP_PLATFORM=linux/arm64 ;;
+	Darwin) [[ -n "${MATTER_CERT_APP_DIR:-}" ]] || fail "MATTER_CERT_APP_DIR must name the local CHIP apps on macOS" ;;
+	*) fail "chip-local runs on Linux and macOS only" ;;
+	esac
+	;;
+*) fail "invalid --device \"$device\", expected matterjs or chip-local" ;;
+esac
+docker info >/dev/null 2>&1 || fail "Docker does not answer: the suite's harness containers need it"
+
+mkdir -p "$evidence"
+step "build the launcher"
+(cd "$root" && CGO_ENABLED=0 go build -o "$entry" ./test/cert/dut)
+
+if ((setup)); then
+	step "matter.js at $ref"
+	rm -f "$built"
+	[[ -d "$matterjs/.git" ]] || git clone --filter=blob:none https://github.com/matter-js/matter.js "$matterjs"
+	git -C "$matterjs" fetch origin "$ref"
+	git -C "$matterjs" checkout --force --detach FETCH_HEAD --
+	(cd "$matterjs" && npm ci && npm run build)
+	git -C "$matterjs" rev-parse HEAD >"$built"
+	echo "$ref" >>"$built"
+else
+	[[ -f "$built" ]] || fail "--no-setup: no finished setup in $cert"
+	[[ "$(sed -n 1p "$built")" == "$(git -C "$matterjs" rev-parse HEAD)" ]] || fail "--no-setup: $matterjs moved since it was built"
+	[[ "$ref" == "$(sed -n 1p "$built")" || "$ref" == "$(sed -n 2p "$built")" ]] || fail "--no-setup: $matterjs is built at $(tr '\n' ' ' <"$built"), not at $ref"
+fi
+
+export MATTER_CERT_CONTROLLER=matterjs-server # the adapter's name for a server behind /ws
+export MATTER_CERT_SERVER_ENTRY="$entry"
+export MATTER_CERT_DEVICE="$device"
+export MATTER_CERT_EVIDENCE_DIR="$evidence"
+cd "$matterjs/support/chip-testing"
+status=0
+if [[ -n "$tc" ]]; then
+	[[ -f "test/cert/$tc.test.ts" ]] || fail "matter.js has no test/cert/$tc.test.ts at $ref"
+	step "$tc, device $device"
+	# As the test-cert script of support/chip-testing/package.json.
+	MATTER_TEST_SHUTDOWN_TIMEOUT_MS=15000 npx matter-test "--spec=test/cert/$tc.test.ts" --report || status=$?
+else
+	step "the whole suite, device $device"
+	npm run test-cert || status=$?
+fi
+echo "cert: evidence in $evidence, one <timestamp>-<case> directory per case with result.json and the logs" >&2
+exit "$status"

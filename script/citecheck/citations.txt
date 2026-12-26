@@ -110,6 +110,8 @@ file go-fabric@v0.41.1:controller/client/opcreds.go 194
 file go-fabric@v0.41.1:controller/controller.go 1621
 file go-fabric@v0.41.1:diagreport/error.go 57
 file go-fabric@v0.46.0:thread/brdiscovery/registry.go 556
+file matter.js@3724f2949:support/chip-testing/src/matter-server/matter-server-cert-context.ts 105
+file matter.js@3724f2949:support/chip-testing/src/matter-server/matter-server-process.ts 447
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
 file matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
 file matter.js@db91886c:packages/general/src/util/identifier-case.ts 124
@@ -133,6 +135,7 @@ file matter.js@effbe2151:support/chip-testing/src/AllClustersTestInstance.ts 132
 file matter.js@v0.18.0:packages/node/src/node/server/ServerEndpointInitializer.ts 151
 file matter.js@v0.18.1:packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts 2315
 file matter.js@v0.18.1:packages/protocol/src/dcl/DclOtaUpdateService.ts 1349
+file matterjs-server@8ceddf9a:docs/cli.md 245
 file matterjs-server@8ceddf9a:docs/websockets_api.md 2647
 file matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts 331
 file matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts 519
@@ -396,6 +399,9 @@ cite go-fabric@v0.41.1:controller/client/opcreds.go:79-96 798db8feb05999d8
 cite go-fabric@v0.41.1:controller/controller.go:1483-1494 a65f84b433edaa59
 cite go-fabric@v0.41.1:diagreport/error.go:26-34 e5040a7e06a34616
 cite go-fabric@v0.46.0:thread/brdiscovery/registry.go:79-95 dac826a491e327ed
+cite matter.js@3724f2949:support/chip-testing/src/matter-server/matter-server-cert-context.ts:22-22 e1877c54ba095f38
+cite matter.js@3724f2949:support/chip-testing/src/matter-server/matter-server-process.ts:195-208 99858377e535013e
+cite matter.js@3724f2949:support/chip-testing/src/matter-server/matter-server-process.ts:195-219 dd546d0148fa845e
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:1024-1032 7d2ffd8790f4742e
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:987-992 19c52a13fe5fc03e
 cite matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50
@@ -422,6 +428,7 @@ cite matter.js@v0.18.0:packages/node/src/node/server/ServerEndpointInitializer.t
 cite matter.js@v0.18.1:packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:1557-1558 9b1333cc60a162b2
 cite matter.js@v0.18.1:packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:649-655 fd35367221277b10
 cite matter.js@v0.18.1:packages/protocol/src/dcl/DclOtaUpdateService.ts:394-407 2a0592b63951002e
+cite matterjs-server@8ceddf9a:docs/cli.md:113-124 b4cd8d364549e8d6
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:1363-1376 71fa3c5c57f0cf89
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:1386-1470 85da2ef226dc6b43
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:1476-1552 0746872f150ad8d8

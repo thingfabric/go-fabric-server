@@ -5,3 +5,4 @@ internal/daemon/registry.go	go-ha2fabric	the same owner and licence: the origin 
 script/citecheck/main_test.go	connectedhomeip	names it as a source whose citations the check reads
 script/citecheck/main_test.go	matter.js	names it as a source whose citations the check reads
 script/citecheck/main_test.go	matterjs-server	names it as a source whose citations the check reads
+test/cert/dut/main_test.go	matter.js	names the command line its adapter starts a server with; no portion of its code

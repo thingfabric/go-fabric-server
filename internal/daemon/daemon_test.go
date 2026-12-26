@@ -355,6 +355,49 @@ func freeTCP(t *testing.T) string {
 	return addr
 }
 
+// TestRunReportsTheBoundAddress: with port 0 in --listen, Config.Ready
+// gets the bound address, the API answers there, and
+// fabricserver.listening names the same address.
+func TestRunReportsTheBoundAddress(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the daemon's controller half needs mDNS: not on windows")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var log syncBuffer
+	ready := make(chan net.Addr, 2)
+	done := make(chan error, 1)
+	cfg := Config{Listen: "127.0.0.1:0", LogLevel: "info", StoragePath: t.TempDir(), Controller: true, Trust: "production", Ready: func(a net.Addr) { ready <- a }}
+	go func() { done <- Run(ctx, cfg, &log) }()
+	var bound net.Addr
+	select {
+	case bound = <-ready:
+	case err := <-done:
+		t.Fatalf("Run returned before it was ready: %v\n%s", err, log.String())
+	}
+	if a, ok := bound.(*net.TCPAddr); !ok || a.Port == 0 {
+		t.Fatalf("bound address %v, want a TCP address with its port", bound)
+	}
+	if err := probe(ctx, "http://"+bound.String()+"/health", ""); err != nil {
+		t.Fatalf("the API at the bound address: %v", err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if want := "msg=fabricserver.listening listen=" + bound.String(); !strings.Contains(log.String(), want) {
+		t.Fatalf("no %q in\n%s", want, log.String())
+	}
+	if len(ready) != 0 {
+		t.Fatal("Ready was called more than once")
+	}
+	// A start that fails calls it never.
+	cfg.LogLevel = "loud"
+	if err := Run(context.Background(), cfg, io.Discard); err == nil || len(ready) != 0 {
+		t.Fatalf("a refused start: err %v, Ready calls %d", err, len(ready))
+	}
+}
+
 // TestRunChecksBeforeTheController pins the order of the start checks:
 // a device node's configuration, --node-limit and a
 // malformed nodes.json refuse the start before the controller's database
