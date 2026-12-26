@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- go-fabric v0.48.0 (was v0.47.0), and `ble/bluez`, `ble/esphome` and
+  `wifi/wpasupplicant` v0.48.0 (were v0.46.0). A battery device that misses its
+  Check-In is reported as unavailable on `/ws` until a session with it stands
+  again; it stayed available while the server tried to reconnect. A write of an
+  ACL or a Binding no longer carries the `FabricIndex` of its entries, which some
+  devices refuse. A revocation list whose signer was delegated without basic
+  constraints is now read, so a certificate on it no longer passes attestation.
+
 ## [0.22.0] - 2026-12-24
 
 A wall switch can control a light without the server: the controller pages
