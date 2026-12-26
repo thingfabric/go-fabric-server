@@ -7,10 +7,11 @@
 # environment follow matterjs-server's own runner, cert/run-cert.mjs at
 # 9df552b; the default device differs (there chip-local).
 #
-#   script/cert/run-cert.sh [--tc TC-OO-3.2] [--device matterjs|chip-local]
+#   script/cert/run-cert.sh [--tc TC-OO-3.2]... [--device matterjs|chip-local]
 #                           [--matterjs-ref <ref>] [--no-setup]
 #
-# --tc            one case, test/cert/<id>.test.ts (default: the whole suite)
+# --tc            one case, test/cert/<id>.test.ts; repeatable (default: the
+#                 whole suite)
 # --device        the devices the suite commissions: matterjs (default) are
 #                 matter.js test devices; chip-local are the CHIP apps, which
 #                 on macOS need MATTER_CERT_APP_DIR
@@ -34,13 +35,16 @@ built="$cert/built-ref"
 fail() { echo "cert: $*" >&2; exit 2; }
 step() { echo "cert: [$1]" >&2; }
 
-tc="" device=matterjs ref="" setup=1
+tcs=() device=matterjs ref="" setup=1
 while (($#)); do
 	case "$1" in
 	--tc | --device | --matterjs-ref)
 		(($# > 1)) || fail "$1 needs a value"
 		case "$1" in
-		--tc) tc=$2 ;;
+		--tc)
+			[[ "$2" =~ ^TC-[A-Za-z0-9._-]+$ ]] || fail "invalid --tc \"$2\", expected e.g. TC-OO-3.2"
+			tcs+=("$2")
+			;;
 		--device) device=$2 ;;
 		--matterjs-ref) ref=$2 ;;
 		esac
@@ -51,7 +55,6 @@ while (($#)); do
 	esac
 done
 
-[[ -z "$tc" || "$tc" =~ ^TC-[A-Za-z0-9._-]+$ ]] || fail "invalid --tc \"$tc\", expected e.g. TC-OO-3.2"
 [[ -n "$ref" ]] || ref=$(tr -d '[:space:]' <"$root/test/cert/matterjs.ref")
 [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$ref" != *..* ]] || fail "invalid matter.js ref \"$ref\""
 # The adapter splits the entry on white space.
@@ -96,11 +99,15 @@ export MATTER_CERT_DEVICE="$device"
 export MATTER_CERT_EVIDENCE_DIR="$evidence"
 cd "$matterjs/support/chip-testing"
 status=0
-if [[ -n "$tc" ]]; then
-	[[ -f "test/cert/$tc.test.ts" ]] || fail "matter.js has no test/cert/$tc.test.ts at $ref"
-	step "$tc, device $device"
+if ((${#tcs[@]})); then
+	specs=()
+	for tc in "${tcs[@]}"; do
+		[[ -f "test/cert/$tc.test.ts" ]] || fail "matter.js has no test/cert/$tc.test.ts at $ref"
+		specs+=("--spec=test/cert/$tc.test.ts")
+	done
+	step "${tcs[*]}, device $device"
 	# As the test-cert script of support/chip-testing/package.json.
-	MATTER_TEST_SHUTDOWN_TIMEOUT_MS=15000 npx matter-test "--spec=test/cert/$tc.test.ts" --report || status=$?
+	MATTER_TEST_SHUTDOWN_TIMEOUT_MS=15000 npx matter-test "${specs[@]}" --report || status=$?
 else
 	step "the whole suite, device $device"
 	npm run test-cert || status=$?
