@@ -8,7 +8,9 @@
 # 9df552b; the default device differs (there chip-local).
 #
 #   script/cert/run-cert.sh [--tc TC-OO-3.2]... [--device matterjs|chip-local]
-#                           [--interface en0] [--matterjs-ref <ref>] [--no-setup]
+#                           [--interface en0] [--matterjs-ref <ref>]
+#                           [--no-setup | --setup-only]
+#                           [--entry <launcher>] [--evidence <dir>]
 #
 # --tc            one case, test/cert/<id>.test.ts; repeatable (default: the
 #                 whole suite)
@@ -24,6 +26,11 @@
 #                 sha in test/cert/matterjs.ref)
 # --no-setup      reuse .cert/matter.js as the last run built it; refused when
 #                 it is not at the ref
+# --setup-only    build matter.js and run nothing
+# --entry         run this launcher instead of building one
+# --evidence      write the evidence there (default: .cert/evidence)
+#
+# script/certline calls this once per case and compares with results.txt.
 #
 # Needs node, npm, git and a running Docker (the suite's harness containers,
 # with either device). The containers stay up for the next run; one run at a
@@ -40,10 +47,10 @@ built="$cert/built-ref"
 fail() { echo "cert: $*" >&2; exit 2; }
 step() { echo "cert: [$1]" >&2; }
 
-tcs=() device=matterjs interface="" ref="" setup=1
+tcs=() device=matterjs interface="" ref="" setup=1 run=1 build=1
 while (($#)); do
 	case "$1" in
-	--tc | --device | --interface | --matterjs-ref)
+	--tc | --device | --interface | --matterjs-ref | --entry | --evidence)
 		(($# > 1)) || fail "$1 needs a value"
 		case "$1" in
 		--tc)
@@ -56,14 +63,24 @@ while (($#)); do
 			interface=$2
 			;;
 		--matterjs-ref) ref=$2 ;;
+		--entry)
+			[[ "$2" == /* && -x "$2" ]] || fail "--entry \"$2\" is no absolute path of a program"
+			entry=$2 build=0
+			;;
+		--evidence)
+			[[ "$2" == /* ]] || fail "--evidence \"$2\" is no absolute path"
+			evidence=$2
+			;;
 		esac
 		shift 2
 		;;
 	--no-setup) setup=0; shift ;;
+	--setup-only) run=0; shift ;;
 	*) fail "unknown argument $1" ;;
 	esac
 done
 
+((setup || run)) || fail "--no-setup and --setup-only leave nothing to do"
 [[ -n "$ref" ]] || ref=$(tr -d '[:space:]' <"$root/test/cert/matterjs.ref")
 [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$ref" != *..* ]] || fail "invalid matter.js ref \"$ref\""
 # The adapter splits the entry on white space.
@@ -82,8 +99,10 @@ esac
 docker info >/dev/null 2>&1 || fail "Docker does not answer: the suite's harness containers need it"
 
 mkdir -p "$evidence"
-step "build the launcher"
-(cd "$root" && CGO_ENABLED=0 go build -o "$entry" ./test/cert/dut)
+if ((run && build)); then
+	step "build the launcher"
+	(cd "$root" && CGO_ENABLED=0 go build -o "$entry" ./test/cert/dut)
+fi
 
 if ((setup)); then
 	step "matter.js at $ref"
@@ -101,6 +120,8 @@ else
 	[[ "$(sed -n 1p "$built")" == "$(git -C "$matterjs" rev-parse HEAD)" ]] || fail "--no-setup: $matterjs moved since it was built"
 	[[ "$ref" == "$(sed -n 1p "$built")" || "$ref" == "$(sed -n 2p "$built")" ]] || fail "--no-setup: $matterjs is built at $(tr '\n' ' ' <"$built"), not at $ref"
 fi
+
+((run)) || exit 0
 
 export MATTER_CERT_CONTROLLER=matterjs-server # the adapter's name for a server behind /ws
 export MATTER_CERT_SERVER_ENTRY="$entry"

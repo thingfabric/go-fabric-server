@@ -101,6 +101,11 @@ test-scripts: ## the guard scripts against fixtures: check-protection.sh refuses
 cert: ## run matter.js's controller certification suite against the daemon
 	script/cert/run-cert.sh $(CERT_ARGS)
 
+# A case per call, compared with test/cert/results.txt (script/certline).
+# CERT_LINE_ARGS="-interface en0" on a host with VPN tunnels.
+cert-line: ## run the suite's cases one by one and compare them with test/cert/results.txt
+	$(GO) run ./script/certline run -check $(CERT_LINE_ARGS)
+
 protection-check: ## fail when a ci.yml job is not a required check of main (needs gh with Administration: read)
 	script/check-protection.sh
 
@@ -219,4 +224,4 @@ version: ## print the resolved build metadata
 	@echo "COMMIT     = $(COMMIT)"
 	@echo "BUILD_DATE = $(BUILD_DATE)"
 
-.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins shellcheck test-addon test-scripts cert protection-check tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version
+.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins shellcheck test-addon test-scripts cert cert-line protection-check tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version

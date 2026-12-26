@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 The go-fabric-server Authors.
+#
+# What matter.js's controller certification suite shows for this server
+# (script/certline; make cert-line). One row per case of the suite:
+#
+#   <case> <state> <steps or -> [skip=<steps>] [fail=<step>] [-- <reason>]
+#
+#   pass            every step passed but the ones skipped, which are named
+#   controller-gap  the same; the suite knows no command of the API for them
+#   skipped         the suite skips every step
+#   no-record       the suite skips the case as a whole and leaves no evidence
+#   waits           fails at the named step, for the issue in the reason
+#   watch           run, not judged
+#   out             not run
+#
+# A row holds in both directions: a case that got better fails the comparison
+# until its row is raised. Rows are measured, not written: three complete runs of
+# one unmodified commit that agree (certline check -strict, certline rows).
+ref 3724f29497f9df34af3b70b8b1e9c5c4e7e4bf00
+device matterjs
+
+TC-ACT-3.2 watch - -- to be measured
+TC-ALOGIN-12.2 watch - -- to be measured
+TC-APPLAUNCHER-3.7.1 watch - -- to be measured
+TC-APPLAUNCHER-3.8.1 watch - -- to be measured
+TC-APPLAUNCHER-3.9.1 watch - -- to be measured
+TC-AUDIOOUTPUT-7.3 watch - -- to be measured
+TC-AUDIOOUTPUT-7.4 watch - -- to be measured
+TC-BDX-1.2 out - -- not in the first bite line
+TC-BDX-1.4 out - -- not in the first bite line
+TC-BDX-2.1 out - -- not in the first bite line
+TC-BDX-2.2 out - -- not in the first bite line
+TC-BIND-2.1 out - -- not in the first bite line
+TC-BIND-2.3 out - -- not in the first bite line
+TC-BR-4 watch - -- to be measured
+TC-CADMIN-1.1 watch - -- to be measured
+TC-CADMIN-1.17 watch - -- to be measured
+TC-CADMIN-1.18 watch - -- to be measured
+TC-CADMIN-1.2 watch - -- to be measured
+TC-CADMIN-1.7 watch - -- to be measured
+TC-CADMIN-1.8 watch - -- to be measured
+TC-CC-3.4 watch - -- to be measured
+TC-CC-4.5 watch - -- to be measured
+TC-CC-5.4 watch - -- to be measured
+TC-CC-6.4 watch - -- to be measured
+TC-CC-7.5 watch - -- to be measured
+TC-CC-9.4 watch - -- to be measured
+TC-CHANNEL-5.4 watch - -- to be measured
+TC-CHANNEL-5.5 watch - -- to be measured
+TC-CHANNEL-5.6 watch - -- to be measured
+TC-CHANNEL-5.8 watch - -- to be measured
+TC-CNET-4.20 out - -- not in the first bite line
+TC-CNET-4.21 out - -- not in the first bite line
+TC-CONTENTLAUNCHER-10.4 watch - -- to be measured
+TC-CONTENTLAUNCHER-10.6 watch - -- to be measured
+TC-DA-1.3 out - -- not in the first bite line
+TC-DA-1.4 out - -- not in the first bite line
+TC-DA-1.8 out - -- not in the first bite line
+TC-DA-1.9 out - -- not in the first bite line
+TC-DD-1.8 watch - -- to be measured
+TC-DD-1.9 watch - -- to be measured
+TC-DD-2.2 watch - -- to be measured
+TC-DD-3.11 watch - -- to be measured
+TC-DD-3.12 watch - -- to be measured
+TC-DD-3.13 watch - -- to be measured
+TC-DD-3.14 watch - -- to be measured
+TC-DD-3.15 watch - -- to be measured
+TC-DD-3.16 watch - -- to be measured
+TC-DD-3.17 watch - -- to be measured
+TC-DD-3.18 watch - -- to be measured
+TC-DD-3.20 watch - -- to be measured
+TC-DD-3.21 watch - -- to be measured
+TC-DD-3.5 watch - -- to be measured
+TC-DGETH-3.2 watch - -- to be measured
+TC-DGSW-3.2 watch - -- to be measured
+TC-DGTHREAD-3.4 out - -- not in the first bite line
+TC-DGWIFI-3.2 watch - -- to be measured
+TC-DRLK-3.2 watch - -- to be measured
+TC-G-3.2 out - -- not in the first bite line
+TC-I-3.2 watch - -- to be measured
+TC-ICDB-1.3 out - -- not in the first bite line
+TC-ICDM-6.1 out - -- not in the first bite line
+TC-IDM-1.1 watch - -- to be measured
+TC-IDM-1.3 watch - -- to be measured
+TC-IDM-2.1 watch - -- to be measured
+TC-IDM-3.1 watch - -- to be measured
+TC-IDM-4.1 watch - -- to be measured
+TC-IDM-5.1 watch - -- to be measured
+TC-IDM-6.3 watch - -- to be measured
+TC-IDM-6.4 watch - -- to be measured
+TC-KEYPADINPUT-3.1 watch - -- to be measured
+TC-LOWPOWER-2.2 watch - -- to be measured
+TC-LVL-8.1 watch - -- to be measured
+TC-MEDIAINPUT-3.14 watch - -- to be measured
+TC-MEDIAINPUT-3.15 watch - -- to be measured
+TC-MEDIAINPUT-3.16 watch - -- to be measured
+TC-MEDIAINPUT-3.17 watch - -- to be measured
+TC-MEDIAPLAYBACK-6.10 watch - -- to be measured
+TC-MEDIAPLAYBACK-6.5 watch - -- to be measured
+TC-MEDIAPLAYBACK-6.7 watch - -- to be measured
+TC-MOD-2.2 watch - -- to be measured
+TC-OO-3.2 watch - -- to be measured
+TC-OPCREDS-3.3 watch - -- to be measured
+TC-S-3.1 watch - -- to be measured
+TC-SC-3.5 out - -- not in the first bite line
+TC-SC-4.2 out - -- not in the first bite line
+TC-SC-4.8 out - -- not in the first bite line
+TC-SC-5.3 out - -- not in the first bite line
+TC-SC-6.1 out - -- not in the first bite line
+TC-SC-8.1 out - -- not in the first bite line
+TC-SC-8.2 out - -- not in the first bite line
+TC-SC-8.3 out - -- not in the first bite line
+TC-SC-8.4 out - -- not in the first bite line
+TC-SC-8.5 out - -- not in the first bite line
+TC-SC-8.6 out - -- not in the first bite line
+TC-SC-8.7 out - -- not in the first bite line
+TC-SU-1.1 out - -- not in the first bite line
+TC-SU-2.1 out - -- not in the first bite line
+TC-SU-2.2 out - -- not in the first bite line
+TC-SU-2.3 out - -- not in the first bite line
+TC-SU-2.4 out - -- not in the first bite line
+TC-SU-2.5 out - -- not in the first bite line
+TC-SU-2.6 out - -- not in the first bite line
+TC-SU-2.7 out - -- not in the first bite line
+TC-SU-3.1 out - -- not in the first bite line
+TC-SU-3.2 out - -- not in the first bite line
+TC-SU-3.3 out - -- not in the first bite line
+TC-SU-3.4 out - -- not in the first bite line
+TC-SU-4.1 out - -- not in the first bite line
+TC-SWTCH-3.2 watch - -- to be measured
+TC-TBRM-3.1 out - -- not in the first bite line
+TC-TGTNAV-8.2 watch - -- to be measured
+TC-TSTAT-3.2 watch - -- to be measured
+TC-WEBRTCR-2.1 out - -- not in the first bite line
+TC-WEBRTCR-2.2 out - -- not in the first bite line
+TC-WEBRTCR-2.3 out - -- not in the first bite line
+TC-WEBRTCR-2.4 out - -- not in the first bite line
+TC-WEBRTCR-2.5 out - -- not in the first bite line
+TC-WEBRTCR-2.6 out - -- not in the first bite line
+TC-WEBRTCR-2.7 out - -- not in the first bite line
+TC-WNCV-6.1 watch - -- to be measured
+TC-WNCV-7.1 watch - -- to be measured

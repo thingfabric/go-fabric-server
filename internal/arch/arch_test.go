@@ -162,6 +162,7 @@ var layers = map[string][]string{
 	"internal/daemon":    {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile", "internal/otastore"},
 	"cmd/fabric-server":  {"internal/daemon"},
 	"test/cert/dut":      {"internal/daemon"},
+	"script/certline":    {},
 	"script/coverfloor":  {},
 	"script/citecheck":   {},
 	"script/headercheck": {},

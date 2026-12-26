@@ -20,5 +20,6 @@ internal/version  73
 protocol          94
 protocol/schema   87
 script/citecheck  69
+script/certline   82
 script/coverfloor 66
 test/cert/dut     76
