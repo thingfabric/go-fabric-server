@@ -4,8 +4,8 @@
 #
 # Runs matter.js's controller certification suite (support/chip-testing,
 # test/cert) with this server as the controller under test. The steps and the
-# environment are those of matterjs-server's own runner, cert/run-cert.mjs at
-# 9df552b.
+# environment follow matterjs-server's own runner, cert/run-cert.mjs at
+# 9df552b; the default device differs (there chip-local).
 #
 #   script/cert/run-cert.sh [--tc TC-OO-3.2] [--device matterjs|chip-local]
 #                           [--matterjs-ref <ref>] [--no-setup]

@@ -31,7 +31,7 @@ import (
 
 // certContextFile is the file with the group keys of a case, which the
 // adapter writes into the storage directory before the start (matter.js
-// support/chip-testing/src/matter-server/matter-server-cert-context.ts:22
+// support/chip-testing/src/matter-server/matter-server-cert-context.ts:15
 // at 3724f2949).
 const certContextFile = "cert-context.json"
 

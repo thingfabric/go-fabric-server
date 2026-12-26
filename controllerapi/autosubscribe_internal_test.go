@@ -6,6 +6,8 @@ package controllerapi
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -19,6 +21,7 @@ import (
 // waitedNode is a node whose subscription and connection the test drives.
 type waitedNode struct {
 	setErr   error
+	removed  bool // the server holds the node no more
 	active   bool
 	onSet    func(n *waitedNode) // during SetAutoSubscribe
 	on       bool
@@ -38,7 +41,9 @@ func (n *waitedNode) SetAutoSubscribe(_ context.Context, on bool) error {
 	}
 	return n.setErr
 }
+func (n *waitedNode) AutoSubscribe() bool      { return n.on }
 func (n *waitedNode) SubscriptionActive() bool { return n.active }
+
 func (n *waitedNode) OnSubscriptionStatusChanged(fn func(context.Context, bool)) func() {
 	n.status = fn
 	return n.observe()
@@ -65,6 +70,7 @@ func (n *waitedNode) OnDeleted(fn func(context.Context)) func() {
 func TestEnableAutoSubscriptionWaits(t *testing.T) {
 	const id = datatype.NodeID(7)
 	errSet := errors.New("no session")
+	notSaved := fmt.Errorf("%w: settings: %w", client.ErrNotPersisted, errors.New("disk full"))
 	for _, c := range []struct {
 		name string
 		node waitedNode
@@ -74,6 +80,7 @@ func TestEnableAutoSubscriptionWaits(t *testing.T) {
 		after time.Duration
 		code  protocol.ErrorCode
 		ok    bool
+		off   bool // the node ends switched off
 	}{
 		{name: "already active", node: waitedNode{active: true}, ok: true},
 		{name: "active during the switch", node: waitedNode{onSet: func(n *waitedNode) { n.status(context.Background(), true) }}, ok: true},
@@ -101,10 +108,14 @@ func TestEnableAutoSubscriptionWaits(t *testing.T) {
 		{name: "shutdown", after: time.Minute, code: protocol.UnknownError, later: func(s *Server, _ *waitedNode, _ context.CancelFunc) { s.endOfLife() }},
 		{name: "the client hangs up", after: time.Minute, code: protocol.UnknownError, later: func(_ *Server, _ *waitedNode, hangUp context.CancelFunc) { hangUp() }},
 		{name: "the switch fails", node: waitedNode{setErr: errSet}, code: protocol.UnknownError},
+		{name: "not saved", node: waitedNode{setErr: errors.Join(nil, notSaved), active: true}, ok: true},
+		{name: "the switch fails and is not saved", node: waitedNode{setErr: errors.Join(errSet, notSaved), active: true}, code: protocol.UnknownError},
+		{name: "disabled during the switch", node: waitedNode{onSet: func(n *waitedNode) { n.on = false }}, code: protocol.NodeNotReady, off: true},
+		{name: "removed before it was observed", node: waitedNode{removed: true}, code: protocol.NodeNotExists},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				s := &Server{}
+				s := &Server{log: slog.New(slog.DiscardHandler)}
 				s.life, s.endOfLife = context.WithCancel(context.Background())
 				defer s.endOfLife()
 				ctx, hangUp := context.WithCancel(context.Background())
@@ -113,7 +124,7 @@ func TestEnableAutoSubscriptionWaits(t *testing.T) {
 				start := time.Now()
 				done := make(chan *protocol.Error, 1)
 				go func() {
-					done <- s.enableAutoSubscription(ctx, "enable_auto_subscription", &n, id, autoSubscriptionTimeout)
+					done <- s.enableAutoSubscription(ctx, "enable_auto_subscription", &n, id, func() bool { return !n.removed }, autoSubscriptionTimeout)
 				}()
 				if c.later != nil {
 					time.Sleep(time.Minute)
@@ -132,8 +143,8 @@ func TestEnableAutoSubscriptionWaits(t *testing.T) {
 				if (err == nil) != c.ok || err != nil && err.ErrorCode != c.code {
 					t.Errorf("answer %v, want code %v (ok %v)", err, c.code, c.ok)
 				}
-				if !n.on {
-					t.Error("the node is not switched on")
+				if n.on == c.off {
+					t.Errorf("switched on: %v", n.on)
 				}
 				if n.observed != 0 || len(s.autoSubWaits) != 0 {
 					t.Errorf("left behind: %d observers, %d waits", n.observed, len(s.autoSubWaits))

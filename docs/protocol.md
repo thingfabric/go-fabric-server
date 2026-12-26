@@ -114,7 +114,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; no group ids |
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node |
-| `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:925-942`), and ends the node's `subscribe` subscriptions |
+| `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
 | `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences) |
 | `interview_node` | implemented | a full read without version filters |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
@@ -780,9 +780,13 @@ payload decoder in `packages/ws-controller/src` and
 - `enable_auto_subscription`'s choice persists in the node's settings
   (go-fabric's `SetAutoSubscribe`); matterjs-server forgets it on a restart.
   It also stays on when a `resync_icd` cannot switch it back on;
-  matterjs-server's node is then off (`docs/websockets_api.md:938-940`).
+  matterjs-server's node is then off (`docs/websockets_api.md:939-941`). When
+  the switch itself fails — the first read of a node just paired — the setting
+  is on without a subscription: `disable_auto_subscription`, then
+  `enable_auto_subscription` tries again.
 - A field a command's payload has and the model does not name is refused with
-  `InvalidArguments`; matterjs-server passes it on
+  `InvalidArguments`; matterjs-server keeps it
+  in the payload it hands to matter.js
   (`packages/ws-controller/src/server/Converters.ts:215-217`). A misspelt
   field is an error, not a command without it.
 - Two identical `device_command`s in flight on one connection are two

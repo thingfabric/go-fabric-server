@@ -5,6 +5,9 @@ package controllerapi
 
 import (
 	"context"
+	"errors"
+	"log/slog"
+	"slices"
 	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
@@ -15,7 +18,7 @@ import (
 
 // autoSubscriptionTimeout bounds how long enable_auto_subscription waits
 // for the subscription, 4 minutes 15 seconds as matterjs-server
-// (docs/websockets_api.md:932-933 at 8ceddf9a).
+// (docs/websockets_api.md:933-934 at 8ceddf9a).
 const autoSubscriptionTimeout = 4*time.Minute + 15*time.Second
 
 // cmdSetAutoSubscription turns the subscription this server holds to a node
@@ -43,13 +46,17 @@ func cmdSetAutoSubscription(ctx context.Context, s *Server, c *call) (any, *prot
 		return nil, perr
 	}
 	if c.req.Command == "enable_auto_subscription" {
-		return nil, s.enableAutoSubscription(ctx, c.req.Command, n, nodeID, autoSubscriptionTimeout)
+		held := func() bool {
+			_, _, err := s.node(c.req.Command, a.NodeID)
+			return err == nil
+		}
+		return nil, s.enableAutoSubscription(ctx, c.req.Command, n, nodeID, held, autoSubscriptionTimeout)
 	}
 	err := n.SetAutoSubscribe(ctx, false)
 	// After the switch: an enable_auto_subscription that switched the node
 	// on again meanwhile goes on waiting.
 	if !n.AutoSubscribe() {
-		s.failAutoSubscriptionWaits(nodeID, protocol.Errorf(protocol.NodeNotReady, "Node %d is not ready: auto subscription was disabled while waiting", nodeID))
+		s.failAutoSubscriptionWaits(nodeID, disabledWhileWaiting(nodeID))
 	}
 	if err != nil {
 		return nil, nodeError(c.req.Command, err)
@@ -57,9 +64,14 @@ func cmdSetAutoSubscription(ctx context.Context, s *Server, c *call) (any, *prot
 	return nil, nil
 }
 
+func disabledWhileWaiting(nodeID datatype.NodeID) *protocol.Error {
+	return protocol.Errorf(protocol.NodeNotReady, "Node %d is not ready: auto subscription was disabled while waiting", nodeID)
+}
+
 // autoSubscribeNode is the part of client.Node enableAutoSubscription uses.
 type autoSubscribeNode interface {
 	autoSubscriber
+	AutoSubscribe() bool
 	SubscriptionActive() bool
 	OnSubscriptionStatusChanged(fn func(ctx context.Context, active bool)) (stop func())
 	OnConnectionStateChanged(fn func(ctx context.Context, s client.ConnectionState)) (stop func())
@@ -80,7 +92,7 @@ func (w autoSubscriptionWait) tell(e *protocol.Error) {
 
 // enableAutoSubscription switches the server's subscription to a node on and
 // waits until it is active, at once when it already is. The failures are
-// matterjs-server's (docs/websockets_api.md:925-942 at 8ceddf9a): the
+// matterjs-server's (docs/websockets_api.md:924-941 at 8ceddf9a): the
 // device newly found unreachable, the subscription not active within
 // timeout, the node removed, the server shutting down, and
 // disable_auto_subscription or a failed resync_icd meanwhile
@@ -89,14 +101,15 @@ func (w autoSubscriptionWait) tell(e *protocol.Error) {
 //
 // The observers are registered before the switch and the state is read after
 // it, so an activation in between is not missed. They only tell the wait: a
-// node's observer must not stop its node, which waits for it.
-func (s *Server) enableAutoSubscription(ctx context.Context, command string, n autoSubscribeNode, nodeID datatype.NodeID, timeout time.Duration) *protocol.Error {
+// node's observer must not stop its node, which waits for it. The commands
+// that fail a wait are heard from after the switch only: one that ended
+// before it does not count, and what one did in between the state shows.
+// held reports whether the server still holds the node.
+func (s *Server) enableAutoSubscription(ctx context.Context, command string, n autoSubscribeNode, nodeID datatype.NodeID, held func() bool, timeout time.Duration) *protocol.Error {
 	w := make(autoSubscriptionWait, 1)
-	removed := func(context.Context) {
-		w.tell(protocol.Errorf(protocol.NodeNotExists, "Node %d does not exist", nodeID))
-	}
+	notExists := protocol.Errorf(protocol.NodeNotExists, "Node %d does not exist", nodeID)
+	removed := func(context.Context) { w.tell(notExists) }
 	stops := []func(){
-		s.addAutoSubscriptionWait(nodeID, w),
 		n.OnSubscriptionStatusChanged(func(_ context.Context, active bool) {
 			if active {
 				w.tell(nil)
@@ -118,12 +131,22 @@ func (s *Server) enableAutoSubscription(ctx context.Context, command string, n a
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	if err := n.SetAutoSubscribe(ctx, true); err != nil {
-		return nodeError(command, err)
+		if !onlyNotPersisted(err) {
+			return nodeError(command, err)
+		}
+		// Switched on all the same, until the next start.
+		s.log.LogAttrs(ctx, slog.LevelWarn, "fabricserver.auto_subscription.not_persisted", slog.Uint64("node_id", uint64(nodeID)), slog.Any("error", err))
 	}
+	defer s.addAutoSubscriptionWait(nodeID, w)()
 	s.mu.Lock()
 	s.endNodeSubscriptions(nodeID)
 	s.mu.Unlock()
-	if n.SubscriptionActive() {
+	switch {
+	case !held():
+		return notExists
+	case !n.AutoSubscribe():
+		return disabledWhileWaiting(nodeID)
+	case n.SubscriptionActive():
 		return nil
 	}
 	select {
@@ -136,6 +159,21 @@ func (s *Server) enableAutoSubscription(ctx context.Context, command string, n a
 	case <-ctx.Done():
 		return nodeError(command, ctx.Err())
 	}
+}
+
+// onlyNotPersisted reports whether a SetAutoSubscribe error says no more
+// than that the choice was not saved (client.ErrNotPersisted): it took
+// effect. The error may be joined with one of the switch itself, which did
+// not.
+func onlyNotPersisted(err error) bool {
+	switch e := err.(type) { //nolint:errorlint // walks the tree itself: errors.Is finds one leaf, not that there is no other
+	case interface{ Unwrap() []error }:
+		all := e.Unwrap()
+		return slices.Contains(all, client.ErrNotPersisted) || !slices.ContainsFunc(all, func(e error) bool { return !onlyNotPersisted(e) })
+	case interface{ Unwrap() error }:
+		return onlyNotPersisted(e.Unwrap())
+	}
+	return errors.Is(err, client.ErrNotPersisted)
 }
 
 // addAutoSubscriptionWait registers w for failAutoSubscriptionWaits.
