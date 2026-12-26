@@ -3,7 +3,7 @@ module thingfabric.dev/go-fabric-server
 go 1.27.5
 
 require (
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	thingfabric.dev/go-fabric v0.48.0
 	thingfabric.dev/go-fabric-ui v0.32.0
 	thingfabric.dev/go-fabric/ble/bluez v0.48.0
