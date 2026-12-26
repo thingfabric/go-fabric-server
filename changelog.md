@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-26
+
+go-fabric v0.48.0 and go-fabric-ui v0.33.0. A battery device that misses its
+Check-In is reported as unavailable until it is back. The databases keep their
+schema.
+
 ### Changed
 
 - go-fabric v0.48.0 (was v0.47.0), and `ble/bluez`, `ble/esphome` and
@@ -15,6 +21,10 @@ All notable changes to this project are documented here. The format follows
   ACL or a Binding no longer carries the `FabricIndex` of its entries, which some
   devices refuse. A revocation list whose signer was delegated without basic
   constraints is now read, so a certificate on it no longer passes attestation.
+  The controller pages show a battery device that missed its Check-In as waiting
+  to be found, no longer as reconnecting.
+- go-fabric-ui v0.33.0 (was v0.32.0), built with newer versions of its libraries.
+- `github.com/coder/websocket` v1.8.17 (was v1.8.16).
 
 ## [0.22.0] - 2026-12-24
 

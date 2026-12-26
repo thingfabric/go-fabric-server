@@ -3,6 +3,15 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.23.0
+
+- A battery device that misses its Check-In is shown as unavailable until the
+  server has a connection to it again; it stayed available before.
+- Changes to a device's access list or its links no longer carry a field that
+  some devices refuse.
+- A device certificate on a revocation list that could not be read before no
+  longer passes the check while pairing.
+
 ## 0.22.0
 
 **Take a backup before the update if you use the bridge.** Its databases are
