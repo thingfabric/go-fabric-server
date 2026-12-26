@@ -79,7 +79,9 @@ if ((setup)); then
 	[[ -d "$matterjs/.git" ]] || git clone --filter=blob:none https://github.com/matter-js/matter.js "$matterjs"
 	git -C "$matterjs" fetch origin "$ref"
 	git -C "$matterjs" checkout --force --detach FETCH_HEAD --
-	(cd "$matterjs" && npm ci && npm run build)
+	# Without the browsers puppeteer would load into the user's cache: only
+	# matter.js's web tests run in one.
+	(cd "$matterjs" && PUPPETEER_SKIP_DOWNLOAD=true npm ci && npm run build)
 	git -C "$matterjs" rev-parse HEAD >"$built"
 	echo "$ref" >>"$built"
 else
