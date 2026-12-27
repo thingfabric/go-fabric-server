@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
@@ -209,42 +208,5 @@ func cmdResyncICD(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 	if err := n.ICD().Forget(ctx); err != nil {
 		return nil, icdError(c.req.Command, err)
 	}
-	if !n.AutoSubscribe() {
-		return nil, nil
-	}
 	return nil, s.resyncAutoSubscription(ctx, c.req.Command, n, nodeID)
-}
-
-// autoSubscriber is the part of client.Node resubscribe drives.
-type autoSubscriber interface {
-	SetAutoSubscribe(ctx context.Context, on bool) error
-}
-
-// resubscribeOffError marks a failure of resubscribe's first step.
-type resubscribeOffError struct{ err error }
-
-func (e resubscribeOffError) Error() string { return e.err.Error() }
-func (e resubscribeOffError) Unwrap() error { return e.err }
-
-// restoreBudget bounds resubscribe's restore after a failed switch-off;
-// go-fabric persists the choice before it syncs, so the restore holds even
-// when its sync runs out.
-const restoreBudget = 30 * time.Second
-
-// resubscribe switches the server's subscription off and on again. go-fabric
-// persists each choice before its sync (client.Node.SetAutoSubscribe), so a
-// failed switch-off — a node whose first read is still due fails it while
-// the peer sleeps, or the client's context ends — would leave the node
-// persisted off, with no way back from the client in the default mode; the
-// choice is restored to on beyond the request's context before the error is
-// answered. The restore also ends when the server's life does (Shutdown):
-// the choice is persisted before its sync, so the node stays on.
-func resubscribe(ctx, life context.Context, n autoSubscriber) error {
-	if err := n.SetAutoSubscribe(ctx, false); err != nil {
-		rctx, cancel := detachedFrom(ctx, life, restoreBudget)
-		defer cancel()
-		_ = n.SetAutoSubscribe(rctx, true) // persisted before its sync; the switch-off's error is the answer
-		return resubscribeOffError{err}
-	}
-	return n.SetAutoSubscribe(ctx, true)
 }

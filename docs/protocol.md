@@ -778,7 +778,9 @@ payload decoder in `packages/ws-controller/src` and
   write (`docs/by_design.md` B29).
 
 - `enable_auto_subscription`'s choice persists in the node's settings
-  (go-fabric's `SetAutoSubscribe`); matterjs-server forgets it on a restart.
+  (go-fabric's `SetAutoSubscribe`) while the server runs with
+  `--disable-auto-subscription`; matterjs-server forgets it on a restart. A
+  start without the flag switches every node on, as matterjs-server's does.
   It also stays on when a `resync_icd` cannot switch it back on;
   matterjs-server's node is then off (`docs/websockets_api.md:939-941`). When
   the switch itself fails — the first read of a node just paired — the setting

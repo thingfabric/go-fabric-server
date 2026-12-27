@@ -167,7 +167,7 @@ func cmdSubscribe(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 	}
 	// The server's own subscription of the node (enable_auto_subscription)
 	// does not keep other subscriptions (docs/websockets_api.md:945-949).
-	if n.AutoSubscribe() {
+	if s.keepsAutoSubscription(n, nodeID) {
 		return nil, invalidArgs(c.req.Command, "node %d has the server's own subscription (enable_auto_subscription); disable it first", nodeID)
 	}
 	paths, perr := a.request(c.req.Command)

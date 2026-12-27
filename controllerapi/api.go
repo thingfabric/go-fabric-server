@@ -149,9 +149,9 @@ type Server struct {
 	// their node's subscription (cmd_autosubscribe.go).
 	autoSubMu    sync.Mutex
 	autoSubWaits map[datatype.NodeID]map[autoSubscriptionWait]struct{}
-	// autoSubResyncs counts the resync_icd calls that restart a node's
-	// subscription.
-	autoSubResyncs map[datatype.NodeID]int
+	// autoSubIntents are the nodes whose subscription a command switches
+	// now.
+	autoSubIntents map[datatype.NodeID]*autoSubscriptionIntent
 
 	dirtyMu  sync.Mutex
 	dirty    map[string]bool
@@ -365,6 +365,9 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 		s.topoStop = append(s.topoStop, svc.Reports.OnReport(s.reportKept))
 	}
 	s.mu.Unlock()
+	if !s.opts.DisableAutoSubscription {
+		s.switchStoredNodesOn(ctx, b.Registry().Commissioned())
+	}
 	go s.loop()
 	s.applyMu.Lock()
 	if f := b.Fabric(); f != nil && f.CurrentLabel() != s.FabricLabel() {
