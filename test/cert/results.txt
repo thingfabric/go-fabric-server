@@ -4,13 +4,15 @@
 # What matter.js's controller certification suite shows for this server
 # (script/certline; make cert-line). One row per case of the suite:
 #
-#   <case> <state> <steps or -> [skip=<steps>] [fail=<step>] [-- <reason>]
+#   <case> <state> <steps or -> [skip=<steps>]
+#     [fail=<step> error=<text>] [-- <reason>]
 #
 #   pass            every step passed but the ones skipped, which are named
 #   controller-gap  the same; the suite knows no command of the API for them
 #   skipped         the suite skips every step
-#   no-record       the suite skips the case as a whole and leaves no evidence
-#   waits           fails at the named step, for the issue in the reason
+#   no-record       the suite skips the case as a whole: no evidence of a step
+#   waits           fails at the named step, the error holding the text, until
+#                   the issue in the reason is done
 #   watch           run, not judged
 #   out             not run
 #

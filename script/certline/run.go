@@ -20,8 +20,9 @@ import (
 // caseLimit is the longest a case may take. The slowest measured needed 280 s.
 const caseLimit = 10 * time.Minute
 
-// killDelay is how long a stopped case has to end by itself.
-const killDelay = 5 * time.Second
+// killDelay is how long a stopped case has to end by itself; the suite gives its
+// own shutdown 15 s (MATTER_TEST_SHUTDOWN_TIMEOUT_MS in run-cert.sh).
+const killDelay = 20 * time.Second
 
 type runOptions struct {
 	netInterface string
@@ -31,13 +32,15 @@ type runOptions struct {
 
 // runner is what runSuite does outside the process, for the tests.
 type runner struct {
-	script string // run-cert.sh
-	limit  time.Duration
-	build  func(ctx context.Context, path string) error
+	script   string // run-cert.sh
+	limit    time.Duration
+	delay    time.Duration // killDelay
+	build    func(ctx context.Context, path string) error
+	modified func(ctx context.Context, dir string) (bool, error)
 }
 
 func runSuite(ctx context.Context, t table, o runOptions, out io.Writer) (string, error) {
-	return runner{script: "script/cert/run-cert.sh", limit: caseLimit, build: buildLauncher}.run(ctx, t, o, out)
+	return runner{script: "script/cert/run-cert.sh", limit: caseLimit, delay: killDelay, build: buildLauncher, modified: treeModified}.run(ctx, t, o, out)
 }
 
 func buildLauncher(ctx context.Context, path string) error {
@@ -45,6 +48,28 @@ func buildLauncher(ctx context.Context, path string) error {
 	c.Env = append(os.Environ(), "CGO_ENABLED=0")
 	c.Stderr = os.Stderr
 	return c.Run()
+}
+
+// treeModified reports whether a file git tracks differs from the commit.
+func treeModified(ctx context.Context, dir string) (bool, error) {
+	b, err := exec.CommandContext(ctx, "git", "-C", dir, "status", "--porcelain", "--untracked-files=no").Output() //nolint:gosec // our own checkout
+	return len(b) > 0, err
+}
+
+// inGroup runs a command in a process group of its own. When ctx ends, the group
+// is told to end, has delay to do so, and is killed; what a command that ended by
+// itself leaves of its group is killed at once.
+func inGroup(ctx context.Context, c *exec.Cmd, delay time.Duration) error {
+	ownGroup(c)
+	err := c.Run()
+	if c.Process == nil {
+		return err
+	}
+	for end := time.Now().Add(delay); ctx.Err() != nil && groupAlive(c) && time.Now().Before(end); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	killGroup(c)
+	return err
 }
 
 // run calls the suite for each case and returns the run's directory. A case
@@ -62,7 +87,9 @@ func (r runner) run(ctx context.Context, t table, o runOptions, out io.Writer) (
 	if err := os.MkdirAll(cert, 0o750); err != nil {
 		return "", err
 	}
-	// The suite's harness containers and ports take one run at a time.
+	// The suite takes one run at a time. This keeps a second certline out of this
+	// checkout; its harness containers are the host's, and make cert does not
+	// look here.
 	lock := filepath.Join(cert, "running")
 	if err := os.Mkdir(lock, 0o750); err != nil {
 		return "", fmt.Errorf("another run is under way; if none is, remove %s: %w", lock, err)
@@ -72,7 +99,7 @@ func (r runner) run(ctx context.Context, t table, o runOptions, out io.Writer) (
 	if !o.noSetup {
 		c := exec.CommandContext(ctx, r.script, "--setup-only", "--device", t.device) //nolint:gosec // our script
 		c.Stdout, c.Stderr = out, os.Stderr
-		if err := c.Run(); err != nil {
+		if err := inGroup(ctx, c, r.delay); err != nil {
 			return "", fmt.Errorf("the setup of matter.js: %w", err)
 		}
 	}
@@ -84,6 +111,9 @@ func (r runner) run(ctx context.Context, t table, o runOptions, out io.Writer) (
 	info := runInfo{Started: time.Now().UTC().Truncate(time.Second), MatterJS: strings.TrimSpace(commit), Device: t.device, Interface: o.netInterface}
 	if info.MatterJS != t.ref {
 		return "", fmt.Errorf("%s holds matter.js %s, the table is for %s", cert, info.MatterJS, t.ref)
+	}
+	if info.Modified, err = r.modified(ctx, filepath.Join(cert, "matter.js")); err != nil {
+		return "", fmt.Errorf("the state of matter.js: %w", err)
 	}
 	if info.Suite, err = suiteCases(filepath.Join(cert, "matter.js", "support", "chip-testing", "test", "cert")); err != nil {
 		return "", err
@@ -129,13 +159,8 @@ func (r runner) call(ctx context.Context, dir, tc string, info runInfo) (caseRun
 	defer cancel()
 	c := exec.CommandContext(limited, r.script, args...) //nolint:gosec // our script
 	c.Stdout, c.Stderr = log, log
-	c.WaitDelay = killDelay
-	ownGroup(c)
 	start := time.Now()
-	err = c.Run()
-	if c.Process != nil {
-		killGroup(c)
-	}
+	err = inGroup(limited, c, r.delay)
 	res := caseRun{Case: tc, Seconds: int(time.Since(start).Seconds()), Timeout: errors.Is(limited.Err(), context.DeadlineExceeded)}
 	var exit *exec.ExitError
 	switch {

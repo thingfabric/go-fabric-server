@@ -26,6 +26,7 @@ type runInfo struct {
 	MatterJS  string    `json:"matterjs"`
 	Device    string    `json:"device"`
 	Interface string    `json:"interface"` // "": all
+	Modified  bool      `json:"modified"`  // matter.js is not as committed
 	Suite     []string  `json:"suite"`     // the cases matter.js has
 	Cases     []caseRun `json:"cases"`
 }
@@ -56,7 +57,8 @@ type result struct {
 		Step    any    `json:"step"` // a number or a string
 		Verdict string `json:"verdict"`
 	} `json:"steps"`
-	Verdict string `json:"verdict"`
+	Verdict  string `json:"verdict"`
+	RunError string `json:"runError"`
 }
 
 func readRun(dir string) (runInfo, error) {
@@ -72,7 +74,8 @@ func readRun(dir string) (runInfo, error) {
 }
 
 // evidence reads a case's result.json, nil when it left none. One that another
-// run, launcher, device or matter.js wrote is an error.
+// run, launcher, device or matter.js wrote is an error. A case skipped as a whole
+// before its controller starts can leave a record without a controller and steps.
 func evidence(dir string, info runInfo, tc string) (*result, error) {
 	files, err := filepath.Glob(filepath.Join(dir, tc, "*", "result.json"))
 	if err != nil || len(files) == 0 {
@@ -94,11 +97,11 @@ func evidence(dir string, info runInfo, tc string) (*result, error) {
 		return nil, fmt.Errorf("its record is of %s", r.TC)
 	case r.Run.MatterJSCommit != info.MatterJS:
 		return nil, fmt.Errorf("its record is of matter.js %s", r.Run.MatterJSCommit)
-	case r.Run.ControllerBuild.Entry != filepath.Join(dir, "dut"):
+	case r.Run.ControllerBuild.Entry != filepath.Join(dir, "dut") && !r.wholeSkip():
 		return nil, fmt.Errorf("its record is of the launcher %s", r.Run.ControllerBuild.Entry)
 	case r.Run.Timestamp.Before(info.Started):
 		return nil, errors.New("its record is older than the run")
-	case len(r.Steps) == 0:
+	case len(r.Steps) == 0 && !r.wholeSkip():
 		return nil, errors.New("its record has no steps")
 	}
 	for _, d := range r.Run.Devices {
@@ -109,6 +112,11 @@ func evidence(dir string, info runInfo, tc string) (*result, error) {
 	return &r, nil
 }
 
+// wholeSkip reports whether the record is of a case that never started.
+func (r *result) wholeSkip() bool {
+	return len(r.Steps) == 0 && r.Run.ControllerBuild.Entry == "" && (r.Verdict == "skipped" || r.Verdict == "controller-gap")
+}
+
 // measure is the row a call of the suite gives, without a reason; an error is
 // an outcome no row can name.
 func measure(c caseRun, r *result) (row, error) {
@@ -116,9 +124,9 @@ func measure(c caseRun, r *result) (row, error) {
 	if c.Timeout {
 		return m, fmt.Errorf("stopped after %d s", c.Seconds)
 	}
-	if r == nil {
+	if r == nil || r.wholeSkip() {
 		if c.Exit != 0 {
-			return m, fmt.Errorf("exit code %d and no record", c.Exit)
+			return m, fmt.Errorf("exit code %d and no record of a step", c.Exit)
 		}
 		m.state = stateNoRecord
 		return m, nil
@@ -157,7 +165,7 @@ func measure(c caseRun, r *result) (row, error) {
 // compare says how a measured row differs from the table's, "" when it does
 // not.
 func compare(want, got row) string {
-	want.reason = ""
+	want.reason, want.err = "", ""
 	if want.String() == got.String() {
 		return ""
 	}
@@ -188,6 +196,9 @@ func checkRun(t table, dir, head string, out io.Writer) error {
 	if head != "" {
 		if commit != head || modified {
 			find("the launcher is of commit %s, modified: %t; a strict check wants %s, unmodified", commit, modified, head)
+		}
+		if info.Modified {
+			find("the suite's matter.js was modified")
 		}
 		if !info.Finished {
 			find("the run was broken off")
@@ -231,6 +242,8 @@ func checkRun(t table, dir, head string, out io.Writer) error {
 		}
 		if d := compare(want, got); d != "" {
 			find("%s: %s", want.tc, d)
+		} else if r != nil && !strings.Contains(r.RunError, want.err) {
+			find("%s: fails at step %s as the table has it, but not with %q: %s", want.tc, want.fail, want.err, r.RunError)
 		}
 	}
 	for _, f := range found {

@@ -47,9 +47,10 @@ func TestParseTableRefuses(t *testing.T) {
 		"no record, steps":    {goodHead + "TC-A-1 no-record 2 -- why\n", "number of steps: false"},
 		"skip where none":     {goodHead + "TC-A-1 out - skip=1 -- why\n", "takes no skip="},
 		"waits without fail":  {goodHead + "TC-A-1 waits 3 -- #1\n", "has a fail=: true"},
-		"waits without issue": {goodHead + "TC-A-1 waits 3 fail=2 -- some day\n", "names the issue"},
+		"waits without issue": {goodHead + "TC-A-1 waits 3 fail=2 error=x -- some day\n", "names the issue"},
+		"waits without error": {goodHead + "TC-A-1 waits 3 fail=2 -- #1\n", "has an error=: true"},
 		"pass with fail":      {goodHead + "TC-A-1 pass 3 fail=2\n", "has a fail=: false"},
-		"option":              {goodHead + "TC-A-1 pass 3 skip\n", "neither skip="},
+		"option":              {goodHead + "TC-A-1 pass 3 skip\n", "none of skip="},
 	} {
 		if _, err := parseTable(c.text); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
@@ -89,19 +90,20 @@ func TestMeasure(t *testing.T) {
 		rec  *result
 		want string // the row, or the error
 	}{
-		"pass":           {caseRun{}, record("pass", "pass", "pass"), "TC-A-1 pass 2"},
-		"pass, skips":    {caseRun{}, record("pass", "skipped", "pass", "skipped"), "TC-A-1 pass 3 skip=1,3.b"},
-		"gap":            {caseRun{}, record("controller-gap", "pass", "skipped"), "TC-A-1 controller-gap 2 skip=2"},
-		"skipped":        {caseRun{}, record("skipped", "skipped", "skipped"), "TC-A-1 skipped 2"},
-		"no record":      {caseRun{}, nil, "TC-A-1 no-record -"},
-		"fails":          {caseRun{Exit: 1}, record("fail", "skipped", "pass", "fail", "aborted", "skipped"), "TC-A-1 waits 5 skip=1 fail=3.b"},
-		"crash":          {caseRun{Exit: 1}, nil, "exit code 1 and no record"},
-		"timeout":        {caseRun{Exit: -1, Timeout: true, Seconds: 600}, record("pass", "pass"), "stopped after 600 s"},
-		"pass, exit 1":   {caseRun{Exit: 1}, record("pass", "pass"), "exit code 1"},
-		"fail, exit 0":   {caseRun{}, record("fail", "fail"), "exit code 0"},
-		"unverified":     {caseRun{}, record("unverified", "pass", "unverified"), "step 2 is unverified"},
-		"no failed step": {caseRun{Exit: 1}, record("error", "aborted"), "step 1 is aborted"},
-		"part skipped":   {caseRun{}, record("skipped", "pass", "skipped"), "verdict skipped"},
+		"pass":             {caseRun{}, record("pass", "pass", "pass"), "TC-A-1 pass 2"},
+		"pass, skips":      {caseRun{}, record("pass", "skipped", "pass", "skipped"), "TC-A-1 pass 3 skip=1,3.b"},
+		"gap":              {caseRun{}, record("controller-gap", "pass", "skipped"), "TC-A-1 controller-gap 2 skip=2"},
+		"skipped":          {caseRun{}, record("skipped", "skipped", "skipped"), "TC-A-1 skipped 2"},
+		"no record":        {caseRun{}, nil, "TC-A-1 no-record -"},
+		"skipped, no step": {caseRun{}, record("controller-gap"), "TC-A-1 no-record -"},
+		"fails":            {caseRun{Exit: 1}, record("fail", "skipped", "pass", "fail", "aborted", "skipped"), "TC-A-1 waits 5 skip=1 fail=3.b"},
+		"crash":            {caseRun{Exit: 1}, nil, "exit code 1 and no record of a step"},
+		"timeout":          {caseRun{Exit: -1, Timeout: true, Seconds: 600}, record("pass", "pass"), "stopped after 600 s"},
+		"pass, exit 1":     {caseRun{Exit: 1}, record("pass", "pass"), "exit code 1"},
+		"fail, exit 0":     {caseRun{}, record("fail", "fail"), "exit code 0"},
+		"unverified":       {caseRun{}, record("unverified", "pass", "unverified"), "step 2 is unverified"},
+		"no failed step":   {caseRun{Exit: 1}, record("error", "aborted"), "step 1 is aborted"},
+		"part skipped":     {caseRun{}, record("skipped", "pass", "skipped"), "verdict skipped"},
 	} {
 		c.run.Case = "TC-A-1"
 		got, err := measure(c.run, c.rec)
@@ -126,8 +128,8 @@ func TestCompare(t *testing.T) {
 		"another skip":       {"TC-A-1 pass 3 skip=1", "TC-A-1 pass 3 skip=2", false, false},
 		"a skip gone":        {"TC-A-1 pass 3 skip=1", "TC-A-1 pass 3", false, true},
 		"a step more":        {"TC-A-1 pass 3", "TC-A-1 pass 4", false, false},
-		"passes now":         {"TC-A-1 waits 3 fail=2 -- #1", "TC-A-1 pass 3", false, true},
-		"fails later":        {"TC-A-1 waits 3 fail=2 -- #1", "TC-A-1 waits 3 fail=3 -- #1", false, false},
+		"passes now":         {"TC-A-1 waits 3 fail=2 error=x -- #1", "TC-A-1 pass 3", false, true},
+		"fails later":        {"TC-A-1 waits 3 fail=2 error=x -- #1", "TC-A-1 waits 3 fail=3 error=x -- #1", false, false},
 		"skipped now":        {"TC-A-1 pass 3", "TC-A-1 skipped 3 -- why", false, false},
 	} {
 		want, err1 := parseRow(c.want)
@@ -135,7 +137,7 @@ func TestCompare(t *testing.T) {
 		if err := errors.Join(err1, err2); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		got.reason = ""
+		got.reason, got.err = "", ""
 		d := compare(want, got)
 		if (d == "") != c.same || strings.Contains(d, "raise the row") != c.better {
 			t.Errorf("%s: %q", name, d)
@@ -161,11 +163,12 @@ steps='{"step":1,"verdict":"pass"},{"step":"2.a","verdict":"skipped"}' verdict=p
 case "$tc" in
 TC-A-2) exit 0 ;;
 TC-A-3) exit 7 ;;
-TC-A-4) sleep 60 & wait ;;
+TC-A-4) (trap "sleep 0.3; echo done >\"$evidence.end\"; exit" TERM; while :; do sleep 0.1; done) & wait ;;
 TC-A-5) steps='{"step":1,"verdict":"fail"}' verdict=fail code=1 ;;
+TC-A-6) sleep 300 & echo $! >"$evidence.pid"; exit 0 ;;
 esac
 mkdir -p "$evidence/x"
-echo '{"tc":"'$tc'","run":{"timestamp":"2999-01-01T00:00:00Z","controllerBuild":{"entry":"'$entry'"},"devices":[{"flavor":"matterjs"}],"matterJsCommit":"` + sha + `"},"steps":['$steps'],"verdict":"'$verdict'"}' >"$evidence/x/result.json"
+echo '{"tc":"'$tc'","run":{"timestamp":"2999-01-01T00:00:00Z","controllerBuild":{"entry":"'$entry'"},"devices":[{"flavor":"matterjs"}],"matterJsCommit":"` + sha + `"},"steps":['$steps'],"verdict":"'$verdict'","runError":"write 1/2/3 failed"}' >"$evidence/x/result.json"
 exit $code
 `
 
@@ -174,7 +177,8 @@ TC-A-1 pass 2 skip=2.a
 TC-A-2 no-record - -- skipped whole
 TC-A-3 watch - -- crashes
 TC-A-4 watch - -- hangs
-TC-A-5 waits 1 fail=1 -- #1
+TC-A-5 waits 1 fail=1 error=1/2/3 -- #1
+TC-A-6 no-record - -- leaves a process
 TC-B-1 out - -- not now
 `
 
@@ -196,7 +200,7 @@ func newRepo(t *testing.T, cases ...string) runner {
 	if err := os.Chmod("suite.sh", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return runner{script: "./suite.sh", limit: time.Minute, build: fakeBuild(t)}
+	return runner{script: "./suite.sh", limit: time.Minute, delay: 10 * time.Second, build: fakeBuild(t), modified: func(context.Context, string) (bool, error) { return false, nil }}
 }
 
 // fakeBuild builds a program in a repository of its own, so that its build
@@ -236,8 +240,8 @@ func write(t *testing.T, path, text string) {
 }
 
 func TestRunAndCheck(t *testing.T) {
-	r := newRepo(t, "TC-A-1", "TC-A-2", "TC-A-3", "TC-A-4", "TC-A-5", "TC-B-1")
-	r.limit = 2 * time.Second
+	r := newRepo(t, "TC-A-1", "TC-A-2", "TC-A-3", "TC-A-4", "TC-A-5", "TC-A-6", "TC-B-1")
+	r.limit = 5 * time.Second
 	tab, err := parseTable(suiteTable)
 	if err != nil {
 		t.Fatal(err)
@@ -251,8 +255,17 @@ func TestRunAndCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(info.Cases) != 5 || !info.Finished || info.Interface != "en0" || info.Cases[2].Exit != 7 || !info.Cases[3].Timeout || info.Cases[4].Exit != 1 {
+	if len(info.Cases) != 6 || !info.Finished || info.Interface != "en0" || info.Cases[2].Exit != 7 || !info.Cases[3].Timeout || info.Cases[4].Exit != 1 {
 		t.Fatalf("%+v", info)
+	}
+	// The stopped case ended by itself, and none leaves a process.
+	if _, err := os.Stat(filepath.Join(dir, "TC-A-4.end")); err != nil {
+		t.Errorf("the stopped case had no time to end: %v", err)
+	}
+	if pid, err := os.ReadFile(filepath.Join(dir, "TC-A-6.pid")); err != nil {
+		t.Error(err)
+	} else if out, err := exec.Command("ps", "-o", "stat=", "-p", strings.TrimSpace(string(pid))).Output(); err == nil && !strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
+		t.Errorf("a process of a finished case is left: %s", out)
 	}
 	if _, err := os.Stat(filepath.Join(certDir, "running")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the lock is left: %v", err)
@@ -289,7 +302,7 @@ func TestRunAndCheck(t *testing.T) {
 		c.rows[i] = n
 		return c
 	}
-	if got := findings(tab, commit); !strings.Contains(got, "3 cases judged, 0 findings") {
+	if got := findings(tab, commit); !strings.Contains(got, "4 cases judged, 0 findings") {
 		t.Errorf("the table's own run, strict: %s", got)
 	}
 	for name, c := range map[string]struct {
@@ -299,9 +312,10 @@ func TestRunAndCheck(t *testing.T) {
 	}{
 		"other commit":      {tab, strings.Repeat("0", 40), "a strict check wants"},
 		"a skip more":       {change("TC-A-1", "TC-A-1 pass 2"), "", "skip=2.a"},
-		"better":            {change("TC-A-1", "TC-A-1 waits 2 fail=1 -- #1"), "", "raise the row"},
+		"better":            {change("TC-A-1", "TC-A-1 waits 2 fail=1 error=x -- #1"), "", "raise the row"},
 		"no row":            {change("TC-B-1", ""), "", "TC-B-1: the suite has it, the table does not"},
-		"crash judged":      {change("TC-A-3", "TC-A-3 no-record - -- why"), "", "exit code 7 and no record"},
+		"another failure":   {change("TC-A-5", "TC-A-5 waits 1 fail=1 error=4/5/6 -- #1"), "", "but not with"},
+		"crash judged":      {change("TC-A-3", "TC-A-3 no-record - -- why"), "", "exit code 7 and no record of a step"},
 		"timeout judged":    {change("TC-A-4", "TC-A-4 no-record - -- why"), "", "stopped after"},
 		"not run, strict":   {change("TC-B-1", "TC-B-1 no-record - -- why"), commit, "TC-B-1: not run"},
 		"no pass on exit 0": {change("TC-A-2", "TC-A-2 pass 2"), "", `the run "TC-A-2`},
@@ -349,6 +363,14 @@ func TestRunAndCheck(t *testing.T) {
 	write(t, filepath.Join(dir, "TC-A-1", "y", "result.json"), string(raw))
 	if got := findings(tab, ""); !strings.Contains(got, "2 records of one call") {
 		t.Errorf("two records: %s", got)
+	}
+
+	info.Modified = true
+	if err := writeRun(dir, info); err != nil {
+		t.Fatal(err)
+	}
+	if got := findings(tab, commit); !strings.Contains(got, "matter.js was modified") {
+		t.Errorf("a modified suite: %s", got)
 	}
 
 	// A run of the suite at another commit is not compared at all.
@@ -432,7 +454,7 @@ func TestCommandUsage(t *testing.T) {
 	if err := command(t.Context(), []string{"lint"}, &out); err != nil || !strings.Contains(out.String(), "rows, ok") {
 		t.Errorf("lint: %v, %s", err, &out)
 	}
-	for _, args := range [][]string{nil, {"other"}, {"check"}, {"rows"}, {"run", "-nope"}} {
+	for _, args := range [][]string{nil, {"other"}, {"check"}, {"rows"}, {"run", "-nope"}, {"run", "TC-OO-3.2", "-check"}, {"lint", "x"}} {
 		if err := command(t.Context(), args, &out); err == nil {
 			t.Errorf("%q: no error", args)
 		}

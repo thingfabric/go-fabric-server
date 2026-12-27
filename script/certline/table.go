@@ -23,10 +23,10 @@ const (
 	// stateSkipped: the suite skipped every step.
 	stateSkipped = "skipped"
 	// stateNoRecord: the suite skipped the case as a whole and left no
-	// evidence.
+	// evidence of a step.
 	stateNoRecord = "no-record"
-	// stateWaits: the case fails at the row's step, for the row's reason.
-	// The steps after it are not judged.
+	// stateWaits: the case fails at the row's step with an error that holds
+	// the row's text. The steps after it are not judged.
 	stateWaits = "waits"
 	// stateWatch: the case is run and not judged.
 	stateWatch = "watch"
@@ -41,6 +41,7 @@ type row struct {
 	steps  int // 0: the state has none
 	skip   []string
 	fail   string
+	err    string // a part of the failure's text, without white space
 	reason string
 }
 
@@ -55,6 +56,9 @@ func (r row) String() string {
 	}
 	if r.fail != "" {
 		s += " fail=" + r.fail
+	}
+	if r.err != "" {
+		s += " error=" + r.err
 	}
 	if r.reason != "" {
 		s += " -- " + r.reason
@@ -139,7 +143,7 @@ func parseRow(line string) (row, error) {
 	head, reason, _ := strings.Cut(line, " -- ")
 	f := strings.Fields(head)
 	if len(f) < 3 || !caseRE.MatchString(f[0]) {
-		return row{}, fmt.Errorf("%q is no row `<case> <state> <steps or -> [skip=a,b] [fail=a] [-- reason]`", line)
+		return row{}, fmt.Errorf("%q is no row `<case> <state> <steps or -> [skip=a,b] [fail=a error=text] [-- reason]`", line)
 	}
 	r := row{tc: f[0], state: f[1], reason: strings.TrimSpace(reason)}
 	if f[2] != "-" {
@@ -156,8 +160,10 @@ func parseRow(line string) (row, error) {
 			r.skip = strings.Split(v, ",")
 		case k == "fail" && v != "" && r.fail == "":
 			r.fail = v
+		case k == "error" && v != "" && r.err == "":
+			r.err = v
 		default:
-			return r, fmt.Errorf("%s: %q is neither skip=a,b nor fail=a", r.tc, o)
+			return r, fmt.Errorf("%s: %q is none of skip=a,b, fail=a, error=text", r.tc, o)
 		}
 	}
 	return r, r.valid()
@@ -184,6 +190,8 @@ func (r row) valid() error {
 		return fmt.Errorf("%s: a row in state %s takes no skip=", r.tc, r.state)
 	case fail != (r.fail != ""):
 		return fmt.Errorf("%s: a row in state %s has a fail=: %t", r.tc, r.state, fail)
+	case fail != (r.err != ""):
+		return fmt.Errorf("%s: a row in state %s has an error=: %t", r.tc, r.state, fail)
 	case r.state != statePass && r.reason == "":
 		return fmt.Errorf("%s: a row in state %s needs its reason after ` -- `", r.tc, r.state)
 	case r.state == stateWaits && !issueRE.MatchString(r.reason):

@@ -19,11 +19,11 @@
 // .cert/runs/<start>: the one launcher every case ran, run.json with the exit
 // codes, and per case its log and evidence. check compares such a directory
 // with the table; -strict also asks for a complete run of the commit checked
-// out, unmodified. rows prints what the runs measured as rows of the table, and
+// out, server and suite unmodified. rows prints what the runs measured as rows of the table, and
 // marks a case on which they differ.
 //
 // An exit code of 0 is no pass: a case the suite skips as a whole ends so, and
-// leaves no evidence.
+// leaves no evidence of a step.
 package main
 
 import (
@@ -92,6 +92,9 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
+	}
+	if n := fs.NArg(); n > 0 && (args[0] == "run" || args[0] == "lint") {
+		return fmt.Errorf("%s takes no argument %q; a case is named with -case", args[0], fs.Arg(0))
 	}
 	if args[0] == "rows" {
 		return printRows(fs.Args(), out)

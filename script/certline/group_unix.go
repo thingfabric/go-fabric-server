@@ -17,6 +17,11 @@ func ownGroup(c *exec.Cmd) {
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
 }
 
+// groupAlive reports whether a process of the group is left.
+func groupAlive(c *exec.Cmd) bool {
+	return syscall.Kill(-c.Process.Pid, 0) == nil
+}
+
 // killGroup ends what a finished command left of its group.
 func killGroup(c *exec.Cmd) {
 	_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
