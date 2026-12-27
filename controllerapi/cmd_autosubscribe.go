@@ -231,9 +231,11 @@ func (s *Server) resyncAutoSubscription(ctx context.Context, command string, n a
 		s.log.LogAttrs(ctx, slog.LevelWarn, "fabricserver.auto_subscription.not_persisted", slog.Uint64("node_id", uint64(nodeID)), slog.Any("error", err))
 		return nil
 	}
-	// The switch back on failed (the setting is on, no subscription runs): an
-	// enable_auto_subscription waiting for the node fails with it, as at
-	// matterjs-server (docs/websockets_api.md:939-941 at 8ceddf9a).
+	// The switch back on failed: an enable_auto_subscription waiting for the
+	// node fails with it, as at matterjs-server
+	// (docs/websockets_api.md:939-941 at 8ceddf9a). The node is then off
+	// there; here the setting stays on without a subscription
+	// (docs/protocol.md).
 	notOn := protocol.Errorf(protocol.NodeNotReady, "%s: %v", command, err)
 	s.autoSubMu.Lock()
 	defer s.autoSubMu.Unlock()
