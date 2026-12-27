@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -22,6 +23,7 @@ import (
 // waitedNode is a node whose subscription and connection the test drives.
 type waitedNode struct {
 	s        *Server
+	switcher autoSubscriber // has the setting in place of on, when set
 	setErr   error
 	removed  bool // the server holds the node no more
 	active   bool
@@ -36,14 +38,23 @@ type waitedNode struct {
 
 func (n *waitedNode) observe() (stop func()) { n.observed++; return func() { n.observed-- } }
 
-func (n *waitedNode) SetAutoSubscribe(_ context.Context, on bool) error {
+func (n *waitedNode) SetAutoSubscribe(ctx context.Context, on bool) error {
+	if n.switcher != nil {
+		return n.switcher.SetAutoSubscribe(ctx, on)
+	}
 	n.on = on
 	if n.onSet != nil {
 		n.onSet(n)
 	}
 	return n.setErr
 }
-func (n *waitedNode) AutoSubscribe() bool      { return n.on }
+
+func (n *waitedNode) AutoSubscribe() bool {
+	if n.switcher != nil {
+		return n.switcher.AutoSubscribe()
+	}
+	return n.on
+}
 func (n *waitedNode) SubscriptionActive() bool { return n.active }
 
 func (n *waitedNode) OnSubscriptionStatusChanged(fn func(context.Context, bool)) func() {
@@ -128,7 +139,10 @@ func TestEnableAutoSubscriptionWaits(t *testing.T) {
 		{name: "the switch fails and is not saved", node: waitedNode{setErr: errors.Join(errSet, notSaved), active: true}, code: protocol.UnknownError},
 		{name: "disabled during the switch", node: waitedNode{onSet: func(n *waitedNode) {
 			if n.on {
-				_ = n.s.disableAutoSubscription(context.Background(), "disable_auto_subscription", n, id)
+				go func() {
+					_ = n.s.disableAutoSubscription(context.Background(), "disable_auto_subscription", n, id)
+				}()
+				synctest.Wait() // it has recorded its request and waits for the turn
 			}
 		}}, code: protocol.NodeNotReady, off: true},
 		{name: "removed before it was observed", node: waitedNode{removed: true}, code: protocol.NodeNotExists},
@@ -161,6 +175,7 @@ func TestEnableAutoSubscriptionWaits(t *testing.T) {
 				if took := time.Since(start); took != c.after {
 					t.Errorf("answered after %v, want %v", took, c.after)
 				}
+				synctest.Wait() // a disable beside it has ended too
 				if (err == nil) != c.ok || err != nil && err.ErrorCode != c.code {
 					t.Errorf("answer %v, want code %v (ok %v)", err, c.code, c.ok)
 				}
@@ -223,72 +238,151 @@ func newSwitchServer(t *testing.T) *Server {
 // TestLastRequestDecides: a disable_auto_subscription or
 // enable_auto_subscription that arrives while a resync_icd restarts the
 // node's subscription decides how the node ends, wherever in the restart it
-// arrives (#180).
+// arrives (#180), and what each is answered.
 func TestLastRequestDecides(t *testing.T) {
 	const id = datatype.NodeID(7)
+	fails := errors.New("the peer does not answer")
 	for _, c := range []struct {
-		name    string
-		errOff  error
-		at      bool // the switch the requests arrive at
-		after   bool // after it changed the setting, not before
-		enable  bool // an enable follows the disable
-		wantErr bool
+		name          string
+		errOff, errOn error
+		at            bool // the switch the requests arrive at
+		after         bool // after it changed the setting, not before
+		enable        bool // an enable follows the disable
+		resyncFails   bool
 	}{
 		{name: "before the switch-off", at: false},
 		{name: "between the switches", at: false, after: true},
 		{name: "before the switch-on", at: true},
 		{name: "after the switch-on", at: true, after: true},
-		{name: "during a switch-off that fails", at: false, after: true, errOff: errors.New("the peer does not answer"), wantErr: true},
+		{name: "during a switch-off that fails", at: false, after: true, errOff: fails, resyncFails: true},
+		{name: "during a switch-on that fails", at: true, errOn: fails},
 		{name: "disabled and enabled between the switches", at: false, after: true, enable: true},
 		{name: "disabled and enabled before the switch-on", at: true, enable: true},
+		{name: "enabled and the switch-on fails", at: false, after: true, enable: true, errOn: fails, resyncFails: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := newSwitchServer(t)
-			n := &switchedNode{on: true, errOff: c.errOff}
-			ctx := context.Background()
-			waits := make(autoSubscriptionWait, 1)
-			s.addAutoSubscriptionWaitLocked(id, waits)
-			arrived := false
-			hook := func(on bool) {
-				if arrived || on != c.at {
-					return
+			synctest.Test(t, func(t *testing.T) {
+				s := newSwitchServer(t)
+				defer s.endOfLife()
+				n := &switchedNode{on: true, errOff: c.errOff, errOn: c.errOn}
+				ctx := context.Background()
+				disabled, enabled := make(chan *protocol.Error, 1), make(chan *protocol.Error, 1)
+				first := make(chan *protocol.Error, 1)
+				w := &waitedNode{switcher: n}
+				go func() {
+					first <- s.enableAutoSubscription(ctx, "enable_auto_subscription", w, id, func() bool { return true }, time.Hour)
+				}()
+				synctest.Wait()
+				arrived := false
+				hook := func(on bool) {
+					if arrived || on != c.at {
+						return
+					}
+					arrived = true
+					go func() { disabled <- s.disableAutoSubscription(ctx, "disable_auto_subscription", n, id) }()
+					synctest.Wait()
+					if !c.enable {
+						return
+					}
+					go func() {
+						enabled <- s.enableAutoSubscription(ctx, "enable_auto_subscription", &waitedNode{switcher: n, active: c.errOn == nil}, id, func() bool { return true }, time.Hour)
+					}()
+					synctest.Wait()
 				}
-				arrived = true
-				// The disable's own error is the failing switch-off's.
-				_ = s.disableAutoSubscription(ctx, "disable_auto_subscription", n, id)
-				if !c.enable {
-					return
+				if c.after {
+					n.after = hook
+				} else {
+					n.before = hook
 				}
-				s.autoSubMu.Lock()
-				i := s.intendAutoSubscriptionLocked(n, id)
-				i.on = true
-				s.autoSubMu.Unlock()
-				if on, err := s.settleAutoSubscription(ctx, n, id, i); !on || err != nil {
-					t.Errorf("enable: on %v, %v", on, err)
+				start := time.Now()
+				if err := s.resyncAutoSubscription(ctx, "resync_icd", n, id); (err != nil) != c.resyncFails {
+					t.Errorf("resync_icd: %v", err)
 				}
-			}
-			if c.after {
-				n.after = hook
-			} else {
-				n.before = hook
-			}
-			if err := s.resyncAutoSubscription(ctx, "resync_icd", n, id); (err != nil) != c.wantErr {
-				t.Errorf("resync_icd: %v", err)
-			}
-			if !arrived {
-				t.Fatal("the requests did not arrive")
-			}
-			if n.on != c.enable {
-				t.Errorf("the node ends switched on: %v, want %v (calls %v)", n.on, c.enable, n.calls)
-			}
-			if len(waits) != 1 {
-				t.Error("the waiting enable was not told of the disable")
-			}
-			if len(s.autoSubIntents) != 0 {
-				t.Errorf("%d intents left behind", len(s.autoSubIntents))
-			}
+				if !arrived {
+					t.Fatal("the requests did not arrive")
+				}
+				if err := <-first; err == nil || err.ErrorCode != protocol.NodeNotReady {
+					t.Errorf("the waiting enable: %v", err)
+				}
+				if err := <-disabled; err != nil {
+					t.Errorf("disable: %v", err)
+				}
+				if c.enable {
+					if err := <-enabled; (err != nil) != (c.errOn != nil) {
+						t.Errorf("enable: %v", err)
+					}
+				}
+				if took := time.Since(start); took != 0 {
+					t.Errorf("answered after %v", took)
+				}
+				if n.on != c.enable {
+					t.Errorf("the node ends switched on: %v, want %v (calls %v)", n.on, c.enable, n.calls)
+				}
+				if len(s.autoSubIntents) != 0 || len(s.autoSubWaits) != 0 {
+					t.Errorf("left behind: %d intents, %d waits", len(s.autoSubIntents), len(s.autoSubWaits))
+				}
+			})
 		})
 	}
+}
+
+// TestRestartIsWhole: no other command switches the node on in the middle of
+// a resync_icd's switch-off, where go-fabric would keep the old subscription;
+// a second resync_icd restarts it again.
+func TestRestartIsWhole(t *testing.T) {
+	const id = datatype.NodeID(7)
+	synctest.Test(t, func(t *testing.T) {
+		s := newSwitchServer(t)
+		defer s.endOfLife()
+		n := &switchedNode{on: true}
+		ctx := context.Background()
+		second := make(chan *protocol.Error, 1)
+		n.after = func(bool) {
+			if len(n.calls) == 1 {
+				go func() { second <- s.resyncAutoSubscription(ctx, "resync_icd", n, id) }()
+				synctest.Wait()
+				if len(n.calls) != 1 {
+					t.Errorf("switched during the switch-off: %v", n.calls)
+				}
+			}
+		}
+		if err := s.resyncAutoSubscription(ctx, "resync_icd", n, id); err != nil {
+			t.Error(err)
+		}
+		if err := <-second; err != nil {
+			t.Error(err)
+		}
+		if want := []bool{false, true, false, true}; !slices.Equal(n.calls, want) {
+			t.Errorf("calls %v, want %v", n.calls, want)
+		}
+	})
+}
+
+// TestTurnEndsWithTheCaller: a disable_auto_subscription whose client hangs
+// up while another command switches returns, and still decides.
+func TestTurnEndsWithTheCaller(t *testing.T) {
+	const id = datatype.NodeID(7)
+	synctest.Test(t, func(t *testing.T) {
+		s := newSwitchServer(t)
+		defer s.endOfLife()
+		n := &switchedNode{on: true}
+		n.after = func(bool) {
+			if len(n.calls) != 1 {
+				return
+			}
+			ctx, hangUp := context.WithCancel(context.Background())
+			hangUp()
+			if err := s.disableAutoSubscription(ctx, "disable_auto_subscription", n, id); err == nil {
+				t.Error("no error for a request given up")
+			}
+		}
+		if err := s.resyncAutoSubscription(context.Background(), "resync_icd", n, id); err != nil {
+			t.Error(err)
+		}
+		if n.on || len(s.autoSubIntents) != 0 {
+			t.Errorf("on %v, %d intents left", n.on, len(s.autoSubIntents))
+		}
+	})
 }
 
 // TestResyncDuringDisable: a resync_icd that starts while a
@@ -300,9 +394,6 @@ func TestResyncDuringDisable(t *testing.T) {
 	n := &switchedNode{on: true}
 	resynced := false
 	n.before = func(bool) {
-		if resynced {
-			return
-		}
 		resynced = true
 		if err := s.resyncAutoSubscription(context.Background(), "resync_icd", n, id); err != nil {
 			t.Error(err)
@@ -380,7 +471,8 @@ func TestResyncKeepsAutoSubscription(t *testing.T) {
 }
 
 // TestAutoSubscriptionRequestsAtOnce runs the three requests against one
-// node from many goroutines: each returns, and a last one still decides.
+// node from many goroutines: each returns, none races, and a later
+// one is obeyed.
 func TestAutoSubscriptionRequestsAtOnce(t *testing.T) {
 	const id = datatype.NodeID(7)
 	s := newSwitchServer(t)
@@ -391,11 +483,7 @@ func TestAutoSubscriptionRequestsAtOnce(t *testing.T) {
 		wg.Go(func() { _ = s.resyncAutoSubscription(ctx, "resync_icd", n, id) })
 		wg.Go(func() { _ = s.disableAutoSubscription(ctx, "disable_auto_subscription", n, id) })
 		wg.Go(func() {
-			s.autoSubMu.Lock()
-			i := s.intendAutoSubscriptionLocked(n, id)
-			i.on = true
-			s.autoSubMu.Unlock()
-			_, _ = s.settleAutoSubscription(ctx, n, id, i)
+			_ = s.enableAutoSubscription(ctx, "enable_auto_subscription", &waitedNode{switcher: n, active: true}, id, func() bool { return true }, time.Minute)
 		})
 	}
 	wg.Wait()

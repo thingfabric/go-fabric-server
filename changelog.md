@@ -31,9 +31,9 @@ All notable changes to this project are documented here. The format follows
   of its two switches failed; it was answered as an error.
 - With `--disable-auto-subscription`, a `disable_auto_subscription` that arrives
   while a `resync_icd` for the node runs leaves the node off; the `resync_icd`
-  switched it on again. The last request decides, as at matterjs-server.
+  switched it on again. The last request decides, as matterjs-server documents.
 - `subscribe` is refused with `InvalidArguments` also while a command is
-  switching the server's own subscription to the node on.
+  switching the server's own subscription to the node.
 - Without `--disable-auto-subscription`, every start gives a node stored without
   the server's subscription one again, as matterjs-server does. A node paired or
   switched off with the flag stayed without a subscription, and no command could
