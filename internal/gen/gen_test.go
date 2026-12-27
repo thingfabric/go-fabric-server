@@ -44,3 +44,38 @@ func TestCamelize(t *testing.T) {
 		}
 	}
 }
+
+// TestWithCustom: the tables' clusters are the model's, the vendors' elements
+// added, and the clusters outside it; the model's own list, which the bridge
+// half's files are generated from, stays as it was, and an id or a name that
+// exists already is refused.
+func TestWithCustom(t *testing.T) {
+	attr := func(id uint32, name string) sAttribute { return sAttribute{ID: id, Name: name} }
+	model := []sCluster{{ID: 258, Name: "WindowCovering", Attributes: []sAttribute{attr(0, "Type")}, Commands: []sCommand{{ID: 0, Name: "UpOrOpen", Direction: "request"}}, Datatypes: []sDatatype{{Name: "TypeEnum"}}}}
+	vendor := sCluster{ID: 0x120BFC01, Name: "Vendor", Class: "vendor"}
+	got, err := withCustom(model, &custom{
+		Clusters:   []sCluster{vendor},
+		Extensions: []sCluster{{ID: 258, Attributes: []sAttribute{attr(0x15340001, "Up")}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || len(got[0].Attributes) != 2 || got[1].Name != "Vendor" || len(model[0].Attributes) != 1 {
+		t.Errorf("merged %+v, model %+v", got, model)
+	}
+	for name, c := range map[string]custom{
+		"no such cluster": {Extensions: []sCluster{{ID: 1}}},
+		"events":          {Extensions: []sCluster{{ID: 258, Events: []sEvent{{}}}}},
+		"attribute id":    {Extensions: []sCluster{{ID: 258, Attributes: []sAttribute{attr(0, "Up")}}}},
+		"attribute name":  {Extensions: []sCluster{{ID: 258, Attributes: []sAttribute{attr(9, "type")}}}},
+		"command":         {Extensions: []sCluster{{ID: 258, Commands: []sCommand{{ID: 0, Name: "Up", Direction: "request"}}}}},
+		"datatype":        {Extensions: []sCluster{{ID: 258, Datatypes: []sDatatype{{Name: "TypeEnum"}}}}},
+		"no class":        {Clusters: []sCluster{{ID: 5, Name: "X"}}},
+		"cluster id":      {Clusters: []sCluster{{ID: 258, Name: "X", Class: "vendor"}}},
+		"cluster name":    {Clusters: []sCluster{{ID: 5, Name: "windowcovering", Class: "vendor"}}},
+	} {
+		if _, err := withCustom(model, &c); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}

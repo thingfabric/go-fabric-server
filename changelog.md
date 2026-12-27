@@ -20,8 +20,20 @@ All notable changes to this project are documented here. The format follows
   them.
 - Add-on: the folders `revocation-sets` and `certificates` in the add-on's
   config folder are passed to these flags when they are there.
+- The server knows 26 clusters outside the Matter model, always and without a
+  flag: vendor clusters of Aqara, Eve, Heiman, IKEA, Inovelli, NEO, TCL,
+  ThirdReality, WAGO, Yeelight and ZIMI, the draft electrical measurement
+  cluster and connectedhomeip's UnitTesting; and the attributes WAGO adds to
+  WindowCovering and Apple to Thermostat. `read` and `write_attribute` take
+  their values by type, `device_command` their commands by name, and
+  `GET /schema` has them. `docs/protocol.md` lists them.
+- `protocol/schema` (Go): `Cluster.Custom`, `Attribute.Custom` and
+  `Command.Custom` mark what is outside the Matter model.
 
 ### Changed
+
+- `protocol/schema` (Go): `Cluster.Revision` is a `*uint16`, nil for a cluster
+  whose source states no revision.
 
 - `enable_auto_subscription` answers once the server's subscription to the node
   is active, as matterjs-server does; it answered at once before. It fails when

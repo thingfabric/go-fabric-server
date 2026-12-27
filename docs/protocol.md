@@ -209,7 +209,8 @@ property case-sensitively (`Converters.ts:160-168` at `8ceddf9a`).
 skip_data_version_check, ignore_data_version_mismatch?,
 timed_request_timeout_ms?, atomic_timeout_ms?}` (schema 15) is for the
 attributes the model gives the Atomic quality, today the Thermostat's
-`Presets` and `Schedules`. The server runs the atomic write around the
+`Presets` and `Schedules` and the `ApplePresetParticipationList` Apple adds to
+it ([clusters outside the model](#clusters-outside-the-matter-model)). The server runs the atomic write around the
 value itself, as matterjs-server does (`docs/websockets_api.md:638-711`;
 `ControllerCommandHandler.ts:1932-2183`):
 
@@ -548,6 +549,44 @@ chip's typed prefixes for bytes, signed and float values.
 The JSON Schema of the values is served at `GET /schema`
 (`protocol/schema/schema.json`, generated with the go-fabric version in
 `x-go-fabric-version`).
+
+### Clusters outside the Matter model
+
+The server also knows, always and without a flag, the clusters outside the
+Matter model that go-fabric defines (`cluster/custom` and its package
+`unittesting`), and reads and writes them by their types as it does the
+standard ones: `read` and `write_attribute` by the attribute's type,
+`device_command` by the command's name.
+
+| Source | Clusters |
+| --- | --- |
+| Aqara | `0x115FFC0A`, `0x115FFC0B`, `0x115FFC0C`, `0x115FFC0F` |
+| Eve | `0x130AFC01` |
+| Heiman | `0x120BFC01`, `0x120BFE90`, `0x120BFE91`, `0x120BFE92`, `0x120BFE93`, `0x120BFEFF` |
+| IKEA | `0x117CFC01` |
+| Inovelli | `0x122FFC31` |
+| NEO | `0x125DFC11` |
+| TCL | `0x1334FC03` |
+| ThirdReality | `0x130DFC02` |
+| WAGO | `0x1534FC00` |
+| Yeelight | `0x1312FC00`, `0x1312FC01`, `0x1312FC02`, `0x1312FC05`, `0x1312FC11` |
+| ZIMI | `0x1522FC00`, `0x1522FC01` |
+| draft, no vendor | `0x00000B04`, electrical measurement |
+| connectedhomeip, for tests | `0xFFF1FC05`, UnitTesting |
+
+Two vendors add attributes to a standard cluster: WAGO five to WindowCovering
+(`0x15340001` to `0x15340005`), Apple twelve to Thermostat (`0x1349xxxx`).
+
+- The `FeatureMap` of such a cluster is a number, not the `{}` of an unknown
+  one.
+- The definitions are matterjs-server's and, for UnitTesting, matter.js's, not
+  the vendors' own; a device may differ.
+- `GET /schema` has them. A cluster whose source states no revision says so in
+  its description.
+- The server's Debug log shows a value written to one of them as
+  `[unjudged]`: the sources do not mark which values are secret.
+- They are the controller half's alone. `/bridge` declares clusters of the
+  Matter model only, and `GET /schema/declaration` has none of these.
 
 ## Events
 
@@ -947,6 +986,17 @@ payload decoder in `packages/ws-controller/src` and
   update is done, 24 hours after a failed one, or when its node is deleted
   or gone (`controller/softwareupdate/manager.go:295-302`, `:2456-2457` at
   v0.35.0).
+- The server knows more [clusters outside the Matter
+  model](#clusters-outside-the-matter-model) than matterjs-server at
+  `8ceddf9a`, which registers its own without a flag too
+  (`packages/custom-clusters/src/register.ts:13-16`): seven more clusters
+  (Heiman's `0x120BFE90` to `0x120BFE93` and `0x120BFEFF`, ZIMI's two) and
+  Apple's attributes of the Thermostat. go-fabric took the definitions from a
+  later state of matterjs-server, `9df552b`.
+- UnitTesting's `structAttr`: every field is optional and there is no field 8;
+  in matterjs-server the fields 0 to 7 are mandatory and field 8 is optional
+  (`packages/custom-clusters/src/clusters/unit-testing.ts:41-66`). A write that
+  leaves a field out goes to the device here.
 - No `--ota-provider-dir`: matterjs-server's imports the directory's
   images and deletes them, and needs the test net
   (`packages/matter-server/src/ota.ts:14-61`); the upload route covers a

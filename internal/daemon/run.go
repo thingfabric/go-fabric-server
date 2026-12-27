@@ -656,6 +656,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		// controller/controller.go:225-227, :236-240 at v0.32.0).
 		cfg.Camera = &controller.CameraConfig{}
 		cfg.TCP = controller.TCPConfig{Outgoing: true}
+		controllerapi.RegisterClusters()
 		ctrl, err = controller.New(ctx, cfg)
 		if err := seal.explain(err); err != nil {
 			return fmt.Errorf("controller: %w", err)

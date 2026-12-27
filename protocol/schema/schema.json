@@ -5420,6 +5420,60 @@
     "4": "HeatPumpInverter"
    }
   },
+  "0201_AppleAdaptiveTemperatureStateStruct": {
+   "additionalProperties": true,
+   "properties": {
+    "0": {
+     "title": "field0",
+     "type": "boolean"
+    },
+    "1": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "field1"
+    }
+   },
+   "required": [
+    "0"
+   ],
+   "title": "AppleAdaptiveTemperatureStateStruct",
+   "type": "object"
+  },
+  "0201_ApplePresetParticipationStruct": {
+   "additionalProperties": true,
+   "properties": {
+    "0": {
+     "contentEncoding": "base64",
+     "title": "presetHandle",
+     "type": "string"
+    },
+    "1": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "systemMode",
+     "type": "integer"
+    },
+    "2": {
+     "title": "enabled",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "0",
+    "1",
+    "2"
+   ],
+   "title": "ApplePresetParticipationStruct",
+   "type": "object"
+  },
   "0201_ControlSequenceOfOperationEnum": {
    "title": "ControlSequenceOfOperationEnum",
    "type": "integer",
@@ -9585,6 +9639,697 @@
     "1"
    ],
    "title": "MeteredQuantityStruct",
+   "type": "object"
+  },
+  "115FFC0A_AqaraZoneInfoStruct": {
+   "additionalProperties": true,
+   "properties": {
+    "0": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "zoneId",
+     "type": "integer"
+    },
+    "1": {
+     "$ref": "#/$defs/115FFC0A_ZoneTypeEnum",
+     "title": "zoneType"
+    },
+    "2": {
+     "contentEncoding": "base64",
+     "title": "zoneBitmask",
+     "type": "string"
+    },
+    "3": {
+     "title": "zoneProximityDetectionEnable",
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "0",
+    "1",
+    "2",
+    "3"
+   ],
+   "title": "AqaraZoneInfoStruct",
+   "type": "object"
+  },
+  "115FFC0A_CoordinateReverseEnum": {
+   "title": "CoordinateReverseEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Disabled",
+    "1": "Enabled",
+    "2": "Auto"
+   }
+  },
+  "115FFC0A_DetectionDirectionEnum": {
+   "title": "DetectionDirectionEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "OmniDirectional",
+    "1": "LeftRight"
+   }
+  },
+  "115FFC0A_InstallModeEnum": {
+   "title": "InstallModeEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Unknown",
+    "1": "SideMount",
+    "2": "TopMount"
+   }
+  },
+  "115FFC0A_InstallStatusEnum": {
+   "title": "InstallStatusEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "LevelFacingUp",
+    "1": "LevelTiltedFacingUp",
+    "2": "LevelReverseTiltedFacingUp",
+    "3": "SideFacingForward",
+    "4": "SideReverseFacingForward",
+    "5": "TopFacingDown",
+    "6": "TiltedFacingDown",
+    "7": "ReverseTiltedFacingDown",
+    "8": "Invalid"
+   }
+  },
+  "115FFC0A_ProximityDistanceLevelEnum": {
+   "title": "ProximityDistanceLevelEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Far",
+    "1": "Medium",
+    "2": "Near"
+   }
+  },
+  "115FFC0A_SensingModeEnum": {
+   "title": "SensingModeEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "PIROnly",
+    "1": "RadarOnly",
+    "2": "RadarPIR"
+   }
+  },
+  "115FFC0A_SensitivityEnum": {
+   "title": "SensitivityEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Low",
+    "1": "Medium",
+    "2": "High"
+   }
+  },
+  "115FFC0A_SideInstallEnum": {
+   "title": "SideInstallEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Unknown",
+    "1": "Wall",
+    "2": "LeftCorner",
+    "3": "RightCorner"
+   }
+  },
+  "115FFC0A_ZoneTypeEnum": {
+   "title": "ZoneTypeEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Other",
+    "1": "LivingRoom",
+    "113": "MeetingRoomConferenceTable",
+    "114": "MeetingRoomNegotiationzone",
+    "129": "OfficeWorkstation",
+    "130": "OfficeRestzone",
+    "145": "Staircase",
+    "146": "Corridor",
+    "147": "Intersection",
+    "17": "LivingRoomTVzone",
+    "18": "LivingRoomSofazone",
+    "19": "LivingRoomFitnesszone",
+    "2": "Balcony",
+    "20": "LivingRoomEntertainmentzone",
+    "21": "LivingRoomReadingzone",
+    "22": "LivingRoomStoragezone",
+    "3": "Bedroom",
+    "33": "BalconyClothesDryingzone",
+    "34": "BalconyGreenPlantszone",
+    "35": "BalconyLeisurezone",
+    "4": "DiningRoom",
+    "49": "BedroomDressingTable",
+    "5": "Bathroom",
+    "50": "BedroomCloakroom",
+    "51": "BedroomDesk",
+    "52": "BedroomRecliner",
+    "53": "BedroomWardrobe",
+    "54": "BedroomBed",
+    "6": "Kitchen",
+    "65": "DiningRoomDiningTable",
+    "66": "DiningRoomRefrigerator",
+    "67": "DiningRoomWineCabinet",
+    "7": "MeetingRoom",
+    "8": "Office",
+    "81": "BathroomShowerzone",
+    "82": "BathroomBathtubzone",
+    "83": "BathroomToilet",
+    "9": "Bathroom2",
+    "97": "KitchenSink",
+    "98": "KitchenCookingzone"
+   }
+  },
+  "115FFC0C_ActivityStateEnum": {
+   "title": "ActivityStateEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Unknown",
+    "1": "Active",
+    "2": "Still"
+   }
+  },
+  "115FFC0C_FallStateEnum": {
+   "title": "FallStateEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Cleared",
+    "1": "Fall",
+    "2": "SuspectedFall"
+   }
+  },
+  "115FFC0C_LargeMotionStateEnum": {
+   "title": "LargeMotionStateEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "None",
+    "1": "Action1",
+    "2": "Action2"
+   }
+  },
+  "115FFC0C_LyingStateEnum": {
+   "title": "LyingStateEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "None",
+    "1": "Present"
+   }
+  },
+  "115FFC0C_SittingStateEnum": {
+   "title": "SittingStateEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "None",
+    "1": "Present"
+   }
+  },
+  "115FFC0C_StandingStateEnum": {
+   "title": "StandingStateEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "None",
+    "1": "Present"
+   }
+  },
+  "115FFC0C_WalkingStateEnum": {
+   "title": "WalkingStateEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "None",
+    "1": "Present"
+   }
+  },
+  "115FFC0F_ActionTypeEnum": {
+   "title": "ActionTypeEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "StaticEffect",
+    "1": "DynamicEffect",
+    "2": "SequenceEffect",
+    "3": "SegmentStaticEffect",
+    "4": "SegmentDynamicEffect",
+    "5": "NaturalEffect"
+   }
+  },
+  "115FFC0F_AqaraBuiltInEffectStruct": {
+   "additionalProperties": true,
+   "properties": {
+    "0": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "effectId",
+     "type": "integer"
+    },
+    "1": {
+     "$ref": "#/$defs/115FFC0F_BuiltInEffectLabelIdEnum",
+     "title": "builtInEffectLabelId"
+    }
+   },
+   "required": [
+    "0",
+    "1"
+   ],
+   "title": "AqaraBuiltInEffectStruct",
+   "type": "object"
+  },
+  "115FFC0F_AqaraCieXyStruct": {
+   "additionalProperties": true,
+   "properties": {
+    "0": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "x",
+     "type": "integer"
+    },
+    "1": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "y",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "0",
+    "1"
+   ],
+   "title": "AqaraCieXyStruct",
+   "type": "object"
+  },
+  "115FFC0F_AqaraInstallationConfigurationStruct": {
+   "additionalProperties": true,
+   "properties": {
+    "0": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "eavesWhiteLightCount"
+    },
+    "1": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "eavesBlueLightCount"
+    },
+    "2": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "stringLightLengthSelection"
+    },
+    "3": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "lightStripTrimSegmentCount"
+    }
+   },
+   "title": "AqaraInstallationConfigurationStruct",
+   "type": "object"
+  },
+  "115FFC0F_AqaraLedLayoutPointStruct": {
+   "additionalProperties": true,
+   "properties": {
+    "0": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "x",
+     "type": "integer"
+    },
+    "1": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "y",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "0",
+    "1"
+   ],
+   "title": "AqaraLedLayoutPointStruct",
+   "type": "object"
+  },
+  "115FFC0F_AqaraUserDefinedEffectStruct": {
+   "additionalProperties": true,
+   "properties": {
+    "0": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "effectId",
+     "type": "integer"
+    },
+    "1": {
+     "title": "effectName",
+     "type": "string"
+    }
+   },
+   "required": [
+    "0",
+    "1"
+   ],
+   "title": "AqaraUserDefinedEffectStruct",
+   "type": "object"
+  },
+  "115FFC0F_BuiltInEffectLabelIdEnum": {
+   "title": "BuiltInEffectLabelIdEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "10": "WakeUp",
+    "11": "SleepCompanion",
+    "12": "Security",
+    "13": "Colorful",
+    "14": "Candle",
+    "15": "Work",
+    "16": "GoodNight",
+    "17": "Leisure",
+    "18": "Reading",
+    "19": "Breathe",
+    "20": "Sunrise",
+    "21": "ClearSky",
+    "22": "Sunset",
+    "24": "FlowerSea",
+    "25": "Forest",
+    "26": "Aurora",
+    "27": "Christmas",
+    "28": "Halloween",
+    "29": "CandyCane",
+    "30": "IndependenceDay",
+    "31": "Thanksgiving",
+    "32": "NewYearsEve",
+    "33": "Cheer",
+    "34": "Tipsy",
+    "35": "Dopamine",
+    "36": "Neon",
+    "37": "SettingSun",
+    "38": "Blues",
+    "39": "Stream",
+    "40": "Ripple",
+    "41": "Firefly",
+    "42": "SecretRealm",
+    "43": "BlueSkyWhiteClouds",
+    "44": "GoldenBeach",
+    "45": "SunriseGlow",
+    "46": "SunsetGlow",
+    "47": "Beach",
+    "48": "Clouds",
+    "49": "Autumn",
+    "50": "Dawn",
+    "51": "EveningGlow",
+    "52": "Manor",
+    "53": "Welcome",
+    "54": "Companion",
+    "55": "Night",
+    "56": "NewYear",
+    "57": "Easter",
+    "58": "ValentinesDay",
+    "59": "FathersDay",
+    "60": "MothersDay",
+    "61": "Holiday",
+    "62": "FourLeafClover",
+    "63": "Highlight",
+    "64": "Zen",
+    "65": "Healing",
+    "66": "Sweet",
+    "67": "Joy",
+    "68": "Dream",
+    "69": "Dynamic",
+    "70": "EarlySpring",
+    "71": "Midsummer",
+    "72": "WinterSnow",
+    "74": "Twilight",
+    "76": "Ocean",
+    "79": "MorningMist",
+    "81": "Nebula",
+    "83": "DeepSpace",
+    "84": "Glacier",
+    "85": "SandDune",
+    "86": "Lava",
+    "87": "Warmth",
+    "88": "Focus",
+    "89": "WindowCoveringWakeUp",
+    "9": "MindfulnessBreath",
+    "90": "SunsetSleep"
+   }
+  },
+  "115FFC0F_ColorTemperatureModeEnum": {
+   "title": "ColorTemperatureModeEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "NaturalColorTemperature",
+    "1": "TraditionalColorTemperature"
+   }
+  },
+  "115FFC0F_DynamicEffectIdEnum": {
+   "title": "DynamicEffectIdEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Undefined",
+    "1": "Breathe",
+    "10": "Celebration",
+    "11": "BidirectionalCelebration",
+    "12": "Chase",
+    "13": "ReverseChase",
+    "14": "Firefly",
+    "15": "Starry",
+    "16": "Bounce",
+    "17": "Meteor",
+    "18": "ReverseMeteor",
+    "19": "Stack",
+    "2": "Candle",
+    "20": "Fireworks",
+    "21": "ColorBands",
+    "22": "Wave",
+    "23": "Morph",
+    "24": "CloudDrift",
+    "25": "Flame",
+    "26": "Diffusion",
+    "3": "Colorful",
+    "4": "Blink",
+    "5": "Gradient",
+    "6": "AlternateBreath",
+    "7": "ForwardFlow",
+    "8": "ReverseFlow",
+    "9": "Jump"
+   }
+  },
+  "115FFC0F_EffectOperationStateEnum": {
+   "title": "EffectOperationStateEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Idle",
+    "1": "Executing",
+    "2": "Previewing"
+   }
+  },
+  "115FFC0F_LightStripModelEnum": {
+   "title": "LightStripModelEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Undefined",
+    "1": "DCLBDD01LM"
+   }
+  },
+  "115FFC0F_LightTypeEnum": {
+   "title": "LightTypeEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "GenericLight",
+    "1": "CeilingLight",
+    "2": "Bulb",
+    "3": "EavesLight",
+    "4": "FloorLamp",
+    "5": "StringLight",
+    "6": "DimmingDriver",
+    "7": "LightStrip",
+    "8": "TrackLight",
+    "9": "PendantLight"
+   }
+  },
+  "115FFC0F_MusicSyncEffectIdEnum": {
+   "title": "MusicSyncEffectIdEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Undefined",
+    "1": "Stretch",
+    "2": "Pulse",
+    "3": "Running",
+    "4": "Blink"
+   }
+  },
+  "115FFC0F_NaturalEffectIdEnum": {
+   "title": "NaturalEffectIdEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "NearThunder",
+    "1": "DistantThunder",
+    "2": "Meteor",
+    "3": "Firefly",
+    "4": "BlueSkyWhiteClouds",
+    "5": "Overcast"
+   }
+  },
+  "115FFC0F_SegmentPatternEnum": {
+   "title": "SegmentPatternEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Whole",
+    "1": "UnitLoop",
+    "2": "Even",
+    "3": "Custom",
+    "4": "DIY"
+   }
+  },
+  "120BFE91_SmokeParticleTypeEnum": {
+   "title": "SmokeParticleTypeEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Normal",
+    "1": "WaterMist",
+    "2": "CookingFumes",
+    "3": "Wood",
+    "4": "Foam"
+   }
+  },
+  "120BFE93_SoundBitmap": {
+   "minimum": 0,
+   "title": "SoundBitmap",
+   "type": "integer",
+   "x-bitmap-bits": {
+    "CoAlarm": 1,
+    "Doorbell": 2,
+    "SmokeAlarm": 0,
+    "Tone110": 3,
+    "Tone119": 4,
+    "Tone120": 5,
+    "Tone911": 6
+   },
+   "x-bitmap-widths": {
+    "CoAlarm": 1,
+    "Doorbell": 1,
+    "SmokeAlarm": 1,
+    "Tone110": 1,
+    "Tone119": 1,
+    "Tone120": 1,
+    "Tone911": 1
+   }
+  },
+  "120BFE93_VolumeLevelEnum": {
+   "title": "VolumeLevelEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Low",
+    "1": "Medium",
+    "2": "High"
+   }
+  },
+  "120BFEFF_HeimanDoNotDisturbScheduleStruct": {
+   "additionalProperties": true,
+   "properties": {
+    "0": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "startMinute",
+     "type": "integer"
+    },
+    "1": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "endMinute",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "0",
+    "1"
+   ],
+   "title": "HeimanDoNotDisturbScheduleStruct",
+   "type": "object"
+  },
+  "1522FC00_LedModeEnum": {
+   "title": "LedModeEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Ambient",
+    "1": "Fixed"
+   }
+  },
+  "FFF1FC05_SimpleEnum": {
+   "title": "SimpleEnum",
+   "type": "integer",
+   "x-enum-names": {
+    "0": "Unspecified",
+    "1": "ValueA",
+    "2": "ValueB",
+    "3": "ValueC"
+   }
+  },
+  "FFF1FC05_SimpleStruct": {
+   "additionalProperties": true,
+   "properties": {
+    "0": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "a",
+     "type": "integer"
+    },
+    "1": {
+     "title": "b",
+     "type": "boolean"
+    },
+    "2": {
+     "$ref": "#/$defs/FFF1FC05_SimpleEnum",
+     "title": "c"
+    },
+    "3": {
+     "contentEncoding": "base64",
+     "title": "d",
+     "type": "string"
+    },
+    "4": {
+     "title": "e",
+     "type": "string"
+    },
+    "5": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "f",
+     "type": "integer"
+    },
+    "6": {
+     "title": "g",
+     "type": "number"
+    },
+    "7": {
+     "title": "h",
+     "type": "number"
+    }
+   },
+   "title": "SimpleStruct",
    "type": "object"
   },
   "Global_MeasurementAccuracyRangeStruct": {
@@ -15268,6 +16013,39 @@
      "$ref": "#/$defs/0102_SafetyStatusBitmap",
      "title": "SafetyStatus"
     },
+    "355729409": {
+     "description": "Added by a vendor; not in the Matter model.",
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "WagoTravelTimeUp",
+     "type": "integer"
+    },
+    "355729410": {
+     "description": "Added by a vendor; not in the Matter model.",
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "WagoTravelTimeDown",
+     "type": "integer"
+    },
+    "355729411": {
+     "description": "Added by a vendor; not in the Matter model.",
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "WagoSlatRotationTime",
+     "type": "integer"
+    },
+    "355729412": {
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "WagoManualMode",
+     "type": "boolean"
+    },
+    "355729413": {
+     "description": "Added by a vendor; not in the Matter model.",
+     "maximum": 255,
+     "minimum": 0,
+     "title": "WagoBlindType",
+     "type": "integer"
+    },
     "5": {
      "maximum": 65535,
      "minimum": 0,
@@ -15483,6 +16261,68 @@
    "title": "ClosureDimension",
    "type": "object"
   },
+  "cluster.2820": {
+   "additionalProperties": true,
+   "description": "Values of the DraftElectricalMeasurementCluster cluster (0x0B04, revision not stated), keyed by attribute id. Not in the Matter model (draft).",
+   "properties": {
+    "1285": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "rmsVoltage",
+     "type": "integer"
+    },
+    "1288": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "rmsCurrent",
+     "type": "integer"
+    },
+    "1291": {
+     "maximum": 2147483647,
+     "minimum": -2147483648,
+     "title": "activePower",
+     "type": "integer"
+    },
+    "1536": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "acVoltageMultiplier",
+     "type": "integer"
+    },
+    "1537": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "acVoltageDivisor",
+     "type": "integer"
+    },
+    "1538": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "acCurrentMultiplier",
+     "type": "integer"
+    },
+    "1539": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "acCurrentDivisor",
+     "type": "integer"
+    },
+    "1540": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "acPowerMultiplier",
+     "type": "integer"
+    },
+    "1541": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "acPowerDivisor",
+     "type": "integer"
+    }
+   },
+   "title": "DraftElectricalMeasurementCluster",
+   "type": "object"
+  },
   "cluster.2822": {
    "additionalProperties": true,
    "description": "Values of the MeterIdentification cluster (0x0B06, revision 1), keyed by attribute id.",
@@ -15683,6 +16523,636 @@
    "title": "Descriptor",
    "type": "object"
   },
+  "cluster.291503114": {
+   "additionalProperties": true,
+   "description": "Values of the AqaraAmbientSensingConfigurationCluster cluster (0x115FFC0A, revision 2), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "$ref": "#/$defs/115FFC0A_InstallModeEnum",
+     "title": "installModeSelection"
+    },
+    "1": {
+     "items": {
+      "$ref": "#/$defs/115FFC0A_InstallModeEnum"
+     },
+     "title": "supportedInstallModes",
+     "type": "array"
+    },
+    "16": {
+     "items": {
+      "$ref": "#/$defs/115FFC0A_AqaraZoneInfoStruct"
+     },
+     "title": "zones",
+     "type": "array"
+    },
+    "17": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "maxDetectionZones",
+     "type": "integer"
+    },
+    "18": {
+     "anyOf": [
+      {
+       "contentEncoding": "base64",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "entryExitRegionBitmask"
+    },
+    "19": {
+     "anyOf": [
+      {
+       "contentEncoding": "base64",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "interferenceRegionBitmask"
+    },
+    "2": {
+     "$ref": "#/$defs/115FFC0A_SideInstallEnum",
+     "title": "sideInstallSelection"
+    },
+    "20": {
+     "anyOf": [
+      {
+       "contentEncoding": "base64",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "edgeRegionBitmask"
+    },
+    "21": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "interferenceSourceRecognitionReportingTimeout",
+     "type": "integer"
+    },
+    "22": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "aiSpaceBackgroundLearningReportingTimeout",
+     "type": "integer"
+    },
+    "3": {
+     "items": {
+      "$ref": "#/$defs/115FFC0A_SideInstallEnum"
+     },
+     "title": "supportedSideInstallModes",
+     "type": "array"
+    },
+    "33": {
+     "title": "enablePostureRecognition",
+     "type": "boolean"
+    },
+    "34": {
+     "title": "enableLargeMotionRecognition",
+     "type": "boolean"
+    },
+    "35": {
+     "title": "enableHumanCountDetection",
+     "type": "boolean"
+    },
+    "36": {
+     "title": "enableVisitorCountDetection",
+     "type": "boolean"
+    },
+    "37": {
+     "title": "enableWalkingDistanceDetection",
+     "type": "boolean"
+    },
+    "38": {
+     "title": "enableTrafficFlowDetection",
+     "type": "boolean"
+    },
+    "39": {
+     "title": "enableActivityDetection",
+     "type": "boolean"
+    },
+    "4": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "installHeightSetting",
+     "type": "integer"
+    },
+    "40": {
+     "title": "enableAverageOccupancyDurationDetection",
+     "type": "boolean"
+    },
+    "41": {
+     "title": "enableAiHighPrecisionRecognition",
+     "type": "boolean"
+    },
+    "42": {
+     "title": "enableAiAdaptiveSensitivity",
+     "type": "boolean"
+    },
+    "43": {
+     "title": "enableAiEntryExitRegionRecognition",
+     "type": "boolean"
+    },
+    "44": {
+     "title": "enableAiInterferenceSourceRecognition",
+     "type": "boolean"
+    },
+    "45": {
+     "$ref": "#/$defs/115FFC0A_CoordinateReverseEnum",
+     "title": "coordinateReverseSetting"
+    },
+    "46": {
+     "$ref": "#/$defs/115FFC0A_DetectionDirectionEnum",
+     "title": "detectionDirectionSetting"
+    },
+    "47": {
+     "$ref": "#/$defs/115FFC0A_ProximityDistanceLevelEnum",
+     "title": "proximityDistanceLevelSetting"
+    },
+    "48": {
+     "title": "enableFallDetection",
+     "type": "boolean"
+    },
+    "49": {
+     "anyOf": [
+      {
+       "contentEncoding": "base64",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "fallMaskBitmask"
+    },
+    "5": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "minInstallHeight",
+     "type": "integer"
+    },
+    "50": {
+     "$ref": "#/$defs/115FFC0A_SensitivityEnum",
+     "title": "fallDetectionSensitivity"
+    },
+    "51": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "bedHeightSetting",
+     "type": "integer"
+    },
+    "52": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "minBedHeight",
+     "type": "integer"
+    },
+    "53": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "maxBedHeight",
+     "type": "integer"
+    },
+    "54": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "fallDelayTimeSetting",
+     "type": "integer"
+    },
+    "55": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "minFallDelayTime",
+     "type": "integer"
+    },
+    "56": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "maxFallDelayTime",
+     "type": "integer"
+    },
+    "6": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "maxInstallHeight",
+     "type": "integer"
+    },
+    "64": {
+     "anyOf": [
+      {
+       "contentEncoding": "base64",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "detectionRangeBitmask"
+    },
+    "65": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "minDetectionRange",
+     "type": "integer"
+    },
+    "66": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "maxDetectionRange",
+     "type": "integer"
+    },
+    "67": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "detectionRangeStep",
+     "type": "integer"
+    },
+    "7": {
+     "$ref": "#/$defs/115FFC0A_InstallStatusEnum",
+     "title": "installStatus"
+    },
+    "8": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "installAngle",
+     "type": "integer"
+    },
+    "80": {
+     "$ref": "#/$defs/115FFC0A_SensingModeEnum",
+     "title": "sensingMode"
+    },
+    "81": {
+     "items": {
+      "$ref": "#/$defs/115FFC0A_SensingModeEnum"
+     },
+     "title": "supportedSensingModes",
+     "type": "array"
+    },
+    "82": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "pirDetectionTimeSetting",
+     "type": "integer"
+    },
+    "83": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "minPirDetectionTime",
+     "type": "integer"
+    },
+    "84": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "maxPirDetectionTime",
+     "type": "integer"
+    }
+   },
+   "title": "AqaraAmbientSensingConfigurationCluster",
+   "type": "object"
+  },
+  "cluster.291503115": {
+   "additionalProperties": true,
+   "description": "Values of the AqaraAmbientSensingUnionCluster cluster (0x115FFC0B, revision 2), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "items": {
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "title": "childEndpointList",
+     "type": "array"
+    },
+    "1": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "zoneId",
+     "type": "integer"
+    },
+    "2": {
+     "anyOf": [
+      {
+       "maximum": 65535,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "currentHumanCount"
+    }
+   },
+   "title": "AqaraAmbientSensingUnionCluster",
+   "type": "object"
+  },
+  "cluster.291503116": {
+   "additionalProperties": true,
+   "description": "Values of the AqaraOccupantLocationCluster cluster (0x115FFC0C, revision 2), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "maxDetectionTargets",
+     "type": "integer"
+    },
+    "1": {
+     "$ref": "#/$defs/115FFC0C_WalkingStateEnum",
+     "title": "walkingState"
+    },
+    "2": {
+     "$ref": "#/$defs/115FFC0C_SittingStateEnum",
+     "title": "sittingState"
+    },
+    "3": {
+     "$ref": "#/$defs/115FFC0C_StandingStateEnum",
+     "title": "standingState"
+    },
+    "4": {
+     "$ref": "#/$defs/115FFC0C_LyingStateEnum",
+     "title": "lyingState"
+    },
+    "5": {
+     "$ref": "#/$defs/115FFC0C_LargeMotionStateEnum",
+     "title": "largeMotionState"
+    },
+    "6": {
+     "$ref": "#/$defs/115FFC0C_FallStateEnum",
+     "title": "fallState"
+    },
+    "7": {
+     "$ref": "#/$defs/115FFC0C_ActivityStateEnum",
+     "title": "activityState"
+    }
+   },
+   "title": "AqaraOccupantLocationCluster",
+   "type": "object"
+  },
+  "cluster.291503119": {
+   "additionalProperties": true,
+   "description": "Values of the AqaraLightingCluster cluster (0x115FFC0F, revision 10), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "xCode",
+     "type": "integer"
+    },
+    "1": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "maxBrightness",
+     "type": "integer"
+    },
+    "10": {
+     "$ref": "#/$defs/115FFC0F_EffectOperationStateEnum",
+     "title": "effectOperationState"
+    },
+    "11": {
+     "items": {
+      "$ref": "#/$defs/115FFC0F_ActionTypeEnum"
+     },
+     "title": "supportedActionTypes",
+     "type": "array"
+    },
+    "12": {
+     "items": {
+      "$ref": "#/$defs/115FFC0F_DynamicEffectIdEnum"
+     },
+     "title": "supportedDynamicEffectIds",
+     "type": "array"
+    },
+    "13": {
+     "items": {
+      "$ref": "#/$defs/115FFC0F_SegmentPatternEnum"
+     },
+     "title": "supportedSegmentPatterns",
+     "type": "array"
+    },
+    "14": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/115FFC0F_LightStripModelEnum"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "lightStripModel"
+    },
+    "15": {
+     "items": {
+      "$ref": "#/$defs/115FFC0F_LightStripModelEnum"
+     },
+     "title": "supportedLightStripModels",
+     "type": "array"
+    },
+    "16": {
+     "$ref": "#/$defs/115FFC0F_LightTypeEnum",
+     "title": "lightType"
+    },
+    "17": {
+     "contentEncoding": "base64",
+     "title": "ledGridEnableMask",
+     "type": "string"
+    },
+    "18": {
+     "contentEncoding": "base64",
+     "title": "supportedLedGridMask",
+     "type": "string"
+    },
+    "19": {
+     "title": "enableMusicSync",
+     "type": "boolean"
+    },
+    "2": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "minBrightness",
+     "type": "integer"
+    },
+    "20": {
+     "items": {
+      "$ref": "#/$defs/115FFC0F_MusicSyncEffectIdEnum"
+     },
+     "title": "supportedMusicSyncEffects",
+     "type": "array"
+    },
+    "21": {
+     "$ref": "#/$defs/115FFC0F_MusicSyncEffectIdEnum",
+     "title": "musicSyncEffect"
+    },
+    "22": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "musicSyncSensitivity",
+     "type": "integer"
+    },
+    "23": {
+     "items": {
+      "$ref": "#/$defs/115FFC0F_AqaraCieXyStruct"
+     },
+     "title": "musicSyncColorList",
+     "type": "array"
+    },
+    "24": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "maxMusicSyncColors",
+     "type": "integer"
+    },
+    "25": {
+     "$ref": "#/$defs/115FFC0F_AqaraInstallationConfigurationStruct",
+     "title": "installationConfiguration"
+    },
+    "26": {
+     "items": {
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "title": "shortcutEffects",
+     "type": "array"
+    },
+    "27": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "maxShortcutEffects",
+     "type": "integer"
+    },
+    "28": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "maxOnTransitionTime",
+     "type": "integer"
+    },
+    "29": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "maxOffTransitionTime",
+     "type": "integer"
+    },
+    "3": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "initialBrightness",
+     "type": "integer"
+    },
+    "30": {
+     "title": "wireReversed",
+     "type": "boolean"
+    },
+    "31": {
+     "items": {
+      "maximum": 65535,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "title": "endpointList",
+     "type": "array"
+    },
+    "32": {
+     "items": {
+      "$ref": "#/$defs/115FFC0F_NaturalEffectIdEnum"
+     },
+     "title": "supportedNaturalEffectIds",
+     "type": "array"
+    },
+    "33": {
+     "anyOf": [
+      {
+       "items": {
+        "$ref": "#/$defs/115FFC0F_AqaraLedLayoutPointStruct"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "ledLayoutPositions"
+    },
+    "34": {
+     "$ref": "#/$defs/115FFC0F_ColorTemperatureModeEnum",
+     "title": "colorTemperatureMode"
+    },
+    "4": {
+     "title": "lightingCurvePower",
+     "type": "number"
+    },
+    "5": {
+     "items": {
+      "$ref": "#/$defs/115FFC0F_AqaraBuiltInEffectStruct"
+     },
+     "title": "builtInEffects",
+     "type": "array"
+    },
+    "6": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "currentEffectId"
+    },
+    "7": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "maxUserDefinedEffects",
+     "type": "integer"
+    },
+    "8": {
+     "anyOf": [
+      {
+       "items": {
+        "$ref": "#/$defs/115FFC0F_AqaraUserDefinedEffectStruct"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "userDefinedEffects"
+    },
+    "9": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "maxEffectNameLength",
+     "type": "integer"
+    }
+   },
+   "title": "AqaraLightingCluster",
+   "type": "object"
+  },
+  "cluster.293403649": {
+   "additionalProperties": true,
+   "description": "Values of the IkeaValveCalibrationCluster cluster (0x117CFC01, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "title": "calibrationStatus",
+     "type": "integer"
+    },
+    "1": {
+     "title": "lastCalibrationError",
+     "type": "integer"
+    }
+   },
+   "title": "IkeaValveCalibrationCluster",
+   "type": "object"
+  },
   "cluster.3": {
    "additionalProperties": true,
    "description": "Values of the Identify cluster (0x0003, revision 6), keyed by attribute id.",
@@ -15726,6 +17196,353 @@
     }
    },
    "title": "Binding",
+   "type": "object"
+  },
+  "cluster.302775297": {
+   "additionalProperties": true,
+   "description": "Values of the HeimanCluster cluster (0x120BFC01, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "16": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "tamperAlarm",
+     "type": "integer"
+    },
+    "17": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "preheatingState",
+     "type": "integer"
+    },
+    "18": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "noDisturbingState",
+     "type": "integer"
+    },
+    "19": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "sensorType",
+     "type": "integer"
+    },
+    "20": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "sirenActive",
+     "type": "integer"
+    },
+    "21": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "alarmMute",
+     "type": "integer"
+    },
+    "22": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "lowPowerMode",
+     "type": "integer"
+    },
+    "4100": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "indicatorEnable",
+     "type": "integer"
+    }
+   },
+   "title": "HeimanCluster",
+   "type": "object"
+  },
+  "cluster.302775952": {
+   "additionalProperties": true,
+   "description": "Values of the HeimanTemperatureHumidityCluster cluster (0x120BFE90, revision 1), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "maximum": 32767,
+     "minimum": -32768,
+     "title": "temperatureOffset",
+     "type": "integer"
+    },
+    "1": {
+     "maximum": 32767,
+     "minimum": -32768,
+     "title": "humidityOffset",
+     "type": "integer"
+    },
+    "10": {
+     "maximum": 32767,
+     "minimum": -32768,
+     "title": "heatIndexLowThreshold",
+     "type": "integer"
+    },
+    "11": {
+     "maximum": 32767,
+     "minimum": -32768,
+     "title": "temperatureHighThreshold",
+     "type": "integer"
+    },
+    "12": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "humidityHighThreshold",
+     "type": "integer"
+    },
+    "13": {
+     "maximum": 32767,
+     "minimum": -32768,
+     "title": "temperatureLowThreshold",
+     "type": "integer"
+    },
+    "14": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "humidityLowThreshold",
+     "type": "integer"
+    },
+    "15": {
+     "anyOf": [
+      {
+       "maximum": 65535,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "vpd"
+    },
+    "16": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "vpdHighThreshold",
+     "type": "integer"
+    },
+    "17": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "vpdLowThreshold",
+     "type": "integer"
+    },
+    "2": {
+     "anyOf": [
+      {
+       "maximum": 32767,
+       "minimum": -32768,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "dewPointTemperature"
+    },
+    "3": {
+     "maximum": 32767,
+     "minimum": -32768,
+     "title": "dewPointHighThreshold",
+     "type": "integer"
+    },
+    "4": {
+     "maximum": 32767,
+     "minimum": -32768,
+     "title": "dewPointLowThreshold",
+     "type": "integer"
+    },
+    "5": {
+     "anyOf": [
+      {
+       "maximum": 32767,
+       "minimum": -32768,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "temperatureHumidityIndex"
+    },
+    "6": {
+     "maximum": 32767,
+     "minimum": -32768,
+     "title": "thiLowThreshold",
+     "type": "integer"
+    },
+    "7": {
+     "maximum": 32767,
+     "minimum": -32768,
+     "title": "thiHighThreshold",
+     "type": "integer"
+    },
+    "8": {
+     "anyOf": [
+      {
+       "maximum": 32767,
+       "minimum": -32768,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "heatIndex"
+    },
+    "9": {
+     "maximum": 32767,
+     "minimum": -32768,
+     "title": "heatIndexHighThreshold",
+     "type": "integer"
+    }
+   },
+   "title": "HeimanTemperatureHumidityCluster",
+   "type": "object"
+  },
+  "cluster.302775953": {
+   "additionalProperties": true,
+   "description": "Values of the HeimanSmokeCoCluster cluster (0x120BFE91, revision 1), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "anyOf": [
+      {
+       "contentEncoding": "base64",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "smokeRawValue"
+    },
+    "1": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/120BFE91_SmokeParticleTypeEnum"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "smokeParticleType"
+    }
+   },
+   "title": "HeimanSmokeCoCluster",
+   "type": "object"
+  },
+  "cluster.302775954": {
+   "additionalProperties": true,
+   "description": "Values of the HeimanVisualIndicatorCluster cluster (0x120BFE92, revision 1), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "title": "indicatorLightOnOffControl",
+     "type": "boolean"
+    },
+    "1": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "indicatorLightLevelControl",
+     "type": "integer"
+    }
+   },
+   "title": "HeimanVisualIndicatorCluster",
+   "type": "object"
+  },
+  "cluster.302775955": {
+   "additionalProperties": true,
+   "description": "Values of the HeimanSoundCluster cluster (0x120BFE93, revision 1), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "volumePercent",
+     "type": "integer"
+    },
+    "1": {
+     "$ref": "#/$defs/120BFE93_VolumeLevelEnum",
+     "title": "volumeLevel"
+    },
+    "2": {
+     "$ref": "#/$defs/120BFE93_SoundBitmap",
+     "title": "supportedSounds"
+    }
+   },
+   "title": "HeimanSoundCluster",
+   "type": "object"
+  },
+  "cluster.302776063": {
+   "additionalProperties": true,
+   "description": "Values of the HeimanSystemSettingsCluster cluster (0x120BFEFF, revision 1), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "title": "doNotDisturbEnabled",
+     "type": "boolean"
+    },
+    "1": {
+     "$ref": "#/$defs/120BFEFF_HeimanDoNotDisturbScheduleStruct",
+     "title": "doNotDisturbSchedule"
+    },
+    "2": {
+     "title": "diagnosticsEnable",
+     "type": "boolean"
+    }
+   },
+   "title": "HeimanSystemSettingsCluster",
+   "type": "object"
+  },
+  "cluster.305134641": {
+   "additionalProperties": true,
+   "description": "Values of the InovelliCluster cluster (0x122FFC31, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "305070177": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "ledIndicatorIntensityOn",
+     "type": "integer"
+    },
+    "305070178": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "ledIndicatorIntensityOff",
+     "type": "integer"
+    },
+    "305070342": {
+     "title": "clearNotificationWithConfigDoubleTap",
+     "type": "boolean"
+    }
+   },
+   "title": "InovelliCluster",
+   "type": "object"
+  },
+  "cluster.308149265": {
+   "additionalProperties": true,
+   "description": "Values of the NeoCluster cluster (0x125DFC11, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "308084769": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "wattAccumulated",
+     "type": "integer"
+    },
+    "308084770": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "current",
+     "type": "integer"
+    },
+    "308084771": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "watt",
+     "type": "integer"
+    },
+    "308084772": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "voltage",
+     "type": "integer"
+    }
+   },
+   "title": "NeoCluster",
    "type": "object"
   },
   "cluster.31": {
@@ -15799,6 +17616,300 @@
    "title": "AccessControl",
    "type": "object"
   },
+  "cluster.319486977": {
+   "additionalProperties": true,
+   "description": "Values of the EveCluster cluster (0x130AFC01, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "319422464": {
+     "contentEncoding": "base64",
+     "title": "getConfig",
+     "type": "string"
+    },
+    "319422465": {
+     "contentEncoding": "base64",
+     "title": "setConfig",
+     "type": "string"
+    },
+    "319422466": {
+     "contentEncoding": "base64",
+     "title": "loggingMetadata",
+     "type": "string"
+    },
+    "319422467": {
+     "contentEncoding": "base64",
+     "title": "loggingData",
+     "type": "string"
+    },
+    "319422470": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "timesOpened",
+     "type": "integer"
+    },
+    "319422471": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "lastEventTime",
+     "type": "integer"
+    },
+    "319422472": {
+     "title": "voltage",
+     "type": "number"
+    },
+    "319422473": {
+     "title": "current",
+     "type": "number"
+    },
+    "319422474": {
+     "title": "watt",
+     "type": "number"
+    },
+    "319422475": {
+     "title": "wattAccumulated",
+     "type": "number"
+    },
+    "319422476": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "statusFault",
+     "type": "integer"
+    },
+    "319422477": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "motionSensitivity",
+     "type": "integer"
+    },
+    "319422478": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "wattAccumulatedControlPoint",
+     "type": "integer"
+    },
+    "319422480": {
+     "title": "obstructionDetected",
+     "type": "boolean"
+    },
+    "319422481": {
+     "title": "childLock",
+     "type": "boolean"
+    },
+    "319422482": {
+     "maximum": 65535,
+     "minimum": 0,
+     "title": "rloc16",
+     "type": "integer"
+    },
+    "319422483": {
+     "title": "altitude",
+     "type": "number"
+    },
+    "319422484": {
+     "title": "pressure",
+     "type": "number"
+    },
+    "319422485": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "weatherTrend",
+     "type": "integer"
+    },
+    "319422487": {
+     "title": "windowOpenMode",
+     "type": "boolean"
+    },
+    "319422488": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "valvePosition",
+     "type": "integer"
+    }
+   },
+   "title": "EveCluster",
+   "type": "object"
+  },
+  "cluster.319683586": {
+   "additionalProperties": true,
+   "description": "Values of the ThirdRealityMeteringCluster cluster (0x130DFC02, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "currentSummationDelivered",
+     "type": "integer"
+    },
+    "1024": {
+     "maximum": 2147483647,
+     "minimum": -2147483648,
+     "title": "instantaneousDemand",
+     "type": "integer"
+    },
+    "769": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "multiplier",
+     "type": "integer"
+    },
+    "770": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "divisor",
+     "type": "integer"
+    }
+   },
+   "title": "ThirdRealityMeteringCluster",
+   "type": "object"
+  },
+  "cluster.320011264": {
+   "additionalProperties": true,
+   "description": "Values of the YeelightBasicCluster cluster (0x1312FC00, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "319946752": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "yeelightId",
+     "type": "integer"
+    },
+    "319946753": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "softwareVersion",
+     "type": "integer"
+    },
+    "319946754": {
+     "title": "softwareVersionString",
+     "type": "string"
+    }
+   },
+   "title": "YeelightBasicCluster",
+   "type": "object"
+  },
+  "cluster.320011265": {
+   "additionalProperties": true,
+   "description": "Values of the YeelightBasicConfigCluster cluster (0x1312FC01, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "319946753": {
+     "title": "lanControl",
+     "type": "boolean"
+    },
+    "319946754": {
+     "title": "micMusicOnOff",
+     "type": "boolean"
+    },
+    "319946755": {
+     "maximum": 18446744073709551615,
+     "minimum": 0,
+     "title": "micMusicEffectId",
+     "type": "integer"
+    }
+   },
+   "title": "YeelightBasicConfigCluster",
+   "type": "object"
+  },
+  "cluster.320011266": {
+   "additionalProperties": true,
+   "description": "Values of the YeelightCubeControlCluster cluster (0x1312FC02, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "319946752": {
+     "items": {
+      "type": "integer"
+     },
+     "title": "cubeTopology",
+     "type": "array"
+    },
+    "319946753": {
+     "title": "rotationAngle",
+     "type": "integer"
+    }
+   },
+   "title": "YeelightCubeControlCluster",
+   "type": "object"
+  },
+  "cluster.320011269": {
+   "additionalProperties": true,
+   "description": "Values of the YeelightEnhancedColorEffectConfigV2Cluster cluster (0x1312FC05, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "319946752": {
+     "maximum": 18446744073709551615,
+     "minimum": 0,
+     "title": "effectId",
+     "type": "integer"
+    },
+    "319946753": {
+     "maximum": 18446744073709551615,
+     "minimum": 0,
+     "title": "customId",
+     "type": "integer"
+    }
+   },
+   "title": "YeelightEnhancedColorEffectConfigV2Cluster",
+   "type": "object"
+  },
+  "cluster.320011281": {
+   "additionalProperties": true,
+   "description": "Values of the YeelightOverTheAirCluster cluster (0x1312FC11, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "319946752": {
+     "title": "yeeUpdateState",
+     "type": "integer"
+    },
+    "319946753": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "progress"
+    }
+   },
+   "title": "YeelightOverTheAirCluster",
+   "type": "object"
+  },
+  "cluster.322239491": {
+   "additionalProperties": true,
+   "description": "Values of the TclDehumidifierCluster cluster (0x1334FC03, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "title": "mode",
+     "type": "integer"
+    },
+    "1": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "targetHumidity",
+     "type": "integer"
+    },
+    "2": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "currentHumidity",
+     "type": "integer"
+    },
+    "3": {
+     "title": "waterBucketFull",
+     "type": "boolean"
+    },
+    "4": {
+     "title": "filterAlert",
+     "type": "boolean"
+    },
+    "5": {
+     "title": "errorCodes",
+     "type": "string"
+    },
+    "6": {
+     "title": "featureSet",
+     "type": "string"
+    }
+   },
+   "title": "TclDehumidifierCluster",
+   "type": "object"
+  },
   "cluster.336": {
    "additionalProperties": true,
    "description": "Values of the ServiceArea cluster (0x0150, revision 2), keyed by attribute id.",
@@ -15870,6 +17981,156 @@
     }
    },
    "title": "ServiceArea",
+   "type": "object"
+  },
+  "cluster.354614272": {
+   "additionalProperties": true,
+   "description": "Values of the ZimiSenoaCluster cluster (0x1522FC00, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "1": {
+     "title": "proxEnable",
+     "type": "boolean"
+    },
+    "16": {
+     "$ref": "#/$defs/1522FC00_LedModeEnum",
+     "title": "ledMode"
+    },
+    "18": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "minBrightness",
+     "type": "integer"
+    },
+    "19": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "maxBrightness",
+     "type": "integer"
+    },
+    "2": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "proxIdleBrightness",
+     "type": "integer"
+    },
+    "32": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "onColor",
+     "type": "integer"
+    },
+    "33": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "onSoftTone",
+     "type": "integer"
+    },
+    "34": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "offColor",
+     "type": "integer"
+    },
+    "35": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "offSoftTone",
+     "type": "integer"
+    }
+   },
+   "title": "ZimiSenoaCluster",
+   "type": "object"
+  },
+  "cluster.354614273": {
+   "additionalProperties": true,
+   "description": "Values of the ZimiSwitchCluster cluster (0x1522FC01, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "16": {
+     "title": "powerLockEnable",
+     "type": "boolean"
+    },
+    "17": {
+     "title": "autoOffEnable",
+     "type": "boolean"
+    },
+    "18": {
+     "maximum": 4294967295,
+     "minimum": 0,
+     "title": "autoOffTimeSecond",
+     "type": "integer"
+    },
+    "32": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "onColor"
+    },
+    "33": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "onSoftTone"
+    },
+    "34": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "offColor"
+    },
+    "35": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "offSoftTone"
+    }
+   },
+   "title": "ZimiSwitchCluster",
+   "type": "object"
+  },
+  "cluster.355793920": {
+   "additionalProperties": true,
+   "description": "Values of the WagoCluster cluster (0x1534FC00, revision not stated), keyed by attribute id. Not in the Matter model (vendor).",
+   "properties": {
+    "0": {
+     "title": "directlyConnected",
+     "type": "boolean"
+    },
+    "1": {
+     "maximum": 255,
+     "minimum": 0,
+     "title": "switchType",
+     "type": "integer"
+    }
+   },
+   "title": "WagoCluster",
    "type": "object"
   },
   "cluster.37": {
@@ -16106,6 +18367,35 @@
     }
    },
    "title": "OtaSoftwareUpdateRequestor",
+   "type": "object"
+  },
+  "cluster.4294048773": {
+   "additionalProperties": true,
+   "description": "Values of the UnitTesting cluster (0xFFF1FC05, revision 1), keyed by attribute id. Not in the Matter model (test).",
+   "properties": {
+    "23": {
+     "title": "floatSingle",
+     "type": "number"
+    },
+    "25": {
+     "contentEncoding": "base64",
+     "title": "octetString",
+     "type": "string"
+    },
+    "37": {
+     "$ref": "#/$defs/FFF1FC05_SimpleStruct",
+     "title": "structAttr"
+    },
+    "42": {
+     "items": {
+      "contentEncoding": "base64",
+      "type": "string"
+     },
+     "title": "listLongOctetString",
+     "type": "array"
+    }
+   },
+   "title": "UnitTesting",
    "type": "object"
   },
   "cluster.43": {
@@ -17139,6 +19429,120 @@
     "30": {
      "$ref": "#/$defs/0201_ThermostatRunningModeEnum",
      "title": "ThermostatRunningMode"
+    },
+    "323551234": {
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleAdaptiveTemperatureEnabled",
+     "type": "boolean"
+    },
+    "323551241": {
+     "anyOf": [
+      {
+       "contentEncoding": "base64",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleScheduledPresetHandle"
+    },
+    "323551242": {
+     "anyOf": [
+      {
+       "contentEncoding": "base64",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleNextScheduledPresetHandle"
+    },
+    "323551243": {
+     "anyOf": [
+      {
+       "description": "epoch-s, sent as Unix time",
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleScheduledPresetHoldExpiry"
+    },
+    "323551244": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleManualHoldState"
+    },
+    "323551245": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleAdaptiveTemperatureVersion"
+    },
+    "323551246": {
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleAutoResumeToSchedule",
+     "type": "boolean"
+    },
+    "323551247": {
+     "anyOf": [
+      {
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleLastPresetChangeReason"
+    },
+    "323551248": {
+     "description": "Added by a vendor; not in the Matter model.",
+     "items": {
+      "$ref": "#/$defs/0201_ApplePresetParticipationStruct"
+     },
+     "title": "ApplePresetParticipationList",
+     "type": "array"
+    },
+    "323551249": {
+     "$ref": "#/$defs/0201_AppleAdaptiveTemperatureStateStruct",
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleAdaptiveTemperatureState"
+    },
+    "323551250": {
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleAllowSystemModeChange",
+     "type": "boolean"
+    },
+    "323551251": {
+     "description": "Added by a vendor; not in the Matter model.",
+     "title": "AppleArrivalPredictionDisabled",
+     "type": "boolean"
     },
     "35": {
      "$ref": "#/$defs/0201_TemperatureSetpointHoldEnum",
@@ -20694,9 +23098,21 @@
  "$id": "https://thingfabric.dev/go-fabric-server/protocol/schema/schema.json",
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "additionalProperties": true,
- "description": "The attribute values of a node's data (MatterNodeData.attributes) for every cluster of the Matter 1.6.1 model: the node data keys a value by \"endpoint/cluster/attribute\"; $defs/cluster.<cluster id> types the values of one cluster by attribute id. Structs are keyed by field id, bytes are base64, enums and bitmaps numbers, epoch times Unix-based. A value of a cluster or attribute outside this model is sent as decoded from the TLV.",
+ "description": "The attribute values of a node's data (MatterNodeData.attributes) for every cluster of the Matter 1.6.1 model, for the clusters outside it that go-fabric defines and for the attributes vendors add to a cluster of the model (x-custom-sources): the node data keys a value by \"endpoint/cluster/attribute\"; $defs/cluster.<cluster id> types the values of one cluster by attribute id. Structs are keyed by field id, bytes are base64, enums and bitmaps numbers, epoch times Unix-based. A value of any other cluster or attribute is sent as decoded from the TLV.",
  "title": "go-fabric-server node data values",
  "type": "object",
+ "x-custom-sources": [
+  {
+   "commit": "2fc8945be5066dea9957abb4d86a361b947fb400",
+   "name": "matter.js",
+   "repository": "https://github.com/matter-js/matter.js"
+  },
+  {
+   "commit": "9df552b14ab837cdc2480477dee1aeaa57225ae7",
+   "name": "matterjs-server",
+   "repository": "https://github.com/matter-js/matterjs-server"
+  }
+ ],
  "x-go-fabric-version": "(devel)",
  "x-matter-revision": "1.6.1",
  "x-matter-source-commit": "2fc8945be5066dea9957abb4d86a361b947fb400"

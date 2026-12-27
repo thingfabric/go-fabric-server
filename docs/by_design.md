@@ -221,6 +221,18 @@ only revocation source, and a mistyped path would switch the check off
 unnoticed. A missing certificates directory is a warning in both: without it
 the server trusts less.
 
+**B33 — clusters outside the Matter model are known without a flag, and more
+of them than in matterjs-server.** The controller half registers every
+definition go-fabric ships (`controllerapi.RegisterClusters`): a controller
+cannot know its devices in advance, every id but the draft electrical
+measurement cluster's begins with a vendor's, so none takes the place of
+another cluster, and UnitTesting behind a flag would make the certification
+suite pass in one mode only. matterjs-server registers its own without a flag
+as well (`packages/custom-clusters/src/register.ts:13-16`). That go-fabric has
+seven clusters and one extension more than `8ceddf9a` is kept: leaving them out
+would need a table of ids written by hand. `/bridge` declares none of them, for
+go-fabric has no server for one.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

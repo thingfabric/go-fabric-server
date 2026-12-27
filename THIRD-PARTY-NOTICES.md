@@ -136,6 +136,9 @@ matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0
 - Portions: commands, events, camera, topology and firmware upload in
   `controllerapi/`, the connection and the envelopes in `protocol/`, the client
   in `client/`, the image store in `internal/otastore/`, and tests of these.
+- Portions: its definitions of vendor clusters, which go-fabric carries as
+  `parity/custom.json` (read there at `9df552b`) and `internal/gen` reads, in
+  `protocol/schema/schema.json` and `protocol/schema/tables_gen.go`.
 - `protocol/testdata/compat/*.json`: the 90 JSON examples of its
   `docs/websockets_api.md` (commit
   `8ceddf9acb01d22256a8c4ce81176c192feccaa8`), unchanged but for

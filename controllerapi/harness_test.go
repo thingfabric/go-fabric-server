@@ -115,6 +115,8 @@ type envOptions struct {
 	// thermostat adds a thermostat with Presets (PRES) beside the light:
 	// a device that takes atomic writes (go-fabric cluster/thermo).
 	thermostat bool
+	// bridged adds a device beside the light.
+	bridged node.Endpoint
 }
 
 func logger() *slog.Logger {
@@ -140,6 +142,9 @@ func newEnv(t *testing.T, o envOptions) *env {
 	if o.thermostat {
 		thermostat = presetThermostat(ctx, t)
 		top.Bridged = append(top.Bridged, thermostat)
+	}
+	if o.bridged != nil {
+		top.Bridged = append(top.Bridged, o.bridged)
 	}
 	var (
 		cam  *cameratest.Camera
@@ -208,6 +213,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 		otaImages = softwareupdate.NewImages(softwareupdate.ImagesConfig{Blobs: otaStore, Logger: logger()})
 		cfg.OTA = &controller.OTAConfig{Images: otaImages, AllowTestImages: !o.otaProductionOnly, AllowLocalImages: true}
 	}
+	controllerapi.RegisterClusters()
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

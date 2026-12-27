@@ -6,6 +6,7 @@ package schema_test
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"thingfabric.dev/go-fabric-server/protocol/schema"
@@ -125,8 +126,8 @@ func TestBitmapBitsMatchTables(t *testing.T) {
 }
 
 // TestAtomicAndGlobalDatatypes pins what write_atomic_attribute reads from
-// the snapshot: the Atomic quality on the Thermostat's Presets and
-// Schedules only, and the global AtomicRequestTypeEnum and
+// the snapshots: the Atomic quality on the Thermostat's Presets and
+// Schedules and on the list Apple adds to it, and the global AtomicRequestTypeEnum and
 // AtomicAttributeStatusStruct by name.
 func TestAtomicAndGlobalDatatypes(t *testing.T) {
 	var atomic []string
@@ -137,7 +138,7 @@ func TestAtomicAndGlobalDatatypes(t *testing.T) {
 			}
 		}
 	}
-	if len(atomic) != 2 || atomic[0] != "Thermostat.Presets" || atomic[1] != "Thermostat.Schedules" {
+	if !slices.Equal(atomic, []string{"Thermostat.Presets", "Thermostat.Schedules", "Thermostat.ApplePresetParticipationList"}) {
 		t.Errorf("atomic attributes %v", atomic)
 	}
 	e := schema.GlobalEnum("AtomicRequestTypeEnum")

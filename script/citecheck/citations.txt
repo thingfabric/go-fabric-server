@@ -136,6 +136,8 @@ file matter.js@v0.18.1:packages/node/src/behavior/system/software-update/Softwar
 file matter.js@v0.18.1:packages/protocol/src/dcl/DclOtaUpdateService.ts 1349
 file matterjs-server@8ceddf9a:docs/cli.md 245
 file matterjs-server@8ceddf9a:docs/websockets_api.md 2647
+file matterjs-server@8ceddf9a:packages/custom-clusters/src/clusters/unit-testing.ts 86
+file matterjs-server@8ceddf9a:packages/custom-clusters/src/register.ts 16
 file matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts 331
 file matterjs-server@8ceddf9a:packages/matter-server/src/certificates.ts 135
 file matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts 519
@@ -498,6 +500,8 @@ cite matterjs-server@8ceddf9a:docs/websockets_api.md:938-939 35f250774bfe3f31
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:939-941 4bf205033abba2e1
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:945-949 91031b594d34df3b
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:955-1005 403100b36a041245
+cite matterjs-server@8ceddf9a:packages/custom-clusters/src/clusters/unit-testing.ts:41-66 b433065eeacea911
+cite matterjs-server@8ceddf9a:packages/custom-clusters/src/register.ts:13-16 255688e2555dac16
 cite matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts:178-181 8643c9f9b0032ce2
 cite matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts:204-211 e4b1cbfbae8c739f
 cite matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts:235-238 db31ec1b4e5e7806

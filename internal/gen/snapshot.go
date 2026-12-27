@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	"thingfabric.dev/go-fabric/parity"
@@ -33,15 +34,31 @@ type sDefinitions struct {
 }
 
 type sCluster struct {
-	ID         uint32       `json:"id"`
-	Name       string       `json:"name"`
-	Revision   uint16       `json:"revision"`
+	ID   uint32 `json:"id"`
+	Name string `json:"name"`
+	// Revision is nil where the source states none.
+	Revision   *uint16      `json:"revision"`
 	Base       string       `json:"base"`
 	Attributes []sAttribute `json:"attributes"`
 	Commands   []sCommand   `json:"commands"`
 	Events     []sEvent     `json:"events"`
 	Features   []sFeature   `json:"features"`
 	Datatypes  []sDatatype  `json:"datatypes"`
+	// Class is set for a cluster of parity/custom.json: "vendor", "test" or
+	// "draft".
+	Class string `json:"class"`
+}
+
+// custom is parity/custom.json: the clusters go-fabric ships that are not in
+// the Matter model, and the elements vendors add to clusters that are.
+type custom struct {
+	Sources []struct {
+		Name       string `json:"name"`
+		Repository string `json:"repository"`
+		Commit     string `json:"commit"`
+	} `json:"sources"`
+	Clusters   []sCluster `json:"clusters"`
+	Extensions []sCluster `json:"extensions"`
 }
 
 type sAccess struct {
@@ -80,6 +97,7 @@ type sAttribute struct {
 	ID        uint32 `json:"id"`
 	Name      string `json:"name"`
 	Effective sValue `json:"effective"`
+	custom    bool   // from parity/custom.json
 }
 
 type sField struct {
@@ -102,6 +120,7 @@ type sCommand struct {
 		Access sAccess  `json:"access"`
 		Fields []sField `json:"fields"`
 	} `json:"effective"`
+	custom bool // from parity/custom.json
 }
 
 type sEvent struct {
@@ -141,6 +160,84 @@ func loadSnapshot() (*snapshot, error) {
 		return nil, fmt.Errorf("parity/schema.json: %w", err)
 	}
 	return &s, nil
+}
+
+func loadCustom() (*custom, error) {
+	var c custom
+	if err := json.Unmarshal(parity.CustomJSON(), &c); err != nil {
+		return nil, fmt.Errorf("parity/custom.json: %w", err)
+	}
+	for _, list := range [][]sCluster{c.Clusters, c.Extensions} {
+		for i := range list {
+			for j := range list[i].Attributes {
+				list[i].Attributes[j].custom = true
+			}
+			for j := range list[i].Commands {
+				list[i].Commands[j].custom = true
+			}
+		}
+	}
+	return &c, nil
+}
+
+// withCustom is the model's clusters, each with the elements c's extensions
+// add to it, and c's clusters after them. The model's own list stays as it
+// is. An id or a name both have is an error: one would hide the other in the
+// tables' lookups.
+func withCustom(model []sCluster, c *custom) ([]sCluster, error) {
+	out := slices.Clone(model)
+	for i := range c.Extensions {
+		x := &c.Extensions[i]
+		at := slices.IndexFunc(out, func(m sCluster) bool { return m.ID == x.ID })
+		if at < 0 {
+			return nil, fmt.Errorf("parity/custom.json extends cluster %s (%d), which the model does not have", x.Name, x.ID)
+		}
+		if len(x.Events) > 0 || len(x.Features) > 0 {
+			return nil, fmt.Errorf("parity/custom.json adds events or features to %s: the generator does not merge them", x.Name)
+		}
+		m := &out[at]
+		for i := range x.Attributes {
+			a := &x.Attributes[i]
+			if slices.ContainsFunc(m.Attributes, func(b sAttribute) bool { return a.ID == b.ID || strings.EqualFold(a.Name, b.Name) }) {
+				return nil, fmt.Errorf("parity/custom.json: %s has the attribute %s (%d) already", m.Name, a.Name, a.ID)
+			}
+		}
+		for i := range x.Commands {
+			a := &x.Commands[i]
+			if slices.ContainsFunc(m.Commands, func(b sCommand) bool {
+				return a.ID == b.ID && a.Direction == b.Direction || strings.EqualFold(a.Name, b.Name)
+			}) {
+				return nil, fmt.Errorf("parity/custom.json: %s has the command %s (%d) already", m.Name, a.Name, a.ID)
+			}
+		}
+		for i := range x.Datatypes {
+			if slices.ContainsFunc(m.Datatypes, func(b sDatatype) bool { return x.Datatypes[i].Name == b.Name }) {
+				return nil, fmt.Errorf("parity/custom.json: %s has the datatype %s already", m.Name, x.Datatypes[i].Name)
+			}
+		}
+		m.Attributes = slices.Concat(m.Attributes, x.Attributes)
+		m.Commands = slices.Concat(m.Commands, x.Commands)
+		m.Datatypes = slices.Concat(m.Datatypes, x.Datatypes)
+	}
+	for i := range c.Clusters {
+		x := &c.Clusters[i]
+		if x.Class == "" {
+			return nil, fmt.Errorf("parity/custom.json: %s has no class", x.Name)
+		}
+		if slices.ContainsFunc(out, func(m sCluster) bool { return m.ID == x.ID || strings.EqualFold(m.Name, x.Name) }) {
+			return nil, fmt.Errorf("parity/custom.json: the cluster %s (%d) exists already", x.Name, x.ID)
+		}
+		out = append(out, *x)
+	}
+	return out, nil
+}
+
+// revisionText is a cluster's revision for a description.
+func revisionText(c *sCluster) string {
+	if c.Revision == nil {
+		return "revision not stated"
+	}
+	return fmt.Sprintf("revision %d", *c.Revision)
 }
 
 // goFabricVersion is the version of the go-fabric module this build uses —

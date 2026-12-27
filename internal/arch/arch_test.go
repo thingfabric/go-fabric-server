@@ -53,13 +53,18 @@ var facade = map[string]bool{
 	// table): a Go signature that passes them on must name the type, as
 	// bdx below. The generated <cluster>def packages' signatures name
 	// cluster/spec's types too.
-	"cluster/spec":            true,
-	"parity":                  true,
-	"schema":                  true,
-	"controller":              true,
-	"controller/client":       true,
-	"controller/commissioner": true,
-	"controller/attestation":  true,
+	"cluster/spec": true,
+	// The definitions of clusters outside the Matter model, which go-fabric
+	// publishes for a host to register before controller.New
+	// (docs/reference/custom-clusters.md): controllerapi.RegisterClusters.
+	"cluster/custom":             true,
+	"cluster/custom/unittesting": true,
+	"parity":                     true,
+	"schema":                     true,
+	"controller":                 true,
+	"controller/client":          true,
+	"controller/commissioner":    true,
+	"controller/attestation":     true,
 	// The embedded DCL snapshot's vendor names under get_vendor_names
 	// (controllerapi dclVendors, snapshot.Vendors). The trust stores left
 	// it with go-fabric v0.33.0's controller.Trust (go-fabric#667); moving get_vendor_names onto dcl's
@@ -146,6 +151,10 @@ var testOnly = map[string]bool{
 	// needs the device's certificates, and one that trusts the CSA test PAA
 	// needs that certificate; no facade hands out either.
 	"secure/attestation": true,
+	// The generic server of a definition, which cluster/custom has no servers
+	// for, and one vendor definition: the test device that serves clusters
+	// outside the Matter model.
+	"cluster/specserver": true, "cluster/custom/heimansound": true,
 }
 
 // layers are the module's own import rules: a package may import only the
@@ -353,6 +362,9 @@ func TestGuardRefuses(t *testing.T) {
 		{"controllerapi", "thread/brdiscovery", false},
 		// Test-only: the device's attestation chain.
 		{"internal/daemon", "secure/attestation", false},
+		// A vendor's package comes in through cluster/custom, all or none.
+		{"controllerapi", "cluster/custom/heimansound", false},
+		{"controllerapi", "cluster/specserver", false},
 	} {
 		if facadeImport(c.pkg, c.dep, c.test) {
 			t.Errorf("%s may not import %s", c.pkg, c.dep)
@@ -365,6 +377,8 @@ func TestGuardRefuses(t *testing.T) {
 		{"controllerapi", "controller/client", false},
 		{"controllerapi", "controller/topology", false},
 		{"controllerapi", "cluster/spec/onoff", false},
+		{"controllerapi", "cluster/custom", false},
+		{"controllerapi", "cluster/custom/unittesting", false},
 		{"controllerapi", "fabrictest", true},
 		{"controllerapi", "controller/camera/cameratest", true},
 		{"controllerapi", "thread/brdiscovery", true},
