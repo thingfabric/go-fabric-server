@@ -145,6 +145,14 @@ type Server struct {
 	nodeCount atomic.Int64
 	closing   bool
 
+	// autoSubWaits are the enable_auto_subscription calls that wait for
+	// their node's subscription (cmd_autosubscribe.go).
+	autoSubMu    sync.Mutex
+	autoSubWaits map[datatype.NodeID]map[autoSubscriptionWait]struct{}
+	// autoSubResyncs counts the resync_icd calls that restart a node's
+	// subscription.
+	autoSubResyncs map[datatype.NodeID]int
+
 	dirtyMu  sync.Mutex
 	dirty    map[string]bool
 	wake     chan struct{}

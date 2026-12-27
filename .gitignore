@@ -42,3 +42,6 @@ __pycache__/
 
 # A stray `go build ./internal/gen` in the root
 /gen
+
+# The certification run (script/cert/run-cert.sh): matter.js checkout, launcher, evidence
+/.cert/

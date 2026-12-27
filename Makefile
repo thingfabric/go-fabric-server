@@ -81,7 +81,7 @@ action-pins: ## fail on a workflow action not pinned by commit SHA with its tag 
 # The shell scripts: the add-on entrypoint, the compat job, the checks.
 # The lint job installs the pinned shellcheck (ci.yml); locally a missing
 # shellcheck is reported and skipped.
-SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh
+SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh script/cert/run-cert.sh
 
 shellcheck: ## shellcheck the shell scripts (the add-on's run.sh, the compat job, the checks)
 	@if command -v shellcheck >/dev/null; then shellcheck $(SHELL_SCRIPTS) && echo "shellcheck: clean"; \
@@ -95,6 +95,16 @@ test-addon: ## the add-on's run.sh under a stub bashio: token drawn, kept, redra
 test-scripts: ## the guard scripts against fixtures: check-protection.sh refuses an unrequired job, named or not
 	@if command -v bash >/dev/null; then bash script/check-protection_test.sh; \
 	else echo "bash not found: test-scripts skipped"; fi
+
+# Not part of make ci: it needs node, Docker and the network, and builds
+# matter.js. CERT_ARGS="--tc TC-OO-3.2" runs one case.
+cert: ## run matter.js's controller certification suite against the daemon
+	script/cert/run-cert.sh $(CERT_ARGS)
+
+# A case per call, compared with test/cert/results.txt (script/certline).
+# CERT_LINE_ARGS="-interface en0" on a host with VPN tunnels.
+cert-line: ## run the suite's cases one by one and compare them with test/cert/results.txt
+	$(GO) run ./script/certline run -check $(CERT_LINE_ARGS)
 
 protection-check: ## fail when a ci.yml job is not a required check of main (needs gh with Administration: read)
 	script/check-protection.sh
@@ -214,4 +224,4 @@ version: ## print the resolved build metadata
 	@echo "COMMIT     = $(COMMIT)"
 	@echo "BUILD_DATE = $(BUILD_DATE)"
 
-.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins shellcheck test-addon test-scripts protection-check tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version
+.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins shellcheck test-addon test-scripts cert cert-line protection-check tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version

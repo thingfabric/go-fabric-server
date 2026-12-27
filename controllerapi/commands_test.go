@@ -606,6 +606,9 @@ func TestSubscribeMode(t *testing.T) {
 	if err := e.client.Call(e.ctx, "enable_auto_subscription", map[string]any{"node_id": n.NodeID}, nil); err != nil {
 		t.Fatal(err)
 	}
+	if held := e.ctrl.Registry().Nodes(); len(held) != 1 || !held[0].SubscriptionActive() {
+		t.Fatal("enable_auto_subscription answered before the subscription was active")
+	}
 	e.waitEvent(e.client, "subscription_ended", func(raw json.RawMessage) bool {
 		return strings.Contains(string(raw), fmt.Sprintf(`"subscription_id":%d`, sub2.SubscriptionID))
 	})

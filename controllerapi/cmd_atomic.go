@@ -497,10 +497,8 @@ func (d nodeDevice) write(ctx context.Context, version *datatype.DataVersion) (*
 // carries, else the error: an error beside statuses that all succeeded is not
 // dropped.
 func writeFailure(statuses client.WriteStatuses, err error) (*client.WriteStatus, error) {
-	for i := range statuses {
-		if statuses[i].Status != contract.StatusSuccess {
-			return &statuses[i], nil
-		}
+	if st := firstFailed(statuses); st != nil {
+		return st, nil
 	}
 	if err == nil {
 		return nil, nil

@@ -109,12 +109,12 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
 | `read` | implemented | strict paths, `attribute_status`, `event_status`, `data_versions` |
-| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)) |
+| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; one entry per endpoint, for a list its first failure; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)) |
 | `write_atomic_attribute` | implemented | schema 15: BeginWrite, the write, CommitWrite or RollbackWrite for one attribute with the Atomic quality ([Atomic writes](#atomic-writes)) |
 | `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; no group ids |
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node |
-| `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling ends the node's `subscribe` subscriptions |
+| `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
 | `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences) |
 | `interview_node` | implemented | a full read without version filters |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
@@ -779,6 +779,21 @@ payload decoder in `packages/ws-controller/src` and
 
 - `enable_auto_subscription`'s choice persists in the node's settings
   (go-fabric's `SetAutoSubscribe`); matterjs-server forgets it on a restart.
+  It also stays on when a `resync_icd` cannot switch it back on;
+  matterjs-server's node is then off (`docs/websockets_api.md:939-941`). When
+  the switch itself fails — the first read of a node just paired — the setting
+  is on without a subscription: `disable_auto_subscription`, then
+  `enable_auto_subscription` tries again.
+- A field a command's payload has and the model does not name is refused with
+  `InvalidArguments`; matterjs-server keeps it
+  in the payload it hands to matter.js
+  (`packages/ws-controller/src/server/Converters.ts:215-217`). A misspelt
+  field is an error, not a command without it.
+- Two identical `device_command`s in flight on one connection are two
+  commands to the device; matterjs-server sends one and answers both with its
+  result
+  (`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2408-2444`).
+  Two `Toggle`s toggle twice.
 - `set_thread_dataset` refuses a dataset that is hex but no MeshCoP TLVs;
   matterjs-server checks the hex only.
 - `get_all_credentials` and `set_thread_dataset` answer more about a Thread

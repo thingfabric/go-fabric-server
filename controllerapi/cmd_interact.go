@@ -16,6 +16,7 @@ import (
 	"time"
 
 	wpdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportprovider"
+	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
@@ -363,14 +364,26 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 		s.log.Warn("fabricserver.write.fabric_index_unknown", slog.String("command", c.req.Command), slog.Uint64("node_id", uint64(nodeID)), slog.String("attribute", attr.Name))
 		return constraintError(*wp.Endpoint, *wp.Cluster, *wp.Element), nil
 	}
-	opts := client.WriteOptions{Timed: timed > 0 || attrTimed, TimedTimeout: timed}
+	// A list goes out in chunks to one endpoint only: with "*" the device
+	// expands the path per endpoint, and matterjs-server sends the list whole
+	// (ControllerCommandHandler.ts:1892-1893 at 8ceddf9a).
+	opts := client.WriteOptions{Timed: timed > 0 || attrTimed, TimedTimeout: timed, DisableListChunking: wp.Endpoint == nil}
 	w := client.WriteRequest{Path: attributePath(wp), Value: value}
-	statuses, err := n.Write(ctx, []client.WriteRequest{w}, opts)
-	if err != nil && len(statuses) == 0 {
-		return nil, nodeError(c.req.Command, err)
+	statuses, err := writeToNode(n, ctx, []client.WriteRequest{w}, opts)
+	if err != nil && firstFailed(statuses) == nil {
+		// A device that refuses the write as a whole gives one endpoint its
+		// status; with "*" there is none to name, and it is an error
+		// (ControllerCommandHandler.ts:1688-1689, :1914-1922 at 8ceddf9a).
+		st, _ := writeFailure(nil, err)
+		if st == nil || wp.Endpoint == nil {
+			return nil, nodeError(c.req.Command, err)
+		}
+		st.Path.Endpoint, st.Path.Cluster, st.Path.Attribute = datatype.EndpointNumber(*wp.Endpoint), datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element)
+		statuses = client.WriteStatuses{*st}
 	}
-	out := make([]writeResult, 0, len(statuses))
-	for _, st := range statuses {
+	merged := endpointStatuses(statuses)
+	out := make([]writeResult, 0, len(merged))
+	for _, st := range merged {
 		var r writeResult
 		r.Path.EndpointID, r.Path.ClusterID, r.Path.AttributeID = uint16(st.Path.Endpoint), uint32(st.Path.Cluster), uint32(st.Path.Attribute)
 		r.Status = int(st.Status)
@@ -381,6 +394,42 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// endpointStatuses is a write's answer with one status per endpoint, in the
+// order the endpoints first appear: a list written in chunks answers once per
+// chunk, and an endpoint's first failure is its status
+// (ControllerCommandHandler.ts:1899-1913 at 8ceddf9a). The statuses are those of
+// one attribute.
+func endpointStatuses(statuses client.WriteStatuses) client.WriteStatuses {
+	out := make(client.WriteStatuses, 0, 1)
+	at := map[datatype.EndpointNumber]int{}
+	for _, st := range statuses {
+		i, known := at[st.Path.Endpoint]
+		switch {
+		case !known:
+			at[st.Path.Endpoint] = len(out)
+			out = append(out, st)
+		case out[i].Status == contract.StatusSuccess:
+			out[i] = st
+		}
+	}
+	return out
+}
+
+// writeToNode sends a write to a node; a variable for the tests, whose
+// devices do not refuse a write as a whole.
+var writeToNode = (*client.Node).Write
+
+// firstFailed is a write's first status that is no success, nil when there is
+// none.
+func firstFailed(statuses client.WriteStatuses) *client.WriteStatus {
+	for i := range statuses {
+		if statuses[i].Status != contract.StatusSuccess {
+			return &statuses[i]
+		}
+	}
+	return nil
 }
 
 // cmdDeviceCommand invokes a command by name with its payload by field
@@ -582,40 +631,6 @@ func interactionTimeout(command string, raw *json.Number) (time.Duration, *proto
 		return time.Duration(math.MaxInt64), nil
 	}
 	return time.Duration(v) * time.Millisecond, nil //nolint:gosec // bounded just above
-}
-
-// cmdSetAutoSubscription turns the subscription this server holds to a node on or
-// off (client.Node.SetAutoSubscribe, go-fabric v0.12.1) — only with
-// --disable-auto-subscription, as matterjs-server
-// (ControllerCommandHandler.ts:2975-3049): turning it on closes the clients' own
-// subscriptions to the node (each gets subscription_ended), and subscribe to the
-// node is refused while it is on. go-fabric persists the choice in the node's
-// settings, matterjs-server does not keep it across a restart (:2967-2969).
-func cmdSetAutoSubscription(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
-	if !s.opts.DisableAutoSubscription {
-		return nil, invalidArgs(c.req.Command, "requires the server to run with --disable-auto-subscription")
-	}
-	var a nodeArg
-	if err := c.args(&a); err != nil {
-		return nil, err
-	}
-	if a.NodeID != nil && isTestNodeID(uint64(*a.NodeID)) {
-		return nil, protocol.Errorf(protocol.InvalidArguments, "Auto subscription commands are not supported for test nodes")
-	}
-	n, nodeID, perr := s.node(c.req.Command, a.NodeID)
-	if perr != nil {
-		return nil, perr
-	}
-	on := c.req.Command == "enable_auto_subscription"
-	if err := n.SetAutoSubscribe(ctx, on); err != nil {
-		return nil, nodeError(c.req.Command, err)
-	}
-	if on {
-		s.mu.Lock()
-		s.endNodeSubscriptions(nodeID)
-		s.mu.Unlock()
-	}
-	return nil, nil
 }
 
 // endSessionOf reads an EndSession payload's session id and reason, keys
