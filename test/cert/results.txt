@@ -22,89 +22,89 @@
 ref 3724f29497f9df34af3b70b8b1e9c5c4e7e4bf00
 device matterjs
 
-TC-ACT-3.2 watch - -- to be measured
-TC-ALOGIN-12.2 watch - -- to be measured
-TC-APPLAUNCHER-3.7.1 watch - -- to be measured
-TC-APPLAUNCHER-3.8.1 watch - -- to be measured
-TC-APPLAUNCHER-3.9.1 watch - -- to be measured
-TC-AUDIOOUTPUT-7.3 watch - -- to be measured
-TC-AUDIOOUTPUT-7.4 watch - -- to be measured
+TC-ACT-3.2 skipped 12 -- suite: not supported on device flavor matterjs
+TC-ALOGIN-12.2 pass 4
+TC-APPLAUNCHER-3.7.1 pass 2
+TC-APPLAUNCHER-3.8.1 pass 2
+TC-APPLAUNCHER-3.9.1 pass 2
+TC-AUDIOOUTPUT-7.3 pass 2
+TC-AUDIOOUTPUT-7.4 pass 2
 TC-BDX-1.2 out - -- not in the first bite line
 TC-BDX-1.4 out - -- not in the first bite line
 TC-BDX-2.1 out - -- not in the first bite line
 TC-BDX-2.2 out - -- not in the first bite line
 TC-BIND-2.1 out - -- not in the first bite line
 TC-BIND-2.3 out - -- not in the first bite line
-TC-BR-4 watch - -- to be measured
-TC-CADMIN-1.1 watch - -- to be measured
-TC-CADMIN-1.17 watch - -- to be measured
-TC-CADMIN-1.18 watch - -- to be measured
-TC-CADMIN-1.2 watch - -- to be measured
-TC-CADMIN-1.7 watch - -- to be measured
-TC-CADMIN-1.8 watch - -- to be measured
-TC-CC-3.4 watch - -- to be measured
-TC-CC-4.5 watch - -- to be measured
-TC-CC-5.4 watch - -- to be measured
-TC-CC-6.4 watch - -- to be measured
-TC-CC-7.5 watch - -- to be measured
-TC-CC-9.4 watch - -- to be measured
-TC-CHANNEL-5.4 watch - -- to be measured
-TC-CHANNEL-5.5 watch - -- to be measured
-TC-CHANNEL-5.6 watch - -- to be measured
-TC-CHANNEL-5.8 watch - -- to be measured
+TC-BR-4 pass 15
+TC-CADMIN-1.1 pass 19 skip=3.b
+TC-CADMIN-1.17 pass 13
+TC-CADMIN-1.18 no-record - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
+TC-CADMIN-1.2 no-record - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
+TC-CADMIN-1.7 pass 14 skip=3.a,3.b,3.c
+TC-CADMIN-1.8 no-record - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
+TC-CC-3.4 pass 9
+TC-CC-4.5 pass 11
+TC-CC-5.4 pass 5
+TC-CC-6.4 pass 10
+TC-CC-7.5 pass 11
+TC-CC-9.4 pass 7
+TC-CHANNEL-5.4 pass 2
+TC-CHANNEL-5.5 pass 2
+TC-CHANNEL-5.6 pass 2
+TC-CHANNEL-5.8 pass 4
 TC-CNET-4.20 out - -- not in the first bite line
 TC-CNET-4.21 out - -- not in the first bite line
-TC-CONTENTLAUNCHER-10.4 watch - -- to be measured
-TC-CONTENTLAUNCHER-10.6 watch - -- to be measured
+TC-CONTENTLAUNCHER-10.4 pass 2
+TC-CONTENTLAUNCHER-10.6 pass 2
 TC-DA-1.3 out - -- not in the first bite line
 TC-DA-1.4 out - -- not in the first bite line
 TC-DA-1.8 out - -- not in the first bite line
 TC-DA-1.9 out - -- not in the first bite line
-TC-DD-1.8 watch - -- to be measured
-TC-DD-1.9 watch - -- to be measured
-TC-DD-2.2 watch - -- to be measured
-TC-DD-3.11 watch - -- to be measured
-TC-DD-3.12 watch - -- to be measured
-TC-DD-3.13 watch - -- to be measured
-TC-DD-3.14 watch - -- to be measured
-TC-DD-3.15 watch - -- to be measured
-TC-DD-3.16 watch - -- to be measured
-TC-DD-3.17 watch - -- to be measured
-TC-DD-3.18 watch - -- to be measured
-TC-DD-3.20 watch - -- to be measured
-TC-DD-3.21 watch - -- to be measured
-TC-DD-3.5 watch - -- to be measured
-TC-DGETH-3.2 watch - -- to be measured
-TC-DGSW-3.2 watch - -- to be measured
+TC-DD-1.8 pass 7
+TC-DD-1.9 pass 2
+TC-DD-2.2 pass 8 skip=1.a,1.b,2.a,2.b,2.c,3.a,3.b
+TC-DD-3.11 pass 10 skip=1.c,2.a,2.b,2.c
+TC-DD-3.12 no-record - -- suite: its PICS for this kind of controller declare the commissioning flow absent
+TC-DD-3.13 no-record - -- suite: its PICS for this kind of controller declare the commissioning flow absent
+TC-DD-3.14 pass 12 skip=4.a,4.b
+TC-DD-3.15 pass 4
+TC-DD-3.16 pass 11
+TC-DD-3.17 pass 15
+TC-DD-3.18 pass 9
+TC-DD-3.20 pass 8
+TC-DD-3.21 pass 5
+TC-DD-3.5 pass 14 skip=5,9,10 -- fails when a foreign device on the network advertises the same discriminator (thingfabric/go-fabric#866)
+TC-DGETH-3.2 no-record - -- suite: not supported on device flavor matterjs
+TC-DGSW-3.2 no-record - -- suite: not supported on device flavor matterjs
 TC-DGTHREAD-3.4 out - -- not in the first bite line
-TC-DGWIFI-3.2 watch - -- to be measured
-TC-DRLK-3.2 watch - -- to be measured
+TC-DGWIFI-3.2 no-record - -- suite: not supported on device flavor matterjs
+TC-DRLK-3.2 pass 20
 TC-G-3.2 out - -- not in the first bite line
-TC-I-3.2 watch - -- to be measured
+TC-I-3.2 pass 4
 TC-ICDB-1.3 out - -- not in the first bite line
 TC-ICDM-6.1 out - -- not in the first bite line
-TC-IDM-1.1 watch - -- to be measured
-TC-IDM-1.3 watch - -- to be measured
-TC-IDM-2.1 watch - -- to be measured
-TC-IDM-3.1 watch - -- to be measured
-TC-IDM-4.1 watch - -- to be measured
-TC-IDM-5.1 watch - -- to be measured
-TC-IDM-6.3 watch - -- to be measured
-TC-IDM-6.4 watch - -- to be measured
-TC-KEYPADINPUT-3.1 watch - -- to be measured
-TC-LOWPOWER-2.2 watch - -- to be measured
-TC-LVL-8.1 watch - -- to be measured
-TC-MEDIAINPUT-3.14 watch - -- to be measured
-TC-MEDIAINPUT-3.15 watch - -- to be measured
-TC-MEDIAINPUT-3.16 watch - -- to be measured
-TC-MEDIAINPUT-3.17 watch - -- to be measured
-TC-MEDIAPLAYBACK-6.10 watch - -- to be measured
-TC-MEDIAPLAYBACK-6.5 watch - -- to be measured
-TC-MEDIAPLAYBACK-6.7 watch - -- to be measured
-TC-MOD-2.2 watch - -- to be measured
-TC-OO-3.2 watch - -- to be measured
-TC-OPCREDS-3.3 watch - -- to be measured
-TC-S-3.1 watch - -- to be measured
+TC-IDM-1.1 pass 3 skip=2
+TC-IDM-1.3 no-record - -- suite: not supported on device flavor matterjs
+TC-IDM-2.1 pass 21
+TC-IDM-3.1 waits 15 fail=8 error=1/4294048773/25 -- thingfabric/go-fabric#859: the Unit Testing cluster is not in the snapshot
+TC-IDM-4.1 pass 10 skip=9
+TC-IDM-5.1 pass 3 skip=3
+TC-IDM-6.3 pass 1
+TC-IDM-6.4 pass 6 skip=3,4,5,6
+TC-KEYPADINPUT-3.1 pass 2
+TC-LOWPOWER-2.2 no-record - -- suite: not supported on device flavor matterjs
+TC-LVL-8.1 pass 2
+TC-MEDIAINPUT-3.14 pass 2
+TC-MEDIAINPUT-3.15 pass 2
+TC-MEDIAINPUT-3.16 pass 2
+TC-MEDIAINPUT-3.17 pass 2
+TC-MEDIAPLAYBACK-6.10 pass 4
+TC-MEDIAPLAYBACK-6.5 pass 4
+TC-MEDIAPLAYBACK-6.7 pass 7
+TC-MOD-2.2 pass 3
+TC-OO-3.2 pass 7
+TC-OPCREDS-3.3 controller-gap 19 skip=11 -- suite: it knows no command of the API that updates a NOC
+TC-S-3.1 pass 9
 TC-SC-3.5 out - -- not in the first bite line
 TC-SC-4.2 out - -- not in the first bite line
 TC-SC-4.8 out - -- not in the first bite line
@@ -130,10 +130,10 @@ TC-SU-3.2 out - -- not in the first bite line
 TC-SU-3.3 out - -- not in the first bite line
 TC-SU-3.4 out - -- not in the first bite line
 TC-SU-4.1 out - -- not in the first bite line
-TC-SWTCH-3.2 watch - -- to be measured
+TC-SWTCH-3.2 pass 23 skip=0h,4b,4d
 TC-TBRM-3.1 out - -- not in the first bite line
-TC-TGTNAV-8.2 watch - -- to be measured
-TC-TSTAT-3.2 watch - -- to be measured
+TC-TGTNAV-8.2 pass 2
+TC-TSTAT-3.2 pass 3
 TC-WEBRTCR-2.1 out - -- not in the first bite line
 TC-WEBRTCR-2.2 out - -- not in the first bite line
 TC-WEBRTCR-2.3 out - -- not in the first bite line
@@ -141,5 +141,5 @@ TC-WEBRTCR-2.4 out - -- not in the first bite line
 TC-WEBRTCR-2.5 out - -- not in the first bite line
 TC-WEBRTCR-2.6 out - -- not in the first bite line
 TC-WEBRTCR-2.7 out - -- not in the first bite line
-TC-WNCV-6.1 watch - -- to be measured
-TC-WNCV-7.1 watch - -- to be measured
+TC-WNCV-6.1 pass 4
+TC-WNCV-7.1 pass 3
