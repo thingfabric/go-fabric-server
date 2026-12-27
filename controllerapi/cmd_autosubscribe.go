@@ -87,7 +87,8 @@ func (s *Server) intendAutoSubscriptionLocked(n autoSubscriber, nodeID datatype.
 }
 
 func (s *Server) leaveAutoSubscriptionLocked(nodeID datatype.NodeID, i *autoSubscriptionIntent) {
-	if i.calls--; i.calls == 0 {
+	i.calls--
+	if i.calls == 0 {
 		delete(s.autoSubIntents, nodeID)
 	}
 }
