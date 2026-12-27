@@ -76,7 +76,7 @@ or a backup hook or make it print its version and exit.
 | `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart. OTA then also asks the test-net ledger and offers its test images; uploaded images are offered without it ([OTA](#ota)) |
 | `--disable-ota` | `false` | turn the OTA push off: no update manager, no OTA provider, no `/ota-upload` route; the OTA commands answer "OTA is disabled"; add-on option `disable_ota` |
 | `--dcl-offline` | `false` | ask no CSA ledger: OTA offers the stored images only, `get_vendor_names` answers from the embedded snapshot; add-on option `dcl_offline` |
-| `--revocation-sets-dir` | — | refuse to commission a device whose certificate a revocation set in this directory lists: every `*.json`, read at every start. A directory that cannot be read stops the start; without the flag nothing checks revocation ([Revocation sets and own PAA certificates](#revocation-sets-and-own-paa-certificates)); the add-on passes its folder `/config/revocation-sets` when it is there |
+| `--revocation-sets-dir` | — | refuse to commission a device whose certificate a revocation set in this directory lists: every `*.json`, read at every start. A directory or a file that cannot be read stops the start; without the flag nothing checks revocation ([Revocation sets and own PAA certificates](#revocation-sets-and-own-paa-certificates)); the add-on passes its folder `/config/revocation-sets` when it is there |
 | `--certificates-dir` | — | trust the PAA certificates in this directory, `*.paa.der` and `*.paa.pem` as test roots, `*.prod.paa.der` and `*.prod.paa.pem` as production roots; read at every start, the files stay ([Revocation sets and own PAA certificates](#revocation-sets-and-own-paa-certificates)); the add-on passes its folder `/config/certificates` when it is there |
 | `--ota-upload-max-in-flight` | `5` | the upload ids `initiate_ota_upload` has issued and not yet finished at once; `0` is the default, negative stops the start |
 | `--ota-upload-max-size-mb` | `64` | the largest image `POST /ota-upload/<id>` accepts, in MiB; `0` is the default, negative stops the start |
@@ -553,8 +553,9 @@ reason `attestation-rejected`, the details naming `CertificateRevoked`.
   only add revocations, so a wrong one refuses devices and admits none.
 - A file that is no valid set is logged
   (`fabricserver.trust.revocation_set_skipped`, with the entry at fault) and
-  skipped; the others are in force. A directory that is missing or cannot be
-  read stops the start, so that a mistyped path does not switch the check off.
+  skipped; the others are in force. A directory that is missing
+  and a directory or file that cannot be read stop the start, so that a
+  mistyped path or a wrong mode does not switch the check off.
 - The log has one line per set (`fabricserver.trust.revocation_set`: `file`,
   `entries`, `serials`, and `added`, the serial numbers no set before it had)
   and a summary (`fabricserver.trust.revocation_sets`), a warning when no set
@@ -574,8 +575,8 @@ says what it holds:
   another kind, none of it is
   (`fabricserver.trust.certificate_skipped`), and the other files are.
 - With a production root you vouch for its authority: every device it attests
-  is genuine to this server. Each is logged as a warning
-  (`attestation.paa.production`), which says so when it is a CSA test root,
+  is genuine to this server. Each one the server did not have yet is
+  logged as a warning (`attestation.paa.production`), which says so when it is a CSA test root,
   whose key is public.
 - The root is one part of the attestation. A device whose Certification
   Declaration has the test signer's signature is still refused without

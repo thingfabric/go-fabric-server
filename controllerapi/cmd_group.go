@@ -211,6 +211,22 @@ func epochArg(command, slot string, key, start json.RawMessage) (epochKey []byte
 	return k, us, nil
 }
 
+// epochOrder refuses epochs a member refuses in KeySetWrite, which go-fabric's
+// Groups.Set keeps: nobody could hear a group with such a key set.
+func epochOrder(command string, ks *controller.GroupKeySet) *protocol.Error {
+	switch {
+	case ks.EpochStart0 == 0:
+		return invalidArgs(command, "epoch_start_time0 must be at least 1")
+	case ks.EpochKey1 != nil && ks.EpochStart1 <= ks.EpochStart0:
+		return invalidArgs(command, "epoch_start_time1 must be greater than epoch_start_time0")
+	case ks.EpochKey2 != nil && ks.EpochKey1 == nil:
+		return invalidArgs(command, "epoch_key2 needs epoch_key1")
+	case ks.EpochKey2 != nil && ks.EpochStart2 <= ks.EpochStart1:
+		return invalidArgs(command, "epoch_start_time2 must be greater than epoch_start_time1")
+	}
+	return nil
+}
+
 // groupKeyLength is the length of an epoch key go-fabric's store takes.
 const groupKeyLength = 16
 
@@ -257,6 +273,9 @@ func cmdSetGroup(ctx context.Context, s *Server, c *call) (any, *protocol.Error)
 	}
 	if ks.EpochKey0 == nil {
 		return nil, invalidArgs(c.req.Command, "epoch_key0 is required")
+	}
+	if err := epochOrder(c.req.Command, ks); err != nil {
+		return nil, err
 	}
 	security, perr := enumArg(c.req.Command, "key_security_policy", gkmdef.GroupKeySecurityPolicyEnumDef, a.KeySecurityPolicy, uint64(gkmdef.GroupKeySecurityPolicyTrustFirst))
 	if perr != nil {

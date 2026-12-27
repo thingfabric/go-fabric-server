@@ -32,8 +32,8 @@ import (
 // --revocation-sets-dir in store (loadRevocationSets,
 // packages/matter-server/src/revocation-sets.ts:25-66 at 8ceddf9a). A file
 // that holds no valid set is logged and skipped, the others stay in force. A
-// directory that cannot be read is an error: a mistyped path would switch the
-// revocation check off.
+// directory or a file that cannot be read is an error: a mistyped path or a
+// wrong mode would switch the revocation check off.
 func loadRevocationSets(ctx context.Context, dir string, store *controller.TrustStore, log *slog.Logger) error {
 	if dir == "" {
 		return nil
@@ -44,7 +44,11 @@ func loadRevocationSets(ctx context.Context, dir string, store *controller.Trust
 	}
 	files, entries, skipped := 0, 0, 0
 	for _, name := range names {
-		report, err := installRevocationSet(store, filepath.Join(dir, name))
+		data, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // a file of the operator's --revocation-sets-dir
+		if err != nil {
+			return fmt.Errorf("--revocation-sets-dir: %w", err)
+		}
+		report, err := store.InstallRevocationSet(data)
 		switch {
 		case errors.Is(err, attestation.ErrUnchecked):
 			return fmt.Errorf("--revocation-sets-dir: %w", err)
@@ -65,14 +69,6 @@ func loadRevocationSets(ctx context.Context, dir string, store *controller.Trust
 	log.Log(ctx, level, "fabricserver.trust.revocation_sets", slog.String("dir", dir),
 		slog.Int("files", files), slog.Int("entries", entries), slog.Int("skipped", skipped))
 	return nil
-}
-
-func installRevocationSet(store *controller.TrustStore, path string) (attestation.RevocationSetReport, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // a file of the operator's --revocation-sets-dir
-	if err != nil {
-		return attestation.RevocationSetReport{}, err
-	}
-	return store.InstallRevocationSet(data)
 }
 
 // paaFile are the names --certificates-dir reads; the first group marks

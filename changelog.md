@@ -12,8 +12,8 @@ All notable changes to this project are documented here. The format follows
   directory lists is refused at commissioning. The sets are `*.json` files as
   connectedhomeip's `credentials/generate_revocation_set.py` writes them, read
   at every start. They are the server's only revocation source; without the
-  flag nothing checks revocation, as before. A directory that cannot be read
-  stops the start.
+  flag nothing checks revocation, as before. A directory or a
+  file that cannot be read stops the start.
 - `--certificates-dir`: trusts the PAA certificates in this directory,
   `*.paa.der` and `*.paa.pem` as test roots, `*.prod.paa.*` as production
   roots. The files stay and are read at every start; matterjs-server deletes

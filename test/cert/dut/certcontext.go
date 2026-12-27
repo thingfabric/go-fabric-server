@@ -32,7 +32,7 @@ const certContextFile = "cert-context.json"
 
 // certContextError is a refusal of the file, in matterjs-server's words: the
 // adapter finds it in the output by them (matter.js
-// support/chip-testing/src/matter-server/matter-server-cert-context.ts:81-84
+// support/chip-testing/src/matter-server/matter-server-cert-context.ts:83-84
 // at 3724f2949).
 type certContextError struct{ text string }
 
@@ -86,15 +86,16 @@ type certGroups struct {
 // (packages/ws-controller/src/controller/certContext.ts:257-287).
 func loadCertContext(cfg daemon.Config, stdout io.Writer) (*certGroups, error) {
 	path := filepath.Join(cfg.StoragePath, certContextFile)
-	raw, err := os.ReadFile(path) //nolint:gosec // G304: the adapter's storage directory
-	switch {
-	case errors.Is(err, os.ErrNotExist):
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil, nil //nolint:nilnil // no file is no groups
-	case err != nil:
-		return nil, refuse("Cannot read", path, err)
-	case !cfg.DisableAutoSubscription:
+	}
+	if !cfg.DisableAutoSubscription {
 		_, _ = fmt.Fprintf(stdout, "%s ignored: only read with --disable-auto-subscription\n", path)
 		return nil, nil //nolint:nilnil // as above
+	}
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: the adapter's storage directory
+	if err != nil {
+		return nil, refuse("Cannot read", path, err)
 	}
 	groups, keySets, err := parseCertContext(raw)
 	if err != nil {

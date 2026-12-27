@@ -189,12 +189,17 @@ func TestRevocationSets(t *testing.T) {
 	}
 }
 
-// TestRevocationSetsDirRefused: a directory that is missing or is none
-// refuses the start; one without a set starts with a warning.
+// TestRevocationSetsDirRefused: a directory that is missing or is none, and a
+// set that cannot be read, refuse the start; a directory without a set starts
+// with a warning.
 func TestRevocationSetsDirRefused(t *testing.T) {
 	dir := writeFiles(t, map[string][]byte{"set.json": []byte("[]")})
+	unreadable := writeFiles(t, map[string][]byte{"set.json": []byte("[]")})
+	if err := os.Symlink(filepath.Join(unreadable, "none"), filepath.Join(unreadable, "link.json")); err != nil {
+		t.Fatal(err)
+	}
 	log := slog.New(slog.DiscardHandler)
-	for _, bad := range []string{filepath.Join(dir, "none"), filepath.Join(dir, "set.json")} {
+	for _, bad := range []string{filepath.Join(dir, "none"), filepath.Join(dir, "set.json"), unreadable} {
 		if store, err := trustStore(t.Context(), Config{Trust: "production", RevocationSetsDir: bad}, log); err == nil || store != nil ||
 			!strings.Contains(err.Error(), "--revocation-sets-dir") || !strings.Contains(err.Error(), bad) {
 			t.Errorf("%s: %v", bad, err)

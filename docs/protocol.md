@@ -104,7 +104,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `start_listening` | implemented | the dump (test nodes after the real ones), then events |
 | `get_nodes`, `get_node` | implemented | |
 | `commission_with_code` | implemented | QR or manual code decoded by `controller.ParsePairingCode` (an undecodable code: 8, reason `invalid-payload`); over BLE with `--bluetooth-adapter` or `--bluetooth-proxy` and a stored Wi-Fi or Thread credential (go-fabric's BlueZ or ESPHome central, see operations; the log says whether BLE was used, `fabricserver.commission.ble`, or why not, `fabricserver.commission.ble_skipped`); an attestation the policy rejects: 1, reason `attestation-rejected`; the commissioning of the device found is bounded at 15 minutes (`CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not bound |
-| `commission_on_network` | implemented | go-fabric's pairing pipeline (`Controller.Pair` with `ByPasscode`): the passcode is tried on every device the filter selects and the first to accept it is commissioned; when none does, the answer comes at the end of the search (`discovery_timeout_s`, else three minutes) with reason `passcode-mismatch`; with `ip_addr` the device at that address, port 5540, is tried first, and the search follows when none was commissioned there; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1403-1404` at `8ceddf9a`); the commissioning is bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule the pairing applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller among them) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:446-472` at `8ceddf9a`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1428-1432` at `8ceddf9a`) |
+| `commission_on_network` | implemented | go-fabric's pairing pipeline (`Controller.Pair` with `ByPasscode`): the passcode is tried on every device the filter selects and the first to accept it is commissioned; when none does, the answer comes at the end of the search (`discovery_timeout_s`, else three minutes) with reason `passcode-mismatch`; with `ip_addr` the device at that address, port 5540, is tried first, and the search follows when none was commissioned there; the filter is not checked at that address, and a passcode the device there refuses is tried again by the search, so it costs the device two attempts; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1403-1404` at `8ceddf9a`); each commissioning is bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule the pairing applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller among them) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:446-472` at `8ceddf9a`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1428-1432` at `8ceddf9a`) |
 | `parse_onboarding_payload` | implemented | `{type: "qr", payloads: […]}` or `{type: "manual", …}`; `vendor_id`/`product_id` left out where the code says 0 |
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
@@ -212,7 +212,8 @@ is sent to the group once, and the result is `null`. No member answers, so
 - `device_command` takes no `endpoint_id`, no `timed_request_timeout_ms` and
   no `interaction_timeout_ms`, 0 included, and no command that must be timed.
   `write_attribute` takes `*` as the endpoint and no
-  `timed_request_timeout_ms`. A cluster, attribute or command the model does
+  `timed_request_timeout_ms` and no attribute that must be written timed. A
+  cluster, attribute or command the model does
   not know is refused. Each is `InvalidArguments`, and nothing is sent.
 - The path of a group write is read as strictly as that of a write to a node.
   matterjs-server reads a malformed endpoint as `*` there
@@ -239,8 +240,10 @@ server's own, on go-fabric's `controller.Groups`:
   last count for all of them. `set_group` replaces what was held for the group.
 - **`epoch_key0`** to **`epoch_key2`**: 32 hex digits each, with their start
   times. A key is in no answer, no error, no log line and no diagnostic report.
-- **`epoch_start_time0`** to **`epoch_start_time2`**: microseconds, in
-  ascending order. go-fabric compares them with the Unix time, so a start that
+- **`epoch_start_time0`** to **`epoch_start_time2`**: microseconds,
+  the first at least 1, each later one greater than the one before, and epoch
+  2 only with epoch 1; anything else is `InvalidArguments`, as a member
+  refuses such a key set. go-fabric compares them with the Unix time, so a start that
   must count as still to come is stated in Unix time.
 - **`key_security_policy`**: `TrustFirst` (the default) or `CacheAndSync`;
   **`address_policy`**: `PerGroup` (the default), the group's own multicast
@@ -251,6 +254,10 @@ server's own, on go-fabric's `controller.Groups`:
 - `set_group` makes no node a member. The client writes the same key set to
   each member (`KeySetWrite`), maps the group to it and adds the endpoints
   (`JoinGroup`, or `GroupKeyMap` and `AddGroup`), and gives the group access.
+  A member that joined with Groupcast's `JoinGroup` and no `mcastAddrPolicy`
+  listens on `IanaAddr`: state `address_policy` `IanaAddr` here, or
+  `mcastAddrPolicy` `PerGroup` in the `JoinGroup`. A member of the Groups
+  cluster is always on `PerGroup`.
 
 ### Atomic writes
 
@@ -889,7 +896,7 @@ payload decoder in `packages/ws-controller/src` and
   dataset than matterjs-server does ([Thread datasets](#thread-datasets)).
 - `commission_on_network` with `ip_addr` answers a refused attestation of
   the device at that address at once; matterjs-server searches first and
-  then answers the same reason. An IPv6 link-local address is ignored here
+  answers the same reason unless the search commissions a device. An IPv6 link-local address is ignored here
   (fe80::/10), as matterjs-server ignores one whose string starts with
   `fe80`.
 - `data_versions` leaves out a cluster whose version the device did not

@@ -283,7 +283,7 @@ remove one, restart the add-on.
   device with a listed certificate is not paired. Without this folder the
   add-on does not notice a revoked certificate: it asks no other source. Take
   the files only from a source you trust. A file that is no valid list is
-  named in the log and skipped.
+  named in the log and skipped; one the add-on cannot read stops its start.
 - **`certificates`**: root certificates (PAA) of manufacturers the built-in
   list does not have, `<name>.paa.der` or `<name>.paa.pem`. They count as test
   roots, trusted only with **enable_test_net_dcl** on. Named

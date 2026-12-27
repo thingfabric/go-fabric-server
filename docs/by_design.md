@@ -36,7 +36,8 @@ where matterjs-server answers error 8 naming the class
 to name, and the server has no table of them. `device_command` and
 `write_attribute` are the exception: they take a group, so they have to tell
 the ids apart, and answer error 8 for one that names neither a node nor a
-group, without naming its class.
+group, without naming its class. The layout of a group's id is the one class the
+server states itself (`groupOf`), since go-fabric exports no function for it.
 
 **B4 — path ids are checked by width.** Endpoints up to 0xFFFE, clusters
 and elements up to 0xFFFFFFFE are accepted; matterjs-server refuses a number
@@ -96,8 +97,10 @@ from its cause.
 searches when no device was commissioned there, as matterjs-server does
 (`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2539-2589`).
 matterjs-server searches after every such failure, a refused attestation
-included, and then answers `attestation-rejected` all the same when the
-search finds that device again; this server answers it at once.
+included, and answers `attestation-rejected` all the same when the search
+commissions no device, whatever the search's own error
+(`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2522`,
+`:2597`); this server answers it at once.
 
 **B17 — `discover` answers what a device announced.** Absent TXT keys are
 absent; matterjs-server fills them with `""`, `0` or `-1`
@@ -208,7 +211,7 @@ would answer. A client sees a link made on the pages as changed attributes of
 the two devices.
 
 **B32 — the files of `--revocation-sets-dir` and `--certificates-dir` stay,
-and a revocation directory that cannot be read stops the start.**
+and a revocation directory or set that cannot be read stops the start.**
 matterjs-server deletes a certificate file once it is imported
 (`packages/matter-server/src/certificates.ts:94-98`), because its store keeps
 the certificate; go-fabric's trust store keeps what a host adds in memory
@@ -220,8 +223,8 @@ matterjs-server's import of certificates is not awaited
 (`packages/matter-server/src/MatterServer.ts:204-211`). For a missing
 revocation directory matterjs-server logs an error and starts
 (`packages/matter-server/src/revocation-sets.ts:34-38`); here the sets are the
-only revocation source, and a mistyped path would switch the check off
-unnoticed. A missing certificates directory is a warning in both: without it
+only revocation source, and a mistyped path or a file
+the server may not read would switch the check off unnoticed. A missing certificates directory is a warning in both: without it
 the server trusts less.
 
 **B33 — clusters outside the Matter model are known without a flag, and more
