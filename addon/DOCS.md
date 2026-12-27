@@ -270,6 +270,27 @@ it names as invalid or as the same key); a
 `seal.key.new` that is not 64 hex digits, or the same as `seal.key`, is
 refused too.
 
+## Revocation sets and own certificates
+
+Two folders in the add-on's config folder (`app_configs/<slug>/`, with the
+File editor or Samba) add to what the add-on checks when it pairs a device.
+There is no option: create the folder, put the files in, restart the add-on.
+The files stay there and are read at every start; after you add, change or
+remove one, restart the add-on.
+
+- **`revocation-sets`**: lists of revoked device certificates, `*.json` files
+  as connectedhomeip's `credentials/generate_revocation_set.py` writes them. A
+  device with a listed certificate is not paired. Without this folder the
+  add-on does not notice a revoked certificate: it asks no other source. Take
+  the files only from a source you trust. A file that is no valid list is
+  named in the log and skipped; one the add-on cannot read stops its start.
+- **`certificates`**: root certificates (PAA) of manufacturers the built-in
+  list does not have, `<name>.paa.der` or `<name>.paa.pem`. They count as test
+  roots, trusted only with **enable_test_net_dcl** on. Named
+  `<name>.prod.paa.der` or `<name>.prod.paa.pem` they are trusted always:
+  every device such a root vouches for then counts as genuine, so do this only
+  with a certificate from a source you trust.
+
 ## Bluetooth through ESPHome proxies
 
 Devices that need BLE commissioning are paired through ESPHome Bluetooth

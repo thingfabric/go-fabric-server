@@ -15,7 +15,9 @@ import (
 
 // The texts the argument log puts in place of a value: a value the model
 // marks secret (matter.js's isSecret, schema.Field.Secret and
-// schema.Attribute.Secret), and a value the model cannot judge.
+// schema.Attribute.Secret), and a value the model cannot judge: it does not
+// know the target, or the target is outside the Matter model (Custom), whose
+// sources mark no secrets.
 const (
 	redacted = "[redacted]"
 	unjudged = "[unjudged]"
@@ -48,7 +50,8 @@ var sdpCredential = regexp.MustCompile(`(?i)((?:^|[\n\r\x{2028}\x{2029}])a=(?:ic
 // handler reads besides (argMembers) are logged as given; every other
 // command logs no argument (ok false): their arguments are outside the
 // snapshot, and the server keeps no table of names. The judgement fails
-// closed — an unknown cluster, command or attribute, a value of another
+// closed — an unknown cluster, command or attribute, one outside the Matter
+// model (schema.Attribute.Custom, schema.Command.Custom), a value of another
 // shape than the model's, a struct the tables do not resolve, a member
 // the model does not define and a top-level member no handler reads are
 // logged as "[unjudged]" — the credential lines of an SDP string are
@@ -62,12 +65,12 @@ func loggedArgs(command string, raw json.RawMessage) (args any, ok bool) {
 	switch command {
 	case "device_command":
 		target = "payload"
-		if cmd := commandTarget(raw); cmd != nil {
+		if cmd := commandTarget(raw); cmd != nil && !cmd.Custom {
 			t = structOf(cmd.Fields)
 		}
 	case "write_attribute", "write_atomic_attribute":
 		target = "value"
-		if a := writeTarget(raw); a != nil {
+		if a := writeTarget(raw); a != nil && !a.Custom {
 			t, secret = &a.Type, a.Secret
 		}
 	default:
@@ -226,7 +229,8 @@ func holdsSecret(t schema.Type, secret bool, seen map[*schema.Struct]bool) bool 
 // For device_command and write_attribute they are the encoder's text,
 // which quotes the value it refused, so a target whose model holds a
 // secret — or an attribute the model does not know, whose value is
-// encoded untyped — logs "[redacted]". The wire answer is unchanged.
+// encoded untyped, or a target outside the Matter model — logs "[redacted]".
+// The wire answer is unchanged.
 func loggedDetails(command string, raw json.RawMessage, details string) string {
 	var t *schema.Type
 	switch command {
@@ -235,13 +239,16 @@ func loggedDetails(command string, raw json.RawMessage, details string) string {
 		if cmd == nil {
 			return details // refused before any value is read
 		}
+		if cmd.Custom {
+			return redacted
+		}
 		t = structOf(cmd.Fields)
 	case "write_attribute", "write_atomic_attribute":
 		if writePathOf(raw) == nil {
 			return details // refused before any value is read
 		}
 		a := writeTarget(raw)
-		if a == nil || a.Secret {
+		if a == nil || a.Secret || a.Custom {
 			return redacted
 		}
 		t = &a.Type

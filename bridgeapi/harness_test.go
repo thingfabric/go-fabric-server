@@ -126,6 +126,7 @@ func newEnvWith(t *testing.T, opts bridgeapi.Options, configure func(*node.Confi
 	// (fabrictest.Site.ControllerConfig, go-fabric v0.12.1).
 	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: logger()})
 	cfg.ManualStart = true
+	controllerapi.RegisterClusters()
 	ctrl, err := controller.New(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)

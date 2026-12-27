@@ -60,7 +60,7 @@ func TestOurFabricEntries(t *testing.T) {
 		{acl, `[1,null]`, 2, "", "is not an object"},
 		{label, `[{"254":9}]`, 2, "", ""},
 	} {
-		got, refusal, err := ourFabricEntries(c.attr, json.RawMessage(c.in), datatype.FabricIndex(c.ours))
+		got, refusal, err := ourFabricEntries(c.attr, json.RawMessage(c.in), datatype.FabricIndex(c.ours), "our fabric index on the node is not known yet")
 		if err != nil {
 			t.Errorf("%s: %v", c.in, err)
 			continue
@@ -76,7 +76,7 @@ func TestOurFabricEntries(t *testing.T) {
 			t.Errorf("%s (ours %d): sent %s, want %s", c.in, c.ours, got, want)
 		}
 	}
-	if _, _, err := ourFabricEntries(acl, json.RawMessage(`[{`), 1); err == nil {
+	if _, _, err := ourFabricEntries(acl, json.RawMessage(`[{`), 1, ""); err == nil {
 		t.Error("a value that is no JSON passed")
 	}
 }

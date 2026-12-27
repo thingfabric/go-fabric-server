@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"thingfabric.dev/go-fabric/ble/esphome"
+	"thingfabric.dev/go-fabric/client/discovery"
 	"thingfabric.dev/go-fabric/client/handshake"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/diagreport"
@@ -58,5 +59,14 @@ func TestCommissionErrorReportID(t *testing.T) {
 		if b, _ := json.Marshal(bare); strings.Contains(string(b), "report_id") {
 			t.Errorf("%v without a report: frame %s", c.err, b)
 		}
+	}
+}
+
+// TestCommissionErrorIncomplete: a search that ended while a device it found
+// had not answered has reason timeout.
+func TestCommissionErrorIncomplete(t *testing.T) {
+	e := commissionError(fmt.Errorf("controller: %w", discovery.ErrDiscoveryIncomplete))
+	if e.ErrorCode != protocol.NodeCommissionFailed || e.Reason == nil || *e.Reason != protocol.ReasonTimeout {
+		t.Fatalf("%+v", e)
 	}
 }

@@ -4,7 +4,10 @@
 // Package schema is the data model of the protocol, generated from
 // go-fabric's snapshot of the matter.js model (parity/schema.json, read
 // through go-fabric's parity package): every cluster with its attributes,
-// commands, events and datatypes, every device type, by id and by name.
+// commands, events and datatypes, every device type, by id and by name; and
+// from its snapshot of what is outside that model (parity/custom.json): vendor
+// clusters, connectedhomeip's UnitTesting cluster and the elements vendors
+// add to a cluster of the model, each marked Custom.
 // The generator is internal/gen; tables_gen.go and schema.json are its
 // committed output, and a test fails when they are stale.
 //
@@ -118,6 +121,10 @@ type Attribute struct {
 	// Secret is matter.js's isSecret mark of the attribute: a value a log
 	// must not show.
 	Secret bool
+	// Custom is an attribute outside the Matter model: of a Custom cluster,
+	// or one a vendor adds to a cluster of the model. Its source marks no
+	// secrets, so an unset Secret says nothing about the value.
+	Custom bool
 }
 
 // Command is a cluster command: a request (client to server) or a
@@ -130,7 +137,9 @@ type Command struct {
 	// answered with a status only.
 	Response string
 	// Timed is a request that must be invoked timed.
-	Timed  bool
+	Timed bool
+	// Custom is a command outside the Matter model, as Attribute.Custom.
+	Custom bool
 	Fields []Field
 }
 
@@ -138,8 +147,9 @@ type Command struct {
 type Event struct {
 	ID             uint32
 	Name, Property string
-	Priority       string
-	Fields         []Field
+	// Priority is empty where the source of a Custom cluster states none.
+	Priority string
+	Fields   []Field
 }
 
 // Feature is a FeatureMap bit.
@@ -148,11 +158,14 @@ type Feature struct {
 	Bit         int
 }
 
-// Cluster is a cluster of the snapshot.
+// Cluster is a cluster of the snapshots.
 type Cluster struct {
-	ID         uint32
-	Name       string
-	Revision   uint16
+	ID   uint32
+	Name string
+	// Revision is nil where the source of a Custom cluster states none.
+	Revision *uint16
+	// Custom is a cluster outside the Matter model.
+	Custom     bool
 	Features   []Feature
 	Attributes []Attribute
 	Commands   []Command

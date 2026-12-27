@@ -206,11 +206,11 @@ func (r *reportData) add(nodeID datatype.NodeID, rep *client.Report) {
 	for i := range rep.Attributes {
 		d := &rep.Attributes[i]
 		r.Attributes[attrKey(d.Path.Endpoint, d.Path.Cluster, d.Path.Attribute)] = attributeJSON(d.Path.Cluster, d.Path.Attribute, d.Value)
-		if d.DataVersion != 0 {
+		if d.DataVersion != nil {
 			if r.DataVersions == nil {
 				r.DataVersions = map[string]uint32{}
 			}
-			r.DataVersions[clusterKey(d.Path.Endpoint, d.Path.Cluster)] = uint32(d.DataVersion)
+			r.DataVersions[clusterKey(d.Path.Endpoint, d.Path.Cluster)] = uint32(*d.DataVersion)
 		}
 	}
 	for _, st := range rep.Statuses {
@@ -295,7 +295,8 @@ func timedTimeout(command string, raw *json.Number) (time.Duration, *protocol.Er
 // cmdWriteAttribute writes one attribute on one endpoint, or on every endpoint
 // with "*" (WebSocketControllerHandler.ts:1651-1691). An attribute the model
 // marks Atomic is answered BUSY, unsent, until a write_atomic_attribute under way
-// on its cluster ends (atomicBusy).
+// on its cluster ends (atomicBusy). A Group Node ID writes to the group
+// (groupWrite).
 func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -306,9 +307,18 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	if err := c.args(&a); err != nil {
 		return nil, err
 	}
-	n, nodeID, perr := s.node(c.req.Command, a.NodeID)
+	group, toGroup, perr := groupTarget(c.req.Command, a.NodeID)
 	if perr != nil {
 		return nil, perr
+	}
+	var (
+		n      *client.Node
+		nodeID datatype.NodeID
+	)
+	if !toGroup {
+		if n, nodeID, perr = s.node(c.req.Command, a.NodeID); perr != nil {
+			return nil, perr
+		}
 	}
 	if a.AttributePath == nil {
 		return nil, invalidArgs(c.req.Command, "attribute_path is required")
@@ -322,6 +332,9 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	}
 	if len(a.Value) == 0 {
 		return nil, invalidArgs(c.req.Command, "value is required")
+	}
+	if toGroup {
+		return nil, s.groupWrite(ctx, c.req.Command, group, wp, a.Value, a.TimedTimeout)
 	}
 	timed, perr := timedTimeout(c.req.Command, a.TimedTimeout)
 	if perr != nil {
@@ -435,7 +448,8 @@ func firstFailed(statuses client.WriteStatuses) *client.WriteStatus {
 // cmdDeviceCommand invokes a command by name with its payload by field
 // names (WebSocketControllerHandler.ts:1812-1932, docs/websockets_api.md:955-1005).
 // A command the snapshot does not have for the cluster, or a payload that
-// does not fit it, is InvalidArguments.
+// does not fit it, is InvalidArguments. A Group Node ID invokes on the group
+// (groupInvoke).
 func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -449,13 +463,23 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 	if err := c.args(&a); err != nil {
 		return nil, err
 	}
+	group, toGroup, perr := groupTarget(c.req.Command, a.NodeID)
+	if perr != nil {
+		return nil, perr
+	}
+	if toGroup {
+		return nil, s.groupInvoke(ctx, c.req.Command, group, groupCommandArgs{
+			endpoint: a.EndpointID, timed: a.TimedTimeout, interactionTimeout: a.InteractionTimeout,
+			cluster: a.ClusterID, name: a.CommandName, payload: a.Payload,
+		})
+	}
 	n, _, perr := s.node(c.req.Command, a.NodeID)
 	if perr != nil {
 		return nil, perr
 	}
 	switch {
 	case a.EndpointID == nil:
-		return nil, invalidArgs(c.req.Command, "device_command requires endpoint_id")
+		return nil, invalidArgs(c.req.Command, "device_command requires endpoint_id unless node_id is a Group Node ID")
 	case a.ClusterID == nil:
 		return nil, invalidArgs(c.req.Command, "cluster_id is required")
 	case a.CommandName == nil || *a.CommandName == "":

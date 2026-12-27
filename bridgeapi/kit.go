@@ -594,6 +594,9 @@ func kitByName(name string) (clusterKit, error) {
 	if cl == nil {
 		return nil, fmt.Errorf("no cluster %q", name)
 	}
+	if cl.Custom {
+		return nil, fmt.Errorf("the %s cluster is outside the Matter model and cannot be declared", cl.Name)
+	}
 	k, ok := kits[datatype.ClusterID(cl.ID)]
 	if !ok {
 		return nil, fmt.Errorf("the %s cluster has no typed package in go-fabric and cannot be declared", cl.Name)

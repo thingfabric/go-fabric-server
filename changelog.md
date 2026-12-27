@@ -6,7 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `--revocation-sets-dir`: a device whose certificate a revocation set in this
+  directory lists is refused at commissioning. The sets are `*.json` files as
+  connectedhomeip's `credentials/generate_revocation_set.py` writes them, read
+  at every start. They are the server's only revocation source; without the
+  flag nothing checks revocation, as before. A directory or a
+  file that cannot be read stops the start.
+- `--certificates-dir`: trusts the PAA certificates in this directory,
+  `*.paa.der` and `*.paa.pem` as test roots, `*.prod.paa.*` as production
+  roots. The files stay and are read at every start; matterjs-server deletes
+  them.
+- Add-on: the folders `revocation-sets` and `certificates` in the add-on's
+  config folder are passed to these flags when they are there.
+- The server knows 26 clusters outside the Matter model, always and without a
+  flag: vendor clusters of Aqara, Eve, Heiman, IKEA, Inovelli, NEO, TCL,
+  ThirdReality, WAGO, Yeelight and ZIMI, the draft electrical measurement
+  cluster and connectedhomeip's UnitTesting; and the attributes WAGO adds to
+  WindowCovering and Apple to Thermostat. `read` and `write_attribute` take
+  their values by type, `device_command` their commands by name, and
+  `GET /schema` has them. `docs/protocol.md` lists them.
+- `protocol/schema` (Go): `Cluster.Custom`, `Attribute.Custom` and
+  `Command.Custom` mark what is outside the Matter model.
+- `device_command` and `write_attribute` take a Group Node ID as `node_id` and
+  send to the group, as matterjs-server does. The result is `null`, since no
+  member of a group answers. An id that names neither a node nor a group is
+  now `InvalidArguments` in these two commands; it was `NodeNotExists`.
+- `set_group`, `remove_group` and `get_groups` manage the groups the controller
+  sends to: a group's key set and its multicast address policy. They survive a
+  restart, and no answer or log line has a key. matterjs-server has no such
+  command. The client package has `SetGroup`, `RemoveGroup`, `GetGroups` and
+  `GroupCommand`.
+- `controllerapi.Backend` has the method `Groups`; go-fabric's controller has
+  it.
+
 ### Changed
+
+- `protocol/schema` (Go): `Cluster.Revision` is a `*uint16`, nil for a cluster
+  whose source states no revision.
 
 - `enable_auto_subscription` answers once the server's subscription to the node
   is active, as matterjs-server does; it answered at once before. It fails when
@@ -14,9 +52,22 @@ All notable changes to this project are documented here. The format follows
   4 minutes 15 seconds of the command, when the node is removed, when the
   server stops, and when `disable_auto_subscription` switches the node off
   meanwhile.
+- go-fabric v0.49.0 (was v0.48.0) and go-fabric-ui v0.34.0 (was v0.33.0).
+- `commission_on_network` tries the passcode on every device it finds and
+  commissions the first that accepts it, as matterjs-server does. It took the
+  first device found, which failed when two devices announced one
+  discriminator. A passcode no device accepts is now answered at the end of the
+  search, after `discovery_timeout_s` or three minutes, no longer at once.
+- `commission_on_network` with `ip_addr` commissions the device at that address
+  first and searches when that fails, as matterjs-server does. It searched only,
+  so a device whose announcement did not reach the server was never found.
 
 ### Fixed
 
+- `data_versions` in the answer of `read` and in `subscription_report` names a
+  version of 0; it was left out as if the device had stated none.
+- A commissioning whose search ended while a device it found had not answered yet
+  has reason `timeout`, as in matterjs-server; it was `other`.
 - `write_attribute` answers one entry per endpoint when it writes a list, with
   the first failure if the device refused part of it; it answered one entry per
   element and one more.

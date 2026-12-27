@@ -3,7 +3,8 @@
 
 // Command gen generates protocol/schema from go-fabric's snapshot of the
 // matter.js model (parity.SchemaJSON, the bytes of go-fabric's
-// parity/schema.json): tables_gen.go, the clusters, attributes, commands,
+// parity/schema.json) and from its snapshot of the clusters outside that
+// model (parity.CustomJSON, parity/custom.json): tables_gen.go, the clusters, attributes, commands,
 // events, datatypes and device types as Go tables, and schema.json, the
 // JSON Schema (draft 2020-12) of the node data values that GET /schema
 // serves. Both carry the go-fabric version they were generated from.
@@ -17,7 +18,8 @@
 // half's declaration, and bridgeapi/clusters_gen.go, the per-cluster table
 // of go-fabric's typed cluster packages the declaration decoder goes
 // through; for that it reads the package list of the go-fabric module
-// (go list -m).
+// (go list -m). These two are generated from the matter.js model alone: a
+// node declares no cluster and no attribute outside it.
 //
 // The test of this package fails when the committed output is stale —
 // after a go-fabric bump, run the generator and commit its output.

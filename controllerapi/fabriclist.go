@@ -43,7 +43,7 @@ var fabricIndexOnPeer = func(n *client.Node) datatype.FabricIndex {
 // or null (the CHIP Python cluster classes' default) loses the field, so it
 // goes without one and the device fills it; any other FabricIndex is a refusal
 // — of an entry of another fabric while ours is known, of one the server
-// cannot check while it is not (ours is 0).
+// cannot check while it is not (ours is 0, unknown says why).
 //
 // It fails closed on what go-fabric's JSON encoder would send. The FabricIndex
 // member is the entry struct's fabricIndex, named by its name in any case
@@ -58,7 +58,7 @@ var fabricIndexOnPeer = func(n *client.Node) datatype.FabricIndex {
 // FabricIndex.OMIT_FABRIC (:431); here -1 is no fabric index and refused.
 //
 // The value comes back unchanged when no entry lost its FabricIndex.
-func ourFabricEntries(attr *schema.Attribute, raw json.RawMessage, ours datatype.FabricIndex) (value json.RawMessage, refusal string, err error) {
+func ourFabricEntries(attr *schema.Attribute, raw json.RawMessage, ours datatype.FabricIndex, unknown string) (value json.RawMessage, refusal string, err error) {
 	field := fabricIndexField(attr)
 	if field == nil {
 		return raw, "", nil
@@ -96,7 +96,7 @@ func ourFabricEntries(attr *schema.Attribute, raw json.RawMessage, ours datatype
 				delete(m, k)
 				changed = true
 			case ours == 0:
-				return raw, fmt.Sprintf("Refusing to write %s: an entry names fabric %d, and our fabric index on the node is not known yet", attr.Property, idx), nil
+				return raw, fmt.Sprintf("Refusing to write %s: an entry names fabric %d, and %s", attr.Property, idx, unknown), nil
 			case idx != uint64(ours):
 				return raw, fmt.Sprintf("Refusing to write %s: an entry of fabric %d is not ours", attr.Property, idx), nil
 			}
@@ -170,7 +170,7 @@ func (s *Server) fabricListWrite(command string, n *client.Node, attr *schema.At
 	if attr == nil || !attr.FabricScopedList {
 		return raw, "", nil
 	}
-	value, refusal, err = ourFabricEntries(attr, raw, fabricIndexOnPeer(n))
+	value, refusal, err = ourFabricEntries(attr, raw, fabricIndexOnPeer(n), "our fabric index on the node is not known yet")
 	if refusal != "" {
 		s.log.Warn("fabricserver.write.foreign_fabric", slog.String("command", command), slog.String("node", n.ID()), slog.String("refusal", refusal))
 	}

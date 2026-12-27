@@ -8,7 +8,9 @@ package controllerapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"net"
 	"net/netip"
 	"strings"
 	"time"
@@ -77,8 +79,7 @@ func (s *Server) commissionContext(ctx context.Context) (context.Context, contex
 }
 
 // CommissionBackstop bounds every commissioning of the server — of the
-// device commission_with_code finds, of the one commission_on_network
-// found, and the pages' (PairOptions) — from PASE to the node's start
+// device commission_with_code or commission_on_network finds, and the pages' (PairOptions) — from PASE to the node's start
 // (controller.PairOptions.CommissionTimeout, go-fabric#554).
 // matterjs-server states no limit for the steps after PASE
 // (docs/websockets_api.md:338-342 at 8ceddf9a); a server that many clients
@@ -181,7 +182,7 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 	opts.SearchTimeout = s.searchTimeout(timeout)
 	pctx, cancel := s.commissionContext(ctx)
 	defer cancel()
-	n, err := s.b().Pair(pctx, *a.Code, opts)
+	n, err := s.b().Pair(pctx, controller.ByCode(*a.Code), opts)
 	if err != nil {
 		return nil, commissionError(err)
 	}
@@ -199,13 +200,13 @@ func (s *Server) commissioned(n *client.Node) (any, *protocol.Error) {
 
 // cmdCommissionOnNetwork finds the device on the network by filter
 // (0 none, 1 short discriminator, 2 long discriminator, 3 vendor id, 4
-// device type; docs/websockets_api.md:361-366) — with ip_addr, the one
-// announcing that address, else, one search round after the filter's
-// device answered without it, that device — then commissions it with
-// setup_pin_code through the pairing pipeline of commission_with_code and the pages
-// (controller.Controller.PairDiscovered): the server's attestation policy,
-// the diagnostic trace, pair.failures, and CommissionBackstop. A passcode
-// the setup codes refuse is InvalidArguments, before the search.
+// device type; docs/websockets_api.md:361-366) and commissions it with
+// setup_pin_code through the pairing pipeline of commission_with_code and
+// the pages (controller.ByPasscode): every device the filter selects gets
+// the passcode tried on it, and the first to accept it is commissioned.
+// With ip_addr the device at that address is tried first
+// ([Server.pairOnNetwork]). A passcode the setup codes refuse is
+// InvalidArguments, before the search.
 func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		SetupPinCode      *uint32         `json:"setup_pin_code"`
@@ -223,7 +224,7 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	// A passcode the setup codes refuse is the caller's argument, refused
 	// before the search as an undecodable pairing code is:
 	// go-fabric's rule through its facade (controller.ValidatePasscode,
-	// the check PairDiscovered applies, go-fabric#679). The value stays
+	// the check controller.ByPasscode applies, go-fabric#679). The value stays
 	// out of the answer.
 	if err := controller.ValidatePasscode(*a.SetupPinCode); err != nil {
 		return nil, protocol.Errorf(protocol.InvalidArguments, "Invalid passcode: %v", err).WithReason(protocol.ReasonInvalidPayload)
@@ -252,24 +253,7 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	pctx, cancel := s.commissionContext(ctx)
 	defer cancel()
-	found, err := s.discoverUntil(pctx, id, want, s.searchTimeout(timeout))
-	if err != nil {
-		return nil, commissionError(err)
-	}
-	var dev *client.Device
-	for i := range found {
-		if want.IsValid() && announces(&found[i], want) {
-			dev = &found[i]
-			break
-		}
-	}
-	if dev == nil && len(found) > 0 {
-		dev = &found[0]
-	}
-	if dev == nil {
-		return nil, commissionError(controller.ErrNoDevice)
-	}
-	n, err := s.b().PairDiscovered(pctx, *dev, *a.SetupPinCode, s.pairOptions())
+	n, err := s.pairOnNetwork(pctx, controller.ByPasscode(id, *a.SetupPinCode), want, s.searchTimeout(timeout))
 	if err != nil {
 		return nil, commissionError(err)
 	}
@@ -314,21 +298,51 @@ func commissionFilter(command string, filterType *int, filter *uint64) (discover
 // discriminator, a 16-bit vendor id, a 32-bit device type).
 var filterLimits = map[int]uint64{1: 0xF, 2: 0xFFF, 3: 0xFFFF, 4: 0xFFFF_FFFF}
 
-func announces(d *client.Device, ip netip.Addr) bool {
-	for _, a := range d.Addresses {
-		if a.IP.WithZone("") == ip {
-			return true
+// operationalPort is the port commission_on_network dials at ip_addr, as
+// matterjs-server does
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1404 at
+// 8ceddf9a).
+const operationalPort = 5540
+
+// pairOnNetwork commissions target: at addr first when it is valid, without
+// a search and with go-fabric's own time for PASE, then, when no device was
+// commissioned there, by the search. matterjs-server does the same
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2539-2589
+// at 8ceddf9a), but also searches after a refused attestation; here that
+// refusal is the answer (docs/by_design.md B16). A closed controller, an
+// option go-fabric refuses and the server's shutdown end the command too: a
+// search would fail for the same reason.
+func (s *Server) pairOnNetwork(ctx context.Context, target controller.PairTarget, addr netip.Addr, search time.Duration) (*client.Node, error) {
+	if addr.IsValid() {
+		opts := s.pairOptions()
+		opts.Address = net.UDPAddrFromAddrPort(netip.AddrPortFrom(addr, operationalPort))
+		n, err := s.b().Pair(ctx, target, opts)
+		if err == nil || ctx.Err() != nil || joined(n) ||
+			errors.Is(err, commissioner.ErrAttestationRejected) ||
+			errors.Is(err, controller.ErrConfiguration) || errors.Is(err, controller.ErrClosed) {
+			return n, err
 		}
+		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.address_failed",
+			slog.String("address", addr.String()), slog.String("error", err.Error()))
 	}
-	return false
+	opts := s.pairOptions()
+	opts.SearchTimeout = search
+	return s.b().Pair(ctx, target, opts)
+}
+
+// joined reports whether the node a failed pairing returned is on our
+// fabric all the same: the failure came after the commissioning, and
+// another attempt would meet a commissioned device.
+func joined(n *client.Node) bool {
+	return n != nil && n.IsCommissioned()
 }
 
 // searchTimeout bounds a commissioning's search for the device: the
 // caller's discovery_timeout_s, else Options.PairTimeout — three minutes
 // unless the daemon sets another, matter.js's default search
 // (docs/websockets_api.md:340; controller.DefaultPairTimeout). It is
-// controller.PairOptions.SearchTimeout for commission_with_code and the
-// window of commission_on_network's discovery; neither bounds the
+// controller.PairOptions.SearchTimeout on both commands, which also bounds
+// the PASE sessions of the devices found; it does not bound the
 // commissioning of the device found (go-fabric#666).
 func (s *Server) searchTimeout(timeout time.Duration) time.Duration {
 	if timeout > 0 {
@@ -495,51 +509,6 @@ func cmdDiscover(ctx context.Context, s *Server, _ *call) (any, *protocol.Error)
 		out = append(out, commissionableData(&found[i]))
 	}
 	return out, nil
-}
-
-// discoverRound is one search of discoverUntil.
-const discoverRound = 2 * time.Second
-
-// discoverUntil searches for the device id selects in rounds until one
-// answers or window passes; when want is valid, until one that announces
-// want answers — ip_addr is a preference: once a round found devices of id
-// without want, the next round that finds devices of id answers them, so
-// the fallback costs one round, not the window, which may be a
-// commissioning window that closes meanwhile; a round that finds none
-// searches on, and when the window passes first the devices of the first
-// round are answered. controller.Controller.Discover returns what a whole
-// search found, so the server searches in short rounds and need not wait
-// for the window's end. matter.js tries each device as it is found, and
-// its search ends when one establishes PASE (CommissioningDiscovery,
-// packages/node/src/behavior/system/controller/discovery/CommissioningDiscovery.ts:17-24
-// at effbe2151).
-func (s *Server) discoverUntil(ctx context.Context, id discovery.Identifier, want netip.Addr, window time.Duration) ([]client.Device, error) {
-	deadline := time.Now().Add(window)
-	var seen []client.Device
-	for {
-		round := min(discoverRound, time.Until(deadline))
-		if round <= 0 {
-			return seen, nil
-		}
-		found, err := s.b().Discover(ctx, id, round)
-		if err != nil {
-			return nil, err
-		}
-		for i := range found {
-			if !want.IsValid() || announces(&found[i], want) {
-				return found, nil
-			}
-		}
-		if len(found) > 0 {
-			if seen != nil {
-				return found, nil
-			}
-			seen = found
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-	}
 }
 
 func commissionableData(d *client.Device) map[string]any {

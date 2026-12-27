@@ -22,18 +22,11 @@ import (
 	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"syscall"
 
 	"thingfabric.dev/go-fabric-server/internal/daemon"
 )
-
-// certContextFile is the file with the group keys of a case, which the
-// adapter writes into the storage directory before the start (matter.js
-// support/chip-testing/src/matter-server/matter-server-cert-context.ts:15
-// at 3724f2949).
-const certContextFile = "cert-context.json"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -52,13 +45,29 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	groups, err := loadCertContext(cfg, stdout)
+	if err != nil {
+		return err
+	}
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
 	cfg.Ready = func(bound net.Addr) {
+		// The group keys are in place before the readiness line, as with
+		// matterjs-server; a refusal ends the run without one.
+		if err := groups.install(ctx, bound); err != nil {
+			stop(err)
+			return
+		}
 		// matterjs-server's readiness line, a contract of its command line
 		// (matterjs-server docs/cli.md:113-124 at 8ceddf9a), raw: the
 		// adapter reads the port after the last colon.
 		_, _ = fmt.Fprintf(stdout, "Webserver listening on http://%s\n", bound)
 	}
-	return daemon.Run(ctx, cfg, stderr)
+	err = daemon.Run(ctx, cfg, stderr)
+	if refused := (*certContextError)(nil); errors.As(context.Cause(ctx), &refused) {
+		return refused
+	}
+	return err
 }
 
 // configOf is the daemon's configuration for the adapter's command line
@@ -75,7 +84,7 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 	host := fs.String("listen-address", "", "the host of the daemon's --listen (required)")
 	port := fs.Uint("port", 0, "the port of the daemon's --listen; 0 is a free one")
 	primaryInterface := fs.String("primary-interface", "", "refused: the daemon has no counterpart")
-	revocationSets := fs.String("revocation-sets-dir", "", "refused: the daemon has no counterpart")
+	revocationSets := fs.String("revocation-sets-dir", "", "the daemon's flag of the same name")
 	if err := fs.Parse(args); err != nil {
 		return daemon.Config{}, err
 	}
@@ -84,19 +93,12 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 		return daemon.Config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	case *primaryInterface != "":
 		return daemon.Config{}, errors.New("--primary-interface is not supported: the controller half cannot be bound to one network interface")
-	case *revocationSets != "":
-		return daemon.Config{}, errors.New("--revocation-sets-dir is not supported: the daemon reads no revocation sets from a directory (thingfabric/go-fabric#860)")
 	case *storage == "":
 		return daemon.Config{}, errors.New("--storage-path is required")
 	case *host == "":
 		return daemon.Config{}, errors.New("--listen-address is required")
 	case *port > 0xFFFF:
 		return daemon.Config{}, fmt.Errorf("--port %d is above 65535", *port)
-	}
-	if _, err := os.Lstat(filepath.Join(*storage, certContextFile)); err == nil {
-		return daemon.Config{}, fmt.Errorf("%s is not supported: the daemon takes no group keys at start (thingfabric/go-fabric#861)", certContextFile)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return daemon.Config{}, err
 	}
 	// Through the daemon's own flags, so everything the adapter does not
 	// set has the daemon's default.
@@ -107,5 +109,6 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 		"--disable-auto-subscription=" + strconv.FormatBool(*disableAutoSubscription),
 		"--enable-test-net-dcl=" + strconv.FormatBool(*enableTestNetDCL),
 		"--dcl-offline=" + strconv.FormatBool(*dclOffline),
+		"--revocation-sets-dir", *revocationSets,
 	}, stderr)
 }

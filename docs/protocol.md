@@ -104,14 +104,14 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `start_listening` | implemented | the dump (test nodes after the real ones), then events |
 | `get_nodes`, `get_node` | implemented | |
 | `commission_with_code` | implemented | QR or manual code decoded by `controller.ParsePairingCode` (an undecodable code: 8, reason `invalid-payload`); over BLE with `--bluetooth-adapter` or `--bluetooth-proxy` and a stored Wi-Fi or Thread credential (go-fabric's BlueZ or ESPHome central, see operations; the log says whether BLE was used, `fabricserver.commission.ble`, or why not, `fabricserver.commission.ble_skipped`); an attestation the policy rejects: 1, reason `attestation-rejected`; the commissioning of the device found is bounded at 15 minutes (`CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not bound |
-| `commission_on_network` | implemented | `Controller.Discover` in 2-second rounds until the device of the filter answers — with `ip_addr`, the one announcing it, else, one round after the filter's device answered without it, that device; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1403-1404` at `8ceddf9a`) — then go-fabric's pairing pipeline for a found device (`Controller.PairDiscovered`: the attestation policy, the diagnostic trace, `pair.failures`), its commissioning bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule `PairDiscovered` applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller, a found device without a usable address) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:446-472` at `8ceddf9a`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1428-1432` at `8ceddf9a`) |
+| `commission_on_network` | implemented | go-fabric's pairing pipeline (`Controller.Pair` with `ByPasscode`): the passcode is tried on every device the filter selects and the first to accept it is commissioned; when none does, the answer comes at the end of the search (`discovery_timeout_s`, else three minutes) with reason `passcode-mismatch`; with `ip_addr` the device at that address, port 5540, is tried first, and the search follows when none was commissioned there; the filter is not checked at that address, and a passcode the device there refuses is tried again by the search, so it costs the device two attempts; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1403-1404` at `8ceddf9a`); each commissioning is bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule the pairing applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller among them) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:446-472` at `8ceddf9a`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1428-1432` at `8ceddf9a`) |
 | `parse_onboarding_payload` | implemented | `{type: "qr", payloads: […]}` or `{type: "manual", …}`; `vendor_id`/`product_id` left out where the code says 0 |
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
 | `read` | implemented | strict paths, `attribute_status`, `event_status`, `data_versions` |
-| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; one entry per endpoint, for a list its first failure; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)) |
+| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; one entry per endpoint, for a list its first failure; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)); a Group Node ID as `node_id` writes to the group ([Groups](#groups)) |
 | `write_atomic_attribute` | implemented | schema 15: BeginWrite, the write, CommitWrite or RollbackWrite for one attribute with the Atomic quality ([Atomic writes](#atomic-writes)) |
-| `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; no group ids |
+| `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; a Group Node ID as `node_id` sends to the group ([Groups](#groups)) |
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
@@ -122,6 +122,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `open_commissioning_window` | implemented | an enhanced window (`client.Node.OpenCommissioningWindow`), `timeout` in seconds; `iteration`, `option`, `discriminator` accepted and not used, as matterjs-server |
 | `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only |
 | `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
+| `set_group`, `remove_group`, `get_groups` | our extension | the groups the controller sends to; keys are write-only ([Groups](#groups)) |
 | `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background |
 | `get_matter_fabrics`, `remove_matter_fabric` | implemented | |
 | `diagnostics` | implemented | `{info, nodes, events}`, the last 25 node events |
@@ -196,12 +197,67 @@ property case-sensitively (`Converters.ts:160-168` at `8ceddf9a`).
 - `write_atomic_attribute` answers `135` for such a refusal before it
   takes the lock (`ControllerCommandHandler.ts:1984-1986`); no attribute
   with the Atomic quality is fabric-scoped today.
-- in a write to a group matterjs-server takes `0` and `null` only, and
+- a write to a group ([Groups](#groups)) takes `0` and `null` only, and
   answers `InvalidArguments` for the controller's own index too, since each
-  member may have given that fabric another index
-  (`ControllerCommandHandler.ts:2235-2241`, `docs/websockets_api.md:613-615`);
-  this server takes no group node id in `write_attribute`, so it has no
-  group write.
+  member may have given that fabric another index, as in matterjs-server
+  (`ControllerCommandHandler.ts:2235-2241`, `docs/websockets_api.md:613-615`).
+
+### Groups
+
+`device_command` and `write_attribute` take a Group Node ID as `node_id`, as
+in matterjs-server (`docs/websockets_api.md:630-636`, `:996-1005`): the request
+is sent to the group once, and the result is `null`. No member answers, so
+`null` says that the request left and nothing about what the members did.
+
+- `device_command` takes no `endpoint_id`, no `timed_request_timeout_ms` and
+  no `interaction_timeout_ms`, 0 included, and no command that must be timed.
+  `write_attribute` takes `*` as the endpoint and no
+  `timed_request_timeout_ms` and no attribute that must be written timed. A
+  cluster, attribute or command the model does
+  not know is refused. Each is `InvalidArguments`, and nothing is sent.
+- The path of a group write is read as strictly as that of a write to a node.
+  matterjs-server reads a malformed endpoint as `*` there
+  (`WebSocketControllerHandler.ts:1654-1659`).
+- A `node_id` that can name neither a node nor a group is `InvalidArguments` in
+  these two commands: the Null Group ID, a CASE Authenticated Tag, a PAKE key
+  identifier, a reserved id, 0 (`WebSocketControllerHandler.ts:349-358`).
+- A request that could not be sent is `UnknownError` (0) with a message naming
+  the group: a group without a key (`docs/websockets_api.md:1003-1005`), a key
+  set whose epochs all start later, no network for the multicast address.
+
+The controller sends only to a group it holds a key set for. matterjs-server
+has no command for that (`docs/websockets_api.md:1003-1005`); these are this
+server's own, on go-fabric's `controller.Groups`:
+
+| Command | Args | Result |
+| --- | --- | --- |
+| `set_group` | `{group_id, key_set_id, epoch_key0, epoch_start_time0, epoch_key1?, epoch_start_time1?, epoch_key2?, epoch_start_time2?, key_security_policy?, address_policy?}` | `{}` |
+| `remove_group` | `{group_id}` | `{}`, also for a group the controller does not hold |
+| `get_groups` | — | `[{group_id, key_set_id, key_security_policy, epoch_start_time0, epoch_start_time1?, epoch_start_time2?, address_policy}]`, by `group_id` |
+
+- **`group_id`**, **`key_set_id`**: 1 to 65535. A key set belongs to the
+  fabric: groups that name the same `key_set_id` share it, and the keys set
+  last count for all of them. `set_group` replaces what was held for the group.
+- **`epoch_key0`** to **`epoch_key2`**: 32 hex digits each, with their start
+  times. A key is in no answer, no error, no log line and no diagnostic report.
+- **`epoch_start_time0`** to **`epoch_start_time2`**: microseconds,
+  the first at least 1, each later one greater than the one before, and epoch
+  2 only with epoch 1; anything else is `InvalidArguments`, as a member
+  refuses such a key set. go-fabric compares them with the Unix time, so a start that
+  must count as still to come is stated in Unix time.
+- **`key_security_policy`**: `TrustFirst` (the default) or `CacheAndSync`;
+  **`address_policy`**: `PerGroup` (the default), the group's own multicast
+  address, or `IanaAddr`, the one address such groups share. The names are the
+  model's (`GroupKeySecurityPolicyEnum`, `MulticastAddrPolicyEnum`). The policy
+  has to be the one the members joined with, or they do not hear the group.
+- The groups are kept in the controller's database and survive a restart.
+- `set_group` makes no node a member. The client writes the same key set to
+  each member (`KeySetWrite`), maps the group to it and adds the endpoints
+  (`JoinGroup`, or `GroupKeyMap` and `AddGroup`), and gives the group access.
+  A member that joined with Groupcast's `JoinGroup` and no `mcastAddrPolicy`
+  listens on `IanaAddr`: state `address_policy` `IanaAddr` here, or
+  `mcastAddrPolicy` `PerGroup` in the `JoinGroup`. A member of the Groups
+  cluster is always on `PerGroup`.
 
 ### Atomic writes
 
@@ -209,7 +265,8 @@ property case-sensitively (`Converters.ts:160-168` at `8ceddf9a`).
 skip_data_version_check, ignore_data_version_mismatch?,
 timed_request_timeout_ms?, atomic_timeout_ms?}` (schema 15) is for the
 attributes the model gives the Atomic quality, today the Thermostat's
-`Presets` and `Schedules`. The server runs the atomic write around the
+`Presets` and `Schedules` and the `ApplePresetParticipationList` Apple adds to
+it ([clusters outside the model](#clusters-outside-the-matter-model)). The server runs the atomic write around the
 value itself, as matterjs-server does (`docs/websockets_api.md:638-711`;
 `ControllerCommandHandler.ts:1932-2183`):
 
@@ -253,8 +310,7 @@ value itself, as matterjs-server does (`docs/websockets_api.md:638-711`;
   `write_attribute` to an Atomic attribute of that cluster, answers `156`
   (BUSY) without anything sent — a wildcard endpoint for every endpoint
   with the cluster. A group write is not checked
-  (`docs/websockets_api.md:700-701`); this server takes no group node id
-  in `write_attribute`, so every write it sends is checked. When the
+  (`docs/websockets_api.md:700-701`), here as there. When the
   device may keep an atomic write open — a
   BeginWrite or CommitWrite without an answer, a RollbackWrite it refused
   other than with `203` (INVALID_IN_STATE) — the server keeps answering
@@ -481,8 +537,8 @@ passed through unchanged; its meaning is go-fabric's
   `get_diagnostic_report` serves — so a client fetches the report that
   explains the failure without listing first. A failure go-fabric kept
   no report of has no `report_id` — among them a passcode refused before
-  the search and a `commission_on_network` whose search found no device,
-  which never reach the pairing. The key is
+  the search, which never reaches the pairing. With `ip_addr` it is the
+  report of the last attempt. The key is
   additive, without an opt-in: matter-python-client parses an error frame
   into its `ErrorResultMessage` with `dataclass_from_dict`, which reads
   only the dataclass's fields unless `strict` is set, and the connection
@@ -548,6 +604,44 @@ chip's typed prefixes for bytes, signed and float values.
 The JSON Schema of the values is served at `GET /schema`
 (`protocol/schema/schema.json`, generated with the go-fabric version in
 `x-go-fabric-version`).
+
+### Clusters outside the Matter model
+
+The server also knows, always and without a flag, the clusters outside the
+Matter model that go-fabric defines (`cluster/custom` and its package
+`unittesting`), and reads and writes them by their types as it does the
+standard ones: `read` and `write_attribute` by the attribute's type,
+`device_command` by the command's name.
+
+| Source | Clusters |
+| --- | --- |
+| Aqara | `0x115FFC0A`, `0x115FFC0B`, `0x115FFC0C`, `0x115FFC0F` |
+| Eve | `0x130AFC01` |
+| Heiman | `0x120BFC01`, `0x120BFE90`, `0x120BFE91`, `0x120BFE92`, `0x120BFE93`, `0x120BFEFF` |
+| IKEA | `0x117CFC01` |
+| Inovelli | `0x122FFC31` |
+| NEO | `0x125DFC11` |
+| TCL | `0x1334FC03` |
+| ThirdReality | `0x130DFC02` |
+| WAGO | `0x1534FC00` |
+| Yeelight | `0x1312FC00`, `0x1312FC01`, `0x1312FC02`, `0x1312FC05`, `0x1312FC11` |
+| ZIMI | `0x1522FC00`, `0x1522FC01` |
+| draft, no vendor | `0x00000B04`, electrical measurement |
+| connectedhomeip, for tests | `0xFFF1FC05`, UnitTesting |
+
+Two vendors add attributes to a standard cluster: WAGO five to WindowCovering
+(`0x15340001` to `0x15340005`), Apple twelve to Thermostat (`0x1349xxxx`).
+
+- The `FeatureMap` of such a cluster is a number, not the `{}` of an unknown
+  one.
+- The definitions are matterjs-server's and, for UnitTesting, matter.js's, not
+  the vendors' own; a device may differ.
+- `GET /schema` has them. A cluster whose source states no revision says so in
+  its description.
+- The server's Debug log shows a value written to one of them as
+  `[unjudged]`: the sources do not mark which values are secret.
+- They are the controller half's alone. `/bridge` declares clusters of the
+  Matter model only, and `GET /schema/declaration` has none of these.
 
 ## Events
 
@@ -800,14 +894,14 @@ payload decoder in `packages/ws-controller/src` and
   matterjs-server checks the hex only.
 - `get_all_credentials` and `set_thread_dataset` answer more about a Thread
   dataset than matterjs-server does ([Thread datasets](#thread-datasets)).
-- `commission_on_network` with `ip_addr` searches by DNS-SD for the device
-  of the filter that announces the address and, when the filter's device
-  answers without it, commissions that device once a later 2-second
-  round finds it again (a round that finds nothing searches on; at the
-  window's end the first answer is taken); matterjs-server commissions at
-  the address first and falls back to discovery once that attempt failed. An IPv6 link-local address is
-  ignored here (fe80::/10), as matterjs-server ignores one whose string
-  starts with `fe80`.
+- `commission_on_network` with `ip_addr` answers a refused attestation of
+  the device at that address at once; matterjs-server searches first and
+  answers the same reason unless the search commissions a device. An IPv6 link-local address is ignored here
+  (fe80::/10), as matterjs-server ignores one whose string starts with
+  `fe80`.
+- `data_versions` leaves out a cluster whose version the device did not
+  state; matterjs-server answers 0 for it. A version of 0 the device did
+  state is in both.
 - `discover` answers the keys a device announced; matterjs-server fills
   absent ones with defaults (`""`, `0`, `-1`). The python client's
   `CommissionableNodeData` has a default for every key.
@@ -896,7 +990,8 @@ payload decoder in `packages/ws-controller/src` and
   through (`WebSocketControllerHandler.ts:2511-2515`, `:2513`).
 - A `node_id` that names no node (a group id) is `NodeNotExists` (5) in
   `check_node_update`, `update_node` and `write_atomic_attribute`, as in
-  every command here; matterjs-server answers `InvalidArguments` (8) for
+  every command here but `device_command` and `write_attribute`, which take a
+  group ([Groups](#groups)); matterjs-server answers `InvalidArguments` (8) for
   them (`WebSocketControllerHandler.ts:334-342`, `:2508`, `:2514`).
 - Error texts name a node by its decimal id (`Node 5 is not connected`),
   in every command (`controllerapi/cmd_node.go`); matterjs-server's OTA
@@ -909,6 +1004,11 @@ payload decoder in `packages/ws-controller/src` and
   report them refuses the commissioning; matterjs-server 1.6.1 accepts it
   in test-net mode (`isTestNetAcceptedError` and `attestationRefusalOf`,
   `ControllerCommandHandler.ts:359-393`).
+- A device certificate is checked for revocation against the sets of
+  `--revocation-sets-dir` only, never against the ledger; a listed one refuses
+  the commissioning with reason `attestation-rejected`, the details naming
+  `CertificateRevoked`. A missing directory stops the start, and the files of
+  `--certificates-dir` stay after they are read (`docs/by_design.md` B32).
 - An uploaded image is offered and delivered without
   `--enable-test-net-dcl` (going ahead of matterjs-server):
   matterjs-server 1.6.1 runs on matter.js v0.18.1, whose update check and
@@ -942,6 +1042,17 @@ payload decoder in `packages/ws-controller/src` and
   update is done, 24 hours after a failed one, or when its node is deleted
   or gone (`controller/softwareupdate/manager.go:295-302`, `:2456-2457` at
   v0.35.0).
+- The server knows more [clusters outside the Matter
+  model](#clusters-outside-the-matter-model) than matterjs-server at
+  `8ceddf9a`, which registers its own without a flag too
+  (`packages/custom-clusters/src/register.ts:13-16`): seven more clusters
+  (Heiman's `0x120BFE90` to `0x120BFE93` and `0x120BFEFF`, ZIMI's two) and
+  Apple's attributes of the Thermostat. go-fabric took the definitions from a
+  later state of matterjs-server, `9df552b`.
+- UnitTesting's `structAttr`: every field is optional and there is no field 8;
+  in matterjs-server the fields 0 to 7 are mandatory and field 8 is optional
+  (`packages/custom-clusters/src/clusters/unit-testing.ts:41-66`). A write that
+  leaves a field out goes to the device here.
 - No `--ota-provider-dir`: matterjs-server's imports the directory's
   images and deletes them, and needs the test net
   (`packages/matter-server/src/ota.ts:14-61`); the upload route covers a

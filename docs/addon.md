@@ -43,6 +43,12 @@ The add-on has no option for the first node's own radio and Wi-Fi
 has a network and it keeps no system-bus access; they are the standalone
 daemon's ([operations.md](operations.md#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)).
 
+Nor has it one for `--revocation-sets-dir` and `--certificates-dir`: `run.sh`
+passes the folders `/config/revocation-sets` and `/config/certificates` when
+they are there. The container sees only its mapped folders, so a path option
+would add nothing
+([operations.md](operations.md#revocation-sets-and-own-paa-certificates)).
+
 The controller's database and the server's settings live under `/data`
 (`fabric-server.db`, `server.json`, `bridge.db`, `api_token`, with
 **bridge** `bridge-credentials.json`, the OTA image store `ota/`). The

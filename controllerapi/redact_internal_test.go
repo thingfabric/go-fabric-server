@@ -125,6 +125,9 @@ func TestLoggedArgs(t *testing.T) {
 	}{
 		"unknown command":  {"device_command", map[string]any{"cluster_id": dl.ID, "command_name": "Nope", "payload": map[string]any{"x": pinValue}}},
 		"unknown cluster":  {"device_command", map[string]any{"cluster_id": uint32(0xFFF1FC00), "command_name": "LockDoor", "payload": map[string]any{"x": pinValue}}},
+		"vendor command":   {"device_command", map[string]any{"cluster_id": uint32(0x120BFE93), "command_name": "startSiren", "payload": map[string]any{"sound": pinValue}}},
+		"vendor attr":      {"write_attribute", map[string]any{"attribute_path": fmt.Sprintf("1/%d/25", uint32(0xFFF1FC05)), "value": pinValue}},
+		"added attr":       {"write_attribute", map[string]any{"attribute_path": "1/258/355729409", "value": pinValue}},
 		"undefined member": {"device_command", map[string]any{"cluster_id": dl.ID, "command_name": lock.Name, "payload": map[string]any{"secret": pinValue}}},
 		"no object":        {"device_command", map[string]any{"cluster_id": dl.ID, "command_name": lock.Name, "payload": pinValue}},
 		"unknown attr":     {"write_attribute", map[string]any{"attribute_path": fmt.Sprintf("1/%d/65000", dl.ID), "value": pinValue}},
@@ -163,6 +166,8 @@ func TestLoggedDetails(t *testing.T) {
 		"unknown cmd":     {"device_command", args(map[string]any{"cluster_id": dl.ID, "command_name": "Nope"}), "x"},
 		"secret attr":     {"write_attribute", args(map[string]any{"attribute_path": fmt.Sprintf("1/%d/%d", dl.ID, dl.AttributeByName("AliroGroupResolvingKey").ID)}), redacted},
 		"unknown attr":    {"write_attribute", args(map[string]any{"attribute_path": fmt.Sprintf("1/%d/65000", dl.ID)}), redacted},
+		"vendor cmd":      {"device_command", args(map[string]any{"cluster_id": uint32(0x120BFE93), "command_name": "startSiren"}), redacted},
+		"added attr":      {"write_attribute", args(map[string]any{"attribute_path": "1/258/355729409"}), redacted},
 		"plain attr":      {"write_attribute", args(map[string]any{"attribute_path": fmt.Sprintf("1/%d/%d", onoff.ID, onoff.AttributeByName("OnTime").ID)}), "x"},
 		"no path":         {"write_attribute", args(map[string]any{}), "x"},
 		"another command": {"server_info", nil, "x"},

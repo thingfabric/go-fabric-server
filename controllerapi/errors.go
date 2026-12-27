@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 
+	"thingfabric.dev/go-fabric/client/discovery"
 	"thingfabric.dev/go-fabric/client/exchange"
 	"thingfabric.dev/go-fabric/client/handshake"
 	"thingfabric.dev/go-fabric/controller"
@@ -71,16 +72,17 @@ func nodeError(command string, err error) *protocol.Error {
 // answers (packages/ws-controller/src/controller/onboardingPayload.ts:40-52).
 // not-discovered, passcode-mismatch and timeout are told apart as there
 // (ControllerCommandHandler.ts:457-471); timeout here also takes a device that is not reached
-// (unreachable). A failure neither server classifies has reason other (:472) —
+// (unreachable), and a search that ended while a device it found had not
+// answered yet is one too (discovery.ErrDiscoveryIncomplete, :463-464). A failure neither server classifies has reason other (:472) —
 // here go-fabric's controller.ErrClosed for a closed controller and its
-// controller.ErrConfiguration refusals among them (a discovered device without
-// a usable address, BLE without a network). The message texts are this
+// controller.ErrConfiguration refusals among them (BLE without a
+// network). The message texts are this
 // server's. A passcode the setup codes refuse never gets
 // here: commission_on_network refuses it before the search
 // (controller.ValidatePasscode).
 //
 // A failure go-fabric kept a pairing report of names it in report_id (our
-// extension): Controller.Pair and PairDiscovered wrap their error in a
+// extension): Controller.Pair wraps its error in a
 // diagreport.Error carrying the report's ID (go-fabric v0.41.1
 // controller/controller.go:1483-1494, diagreport/error.go:26-34), the ID
 // get_diagnostic_report serves the report under.
@@ -105,7 +107,8 @@ func commissionFailure(err error) *protocol.Error {
 		reason = protocol.ReasonNotDiscovered
 	case errors.Is(err, handshake.ErrPasscodeMismatch):
 		reason = protocol.ReasonPasscodeMismatch
-	case errors.Is(err, commissioner.ErrCommissioningTimeout), errors.Is(err, context.DeadlineExceeded), unreachable(err):
+	case errors.Is(err, commissioner.ErrCommissioningTimeout), errors.Is(err, context.DeadlineExceeded),
+		errors.Is(err, discovery.ErrDiscoveryIncomplete), unreachable(err):
 		reason = protocol.ReasonTimeout
 	}
 	e := protocol.Errorf(protocol.NodeCommissionFailed, "Commissioning failed: %v", err).WithReason(reason)

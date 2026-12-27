@@ -34,7 +34,7 @@ its two halves, the stages it was built in and how it compares.
 ```
 cmd/fabric-server   flags and environment, the composition root (one process, either role or both)
 protocol/           the envelope, error codes, schema numbers, the JSON codec (uint64 native), the backpressure send path
-protocol/schema/    generated from go-fabric's parity/schema.json: names ↔ ids of clusters, attributes, commands,
+protocol/schema/    generated from go-fabric's parity/schema.json and parity/custom.json: names ↔ ids of clusters, attributes, commands,
                     events, datatypes, device types; the JSON Schema of the values (an artefact for clients)
 controllerapi/      the matterjs-server-compatible half: dispatch table, node cache, events
 bridgeapi/          the device-side half: declaration, deltas, commands, events
@@ -110,6 +110,8 @@ controller's `fabric-server.db`, the bridge node's `bridge.db`).
   `get_network_topology` from go-fabric's border-router registry;
   `get_thread_border_routers` still waits, for the registry to carry
   matter.js's whole `BorderRouterEntry` (`docs/protocol.md`).
+- **With go-fabric v0.49.0:** `device_command` and `write_attribute` to a
+  group, and our own `set_group`, `remove_group` and `get_groups`.
 - **Never:** a BLE proxy endpoint.
 - **Values:** `attributes` keyed `"endpoint/cluster/attribute"` in decimal;
   matterjs-server's conversion rules

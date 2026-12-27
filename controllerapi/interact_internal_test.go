@@ -5,9 +5,13 @@ package controllerapi
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"testing"
 	"time"
+
+	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
 )
 
 // TestInteractionTimeoutBound pins interaction_timeout_ms against the
@@ -50,5 +54,21 @@ func TestTimedTimeoutBound(t *testing.T) {
 		if _, perr := timedTimeout("write_attribute", (*json.Number)(&v)); perr == nil {
 			t.Errorf("%s accepted", v)
 		}
+	}
+}
+
+// TestReportDataVersions: data_versions names every version the device
+// stated, 0 included, and leaves out only one it did not state. read and
+// subscription_report build their answer with the same reportData.
+func TestReportDataVersions(t *testing.T) {
+	version := func(v datatype.DataVersion) *datatype.DataVersion { return &v }
+	d := newReportData()
+	d.add(1, &client.Report{Attributes: []client.AttributeData{
+		{Path: client.AttributePath{Endpoint: 1, Cluster: 6}, DataVersion: version(0)},
+		{Path: client.AttributePath{Endpoint: 1, Cluster: 8}, DataVersion: version(7)},
+		{Path: client.AttributePath{Endpoint: 1, Cluster: 29}},
+	}})
+	if want := map[string]uint32{"1/6": 0, "1/8": 7}; !maps.Equal(d.DataVersions, want) {
+		t.Fatalf("data_versions %v, want %v", d.DataVersions, want)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/attestation"
 	"thingfabric.dev/go-fabric/controller/dcl/snapshot"
 	expvarmetrics "thingfabric.dev/go-fabric/node/metrics/expvar"
@@ -419,6 +421,7 @@ func TestRunChecksBeforeTheController(t *testing.T) {
 		{Config{NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
 		{Config{BridgeMDNSInterfaces: "eth0,", StoragePath: t.TempDir()}, "MDNSResponder.Interfaces[1] is empty"},
 		{Config{StoragePath: badRegistry}, registryFile},
+		{Config{RevocationSetsDir: filepath.Join(badRegistry, "none"), StoragePath: t.TempDir()}, "--revocation-sets-dir: "},
 	} {
 		cfg := c.cfg
 		cfg.Listen, cfg.Token, cfg.LogLevel, cfg.Trust = "127.0.0.1:0", "token-of-the-test", "info", "production"
@@ -440,12 +443,12 @@ func TestTrustStoreMalformedSnapshot(t *testing.T) {
 	saved := buildTrust
 	t.Cleanup(func() { buildTrust = saved })
 	// controller.Trust returns the entries loaded so far beside the error.
-	buildTrust = func(mode attestation.TrustMode) (attestation.PAAStore, error) {
-		s, _ := saved(mode)
+	buildTrust = func(mode attestation.TrustMode, o controller.TrustOptions) (*controller.TrustStore, error) {
+		s, _ := saved(mode, o)
 		return s, fmt.Errorf("controller: %w", snapshot.ErrMalformed)
 	}
 	for _, trust := range []string{"development", "production"} {
-		if store, err := trustStore(Config{Trust: trust}); err == nil || store != nil || !errors.Is(err, snapshot.ErrMalformed) {
+		if store, err := trustStore(t.Context(), Config{Trust: trust}, slog.New(slog.DiscardHandler)); err == nil || store != nil || !errors.Is(err, snapshot.ErrMalformed) {
 			t.Fatalf("%s on a malformed snapshot: %v %v", trust, store, err)
 		}
 	}
@@ -453,7 +456,7 @@ func TestTrustStoreMalformedSnapshot(t *testing.T) {
 
 func TestTrustStore(t *testing.T) {
 	for _, c := range []Config{{Trust: "production"}, {Trust: "development"}, {Trust: "production", EnableTestNetDCL: true}} {
-		store, err := trustStore(c)
+		store, err := trustStore(t.Context(), c, slog.New(slog.DiscardHandler))
 		if err != nil || store == nil {
 			t.Fatalf("%+v: %v", c, err)
 		}

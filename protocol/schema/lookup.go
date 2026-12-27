@@ -62,13 +62,13 @@ func lookup() *index {
 	return &idx
 }
 
-// Clusters are the snapshot's clusters, in its order: the caller's own
+// Clusters are the model's clusters in the snapshot's order, then the Custom
+// ones: the caller's own
 // slice. The clusters it points to, and every lookup's result, are the
 // package's tables, shared and read-only.
 func Clusters() []*Cluster { return slices.Clone(clusters) }
 
-// ClusterByID is the cluster with id, or nil for one the snapshot does not
-// know (a manufacturer cluster).
+// ClusterByID is the cluster with id, or nil for one neither snapshot has.
 func ClusterByID(id uint32) *Cluster { return lookup().byID[id] }
 
 // ClusterByName is the cluster with name, compared without regard to
