@@ -52,7 +52,7 @@ All notable changes to this project are documented here. The format follows
   4 minutes 15 seconds of the command, when the node is removed, when the
   server stops, and when `disable_auto_subscription` switches the node off
   meanwhile.
-- go-fabric v0.49.0 (was v0.48.0).
+- go-fabric v0.49.0 (was v0.48.0) and go-fabric-ui v0.34.0 (was v0.33.0).
 - `commission_on_network` tries the passcode on every device it finds and
   commissions the first that accepts it, as matterjs-server does. It took the
   first device found, which failed when two devices announced one
