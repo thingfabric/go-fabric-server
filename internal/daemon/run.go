@@ -557,7 +557,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := checkOTAFlags(c); err != nil {
 			return err
 		}
-		trust, err := trustStore(c)
+		trust, err := trustStore(c, log)
 		if err != nil {
 			return err
 		}
@@ -1222,12 +1222,12 @@ var buildTrust = controller.Trust
 // entry that does not load refuses the start in both modes:
 // the partial store controller.Trust returns beside the
 // error is not a trust anchor set.
-func trustStore(c Config) (attestation.PAAStore, error) {
+func trustStore(c Config, log *slog.Logger) (*controller.TrustStore, error) {
 	mode, err := trustMode(c)
 	if err != nil {
 		return nil, err
 	}
-	store, err := buildTrust(mode)
+	store, err := buildTrust(mode, controller.TrustOptions{Logger: log})
 	if err != nil {
 		return nil, fmt.Errorf("the trust store: %w", err)
 	}

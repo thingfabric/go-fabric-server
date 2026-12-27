@@ -118,7 +118,7 @@ const (
 func TestThreadDatasetIdentity(t *testing.T) {
 	var logs logBuffer
 	log := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	rec := &pairRecorder{}
+	rec := &pairRecorder{failing: func(int) error { return controller.ErrNoDevice }}
 	e := newEnv(t, envOptions{
 		server:    controllerapi.Options{Logger: log, BLE: silentCentral{}},
 		configure: func(cfg *controller.Config) { cfg.Logger = log },

@@ -14,9 +14,22 @@ All notable changes to this project are documented here. The format follows
   4 minutes 15 seconds of the command, when the node is removed, when the
   server stops, and when `disable_auto_subscription` switches the node off
   meanwhile.
+- go-fabric v0.49.0 (was v0.48.0).
+- `commission_on_network` tries the passcode on every device it finds and
+  commissions the first that accepts it, as matterjs-server does. It took the
+  first device found, which failed when two devices announced one
+  discriminator. A passcode no device accepts is now answered at the end of the
+  search, after `discovery_timeout_s` or three minutes, no longer at once.
+- `commission_on_network` with `ip_addr` commissions the device at that address
+  first and searches when that fails, as matterjs-server does. It searched only,
+  so a device whose announcement did not reach the server was never found.
 
 ### Fixed
 
+- `data_versions` in the answer of `read` and in `subscription_report` names a
+  version of 0; it was left out as if the device had stated none.
+- A commissioning whose search ended while a device it found had not answered yet
+  has reason `timeout`, as in matterjs-server; it was `other`.
 - `write_attribute` answers one entry per endpoint when it writes a list, with
   the first failure if the device refused part of it; it answered one entry per
   element and one more.

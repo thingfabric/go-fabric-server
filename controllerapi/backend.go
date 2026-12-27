@@ -21,12 +21,9 @@ type Backend interface {
 	Registry() *client.Registry
 	// Fabric is our fabric.
 	Fabric() *commissioner.Fabric
-	// Pair commissions the device a QR or manual pairing code names.
-	Pair(ctx context.Context, code string, opts controller.PairOptions) (*client.Node, error)
-	// PairDiscovered commissions dev, a device Discover found, with its
-	// setup passcode: Pair's pipeline, at the device's own addresses
-	// (controller.Controller.PairDiscovered, go-fabric v0.30.0).
-	PairDiscovered(ctx context.Context, dev client.Device, passcode uint32, opts controller.PairOptions) (*client.Node, error)
+	// Pair commissions the device target names: by its QR or manual
+	// pairing code, or by a discovery identifier and its setup passcode.
+	Pair(ctx context.Context, target controller.PairTarget, opts controller.PairOptions) (*client.Node, error)
 	// Discover finds the commissionable devices id selects within
 	// timeout (controller.Controller.Discover, go-fabric v0.12.1).
 	Discover(ctx context.Context, id discovery.Identifier, timeout time.Duration) ([]client.Device, error)

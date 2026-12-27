@@ -88,18 +88,13 @@ checks the hex only
 a dataset no device can join fails at commissioning time otherwise, far
 from its cause.
 
-**B16 — `commission_on_network`'s `ip_addr` prefers, it does not dial.**
-The server searches DNS-SD for the device of the filter that announces the
-address and, when the filter's device answers without it, commissions
-that device once a later 2-second round finds it again (a round that
-finds nothing searches on; at the window's end the first answer is taken);
-an IPv6 link-local address (fe80::/10) is ignored, as matterjs-server
-ignores one whose string starts with `fe80`
-(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:1403-1404`). matterjs-server
-commissions at the address first and falls back to discovery
-(`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2539-2591`): go-fabric's registry commissions
-a discovered device (`Registry.ForDevice`), and the facade has no
-commissioning by bare address.
+**B16 — `commission_on_network` stops at a refused attestation.** With
+`ip_addr` the server commissions at that address first, port 5540, and
+searches when no device was commissioned there, as matterjs-server does
+(`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2539-2589`).
+matterjs-server searches after every such failure, a refused attestation
+included, and then answers `attestation-rejected` all the same when the
+search finds that device again; this server answers it at once.
 
 **B17 — `discover` answers what a device announced.** Absent TXT keys are
 absent; matterjs-server fills them with `""`, `0` or `-1`

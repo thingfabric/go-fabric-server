@@ -104,7 +104,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `start_listening` | implemented | the dump (test nodes after the real ones), then events |
 | `get_nodes`, `get_node` | implemented | |
 | `commission_with_code` | implemented | QR or manual code decoded by `controller.ParsePairingCode` (an undecodable code: 8, reason `invalid-payload`); over BLE with `--bluetooth-adapter` or `--bluetooth-proxy` and a stored Wi-Fi or Thread credential (go-fabric's BlueZ or ESPHome central, see operations; the log says whether BLE was used, `fabricserver.commission.ble`, or why not, `fabricserver.commission.ble_skipped`); an attestation the policy rejects: 1, reason `attestation-rejected`; the commissioning of the device found is bounded at 15 minutes (`CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not bound |
-| `commission_on_network` | implemented | `Controller.Discover` in 2-second rounds until the device of the filter answers — with `ip_addr`, the one announcing it, else, one round after the filter's device answered without it, that device; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1403-1404` at `8ceddf9a`) — then go-fabric's pairing pipeline for a found device (`Controller.PairDiscovered`: the attestation policy, the diagnostic trace, `pair.failures`), its commissioning bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule `PairDiscovered` applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller, a found device without a usable address) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:446-472` at `8ceddf9a`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1428-1432` at `8ceddf9a`) |
+| `commission_on_network` | implemented | go-fabric's pairing pipeline (`Controller.Pair` with `ByPasscode`): the passcode is tried on every device the filter selects and the first to accept it is commissioned; when none does, the answer comes at the end of the search (`discovery_timeout_s`, else three minutes) with reason `passcode-mismatch`; with `ip_addr` the device at that address, port 5540, is tried first, and the search follows when none was commissioned there; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1403-1404` at `8ceddf9a`); the commissioning is bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule the pairing applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller among them) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:446-472` at `8ceddf9a`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1428-1432` at `8ceddf9a`) |
 | `parse_onboarding_payload` | implemented | `{type: "qr", payloads: […]}` or `{type: "manual", …}`; `vendor_id`/`product_id` left out where the code says 0 |
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
@@ -481,8 +481,8 @@ passed through unchanged; its meaning is go-fabric's
   `get_diagnostic_report` serves — so a client fetches the report that
   explains the failure without listing first. A failure go-fabric kept
   no report of has no `report_id` — among them a passcode refused before
-  the search and a `commission_on_network` whose search found no device,
-  which never reach the pairing. The key is
+  the search, which never reaches the pairing. With `ip_addr` it is the
+  report of the last attempt. The key is
   additive, without an opt-in: matter-python-client parses an error frame
   into its `ErrorResultMessage` with `dataclass_from_dict`, which reads
   only the dataclass's fields unless `strict` is set, and the connection
@@ -800,14 +800,14 @@ payload decoder in `packages/ws-controller/src` and
   matterjs-server checks the hex only.
 - `get_all_credentials` and `set_thread_dataset` answer more about a Thread
   dataset than matterjs-server does ([Thread datasets](#thread-datasets)).
-- `commission_on_network` with `ip_addr` searches by DNS-SD for the device
-  of the filter that announces the address and, when the filter's device
-  answers without it, commissions that device once a later 2-second
-  round finds it again (a round that finds nothing searches on; at the
-  window's end the first answer is taken); matterjs-server commissions at
-  the address first and falls back to discovery once that attempt failed. An IPv6 link-local address is
-  ignored here (fe80::/10), as matterjs-server ignores one whose string
-  starts with `fe80`.
+- `commission_on_network` with `ip_addr` answers a refused attestation of
+  the device at that address at once; matterjs-server searches first and
+  then answers the same reason. An IPv6 link-local address is ignored here
+  (fe80::/10), as matterjs-server ignores one whose string starts with
+  `fe80`.
+- `data_versions` leaves out a cluster whose version the device did not
+  state; matterjs-server answers 0 for it. A version of 0 the device did
+  state is in both.
 - `discover` answers the keys a device announced; matterjs-server fills
   absent ones with defaults (`""`, `0`, `-1`). The python client's
   `CommissionableNodeData` has a default for every key.

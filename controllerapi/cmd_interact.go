@@ -206,11 +206,11 @@ func (r *reportData) add(nodeID datatype.NodeID, rep *client.Report) {
 	for i := range rep.Attributes {
 		d := &rep.Attributes[i]
 		r.Attributes[attrKey(d.Path.Endpoint, d.Path.Cluster, d.Path.Attribute)] = attributeJSON(d.Path.Cluster, d.Path.Attribute, d.Value)
-		if d.DataVersion != 0 {
+		if d.DataVersion != nil {
 			if r.DataVersions == nil {
 				r.DataVersions = map[string]uint32{}
 			}
-			r.DataVersions[clusterKey(d.Path.Endpoint, d.Path.Cluster)] = uint32(d.DataVersion)
+			r.DataVersions[clusterKey(d.Path.Endpoint, d.Path.Cluster)] = uint32(*d.DataVersion)
 		}
 	}
 	for _, st := range rep.Statuses {

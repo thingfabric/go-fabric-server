@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/attestation"
 	"thingfabric.dev/go-fabric/controller/dcl/snapshot"
 	expvarmetrics "thingfabric.dev/go-fabric/node/metrics/expvar"
@@ -440,12 +442,12 @@ func TestTrustStoreMalformedSnapshot(t *testing.T) {
 	saved := buildTrust
 	t.Cleanup(func() { buildTrust = saved })
 	// controller.Trust returns the entries loaded so far beside the error.
-	buildTrust = func(mode attestation.TrustMode) (attestation.PAAStore, error) {
-		s, _ := saved(mode)
+	buildTrust = func(mode attestation.TrustMode, o controller.TrustOptions) (*controller.TrustStore, error) {
+		s, _ := saved(mode, o)
 		return s, fmt.Errorf("controller: %w", snapshot.ErrMalformed)
 	}
 	for _, trust := range []string{"development", "production"} {
-		if store, err := trustStore(Config{Trust: trust}); err == nil || store != nil || !errors.Is(err, snapshot.ErrMalformed) {
+		if store, err := trustStore(Config{Trust: trust}, slog.New(slog.DiscardHandler)); err == nil || store != nil || !errors.Is(err, snapshot.ErrMalformed) {
 			t.Fatalf("%s on a malformed snapshot: %v %v", trust, store, err)
 		}
 	}
@@ -453,7 +455,7 @@ func TestTrustStoreMalformedSnapshot(t *testing.T) {
 
 func TestTrustStore(t *testing.T) {
 	for _, c := range []Config{{Trust: "production"}, {Trust: "development"}, {Trust: "production", EnableTestNetDCL: true}} {
-		store, err := trustStore(c)
+		store, err := trustStore(c, slog.New(slog.DiscardHandler))
 		if err != nil || store == nil {
 			t.Fatalf("%+v: %v", c, err)
 		}

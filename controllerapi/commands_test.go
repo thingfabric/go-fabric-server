@@ -21,11 +21,13 @@ import (
 
 	"github.com/coder/websocket"
 
-	"thingfabric.dev/go-fabric/client/discovery"
+	"thingfabric.dev/go-fabric/client/handshake"
 	onoffdef "thingfabric.dev/go-fabric/cluster/spec/onoff"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/controller/commissioner"
 	"thingfabric.dev/go-fabric/diagreport"
+	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
 
 	fsclient "thingfabric.dev/go-fabric-server/client"
@@ -426,7 +428,15 @@ func TestCommissionFailures(t *testing.T) {
 	if pe.Reason == nil || *pe.Reason != protocol.ReasonNotDiscovered {
 		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)
 	}
-	_, err = e.client.CommissionOnNetwork(e.ctx, e.dev.Passcode()+1, 2, uint64(e.dev.Discriminator()), "")
+	err = e.client.Call(e.ctx, "commission_on_network", map[string]any{"setup_pin_code": e.dev.Passcode(), "filter_type": 2, "filter": itsDiscriminator, "discovery_timeout_s": 2}, nil)
+	pe = wantCode(t, err, protocol.NodeCommissionFailed, "")
+	if pe.Reason == nil || *pe.Reason != protocol.ReasonNotDiscovered {
+		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)
+	}
+	if pe.ReportID == "" {
+		t.Error("a search that found no device names no report_id")
+	}
+	err = e.client.Call(e.ctx, "commission_on_network", map[string]any{"setup_pin_code": e.dev.Passcode() + 1, "filter_type": 2, "filter": e.dev.Discriminator(), "discovery_timeout_s": 2}, nil)
 	pe = wantCode(t, err, protocol.NodeCommissionFailed, "")
 	if pe.Reason == nil || *pe.Reason != protocol.ReasonPasscodeMismatch {
 		t.Fatalf("reason %v (%s)", pe.Reason, pe.Details)
@@ -441,35 +451,47 @@ func TestCommissionFailures(t *testing.T) {
 }
 
 // pairRecorder records the PairOptions every commissioning hands to the
-// backend; Pair fails at once (no device), PairDiscovered commissions.
+// backend. A target is opaque, so the test says with failing which calls fail
+// (no device); the others commission.
 type pairRecorder struct {
 	controllerapi.Backend
-	mu         sync.Mutex
-	pair       []controller.PairOptions
-	discovered []controller.PairOptions
+	mu   sync.Mutex
+	pair []controller.PairOptions
+	// failing gives the error of the n-th call, from 0; nil commissions.
+	failing func(n int) error
 }
 
-func (r *pairRecorder) Pair(_ context.Context, _ string, opts controller.PairOptions) (*client.Node, error) {
+func (r *pairRecorder) Pair(ctx context.Context, target controller.PairTarget, opts controller.PairOptions) (*client.Node, error) {
 	r.mu.Lock()
+	n := len(r.pair)
 	r.pair = append(r.pair, opts)
 	r.mu.Unlock()
-	return nil, controller.ErrNoDevice
+	if r.failing != nil {
+		if err := r.failing(n); err != nil {
+			return nil, err
+		}
+	}
+	return r.Backend.Pair(ctx, target, opts)
 }
 
-func (r *pairRecorder) PairDiscovered(ctx context.Context, dev client.Device, passcode uint32, opts controller.PairOptions) (*client.Node, error) {
+func (r *pairRecorder) calls() []controller.PairOptions {
 	r.mu.Lock()
-	r.discovered = append(r.discovered, opts)
-	r.mu.Unlock()
-	return r.Backend.PairDiscovered(ctx, dev, passcode, opts)
+	defer r.mu.Unlock()
+	return slices.Clone(r.pair)
 }
 
 // TestCommissionOptionsReachTheBackend: the bounds and the policy of a
 // commissioning reach go-fabric on every surface — commission_with_code
 // (the search bound from discovery_timeout_s, given and absent, and the
-// backstop), commission_on_network (through PairDiscovered, with the
-// backstop) and the pages' template (PairOptions) — not only a constant.
+// backstop), commission_on_network (the same, and no time of its own for
+// PASE) and the pages' template (PairOptions) — not only a constant.
 func TestCommissionOptionsReachTheBackend(t *testing.T) {
-	rec := &pairRecorder{}
+	rec := &pairRecorder{failing: func(n int) error {
+		if n < 2 {
+			return controller.ErrNoDevice
+		}
+		return nil
+	}}
 	e := newEnv(t, envOptions{backend: func(b controllerapi.Backend) controllerapi.Backend {
 		rec.Backend = b
 		return rec
@@ -480,27 +502,23 @@ func TestCommissionOptionsReachTheBackend(t *testing.T) {
 	if _, err := e.client.CommissionOnNetwork(e.ctx, e.dev.Passcode(), 2, uint64(e.dev.Discriminator()), ""); err != nil {
 		t.Fatalf("commission_on_network: %v", err)
 	}
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-	if len(rec.pair) != 2 {
-		t.Fatalf("commission_with_code reached Pair %d times, want 2", len(rec.pair))
+	pair := rec.calls()
+	if len(pair) != 3 {
+		t.Fatalf("the commands reached Pair %d times, want 3", len(pair))
 	}
-	if got := rec.pair[0].SearchTimeout; got != 2*time.Second {
+	if got := pair[0].SearchTimeout; got != 2*time.Second {
 		t.Errorf("commission_with_code discovery_timeout_s 2: SearchTimeout %v", got)
 	}
-	if got := rec.pair[1].SearchTimeout; got != controller.DefaultPairTimeout {
+	if got := pair[1].SearchTimeout; got != controller.DefaultPairTimeout {
 		t.Errorf("commission_with_code without discovery_timeout_s: SearchTimeout %v, want %v", got, controller.DefaultPairTimeout)
 	}
-	for i, o := range rec.pair {
+	for i, o := range pair {
 		if o.CommissionTimeout != controllerapi.CommissionBackstop {
-			t.Errorf("commission_with_code %d: CommissionTimeout %v, want the backstop %v", i, o.CommissionTimeout, controllerapi.CommissionBackstop)
+			t.Errorf("commissioning %d: CommissionTimeout %v, want the backstop %v", i, o.CommissionTimeout, controllerapi.CommissionBackstop)
 		}
 	}
-	if len(rec.discovered) != 1 {
-		t.Fatalf("commission_on_network reached PairDiscovered %d times, want 1", len(rec.discovered))
-	}
-	if got := rec.discovered[0].CommissionTimeout; got != controllerapi.CommissionBackstop {
-		t.Errorf("commission_on_network: CommissionTimeout %v, want the backstop %v", got, controllerapi.CommissionBackstop)
+	if o := pair[2]; o.SearchTimeout != controller.DefaultPairTimeout || o.PASETimeout != 0 || o.Address != nil {
+		t.Errorf("commission_on_network: SearchTimeout %v, PASETimeout %v, Address %v", o.SearchTimeout, o.PASETimeout, o.Address)
 	}
 	if got := e.api.PairOptions().CommissionTimeout; got != controllerapi.CommissionBackstop {
 		t.Errorf("the pages' template: CommissionTimeout %v, want the backstop %v", got, controllerapi.CommissionBackstop)
@@ -648,18 +666,13 @@ type configRefuser struct {
 	err error
 }
 
-func (r *configRefuser) Pair(context.Context, string, controller.PairOptions) (*client.Node, error) {
-	return nil, r.err
-}
-
-func (r *configRefuser) PairDiscovered(context.Context, client.Device, uint32, controller.PairOptions) (*client.Node, error) {
+func (r *configRefuser) Pair(context.Context, controller.PairTarget, controller.PairOptions) (*client.Node, error) {
 	return nil, r.err
 }
 
 // TestCommissionConfigurationErrors: only the invalid passcode is error 8 with
 // invalid-payload; a closed controller (controller.ErrClosed) and go-fabric's
-// other ErrConfiguration refusals of a pairing — a discovered device without an
-// address or with one without IP or port, BLE without a network — are
+// other ErrConfiguration refusals of a pairing — BLE without a network — are
 // NodeCommissionFailed with reason other, as matterjs-server's
 // commissionFailureOf answers a failure it does not classify
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:446-472 at
@@ -672,8 +685,6 @@ func TestCommissionConfigurationErrors(t *testing.T) {
 	}})
 	for _, refusalErr := range []error{
 		controller.ErrClosed,
-		fmt.Errorf("%w: the discovered device has no address", controller.ErrConfiguration),
-		fmt.Errorf("%w: the discovered device's address [::]:0 has no IP or no port", controller.ErrConfiguration),
 		fmt.Errorf("%w: pairing over BLE needs PairOptions.WiFi or Thread: a device on BLE has no network yet", controller.ErrConfiguration),
 	} {
 		rec.err = refusalErr
@@ -710,34 +721,12 @@ func TestCommissionConfigurationErrors(t *testing.T) {
 	}
 }
 
-// searchRecorder counts the searches and pairings of found devices a
-// commission_on_network reaches the backend with.
-type searchRecorder struct {
-	controllerapi.Backend
-	mu                   sync.Mutex
-	discover, discovered int
-}
-
-func (r *searchRecorder) Discover(ctx context.Context, id discovery.Identifier, timeout time.Duration) ([]client.Device, error) {
-	r.mu.Lock()
-	r.discover++
-	r.mu.Unlock()
-	return r.Backend.Discover(ctx, id, timeout)
-}
-
-func (r *searchRecorder) PairDiscovered(ctx context.Context, dev client.Device, passcode uint32, opts controller.PairOptions) (*client.Node, error) {
-	r.mu.Lock()
-	r.discovered++
-	r.mu.Unlock()
-	return r.Backend.PairDiscovered(ctx, dev, passcode, opts)
-}
-
 // TestCommissionOnNetworkPasscodeFirst: a passcode the
 // setup codes refuse (controller.ValidatePasscode) is InvalidArguments with
 // invalid-payload, as an undecodable pairing code, before the search —
-// no Discover and no PairDiscovered reach the backend.
+// nothing reaches the backend.
 func TestCommissionOnNetworkPasscodeFirst(t *testing.T) {
-	rec := &searchRecorder{}
+	rec := &pairRecorder{}
 	e := newEnv(t, envOptions{backend: func(b controllerapi.Backend) controllerapi.Backend {
 		rec.Backend = b
 		return rec
@@ -752,53 +741,92 @@ func TestCommissionOnNetworkPasscodeFirst(t *testing.T) {
 			t.Fatalf("passcode %d in the answer: %s", pin, pe.Details)
 		}
 	}
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-	if rec.discover != 0 || rec.discovered != 0 {
-		t.Fatalf("an invalid passcode reached the backend: %d searches, %d pairings", rec.discover, rec.discovered)
+	if n := len(rec.calls()); n != 0 {
+		t.Fatalf("an invalid passcode reached the backend: %d pairings", n)
 	}
 }
 
-// TestCommissionOnNetworkAddressPreferred:
-// commission_on_network's ip_addr is a preference, not a condition — a
-// device of the filter that never announces the address is commissioned
-// one search round after it answered (two Discover rounds), not at the
-// window's end; an IPv6 link-local address is ignored at once (one
-// round), as matterjs-server ignores an fe80 one.
-func TestCommissionOnNetworkAddressPreferred(t *testing.T) {
+// TestCommissionOnNetworkAddress: ip_addr is dialled first, at port 5540,
+// and the search follows only when that attempt commissioned nothing and a
+// search can still help; an IPv6 link-local address is ignored.
+func TestCommissionOnNetworkAddress(t *testing.T) {
+	refused := fmt.Errorf("pairing: %w", commissioner.ErrAttestationRejected)
 	for _, c := range []struct {
 		name, ip string
-		rounds   int
+		first    error
+		// address is what each call dials; "" is a search.
+		address []string
+		reason  string
 	}{
-		{"an address no device announces", "192.0.2.7", 2},
-		// fabrictest hands out fe80::<index>: fe80::99 is announced by none.
-		{"a link-local address no device announces", "fe80::99", 1},
+		{"nobody at the address", "192.0.2.7", context.DeadlineExceeded, []string{"192.0.2.7:5540", ""}, ""},
+		{"another passcode at the address", "192.0.2.7", handshake.ErrPasscodeMismatch, []string{"192.0.2.7:5540", ""}, ""},
+		{"the attestation refused", "192.0.2.7", refused, []string{"192.0.2.7:5540"}, protocol.ReasonAttestationRejected},
+		{"a closed controller", "192.0.2.7", controller.ErrClosed, []string{"192.0.2.7:5540"}, protocol.ReasonOther},
+		{"a link-local address", "fe80::99", nil, []string{""}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			rec := &searchRecorder{}
+			rec := &pairRecorder{failing: func(n int) error {
+				if n == 0 {
+					return c.first
+				}
+				return nil
+			}}
 			e := newEnv(t, envOptions{backend: func(b controllerapi.Backend) controllerapi.Backend {
 				rec.Backend = b
 				return rec
 			}})
-			begin := time.Now()
-			raw, err := e.client.CallRaw(e.ctx, "commission_on_network", map[string]any{
-				"setup_pin_code": e.dev.Passcode(), "filter_type": 2, "filter": e.dev.Discriminator(),
-				"ip_addr": c.ip, "discovery_timeout_s": 60,
-			})
-			if err != nil {
-				t.Fatalf("ip_addr %s: %v", c.ip, err)
-			}
-			rec.mu.Lock()
-			rounds := rec.discover
-			rec.mu.Unlock()
-			if rounds != c.rounds {
-				t.Fatalf("ip_addr %s: commissioned after %d search rounds (%v), want %d", c.ip, rounds, time.Since(begin).Round(time.Millisecond), c.rounds)
-			}
 			var n struct {
 				NodeID uint64 `json:"node_id"`
 			}
-			if err := json.Unmarshal(raw, &n); err != nil || n.NodeID == 0 {
-				t.Fatalf("ip_addr %s: answer %s %v", c.ip, raw, err)
+			err := e.client.Call(e.ctx, "commission_on_network", map[string]any{
+				"setup_pin_code": e.dev.Passcode(), "filter_type": 2, "filter": e.dev.Discriminator(),
+				"ip_addr": c.ip, "discovery_timeout_s": 60,
+			}, &n)
+			if c.reason == "" {
+				if err != nil || n.NodeID == 0 {
+					t.Fatalf("node %d, %v", n.NodeID, err)
+				}
+			} else if pe := wantCode(t, err, protocol.NodeCommissionFailed, ""); pe.Reason == nil || *pe.Reason != c.reason {
+				t.Fatalf("reason %v, want %s", pe.Reason, c.reason)
+			}
+			pair := rec.calls()
+			var got []string
+			for _, o := range pair {
+				if o.Address == nil {
+					got = append(got, "")
+					if o.SearchTimeout != time.Minute {
+						t.Errorf("SearchTimeout %v, want discovery_timeout_s", o.SearchTimeout)
+					}
+					continue
+				}
+				got = append(got, o.Address.String())
+			}
+			if !slices.Equal(got, c.address) {
+				t.Fatalf("Pair was given the addresses %q, want %q", got, c.address)
+			}
+		})
+	}
+}
+
+// TestCommissionOnNetworkSharedDiscriminator: of two devices that announce
+// one discriminator, the one that takes the passcode is commissioned,
+// whichever the search finds first (go-fabric#866).
+func TestCommissionOnNetworkSharedDiscriminator(t *testing.T) {
+	for _, which := range []string{"the first device", "the second device"} {
+		t.Run(which, func(t *testing.T) {
+			e := newEnv(t, envOptions{})
+			other := e.site.AddDevice(fabrictest.Topology{Configure: func(cfg *node.Config) {
+				cfg.Commissioning.Passcode = e.dev.Passcode() + 1
+			}})
+			if other.Discriminator() != e.dev.Discriminator() {
+				t.Fatalf("the devices announce %d and %d, want one discriminator", e.dev.Discriminator(), other.Discriminator())
+			}
+			want := e.dev
+			if which == "the second device" {
+				want = other
+			}
+			if _, err := e.client.CommissionOnNetwork(e.ctx, want.Passcode(), 2, uint64(want.Discriminator()), ""); err != nil {
+				t.Fatalf("commission_on_network: %v", err)
 			}
 		})
 	}
