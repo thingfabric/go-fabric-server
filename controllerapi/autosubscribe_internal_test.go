@@ -101,9 +101,23 @@ func TestEnableAutoSubscriptionWaits(t *testing.T) {
 		{name: "deleted", after: time.Minute, code: protocol.NodeNotExists, later: func(_ *Server, n *waitedNode, _ context.CancelFunc) {
 			n.deleted(context.Background())
 		}},
-		{name: "disabled", after: time.Minute, code: protocol.NodeNotReady, later: func(s *Server, _ *waitedNode, _ context.CancelFunc) {
-			s.failAutoSubscriptionWaits(id+1, protocol.Errorf(protocol.UnknownError, "another node's"))
-			s.failAutoSubscriptionWaits(id, protocol.Errorf(protocol.NodeNotReady, "disabled"))
+		{name: "disabled", after: time.Minute, code: protocol.NodeNotReady, off: true, later: func(s *Server, n *waitedNode, _ context.CancelFunc) {
+			// Another node's changes nothing here.
+			_ = s.disableAutoSubscription(context.Background(), "disable_auto_subscription", &waitedNode{}, id+1)
+			if err := s.disableAutoSubscription(context.Background(), "disable_auto_subscription", n, id); err != nil {
+				t.Error(err)
+			}
+		}},
+		{name: "a failed resync", after: time.Minute, code: protocol.NodeNotReady, later: func(s *Server, _ *waitedNode, _ context.CancelFunc) {
+			if err := s.resyncAutoSubscription(context.Background(), "resync_icd", &resyncedNode{errOn: errSet}, id); err == nil || err.ErrorCode != protocol.NodeNotReady {
+				t.Errorf("resync_icd: %v", err)
+			}
+		}},
+		{name: "a resync that is not saved", after: time.Minute, ok: true, later: func(s *Server, n *waitedNode, _ context.CancelFunc) {
+			if err := s.resyncAutoSubscription(context.Background(), "resync_icd", &resyncedNode{errOn: notSaved}, id); err != nil {
+				t.Errorf("resync_icd: %v", err)
+			}
+			n.status(context.Background(), true)
 		}},
 		{name: "shutdown", after: time.Minute, code: protocol.UnknownError, later: func(s *Server, _ *waitedNode, _ context.CancelFunc) { s.endOfLife() }},
 		{name: "the client hangs up", after: time.Minute, code: protocol.UnknownError, later: func(_ *Server, _ *waitedNode, hangUp context.CancelFunc) { hangUp() }},
@@ -151,5 +165,44 @@ func TestEnableAutoSubscriptionWaits(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// resyncedNode is a node whose switch back on fails with errOn.
+type resyncedNode struct {
+	errOn error
+	onOff func()
+}
+
+func (n *resyncedNode) SetAutoSubscribe(_ context.Context, on bool) error {
+	if on {
+		return n.errOn
+	}
+	if n.onOff != nil {
+		n.onOff()
+	}
+	return nil
+}
+
+// TestResyncIsNoDisable: the moment a resync_icd has the node switched off is
+// not taken for a disable_auto_subscription.
+func TestResyncIsNoDisable(t *testing.T) {
+	s := &Server{log: slog.New(slog.DiscardHandler), life: context.Background()}
+	off := &waitedNode{}
+	looked := false
+	n := &resyncedNode{onOff: func() {
+		looked = true
+		if s.autoSubscriptionOff(off, 7) {
+			t.Error("off during the resync")
+		}
+		if !s.autoSubscriptionOff(off, 8) {
+			t.Error("another node is not taken as off")
+		}
+	}}
+	if err := s.resyncAutoSubscription(context.Background(), "resync_icd", n, 7); err != nil || !looked {
+		t.Fatal(err, looked)
+	}
+	if !s.autoSubscriptionOff(off, 7) {
+		t.Error("not off after the resync")
 	}
 }

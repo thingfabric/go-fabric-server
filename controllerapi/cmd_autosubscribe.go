@@ -52,16 +52,25 @@ func cmdSetAutoSubscription(ctx context.Context, s *Server, c *call) (any, *prot
 		}
 		return nil, s.enableAutoSubscription(ctx, c.req.Command, n, nodeID, held, autoSubscriptionTimeout)
 	}
+	return nil, s.disableAutoSubscription(ctx, c.req.Command, n, nodeID)
+}
+
+// disableAutoSubscription switches the server's subscription to a node off
+// and fails the enable_auto_subscription calls that wait for it.
+func (s *Server) disableAutoSubscription(ctx context.Context, command string, n autoSubscribeNode, nodeID datatype.NodeID) *protocol.Error {
 	err := n.SetAutoSubscribe(ctx, false)
-	// After the switch: an enable_auto_subscription that switched the node
-	// on again meanwhile goes on waiting.
+	s.autoSubMu.Lock()
+	// An enable_auto_subscription that switched the node on again meanwhile
+	// goes on waiting: it registers its wait after its switch, so none is
+	// here that switched on after this look at the node.
 	if !n.AutoSubscribe() {
-		s.failAutoSubscriptionWaits(nodeID, disabledWhileWaiting(nodeID))
+		s.failAutoSubscriptionWaitsLocked(nodeID, disabledWhileWaiting(nodeID))
 	}
+	s.autoSubMu.Unlock()
 	if err != nil {
-		return nil, nodeError(c.req.Command, err)
+		return nodeError(command, err)
 	}
-	return nil, nil
+	return nil
 }
 
 func disabledWhileWaiting(nodeID datatype.NodeID) *protocol.Error {
@@ -96,7 +105,7 @@ func (w autoSubscriptionWait) tell(e *protocol.Error) {
 // device newly found unreachable, the subscription not active within
 // timeout, the node removed, the server shutting down, and
 // disable_auto_subscription or a failed resync_icd meanwhile
-// (failAutoSubscriptionWaits). After the first two the node stays switched
+// (failAutoSubscriptionWaitsLocked). After the first two the node stays switched
 // on and go-fabric goes on trying.
 //
 // The observers are registered before the switch and the state is read after
@@ -144,7 +153,7 @@ func (s *Server) enableAutoSubscription(ctx context.Context, command string, n a
 	switch {
 	case !held():
 		return notExists
-	case !n.AutoSubscribe():
+	case s.autoSubscriptionOff(n, nodeID):
 		return disabledWhileWaiting(nodeID)
 	case n.SubscriptionActive():
 		return nil
@@ -176,7 +185,7 @@ func onlyNotPersisted(err error) bool {
 	return errors.Is(err, client.ErrNotPersisted)
 }
 
-// addAutoSubscriptionWait registers w for failAutoSubscriptionWaits.
+// addAutoSubscriptionWait registers w for failAutoSubscriptionWaitsLocked.
 func (s *Server) addAutoSubscriptionWait(nodeID datatype.NodeID, w autoSubscriptionWait) (remove func()) {
 	s.autoSubMu.Lock()
 	defer s.autoSubMu.Unlock()
@@ -197,11 +206,55 @@ func (s *Server) addAutoSubscriptionWait(nodeID datatype.NodeID, w autoSubscript
 	}
 }
 
-// failAutoSubscriptionWaits answers e to every enable_auto_subscription that
-// waits for the node.
-func (s *Server) failAutoSubscriptionWaits(nodeID datatype.NodeID, e *protocol.Error) {
+// autoSubscriptionOff reports whether the node is switched off. A resync_icd
+// switches it off for a moment and on again, which does not count.
+func (s *Server) autoSubscriptionOff(n autoSubscribeNode, nodeID datatype.NodeID) bool {
 	s.autoSubMu.Lock()
 	defer s.autoSubMu.Unlock()
+	return s.autoSubResyncs[nodeID] == 0 && !n.AutoSubscribe()
+}
+
+// resyncAutoSubscription ends the server's subscription to a node and starts
+// it again (resubscribe), for resync_icd.
+func (s *Server) resyncAutoSubscription(ctx context.Context, command string, n autoSubscriber, nodeID datatype.NodeID) *protocol.Error {
+	s.countResync(nodeID, 1)
+	defer s.countResync(nodeID, -1)
+	err := resubscribe(ctx, s.life, n)
+	var off resubscribeOffError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &off):
+		return nodeError(command, off.err)
+	case onlyNotPersisted(err):
+		// Switched on all the same, until the next start.
+		s.log.LogAttrs(ctx, slog.LevelWarn, "fabricserver.auto_subscription.not_persisted", slog.Uint64("node_id", uint64(nodeID)), slog.Any("error", err))
+		return nil
+	}
+	// The switch back on failed (the setting is on, no subscription runs): an
+	// enable_auto_subscription waiting for the node fails with it, as at
+	// matterjs-server (docs/websockets_api.md:939-941 at 8ceddf9a).
+	notOn := protocol.Errorf(protocol.NodeNotReady, "%s: %v", command, err)
+	s.autoSubMu.Lock()
+	defer s.autoSubMu.Unlock()
+	s.failAutoSubscriptionWaitsLocked(nodeID, notOn)
+	return notOn
+}
+
+func (s *Server) countResync(nodeID datatype.NodeID, by int) {
+	s.autoSubMu.Lock()
+	defer s.autoSubMu.Unlock()
+	if s.autoSubResyncs == nil {
+		s.autoSubResyncs = map[datatype.NodeID]int{}
+	}
+	if s.autoSubResyncs[nodeID] += by; s.autoSubResyncs[nodeID] == 0 {
+		delete(s.autoSubResyncs, nodeID)
+	}
+}
+
+// failAutoSubscriptionWaitsLocked answers e to every enable_auto_subscription
+// that waits for the node. The caller holds autoSubMu.
+func (s *Server) failAutoSubscriptionWaitsLocked(nodeID datatype.NodeID, e *protocol.Error) {
 	for w := range s.autoSubWaits[nodeID] {
 		w.tell(e)
 	}

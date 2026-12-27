@@ -149,6 +149,9 @@ type Server struct {
 	// their node's subscription (cmd_autosubscribe.go).
 	autoSubMu    sync.Mutex
 	autoSubWaits map[datatype.NodeID]map[autoSubscriptionWait]struct{}
+	// autoSubResyncs counts the resync_icd calls that restart a node's
+	// subscription.
+	autoSubResyncs map[datatype.NodeID]int
 
 	dirtyMu  sync.Mutex
 	dirty    map[string]bool

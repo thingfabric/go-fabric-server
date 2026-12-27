@@ -212,20 +212,7 @@ func cmdResyncICD(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 	if !n.AutoSubscribe() {
 		return nil, nil
 	}
-	if err := resubscribe(ctx, s.life, n); err != nil {
-		var off resubscribeOffError
-		if errors.As(err, &off) {
-			return nil, nodeError(c.req.Command, off.err)
-		}
-		// The switch back on failed (the setting is on, no subscription
-		// runs): an enable_auto_subscription waiting for the node fails
-		// with it, as at matterjs-server (docs/websockets_api.md:939-941
-		// at 8ceddf9a).
-		notOn := protocol.Errorf(protocol.NodeNotReady, "%s: %v", c.req.Command, err)
-		s.failAutoSubscriptionWaits(nodeID, notOn)
-		return nil, notOn
-	}
-	return nil, nil
+	return nil, s.resyncAutoSubscription(ctx, c.req.Command, n, nodeID)
 }
 
 // autoSubscriber is the part of client.Node resubscribe drives.

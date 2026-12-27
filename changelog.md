@@ -10,8 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - `enable_auto_subscription` answers once the server's subscription to the node
   is active, as matterjs-server does; it answered at once before. It fails when
-  the device turns out unreachable, when the subscription is not active within
-  4 minutes 15 seconds, when the node is removed, when the server stops, and
+  the device turns out unreachable, when the subscription is not active
+  4 minutes 15 seconds after it was switched on, when the node is removed, when the server stops, and
   when `disable_auto_subscription` switches the node off meanwhile.
 
 ### Fixed
@@ -19,14 +19,15 @@ All notable changes to this project are documented here. The format follows
 - `write_attribute` answers one entry per endpoint when it writes a list, with
   the first failure if the device refused part of it; it answered one entry per
   element and one more.
-- `write_attribute` with `*` as endpoint sends a list whole. It emptied the
-  list first and sent the elements one by one, which go-fabric's own devices
-  answer with a refusal of the elements.
+- `write_attribute` with `*` as endpoint sends a list whole, as matterjs-server
+  does. It emptied the list first and sent the elements one by one.
 - `set_node_binding` reports a binding the device refused; it answered status 0
   when the device had accepted the emptying of the list before.
 - A device that refuses a write as a whole is answered with its status in the
   result of `write_attribute` for one endpoint, `set_acl_entry` and
   `set_node_binding`, as matterjs-server does; it was an error response.
+- `resync_icd` succeeds when the subscription runs again and only the setting
+  could not be saved; it was answered as an error.
 - The log line `fabricserver.listening` names the address the server is
   reachable at. With port 0 in `--listen` it named port 0, and the port the
   system had chosen was nowhere to be found.
