@@ -77,7 +77,9 @@ node's settings across a restart (go-fabric `controller/client/node.go`,
 (`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2967-3049`,
 `setAutoSubscription`). The facade has one switch and stores it, so a node a
 client chose to read itself stays without the server's subscription after a
-restart.
+restart with `--disable-auto-subscription`. A start without the flag switches
+every node on, as matterjs-server's does
+(`packages/ws-controller/src/controller/restoredPeers.ts:100-118`).
 
 **B15 — `set_thread_dataset` reads the dataset.** A dataset must be hex
 and MeshCoP TLVs (go-fabric `thread.DecodeDatasetHex`); matterjs-server

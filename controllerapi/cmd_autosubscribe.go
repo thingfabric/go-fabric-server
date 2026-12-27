@@ -55,19 +55,85 @@ func cmdSetAutoSubscription(ctx context.Context, s *Server, c *call) (any, *prot
 	return nil, s.disableAutoSubscription(ctx, c.req.Command, n, nodeID)
 }
 
+// autoSubscriptionIntent is what the commands running for a node were last
+// asked to leave its subscription as. enable_auto_subscription,
+// disable_auto_subscription and resync_icd run at the same time, and the
+// switch of one can meet another's halfway: a resync_icd has the node off
+// for a moment, where a disable finds nothing to switch. Each records what
+// it wants under autoSubMu and settles the node to the last record, so the
+// last request decides in every order, as at matterjs-server
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2945-2965,
+// :2982-2990 at 8ceddf9a). It lives while one of them switches;
+// between them the node's setting is the record.
+type autoSubscriptionIntent struct {
+	calls int // the commands that switch now
+	on    bool
+}
+
+// intendAutoSubscriptionLocked enters a command that switches the node; the
+// caller holds autoSubMu and leaves with settleAutoSubscription or
+// leaveAutoSubscriptionLocked.
+func (s *Server) intendAutoSubscriptionLocked(n autoSubscriber, nodeID datatype.NodeID) *autoSubscriptionIntent {
+	i := s.autoSubIntents[nodeID]
+	if i == nil {
+		if s.autoSubIntents == nil {
+			s.autoSubIntents = map[datatype.NodeID]*autoSubscriptionIntent{}
+		}
+		i = &autoSubscriptionIntent{on: n.AutoSubscribe()}
+		s.autoSubIntents[nodeID] = i
+	}
+	i.calls++
+	return i
+}
+
+func (s *Server) leaveAutoSubscriptionLocked(nodeID datatype.NodeID, i *autoSubscriptionIntent) {
+	if i.calls--; i.calls == 0 {
+		delete(s.autoSubIntents, nodeID)
+	}
+}
+
+// settleAutoSubscription switches the node until its setting is what was
+// asked last, leaves the intent and reports that setting, with the error of
+// the last switch it made. It ends: SetAutoSubscribe changes the setting
+// also when it fails, so another round needs another command's switch.
+func (s *Server) settleAutoSubscription(ctx context.Context, n autoSubscriber, nodeID datatype.NodeID, i *autoSubscriptionIntent) (on bool, err error) {
+	for {
+		s.autoSubMu.Lock()
+		on = i.on
+		if n.AutoSubscribe() == on {
+			s.leaveAutoSubscriptionLocked(nodeID, i)
+			s.autoSubMu.Unlock()
+			return on, err
+		}
+		s.autoSubMu.Unlock()
+		err = n.SetAutoSubscribe(ctx, on)
+	}
+}
+
+// keepsAutoSubscription reports whether the node has the server's
+// subscription or a running command is about to switch it on.
+func (s *Server) keepsAutoSubscription(n autoSubscriber, nodeID datatype.NodeID) bool {
+	s.autoSubMu.Lock()
+	defer s.autoSubMu.Unlock()
+	i := s.autoSubIntents[nodeID]
+	return n.AutoSubscribe() || i != nil && i.on
+}
+
+// logNotPersisted logs a switch that took effect but was not saved: it holds
+// until the next start.
+func (s *Server) logNotPersisted(ctx context.Context, nodeID datatype.NodeID, err error) {
+	s.log.LogAttrs(ctx, slog.LevelWarn, "fabricserver.auto_subscription.not_persisted", slog.Uint64("node_id", uint64(nodeID)), slog.Any("error", err))
+}
+
 // disableAutoSubscription switches the server's subscription to a node off
 // and fails the enable_auto_subscription calls that wait for it.
-func (s *Server) disableAutoSubscription(ctx context.Context, command string, n autoSubscribeNode, nodeID datatype.NodeID) *protocol.Error {
-	err := n.SetAutoSubscribe(ctx, false)
+func (s *Server) disableAutoSubscription(ctx context.Context, command string, n autoSubscriber, nodeID datatype.NodeID) *protocol.Error {
 	s.autoSubMu.Lock()
-	// An enable_auto_subscription that switched the node on again meanwhile
-	// goes on waiting: it registers its wait after its switch, so none is
-	// here that switched on after this look at the node.
-	if !n.AutoSubscribe() {
-		s.failAutoSubscriptionWaitsLocked(nodeID, disabledWhileWaiting(nodeID))
-	}
+	i := s.intendAutoSubscriptionLocked(n, nodeID)
+	i.on = false
+	s.failAutoSubscriptionWaitsLocked(nodeID, disabledWhileWaiting(nodeID))
 	s.autoSubMu.Unlock()
-	if err != nil {
+	if _, err := s.settleAutoSubscription(ctx, n, nodeID, i); err != nil {
 		return nodeError(command, err)
 	}
 	return nil
@@ -77,10 +143,16 @@ func disabledWhileWaiting(nodeID datatype.NodeID) *protocol.Error {
 	return protocol.Errorf(protocol.NodeNotReady, "Node %d is not ready: auto subscription was disabled while waiting", nodeID)
 }
 
+// autoSubscriber is the part of client.Node that has the server's
+// subscription and switches it.
+type autoSubscriber interface {
+	SetAutoSubscribe(ctx context.Context, on bool) error
+	AutoSubscribe() bool
+}
+
 // autoSubscribeNode is the part of client.Node enableAutoSubscription uses.
 type autoSubscribeNode interface {
 	autoSubscriber
-	AutoSubscribe() bool
 	SubscriptionActive() bool
 	OnSubscriptionStatusChanged(fn func(ctx context.Context, active bool)) (stop func())
 	OnConnectionStateChanged(fn func(ctx context.Context, s client.ConnectionState)) (stop func())
@@ -110,9 +182,9 @@ func (w autoSubscriptionWait) tell(e *protocol.Error) {
 //
 // The observers are registered before the switch and the state is read after
 // it, so an activation in between is not missed. They only tell the wait: a
-// node's observer must not stop its node, which waits for it. The commands
-// that fail a wait are heard from after the switch only: one that ended
-// before it does not count, and what one did in between the state shows.
+// node's observer must not stop its node, which waits for it. The wait is
+// registered with the request itself, so a command that ended before it does
+// not count and one that comes after it is heard.
 // held reports whether the server still holds the node.
 func (s *Server) enableAutoSubscription(ctx context.Context, command string, n autoSubscribeNode, nodeID datatype.NodeID, held func() bool, timeout time.Duration) *protocol.Error {
 	w := make(autoSubscriptionWait, 1)
@@ -139,21 +211,26 @@ func (s *Server) enableAutoSubscription(ctx context.Context, command string, n a
 	}()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
-	if err := n.SetAutoSubscribe(ctx, true); err != nil {
-		if !onlyNotPersisted(err) {
-			return nodeError(command, err)
-		}
-		// Switched on all the same, until the next start.
-		s.log.LogAttrs(ctx, slog.LevelWarn, "fabricserver.auto_subscription.not_persisted", slog.Uint64("node_id", uint64(nodeID)), slog.Any("error", err))
+	s.autoSubMu.Lock()
+	i := s.intendAutoSubscriptionLocked(n, nodeID)
+	i.on = true
+	s.addAutoSubscriptionWaitLocked(nodeID, w)
+	s.autoSubMu.Unlock()
+	defer s.removeAutoSubscriptionWait(nodeID, w)
+	on, err := s.settleAutoSubscription(ctx, n, nodeID, i)
+	switch {
+	case onlyNotPersisted(err):
+		s.logNotPersisted(ctx, nodeID, err)
+	case on && err != nil:
+		return nodeError(command, err)
 	}
-	defer s.addAutoSubscriptionWait(nodeID, w)()
 	s.mu.Lock()
 	s.endNodeSubscriptions(nodeID)
 	s.mu.Unlock()
 	switch {
 	case !held():
 		return notExists
-	case s.autoSubscriptionOff(n, nodeID):
+	case !on:
 		return disabledWhileWaiting(nodeID)
 	case n.SubscriptionActive():
 		return nil
@@ -185,10 +262,9 @@ func onlyNotPersisted(err error) bool {
 	return errors.Is(err, client.ErrNotPersisted)
 }
 
-// addAutoSubscriptionWait registers w for failAutoSubscriptionWaitsLocked.
-func (s *Server) addAutoSubscriptionWait(nodeID datatype.NodeID, w autoSubscriptionWait) (remove func()) {
-	s.autoSubMu.Lock()
-	defer s.autoSubMu.Unlock()
+// addAutoSubscriptionWaitLocked registers w for
+// failAutoSubscriptionWaitsLocked. The caller holds autoSubMu.
+func (s *Server) addAutoSubscriptionWaitLocked(nodeID datatype.NodeID, w autoSubscriptionWait) {
 	if s.autoSubWaits[nodeID] == nil {
 		if s.autoSubWaits == nil {
 			s.autoSubWaits = map[datatype.NodeID]map[autoSubscriptionWait]struct{}{}
@@ -196,40 +272,61 @@ func (s *Server) addAutoSubscriptionWait(nodeID datatype.NodeID, w autoSubscript
 		s.autoSubWaits[nodeID] = map[autoSubscriptionWait]struct{}{}
 	}
 	s.autoSubWaits[nodeID][w] = struct{}{}
-	return func() {
-		s.autoSubMu.Lock()
-		defer s.autoSubMu.Unlock()
-		delete(s.autoSubWaits[nodeID], w)
-		if len(s.autoSubWaits[nodeID]) == 0 {
-			delete(s.autoSubWaits, nodeID)
-		}
+}
+
+func (s *Server) removeAutoSubscriptionWait(nodeID datatype.NodeID, w autoSubscriptionWait) {
+	s.autoSubMu.Lock()
+	defer s.autoSubMu.Unlock()
+	delete(s.autoSubWaits[nodeID], w)
+	if len(s.autoSubWaits[nodeID]) == 0 {
+		delete(s.autoSubWaits, nodeID)
 	}
 }
 
-// autoSubscriptionOff reports whether the node is switched off. A resync_icd
-// switches it off for a moment and on again, which does not count.
-func (s *Server) autoSubscriptionOff(n autoSubscribeNode, nodeID datatype.NodeID) bool {
-	s.autoSubMu.Lock()
-	defer s.autoSubMu.Unlock()
-	return s.autoSubResyncs[nodeID] == 0 && !n.AutoSubscribe()
-}
+// restoreBudget bounds resyncAutoSubscription's restore after a failed
+// switch-off; go-fabric persists the choice before it syncs, so the restore
+// holds even when its sync runs out.
+const restoreBudget = 30 * time.Second
 
 // resyncAutoSubscription ends the server's subscription to a node and starts
-// it again (resubscribe), for resync_icd.
+// it again, for resync_icd; a node that is off, or is being switched off,
+// stays off. What a disable_auto_subscription or enable_auto_subscription
+// asks meanwhile holds (autoSubscriptionIntent).
+//
+// go-fabric changes the setting before its sync
+// (client.Node.SetAutoSubscribe), so a failed switch-off — a node whose
+// first read is still due fails it while the peer sleeps, or the client's
+// context ends — would leave the node off. It is settled again beyond the
+// request's context before the error is answered. That also ends when the
+// server's life does (Shutdown): the choice is persisted before its sync.
 func (s *Server) resyncAutoSubscription(ctx context.Context, command string, n autoSubscriber, nodeID datatype.NodeID) *protocol.Error {
-	s.countResync(nodeID, 1)
-	defer s.countResync(nodeID, -1)
-	err := resubscribe(ctx, s.life, n)
-	var off resubscribeOffError
+	s.autoSubMu.Lock()
+	i := s.intendAutoSubscriptionLocked(n, nodeID)
+	if !i.on {
+		s.leaveAutoSubscriptionLocked(nodeID, i)
+		s.autoSubMu.Unlock()
+		return nil
+	}
+	s.autoSubMu.Unlock()
+	if err := n.SetAutoSubscribe(ctx, false); err != nil {
+		if !onlyNotPersisted(err) {
+			rctx, cancel := detachedFrom(ctx, s.life, restoreBudget)
+			defer cancel()
+			_, _ = s.settleAutoSubscription(rctx, n, nodeID, i) // the switch-off's error is the answer
+			return nodeError(command, err)
+		}
+		// Switched off all the same, which is all the restart needs.
+		s.logNotPersisted(ctx, nodeID, err)
+	}
+	on, err := s.settleAutoSubscription(ctx, n, nodeID, i)
 	switch {
 	case err == nil:
 		return nil
-	case errors.As(err, &off):
-		return nodeError(command, off.err)
 	case onlyNotPersisted(err):
-		// Switched on all the same, until the next start.
-		s.log.LogAttrs(ctx, slog.LevelWarn, "fabricserver.auto_subscription.not_persisted", slog.Uint64("node_id", uint64(nodeID)), slog.Any("error", err))
+		s.logNotPersisted(ctx, nodeID, err)
 		return nil
+	case !on:
+		return nodeError(command, err)
 	}
 	// The switch back on failed: an enable_auto_subscription waiting for the
 	// node fails with it, as at matterjs-server
@@ -243,21 +340,30 @@ func (s *Server) resyncAutoSubscription(ctx context.Context, command string, n a
 	return notOn
 }
 
-func (s *Server) countResync(nodeID datatype.NodeID, by int) {
-	s.autoSubMu.Lock()
-	defer s.autoSubMu.Unlock()
-	if s.autoSubResyncs == nil {
-		s.autoSubResyncs = map[datatype.NodeID]int{}
-	}
-	if s.autoSubResyncs[nodeID] += by; s.autoSubResyncs[nodeID] == 0 {
-		delete(s.autoSubResyncs, nodeID)
-	}
-}
-
 // failAutoSubscriptionWaitsLocked answers e to every enable_auto_subscription
 // that waits for the node. The caller holds autoSubMu.
 func (s *Server) failAutoSubscriptionWaitsLocked(nodeID datatype.NodeID, e *protocol.Error) {
 	for w := range s.autoSubWaits[nodeID] {
 		w.tell(e)
+	}
+}
+
+// switchStoredNodesOn gives every node stored without the server's
+// subscription one again, as matterjs-server does at every start
+// (packages/ws-controller/src/controller/restoredPeers.ts:100-118 at
+// 8ceddf9a). The default mode has no command for it: without
+// this, a node that was paired or switched off under
+// --disable-auto-subscription, or that a resync_icd left stored as off,
+// would stay without a subscription for good. The nodes are not started yet,
+// so this changes their settings only.
+func (s *Server) switchStoredNodesOn(ctx context.Context, nodes []*client.Node) {
+	for _, n := range nodes {
+		if n.LoadError() != nil || n.AutoSubscribe() {
+			continue
+		}
+		if err := n.SetAutoSubscribe(ctx, true); err != nil {
+			addr, _ := n.PeerAddress()
+			s.logNotPersisted(ctx, addr.NodeID, err)
+		}
 	}
 }

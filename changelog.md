@@ -27,9 +27,17 @@ All notable changes to this project are documented here. The format follows
 - A device that refuses a write as a whole is answered with its status in the
   result of `write_attribute` for one endpoint, `set_acl_entry` and
   `set_node_binding`, as matterjs-server does; it was an error response.
-- `resync_icd` succeeds when the subscription was switched on again and only
-  saving that switch failed; it was answered as an error. A switch-off that
-  could not be saved is still an error.
+- `resync_icd` succeeds when the subscription was restarted and only saving one
+  of its two switches failed; it was answered as an error.
+- With `--disable-auto-subscription`, a `disable_auto_subscription` that arrives
+  while a `resync_icd` for the node runs leaves the node off; the `resync_icd`
+  switched it on again. The last request decides, as at matterjs-server.
+- `subscribe` is refused with `InvalidArguments` also while a command is
+  switching the server's own subscription to the node on.
+- Without `--disable-auto-subscription`, every start gives a node stored without
+  the server's subscription one again, as matterjs-server does. A node paired or
+  switched off with the flag stayed without a subscription, and no command could
+  switch it on.
 - The log line `fabricserver.listening` names the address the server is
   reachable at. With port 0 in `--listen` it named port 0, and the port the
   system had chosen was nowhere to be found.
