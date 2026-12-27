@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-27
+
+go-fabric v0.49.0 and go-fabric-ui v0.34.0. Commands to groups, vendor clusters
+by name, own trust files, and pairing that tries every device it finds. The
+databases keep their schema. For Go users, `controllerapi.Backend` has a new
+method and `protocol/schema`'s `Cluster.Revision` is a pointer.
+
 ### Added
 
 - `--revocation-sets-dir`: a device whose certificate a revocation set in this
@@ -45,14 +52,16 @@ All notable changes to this project are documented here. The format follows
 
 - `protocol/schema` (Go): `Cluster.Revision` is a `*uint16`, nil for a cluster
   whose source states no revision.
-
 - `enable_auto_subscription` answers once the server's subscription to the node
   is active, as matterjs-server does; it answered at once before. It fails when
   the device turns out unreachable, when the subscription is not active within
   4 minutes 15 seconds of the command, when the node is removed, when the
   server stops, and when `disable_auto_subscription` switches the node off
   meanwhile.
-- go-fabric v0.49.0 (was v0.48.0) and go-fabric-ui v0.34.0 (was v0.33.0).
+- go-fabric v0.49.0 (was v0.48.0) and go-fabric-ui v0.34.0 (was v0.33.0). On a
+  host with several network interfaces, the first connection after pairing no
+  longer waits for an address the device has withdrawn: on a Mac with nine
+  tunnel interfaces it took about 1 s, where it had taken 15 to 30 s.
 - `commission_on_network` tries the passcode on every device it finds and
   commissions the first that accepts it, as matterjs-server does. It took the
   first device found, which failed when two devices announced one

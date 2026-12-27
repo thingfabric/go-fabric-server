@@ -3,6 +3,22 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.24.0
+
+- Pairing tries every device that matches and takes the one that accepts the
+  code; it failed when two devices announced the same number. A wrong code is
+  now reported at the end of the search, no longer at once.
+- Pairing with an IP address tries that address first.
+- After pairing, the first connection is faster on a host with several network
+  interfaces.
+- Vendor clusters of Aqara, Eve, Heiman, IKEA, Inovelli and others are known by
+  name.
+- Commands can go to a group of devices. The WebSocket API's `set_group` sets
+  the group up.
+- New optional folders in the add-on's config folder: `certificates` for own
+  root certificates and `revocation-sets` for revocation lists. A revocation
+  list that cannot be read stops the start.
+
 ## 0.23.0
 
 - A battery device that misses its Check-In is shown as unavailable until the
