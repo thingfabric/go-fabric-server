@@ -176,6 +176,19 @@ FABRIC_SERVER_DISABLE_OTA="$(bashio::config 'disable_ota')"
 export FABRIC_SERVER_DISABLE_OTA
 FABRIC_SERVER_DCL_OFFLINE="$(bashio::config 'dcl_offline')"
 export FABRIC_SERVER_DCL_OFFLINE
+# The user's revocation sets and PAA certificates: two fixed folders in the
+# add-on config folder, no option, passed when they are there. The daemon
+# refuses the start when it cannot read the first one.
+revocation_sets=/config/revocation-sets
+certificates=/config/certificates
+if [ -e "${revocation_sets}" ]; then
+    export FABRIC_SERVER_REVOCATION_SETS_DIR="${revocation_sets}"
+    bashio::log.info "Revocation sets are read from app_configs/<slug>/revocation-sets."
+fi
+if [ -e "${certificates}" ]; then
+    export FABRIC_SERVER_CERTIFICATES_DIR="${certificates}"
+    bashio::log.info "PAA certificates are read from app_configs/<slug>/certificates."
+fi
 FABRIC_SERVER_CONTROLLER_KEEP_ONBOARDING_CODES="$(bashio::config 'keep_onboarding_codes')"
 export FABRIC_SERVER_CONTROLLER_KEEP_ONBOARDING_CODES
 

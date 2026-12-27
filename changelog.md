@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `--revocation-sets-dir`: a device whose certificate a revocation set in this
+  directory lists is refused at commissioning. The sets are `*.json` files as
+  connectedhomeip's `credentials/generate_revocation_set.py` writes them, read
+  at every start. They are the server's only revocation source; without the
+  flag nothing checks revocation, as before. A directory that cannot be read
+  stops the start.
+- `--certificates-dir`: trusts the PAA certificates in this directory,
+  `*.paa.der` and `*.paa.pem` as test roots, `*.prod.paa.*` as production
+  roots. The files stay and are read at every start; matterjs-server deletes
+  them.
+- Add-on: the folders `revocation-sets` and `certificates` in the add-on's
+  config folder are passed to these flags when they are there.
+
 ### Changed
 
 - `enable_auto_subscription` answers once the server's subscription to the node

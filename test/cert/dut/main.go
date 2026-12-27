@@ -75,7 +75,7 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 	host := fs.String("listen-address", "", "the host of the daemon's --listen (required)")
 	port := fs.Uint("port", 0, "the port of the daemon's --listen; 0 is a free one")
 	primaryInterface := fs.String("primary-interface", "", "refused: the daemon has no counterpart")
-	revocationSets := fs.String("revocation-sets-dir", "", "refused: the daemon has no counterpart")
+	revocationSets := fs.String("revocation-sets-dir", "", "the daemon's flag of the same name")
 	if err := fs.Parse(args); err != nil {
 		return daemon.Config{}, err
 	}
@@ -84,8 +84,6 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 		return daemon.Config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	case *primaryInterface != "":
 		return daemon.Config{}, errors.New("--primary-interface is not supported: the controller half cannot be bound to one network interface")
-	case *revocationSets != "":
-		return daemon.Config{}, errors.New("--revocation-sets-dir is not supported: the daemon reads no revocation sets from a directory (thingfabric/go-fabric#860)")
 	case *storage == "":
 		return daemon.Config{}, errors.New("--storage-path is required")
 	case *host == "":
@@ -107,5 +105,6 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 		"--disable-auto-subscription=" + strconv.FormatBool(*disableAutoSubscription),
 		"--enable-test-net-dcl=" + strconv.FormatBool(*enableTestNetDCL),
 		"--dcl-offline=" + strconv.FormatBool(*dclOffline),
+		"--revocation-sets-dir", *revocationSets,
 	}, stderr)
 }

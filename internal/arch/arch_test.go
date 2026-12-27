@@ -142,6 +142,10 @@ var testOnly = map[string]bool{
 	// store and upload; production code reads a header through
 	// softwareupdate.UpdateInfoFromImage only.
 	"bdx/otaimage": true,
+	// The device's attestation chain: a test that writes a revocation set
+	// needs the device's certificates, and one that trusts the CSA test PAA
+	// needs that certificate; no facade hands out either.
+	"secure/attestation": true,
 }
 
 // layers are the module's own import rules: a package may import only the
@@ -347,6 +351,8 @@ func TestGuardRefuses(t *testing.T) {
 		{"controllerapi", "", false},
 		// Test-only: no production file builds the registry.
 		{"controllerapi", "thread/brdiscovery", false},
+		// Test-only: the device's attestation chain.
+		{"internal/daemon", "secure/attestation", false},
 	} {
 		if facadeImport(c.pkg, c.dep, c.test) {
 			t.Errorf("%s may not import %s", c.pkg, c.dep)
@@ -362,6 +368,7 @@ func TestGuardRefuses(t *testing.T) {
 		{"controllerapi", "fabrictest", true},
 		{"controllerapi", "controller/camera/cameratest", true},
 		{"controllerapi", "thread/brdiscovery", true},
+		{"internal/daemon", "secure/attestation", true},
 		{"bridgeapi", "cluster/spec/powersource", false},
 		{"bridgeapi", "device", false},
 		{"bridgeapi", "node", false},

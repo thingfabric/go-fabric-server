@@ -204,6 +204,23 @@ operation. The controller pages have it through go-fabric's `controller/link`;
 would answer. A client sees a link made on the pages as changed attributes of
 the two devices.
 
+**B32 — the files of `--revocation-sets-dir` and `--certificates-dir` stay,
+and a revocation directory that cannot be read stops the start.**
+matterjs-server deletes a certificate file once it is imported
+(`packages/matter-server/src/certificates.ts:94-98`), because its store keeps
+the certificate; go-fabric's trust store keeps what a host adds in memory
+only, so this server reads both directories at every start and changes
+nothing in them. The directory is then the one place that says what is
+trusted: removing a file removes the trust, and a read-only mount works. Both
+are read before the controller exists, so no commissioning runs without them;
+matterjs-server's import of certificates is not awaited
+(`packages/matter-server/src/MatterServer.ts:204-211`). For a missing
+revocation directory matterjs-server logs an error and starts
+(`packages/matter-server/src/revocation-sets.ts:34-38`); here the sets are the
+only revocation source, and a mistyped path would switch the check off
+unnoticed. A missing certificates directory is a warning in both: without it
+the server trusts less.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

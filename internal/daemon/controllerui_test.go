@@ -109,6 +109,11 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 	cfg.Label = api.FabricLabel() // as Run opens the fabric: no label push races the first status read
 	cfg.ManualStart = true        // as Run: the observers register before the nodes start
 	controllerTelemetry(&cfg, c)  // as Run sets them
+	if c.Trust != "" {            // else the site's own trust store
+		if cfg.Attestation, err = trustStore(ctx, c, log); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cfg.KeepOnboardingCodes = c.ControllerKeepOnboardingCodes
 	// OTA as Run opens it, where the test names a storage path (the
 	// other tests run without one, so their controller has no update

@@ -909,6 +909,11 @@ payload decoder in `packages/ws-controller/src` and
   report them refuses the commissioning; matterjs-server 1.6.1 accepts it
   in test-net mode (`isTestNetAcceptedError` and `attestationRefusalOf`,
   `ControllerCommandHandler.ts:359-393`).
+- A device certificate is checked for revocation against the sets of
+  `--revocation-sets-dir` only, never against the ledger; a listed one refuses
+  the commissioning with reason `attestation-rejected`, the details naming
+  `CertificateRevoked`. A missing directory stops the start, and the files of
+  `--certificates-dir` stay after they are read (`docs/by_design.md` B32).
 - An uploaded image is offered and delivered without
   `--enable-test-net-dcl` (going ahead of matterjs-server):
   matterjs-server 1.6.1 runs on matter.js v0.18.1, whose update check and

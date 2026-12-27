@@ -6,7 +6,8 @@
 # into /data/api_token (64 hex digits, mode 0600), its copy to
 # /config/api_token, a malformed token drawn again, the stop when no token can
 # be drawn; the option mapping onto the daemon's environment, lists included
-# (#45), and seal_databases (#84): the key drawn into /config/seal.key, kept,
+# (#45), the folders revocation-sets and certificates of the config folder,
+# passed when they are there, and seal_databases (#84): the key drawn into /config/seal.key, kept,
 # never drawn over sealed stores, the refusals, and the rotation through
 # seal.key.previous, which the add-on performs itself from seal.key.new and
 # refuses while seal.key.previous is still there.
@@ -35,7 +36,7 @@ fail() {
 # shellcheck disable=SC2016 # ${T} is expanded in the copy, not here
 sed_expr=(-e 's|/data/|${T}/data/|g' -e 's|"/data"|"${T}/data"|g' -e 's|/config/|${T}/config/|g'
 	-e 's|-d /config |-d "${T}/config" |g' -e 's|exec /usr/bin/fabric-server|exec "${T}/bin/fabric-server"|')
-for anchor in '/data/api_token' '"/data"' '/config/api_token' '-d /config ' 'exec /usr/bin/fabric-server' '/config/seal.key' '/config/seal.key.previous' '/config/seal.key.new' '/data/sealed'; do
+for anchor in '/data/api_token' '"/data"' '/config/api_token' '-d /config ' 'exec /usr/bin/fabric-server' '/config/seal.key' '/config/seal.key.previous' '/config/seal.key.new' '/data/sealed' '/config/revocation-sets' '/config/certificates'; do
 	grep -qF -- "$anchor" "$root/script/run.sh" || {
 		echo "run.sh no longer contains $anchor: update test/addon/run_test.sh"
 		exit 1
@@ -427,8 +428,26 @@ grep -q '^FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE=' "$work/sealkeep/daemon.env" && 
 grep -q '^FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=' "$work/sealkeep/daemon.env" && fail "sealkeep: the previous key's removal asked without a previous key"
 grep -q '^WARN:' "$work/sealkeep/out" && fail "sealkeep: a warning without seal.key.previous"
 
+# 26. The folders for revocation sets and PAA certificates: each passed when
+# it is there, neither without it (case 1's start).
+new_case trustdirs
+mkdir "$T/config/revocation-sets" "$T/config/certificates"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "trustdirs: status $status: $(cat "$T/out")"
+grep -qxF "FABRIC_SERVER_REVOCATION_SETS_DIR=$T/config/revocation-sets" "$T/daemon.env" || fail "trustdirs: FABRIC_SERVER_REVOCATION_SETS_DIR not passed"
+grep -qxF "FABRIC_SERVER_CERTIFICATES_DIR=$T/config/certificates" "$T/daemon.env" || fail "trustdirs: FABRIC_SERVER_CERTIFICATES_DIR not passed"
+grep -qE '^FABRIC_SERVER_(REVOCATION_SETS|CERTIFICATES)_DIR=' "$work/first/daemon.env" && fail "first start: a folder passed that is not there"
+
+# 27. One of the two folders alone.
+new_case trustsets
+mkdir "$T/config/revocation-sets"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "trustsets: status $status: $(cat "$T/out")"
+grep -qxF "FABRIC_SERVER_REVOCATION_SETS_DIR=$T/config/revocation-sets" "$T/daemon.env" || fail "trustsets: FABRIC_SERVER_REVOCATION_SETS_DIR not passed"
+grep -q '^FABRIC_SERVER_CERTIFICATES_DIR=' "$T/daemon.env" && fail "trustsets: a certificates folder passed that is not there"
+
 if [[ $failures -ne 0 ]]; then
 	echo "run.sh: $failures failure(s)"
 	exit 1
 fi
-echo "run.sh: token drawn, kept, redrawn and refused; options mapped; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (24 cases)"
+echo "run.sh: token drawn, kept, redrawn and refused; options mapped; trust folders passed; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (26 cases)"

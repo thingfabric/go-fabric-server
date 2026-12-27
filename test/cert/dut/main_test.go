@@ -38,8 +38,14 @@ func TestConfigOf(t *testing.T) {
 		!c.DisableAutoSubscription || !c.EnableTestNetDCL || !c.DCLOffline {
 		t.Fatalf("%+v", c)
 	}
+	if c.RevocationSetsDir != "" {
+		t.Fatalf("revocation sets directory %q without the option", c.RevocationSetsDir)
+	}
 	if !c.Controller || c.Bridge || c.Trust != "production" {
 		t.Fatalf("not the daemon's defaults: controller %v, bridge %v, trust %q", c.Controller, c.Bridge, c.Trust)
+	}
+	if c, err := configOf(append(adapterArgs(dir), "--revocation-sets-dir", "sets"), io.Discard); err != nil || c.RevocationSetsDir != "sets" {
+		t.Fatalf("--revocation-sets-dir sets: %q, %v", c.RevocationSetsDir, err)
 	}
 	c, err = configOf([]string{"--storage-path", dir, "--listen-address", "::1", "--port", "5580"}, io.Discard)
 	if err != nil {
@@ -61,7 +67,6 @@ func TestConfigOfRefuses(t *testing.T) {
 		want string
 	}{
 		{append(adapterArgs(dir), "--primary-interface", "eth0"), "--primary-interface is not supported"},
-		{append(adapterArgs(dir), "--revocation-sets-dir", dir), "--revocation-sets-dir is not supported"},
 		{adapterArgs(withContext), certContextFile + " is not supported"},
 		{append(adapterArgs(dir), "--port", "70000"), "--port 70000"},
 		{append(adapterArgs(dir), "--fabricid", "1"), "fabricid"},

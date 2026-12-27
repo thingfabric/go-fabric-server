@@ -76,6 +76,8 @@ or a backup hook or make it print its version and exit.
 | `--enable-test-net-dcl` | `false` | trust the CSA test roots besides the production DCL (as `--trust development`; matterjs-server's flag); wins over `--trust production`. Either logs `fabricserver.trust.development` at start: the test roots' keys are public, so attestation no longer tells a counterfeit apart. OTA then also asks the test-net ledger and offers its test images; uploaded images are offered without it ([OTA](#ota)) |
 | `--disable-ota` | `false` | turn the OTA push off: no update manager, no OTA provider, no `/ota-upload` route; the OTA commands answer "OTA is disabled"; add-on option `disable_ota` |
 | `--dcl-offline` | `false` | ask no CSA ledger: OTA offers the stored images only, `get_vendor_names` answers from the embedded snapshot; add-on option `dcl_offline` |
+| `--revocation-sets-dir` | — | refuse to commission a device whose certificate a revocation set in this directory lists: every `*.json`, read at every start. A directory that cannot be read stops the start; without the flag nothing checks revocation ([Revocation sets and own PAA certificates](#revocation-sets-and-own-paa-certificates)); the add-on passes its folder `/config/revocation-sets` when it is there |
+| `--certificates-dir` | — | trust the PAA certificates in this directory, `*.paa.der` and `*.paa.pem` as test roots, `*.prod.paa.der` and `*.prod.paa.pem` as production roots; read at every start, the files stay ([Revocation sets and own PAA certificates](#revocation-sets-and-own-paa-certificates)); the add-on passes its folder `/config/certificates` when it is there |
 | `--ota-upload-max-in-flight` | `5` | the upload ids `initiate_ota_upload` has issued and not yet finished at once; `0` is the default, negative stops the start |
 | `--ota-upload-max-size-mb` | `64` | the largest image `POST /ota-upload/<id>` accepts, in MiB; `0` is the default, negative stops the start |
 | `--bluetooth-adapter` | — | the BLE adapter `commission_with_code` may commission over, an HCI id or an adapter name (matterjs-server's flag; `0` is `hci0`, `hci1` is taken as it is): go-fabric's BlueZ central over the system bus, which needs rights to `org.bluez` (the `bluetooth` group or a polkit rule); the start fails when the adapter cannot be opened; the BTP segment size follows the ATT_MTU BlueZ reports (BlueZ 5.62 and later; an older BlueZ settles at the minimum, 23) |
@@ -518,6 +520,75 @@ half that is off logs neither.
 Sealing gives confidentiality, not integrity: it does not detect a store
 replaced by an older copy, and deleting its seal mark makes it count as
 never sealed (`store/seal.go:122-126` at v0.32.0, `:137-138` at v0.32.0).
+
+## Revocation sets and own PAA certificates
+
+`--revocation-sets-dir` and `--certificates-dir` give the controller's device
+attestation what the embedded DCL snapshot does not have. Both directories are
+read at every start, before a device can be commissioned; what they say is in
+memory only, so the files stay where they are, a changed file counts from the
+next start, and removing a file removes what it said. Files in subdirectories
+are not read; links are followed, so a Kubernetes ConfigMap or Secret can be
+mounted there, read-only too. Without `--controller` neither is read.
+
+**Revocation sets.** A device whose Device Attestation Certificate or Product
+Attestation Intermediate a set lists is refused at commissioning: error 1,
+reason `attestation-rejected`, the details naming `CertificateRevoked`.
+
+- **These sets are the only revocation source of this server.** It asks no
+  ledger for revocations, with or without `--dcl-offline`, and the embedded
+  snapshot holds none: without `--revocation-sets-dir` a revoked certificate
+  is not noticed.
+- Every `*.json` file is one set, in the format connectedhomeip's
+  `credentials/generate_revocation_set.py` writes. That script fetches the
+  revocation lists the ledger names; from a connectedhomeip checkout:
+
+  ```sh
+  python3 credentials/generate_revocation_set.py from-dcl --use-main-net-http --output revocation-set.json
+  ```
+
+  A set is as old as its file: run the script again from time to time, replace
+  the file and restart the server.
+- Nothing in a set is signed: take one only from a source you trust. A set can
+  only add revocations, so a wrong one refuses devices and admits none.
+- A file that is no valid set is logged
+  (`fabricserver.trust.revocation_set_skipped`, with the entry at fault) and
+  skipped; the others are in force. A directory that is missing or cannot be
+  read stops the start, so that a mistyped path does not switch the check off.
+- The log has one line per set (`fabricserver.trust.revocation_set`: `file`,
+  `entries`, `serials`, and `added`, the serial numbers no set before it had)
+  and a summary (`fabricserver.trust.revocation_sets`), a warning when no set
+  is in force.
+
+**PAA certificates.** A device passes attestation only when its chain ends at
+a Product Attestation Authority (PAA) the server trusts. The name of a file
+says what it holds:
+
+| Name | Content | Trusted |
+| --- | --- | --- |
+| `<name>.paa.der`, `<name>.paa.pem` | test roots | with `--enable-test-net-dcl` or `--trust development` only |
+| `<name>.prod.paa.der`, `<name>.prod.paa.pem` | production roots | always |
+
+- A `.der` file is one certificate, a `.pem` file one or more. A file is taken
+  whole or not at all: with a certificate that is no PAA, or a PEM block of
+  another kind, none of it is
+  (`fabricserver.trust.certificate_skipped`), and the other files are.
+- With a production root you vouch for its authority: every device it attests
+  is genuine to this server. Each is logged as a warning
+  (`attestation.paa.production`), which says so when it is a CSA test root,
+  whose key is public.
+- The root is one part of the attestation. A device whose Certification
+  Declaration has the test signer's signature is still refused without
+  `--enable-test-net-dcl`, whatever its root.
+- The log has one line per certificate (`fabricserver.trust.certificate`:
+  `file`, `outcome`, `production`, the subject and its key identifier, never
+  the certificate) and a summary (`fabricserver.trust.certificates`).
+- A missing directory is a warning (`fabricserver.trust.certificates_unread`)
+  and the server starts: without the certificates it trusts less, not more.
+
+The add-on has no option for either: it passes the folders `revocation-sets`
+and `certificates` of its config folder (`app_configs/<slug>/`) when they are
+there ([the add-on's page](../addon/DOCS.md#revocation-sets-and-own-certificates)).
 
 ## Ports and network
 

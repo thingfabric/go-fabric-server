@@ -159,6 +159,12 @@ type Config struct {
 	// DCLOffline asks no ledger (--dcl-offline): the OTA push offers the
 	// stored images only, get_vendor_names answers from the snapshot.
 	DCLOffline bool
+	// RevocationSetsDir and CertificatesDir hold the operator's revocation
+	// sets and Product Attestation Authority certificates
+	// (--revocation-sets-dir, --certificates-dir), read at every start; empty
+	// is none.
+	RevocationSetsDir string
+	CertificatesDir   string
 	// OTAUploadMaxInFlight and OTAUploadMaxSizeMB bound the uploads
 	// (--ota-upload-max-in-flight, --ota-upload-max-size-mb).
 	OTAUploadMaxInFlight int
@@ -241,12 +247,13 @@ func env(flagName string) string {
 // does not restart.
 var actionFlags = map[string]bool{"version": true, "health-check": true, "backup": true}
 
-// Eleven flags are matterjs-server's options, taken for compatibility
+// Thirteen flags are matterjs-server's options, taken for compatibility
 // (packages/matter-server/src/cli.ts:208-398 at 8ceddf9a): --storage-path,
 // --log-level, --default-fabric-label, --enable-test-net-dcl, --dcl-offline,
 // --bluetooth-adapter, --disable-ota, --ota-upload-max-in-flight,
-// --ota-upload-max-size-mb and --disable-auto-subscription under their names,
-// --vendor-id for its --vendorid. The others are this daemon's.
+// --ota-upload-max-size-mb, --disable-auto-subscription, --revocation-sets-dir
+// and --certificates-dir under their names, --vendor-id for its --vendorid. The
+// others are this daemon's.
 
 // ParseFlags reads the flags; an environment variable FABRIC_SERVER_<FLAG>
 // supplies a flag that is not given, except the actionFlags.
@@ -297,6 +304,8 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.BoolVar(&c.EnableTestNetDCL, "enable-test-net-dcl", false, "trust the CSA test roots besides the production DCL (as --trust development); OTA also asks the test-net DCL and offers its test images")
 	fs.BoolVar(&c.DisableOTA, "disable-ota", false, "turn the OTA push off: no update manager, no OTA provider, no /ota-upload route; check_node_update, update_node and initiate_ota_upload answer \"OTA is disabled\"")
 	fs.BoolVar(&c.DCLOffline, "dcl-offline", false, "ask no DCL ledger: OTA offers the stored images only, get_vendor_names answers from the embedded snapshot")
+	fs.StringVar(&c.RevocationSetsDir, "revocation-sets-dir", "", "refuse to commission a device whose certificate a revocation set in this directory lists: every *.json, as connectedhomeip's generate_revocation_set.py writes it, read at every start; an invalid file is logged and skipped, a directory that cannot be read stops the start; empty is no revocation check")
+	fs.StringVar(&c.CertificatesDir, "certificates-dir", "", "trust the PAA certificates in this directory: *.paa.der and *.paa.pem as test roots (with --enable-test-net-dcl or --trust development only), *.prod.paa.der and *.prod.paa.pem as production roots; read at every start, the files stay")
 	fs.IntVar(&c.OTAUploadMaxInFlight, "ota-upload-max-in-flight", controllerapi.DefaultOTAUploadsInFlight, "the OTA upload ids issued and not yet finished at once; 0 is the default")
 	fs.IntVar(&c.OTAUploadMaxSizeMB, "ota-upload-max-size-mb", controllerapi.DefaultOTAUploadSize>>20, "the largest OTA image an upload accepts, in MiB; 0 is the default")
 	fs.StringVar(&c.BluetoothAdapter, "bluetooth-adapter", "", "the BLE adapter commission_with_code may commission over: an HCI id (0 for hci0) or an adapter name (hci1); empty is no BLE (Linux, BlueZ)")
@@ -557,7 +566,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := checkOTAFlags(c); err != nil {
 			return err
 		}
-		trust, err := trustStore(c, log)
+		trust, err := trustStore(ctx, c, log)
 		if err != nil {
 			return err
 		}
@@ -1221,8 +1230,10 @@ var buildTrust = controller.Trust
 // snapshot, development the snapshot and the CSA test PAAs. A snapshot
 // entry that does not load refuses the start in both modes:
 // the partial store controller.Trust returns beside the
-// error is not a trust anchor set.
-func trustStore(c Config, log *slog.Logger) (*controller.TrustStore, error) {
+// error is not a trust anchor set. The operator's revocation sets and
+// certificates are in it before the controller exists, so no commissioning
+// runs without them.
+func trustStore(ctx context.Context, c Config, log *slog.Logger) (*controller.TrustStore, error) {
 	mode, err := trustMode(c)
 	if err != nil {
 		return nil, err
@@ -1230,6 +1241,12 @@ func trustStore(c Config, log *slog.Logger) (*controller.TrustStore, error) {
 	store, err := buildTrust(mode, controller.TrustOptions{Logger: log})
 	if err != nil {
 		return nil, fmt.Errorf("the trust store: %w", err)
+	}
+	if err := loadRevocationSets(ctx, c.RevocationSetsDir, store, log); err != nil {
+		return nil, err
+	}
+	if err := loadCertificates(ctx, c.CertificatesDir, mode, store, log); err != nil {
+		return nil, err
 	}
 	return store, nil
 }
