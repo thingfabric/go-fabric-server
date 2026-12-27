@@ -104,7 +104,7 @@ func TestICDCommands(t *testing.T) {
 	waitFor(t, func() bool {
 		st = icdState{}
 		regErr = e.client.Call(ctx, "register_icd", map[string]any{"node_id": n.NodeID, "allow_multi_admin": false, "ignored_vendors": []int{4874}}, &st)
-		return regErr == nil || !strings.Contains(regErr.Error(), "requires an active subscription")
+		return regErr == nil || !strings.Contains(regErr.Error(), "needs an active subscription")
 	})
 	if regErr != nil || !st.Registered {
 		t.Fatalf("register_icd: %+v %v", st, regErr)
