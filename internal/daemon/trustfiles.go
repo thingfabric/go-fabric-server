@@ -90,7 +90,9 @@ func loadCertificates(ctx context.Context, dir string, mode attestation.TrustMod
 	names, err := trustFiles(ctx, dir, paaFile.MatchString, log)
 	if err != nil {
 		level := slog.LevelError
-		if errors.Is(err, fs.ErrNotExist) {
+		// Asked of the path itself: on Windows the reading of a file as a
+		// directory is ErrNotExist too.
+		if _, statErr := os.Stat(dir); errors.Is(statErr, fs.ErrNotExist) {
 			level = slog.LevelWarn
 		}
 		log.Log(ctx, level, "fabricserver.trust.certificates_unread", slog.String("dir", dir), slog.Any("error", err))
