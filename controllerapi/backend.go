@@ -27,6 +27,8 @@ type Backend interface {
 	// Discover finds the commissionable devices id selects within
 	// timeout (controller.Controller.Discover, go-fabric v0.12.1).
 	Discover(ctx context.Context, id discovery.Identifier, timeout time.Duration) ([]client.Device, error)
+	// Groups is the groups the controller sends to.
+	Groups() *controller.Groups
 }
 
 var _ Backend = (*controller.Controller)(nil)

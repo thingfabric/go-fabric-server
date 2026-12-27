@@ -174,7 +174,7 @@ var layers = map[string][]string{
 	"bridgeapi":          {"protocol", "protocol/schema"},
 	"internal/daemon":    {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile", "internal/otastore"},
 	"cmd/fabric-server":  {"internal/daemon"},
-	"test/cert/dut":      {"internal/daemon"},
+	"test/cert/dut":      {"client", "internal/daemon"},
 	"script/certline":    {},
 	"script/coverfloor":  {},
 	"script/citecheck":   {},

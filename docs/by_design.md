@@ -33,7 +33,10 @@ command is the smaller surface.
 CAT or reserved node id answers error 5, as python-matter-server does,
 where matterjs-server answers error 8 naming the class
 (`docs/websockets_api.md:2635-2645`): the node id classes are go-fabric's
-to name, and the server has no table of them.
+to name, and the server has no table of them. `device_command` and
+`write_attribute` are the exception: they take a group, so they have to tell
+the ids apart, and answer error 8 for one that names neither a node nor a
+group, without naming its class.
 
 **B4 — path ids are checked by width.** Endpoints up to 0xFFFE, clusters
 and elements up to 0xFFFFFFFE are accepted; matterjs-server refuses a number
@@ -232,6 +235,17 @@ as well (`packages/custom-clusters/src/register.ts:13-16`). That go-fabric has
 seven clusters and one extension more than `8ceddf9a` is kept: leaving them out
 would need a table of ids written by hand. `/bridge` declares none of them, for
 go-fabric has no server for one.
+
+**B34 — the group keys come from commands, not from a file.** `set_group`,
+`remove_group` and `get_groups` are this server's own. matterjs-server has no
+command to provision a group key (`docs/websockets_api.md:1003-1005`); it reads
+the keys from a file at the start, for certification runs only and to be
+removed again (`packages/ws-controller/src/controller/certContext.ts:7-8`). A
+client that makes devices members of a group writes the key to them at run
+time and has to give it to the controller at the same moment, and go-fabric
+keeps it with the fabric. The certification runs' wrapper (`test/cert/dut`)
+reads the file and applies it through the same commands, so the server has one
+way in.
 
 ## Bridge half
 

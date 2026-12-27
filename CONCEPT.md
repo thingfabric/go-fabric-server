@@ -110,6 +110,8 @@ controller's `fabric-server.db`, the bridge node's `bridge.db`).
   `get_network_topology` from go-fabric's border-router registry;
   `get_thread_border_routers` still waits, for the registry to carry
   matter.js's whole `BorderRouterEntry` (`docs/protocol.md`).
+- **With go-fabric v0.49.0:** `device_command` and `write_attribute` to a
+  group, and our own `set_group`, `remove_group` and `get_groups`.
 - **Never:** a BLE proxy endpoint.
 - **Values:** `attributes` keyed `"endpoint/cluster/attribute"` in decimal;
   matterjs-server's conversion rules

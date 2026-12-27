@@ -109,9 +109,9 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
 | `read` | implemented | strict paths, `attribute_status`, `event_status`, `data_versions` |
-| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; one entry per endpoint, for a list its first failure; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)) |
+| `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; one entry per endpoint, for a list its first failure; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)); a Group Node ID as `node_id` writes to the group ([Groups](#groups)) |
 | `write_atomic_attribute` | implemented | schema 15: BeginWrite, the write, CommitWrite or RollbackWrite for one attribute with the Atomic quality ([Atomic writes](#atomic-writes)) |
-| `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; no group ids |
+| `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; a Group Node ID as `node_id` sends to the group ([Groups](#groups)) |
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
@@ -122,6 +122,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `open_commissioning_window` | implemented | an enhanced window (`client.Node.OpenCommissioningWindow`), `timeout` in seconds; `iteration`, `option`, `discriminator` accepted and not used, as matterjs-server |
 | `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only |
 | `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
+| `set_group`, `remove_group`, `get_groups` | our extension | the groups the controller sends to; keys are write-only ([Groups](#groups)) |
 | `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background |
 | `get_matter_fabrics`, `remove_matter_fabric` | implemented | |
 | `diagnostics` | implemented | `{info, nodes, events}`, the last 25 node events |
@@ -196,12 +197,60 @@ property case-sensitively (`Converters.ts:160-168` at `8ceddf9a`).
 - `write_atomic_attribute` answers `135` for such a refusal before it
   takes the lock (`ControllerCommandHandler.ts:1984-1986`); no attribute
   with the Atomic quality is fabric-scoped today.
-- in a write to a group matterjs-server takes `0` and `null` only, and
+- a write to a group ([Groups](#groups)) takes `0` and `null` only, and
   answers `InvalidArguments` for the controller's own index too, since each
-  member may have given that fabric another index
-  (`ControllerCommandHandler.ts:2235-2241`, `docs/websockets_api.md:613-615`);
-  this server takes no group node id in `write_attribute`, so it has no
-  group write.
+  member may have given that fabric another index, as in matterjs-server
+  (`ControllerCommandHandler.ts:2235-2241`, `docs/websockets_api.md:613-615`).
+
+### Groups
+
+`device_command` and `write_attribute` take a Group Node ID as `node_id`, as
+in matterjs-server (`docs/websockets_api.md:630-636`, `:996-1005`): the request
+is sent to the group once, and the result is `null`. No member answers, so
+`null` says that the request left and nothing about what the members did.
+
+- `device_command` takes no `endpoint_id`, no `timed_request_timeout_ms` and
+  no `interaction_timeout_ms`, 0 included, and no command that must be timed.
+  `write_attribute` takes `*` as the endpoint and no
+  `timed_request_timeout_ms`. A cluster, attribute or command the model does
+  not know is refused. Each is `InvalidArguments`, and nothing is sent.
+- The path of a group write is read as strictly as that of a write to a node.
+  matterjs-server reads a malformed endpoint as `*` there
+  (`WebSocketControllerHandler.ts:1654-1659`).
+- A `node_id` that can name neither a node nor a group is `InvalidArguments` in
+  these two commands: the Null Group ID, a CASE Authenticated Tag, a PAKE key
+  identifier, a reserved id, 0 (`WebSocketControllerHandler.ts:349-358`).
+- A request that could not be sent is `UnknownError` (0) with a message naming
+  the group: a group without a key (`docs/websockets_api.md:1003-1005`), a key
+  set whose epochs all start later, no network for the multicast address.
+
+The controller sends only to a group it holds a key set for. matterjs-server
+has no command for that (`docs/websockets_api.md:1003-1005`); these are this
+server's own, on go-fabric's `controller.Groups`:
+
+| Command | Args | Result |
+| --- | --- | --- |
+| `set_group` | `{group_id, key_set_id, epoch_key0, epoch_start_time0, epoch_key1?, epoch_start_time1?, epoch_key2?, epoch_start_time2?, key_security_policy?, address_policy?}` | `{}` |
+| `remove_group` | `{group_id}` | `{}`, also for a group the controller does not hold |
+| `get_groups` | — | `[{group_id, key_set_id, key_security_policy, epoch_start_time0, epoch_start_time1?, epoch_start_time2?, address_policy}]`, by `group_id` |
+
+- **`group_id`**, **`key_set_id`**: 1 to 65535. A key set belongs to the
+  fabric: groups that name the same `key_set_id` share it, and the keys set
+  last count for all of them. `set_group` replaces what was held for the group.
+- **`epoch_key0`** to **`epoch_key2`**: 32 hex digits each, with their start
+  times. A key is in no answer, no error, no log line and no diagnostic report.
+- **`epoch_start_time0`** to **`epoch_start_time2`**: microseconds, in
+  ascending order. go-fabric compares them with the Unix time, so a start that
+  must count as still to come is stated in Unix time.
+- **`key_security_policy`**: `TrustFirst` (the default) or `CacheAndSync`;
+  **`address_policy`**: `PerGroup` (the default), the group's own multicast
+  address, or `IanaAddr`, the one address such groups share. The names are the
+  model's (`GroupKeySecurityPolicyEnum`, `MulticastAddrPolicyEnum`). The policy
+  has to be the one the members joined with, or they do not hear the group.
+- The groups are kept in the controller's database and survive a restart.
+- `set_group` makes no node a member. The client writes the same key set to
+  each member (`KeySetWrite`), maps the group to it and adds the endpoints
+  (`JoinGroup`, or `GroupKeyMap` and `AddGroup`), and gives the group access.
 
 ### Atomic writes
 
@@ -254,8 +303,7 @@ value itself, as matterjs-server does (`docs/websockets_api.md:638-711`;
   `write_attribute` to an Atomic attribute of that cluster, answers `156`
   (BUSY) without anything sent — a wildcard endpoint for every endpoint
   with the cluster. A group write is not checked
-  (`docs/websockets_api.md:700-701`); this server takes no group node id
-  in `write_attribute`, so every write it sends is checked. When the
+  (`docs/websockets_api.md:700-701`), here as there. When the
   device may keep an atomic write open — a
   BeginWrite or CommitWrite without an answer, a RollbackWrite it refused
   other than with `203` (INVALID_IN_STATE) — the server keeps answering
@@ -935,7 +983,8 @@ payload decoder in `packages/ws-controller/src` and
   through (`WebSocketControllerHandler.ts:2511-2515`, `:2513`).
 - A `node_id` that names no node (a group id) is `NodeNotExists` (5) in
   `check_node_update`, `update_node` and `write_atomic_attribute`, as in
-  every command here; matterjs-server answers `InvalidArguments` (8) for
+  every command here but `device_command` and `write_attribute`, which take a
+  group ([Groups](#groups)); matterjs-server answers `InvalidArguments` (8) for
   them (`WebSocketControllerHandler.ts:334-342`, `:2508`, `:2514`).
 - Error texts name a node by its decimal id (`Node 5 is not connected`),
   in every command (`controllerapi/cmd_node.go`); matterjs-server's OTA

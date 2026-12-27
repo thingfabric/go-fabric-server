@@ -38,6 +38,7 @@ python-matter-server / matterjs-server contract, schema 15), and a
 | Commissioning | `commission_with_code`, `commission_on_network`, `parse_onboarding_payload`, `discover`, `discover_commissionable_nodes`, `open_commissioning_window` | implemented (BLE through ESPHome Bluetooth proxies with `--bluetooth-proxy`, or with `--bluetooth-adapter`, Linux/BlueZ) |
 | Interaction | `read_attribute`, `read`, `write_attribute`, `device_command`, `batched_device_commands`, `subscribe`, `unsubscribe`, `enable_auto_subscription`, `disable_auto_subscription` | implemented |
 | Credentials, fabric | `set_/remove_wifi_credentials`, `set_/remove_thread_dataset`, `get_all_credentials`, `set_default_fabric_label`, `get_fabric_label`, `get_matter_fabrics`, `remove_matter_fabric`, `set_acl_entry`, `set_node_binding`, `get_vendor_names` | implemented |
+| Groups | `set_group`, `remove_group`, `get_groups` | our extension: the groups `device_command` and `write_attribute` send to |
 | ICD, topology | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd`, `get_network_topology` | implemented |
 | OTA | `check_node_update`, `update_node`, `initiate_ota_upload` | implemented (go-fabric's OTA push; images from the DCL and uploads via `POST /ota-upload/<id>`; `--disable-ota` turns it off) |
 | Thread | `get_thread_border_routers`, `get_thread_diagnostics` | waits for a Thread border router route in go-fabric |

@@ -29,6 +29,17 @@ All notable changes to this project are documented here. The format follows
   `GET /schema` has them. `docs/protocol.md` lists them.
 - `protocol/schema` (Go): `Cluster.Custom`, `Attribute.Custom` and
   `Command.Custom` mark what is outside the Matter model.
+- `device_command` and `write_attribute` take a Group Node ID as `node_id` and
+  send to the group, as matterjs-server does. The result is `null`, since no
+  member of a group answers. An id that names neither a node nor a group is
+  now `InvalidArguments` in these two commands; it was `NodeNotExists`.
+- `set_group`, `remove_group` and `get_groups` manage the groups the controller
+  sends to: a group's key set and its multicast address policy. They survive a
+  restart, and no answer or log line has a key. matterjs-server has no such
+  command. The client package has `SetGroup`, `RemoveGroup`, `GetGroups` and
+  `GroupCommand`.
+- `controllerapi.Backend` has the method `Groups`; go-fabric's controller has
+  it.
 
 ### Changed
 

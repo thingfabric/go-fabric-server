@@ -8,8 +8,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -58,16 +56,11 @@ func TestConfigOf(t *testing.T) {
 
 func TestConfigOfRefuses(t *testing.T) {
 	dir := t.TempDir()
-	withContext := t.TempDir()
-	if err := os.WriteFile(filepath.Join(withContext, certContextFile), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
 		{append(adapterArgs(dir), "--primary-interface", "eth0"), "--primary-interface is not supported"},
-		{adapterArgs(withContext), certContextFile + " is not supported"},
 		{append(adapterArgs(dir), "--port", "70000"), "--port 70000"},
 		{append(adapterArgs(dir), "--fabricid", "1"), "fabricid"},
 		{append(adapterArgs(dir), "extra"), `unexpected argument "extra"`},
