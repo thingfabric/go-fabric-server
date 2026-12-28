@@ -32,6 +32,7 @@ HA base image + bashio + the static binary).
 | `dcl_offline` | `false` | ask no ledger, `--dcl-offline`: OTA offers the stored images only, `get_vendor_names` answers from the snapshot |
 | `regulatory_location` | `indoor-outdoor` | where the devices are used, `--regulatory-location`: `indoor`, `outdoor` or `indoor-outdoor` ([operations.md](operations.md#regulatory-location-and-country-code)) |
 | `country_code` | `XX` | the country, `--country-code`: two letters A-Z, `XX` for none |
+| `primary_interface` | — | the host interfaces the controller finds devices on, `--primary-interface`, `name[,name…]`; empty is every interface ([operations.md](operations.md#ports-and-network)) |
 | `enable_time_sync` | `false` | give the nodes the host's time, `--enable-time-sync` ([operations.md](operations.md#time-for-the-nodes)) |
 | `time_zone` | — | the time zone with it, `--time-zone`: an IANA name; empty sends none |
 | `custom_cluster_poll_interval` | `60` | the seconds between two reads of the values an Eve plug does not report, `--custom-cluster-poll-interval`: 60 to 86400, `0` for none ([operations.md](operations.md#values-a-device-does-not-report)) |

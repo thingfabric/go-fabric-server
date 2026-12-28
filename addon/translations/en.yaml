@@ -53,6 +53,13 @@ configuration:
       The country the devices are used in, told to a device with Wi-Fi or
       Thread when it is paired: two capital letters, for example DE. XX
       states no country. Devices already paired are not changed.
+  primary_interface:
+    name: Network interface for the devices
+    description: >-
+      The network interface of the host the add-on looks for devices on, for
+      example eth0; several with commas between them. For a host with several
+      networks. Empty is every interface. A name the host does not have stops
+      the start.
   enable_time_sync:
     name: Give the devices the time
     description: >-

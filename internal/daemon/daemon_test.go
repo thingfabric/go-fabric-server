@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,61 @@ func TestActionFlagsNotFromEnvironment(t *testing.T) {
 	}
 }
 
+// loopback is the name of the host's loopback interface.
+func loopback(t *testing.T) string {
+	t.Helper()
+	all, err := net.Interfaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range all {
+		if i.Flags&net.FlagLoopback != 0 {
+			return i.Name
+		}
+	}
+	t.Skip("the host has no loopback interface")
+	return ""
+}
+
+// TestPrimaryInterface: the names of --primary-interface, from the flag or the
+// environment, hold the controller; without them it has every interface.
+func TestPrimaryInterface(t *testing.T) {
+	held := func(args ...string) []string {
+		t.Helper()
+		c, err := ParseFlags(args, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := checkInterfaces(c); err != nil {
+			t.Fatal(err)
+		}
+		var cfg controller.Config
+		if err := controllerFlags(&cfg, c, slog.New(slog.DiscardHandler)); err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Interfaces
+	}
+	if got := held(); got != nil {
+		t.Errorf("without the flag: held to %q", got)
+	}
+	lo := loopback(t)
+	if got := held("--primary-interface", " "+lo+" "); !slices.Equal(got, []string{lo}) {
+		t.Errorf("the flag: held to %q, want %q", got, lo)
+	}
+	t.Setenv("FABRIC_SERVER_PRIMARY_INTERFACE", lo)
+	if got := held(); !slices.Equal(got, []string{lo}) {
+		t.Errorf("the environment: held to %q, want %q", got, lo)
+	}
+	var cfg controller.Config
+	if err := controllerFlags(&cfg, Config{PrimaryInterface: "eth0, eth1"}, nil); err != nil || !slices.Equal(cfg.Interfaces, []string{"eth0", "eth1"}) {
+		t.Errorf("two names: held to %q, %v", cfg.Interfaces, err)
+	}
+	// The controller half alone is held to them.
+	if err := checkInterfaces(Config{PrimaryInterface: "no-such-if0"}); err != nil {
+		t.Errorf("without the controller half: %v", err)
+	}
+}
+
 func TestRunRefuses(t *testing.T) {
 	ctx := context.Background()
 	stubCentral(t, nil, errors.New("bluez: no such adapter"))
@@ -115,7 +171,9 @@ func TestRunRefuses(t *testing.T) {
 		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, BridgeProfile: "nope", StoragePath: t.TempDir()}, "--bridge-profile: "},
 		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", ControllerDiagnosticsCapacity: -1, StoragePath: t.TempDir()}, "--controller-diagnostics-capacity -1 is negative"},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", PrimaryInterface: "no-such-if0", StoragePath: t.TempDir()}, "no-such-if0"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", PrimaryInterface: "no-such-if0", StoragePath: t.TempDir()}, `--primary-interface (FABRIC_SERVER_PRIMARY_INTERFACE) "no-such-if0": the host has no interface "no-such-if0"`},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", PrimaryInterface: loopback(t) + ",", StoragePath: t.TempDir()}, `--primary-interface (FABRIC_SERVER_PRIMARY_INTERFACE)`},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", PrimaryInterface: loopback(t) + ", " + loopback(t), StoragePath: t.TempDir()}, `stands twice`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "none", StoragePath: t.TempDir()}, "--trust"},
 		// --trust is checked with the test DCL and without --controller.
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "bogus", EnableTestNetDCL: true, StoragePath: t.TempDir()}, `--trust "bogus"`},

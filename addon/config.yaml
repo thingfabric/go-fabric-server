@@ -139,6 +139,7 @@ options:
   dcl_offline: false
   regulatory_location: indoor-outdoor
   country_code: XX
+  primary_interface: ""
   enable_time_sync: false
   time_zone: ""
   custom_cluster_poll_interval: 60
@@ -164,6 +165,9 @@ schema:
   # again.
   regulatory_location: list(indoor|outdoor|indoor-outdoor)
   country_code: match(^[A-Z]{2}$)
+  # --primary-interface (name[,name...], checked by the daemon; empty is every
+  # interface), passed by run.sh when it has a value.
+  primary_interface: str?
   # --enable-time-sync and --time-zone (an IANA name, checked by the daemon;
   # empty is none), passed by run.sh when they have a value.
   enable_time_sync: bool?

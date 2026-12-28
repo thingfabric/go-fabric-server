@@ -119,7 +119,7 @@ func TestBridgeMDNSInterfaces(t *testing.T) {
 			t.Fatalf("%+v: %+v %v", s, cfg.Network, err)
 		}
 	}
-	if got := mdnsInterfaces("eth0,,eth1"); !slices.Equal(got, []string{"eth0", "", "eth1"}) {
+	if got := interfaceNames("eth0,,eth1"); !slices.Equal(got, []string{"eth0", "", "eth1"}) {
 		t.Fatalf("an empty name dropped: %q", got)
 	}
 }

@@ -86,6 +86,10 @@ although the devices stay paired in the add-on.
 - **country_code** (XX): the country the devices are used in, told to a
   device with Wi-Fi or Thread when it is paired: two capital letters, for
   example `DE`. `XX` states no country.
+- **primary_interface** (empty): the network interface of the host the add-on
+  looks for devices on, for example `eth0`, or several with commas between
+  them; for a host with several networks. Empty is every interface. A name the
+  host does not have stops the start; `ha network info` lists them.
 - **enable_time_sync** (false): give devices with a clock this host's time:
   when they are paired, once a day, when they reconnect and when they ask for
   it. Only turn it on when the host's clock is set reliably, for example by a

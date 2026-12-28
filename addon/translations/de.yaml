@@ -54,6 +54,13 @@ configuration:
       Das Land, in dem die Geräte betrieben werden; wird einem Gerät mit WLAN
       oder Thread beim Koppeln mitgeteilt: zwei Großbuchstaben, z. B. DE.
       XX nennt kein Land. Bereits gekoppelte Geräte ändern sich nicht.
+  primary_interface:
+    name: Netzwerkschnittstelle für die Geräte
+    description: >-
+      Die Netzwerkschnittstelle des Hosts, auf der das Add-on Geräte sucht, zum
+      Beispiel eth0; mehrere mit Kommas getrennt. Für einen Host mit mehreren
+      Netzen. Leer heißt alle. Ein Name, den der Host nicht hat, verhindert den
+      Start.
   enable_time_sync:
     name: Den Geräten die Uhrzeit geben
     description: >-

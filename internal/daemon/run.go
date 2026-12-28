@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,9 +61,9 @@ type Config struct {
 	ListenAllowedHosts string
 	StoragePath        string
 	MatterListen       string
-	// PrimaryInterface is the one host interface the controller is held to
-	// (--primary-interface, the name matterjs-server has for it;
-	// controller.Config.Interfaces); empty is every interface.
+	// PrimaryInterface are the host interfaces the controller is held to,
+	// comma-separated (--primary-interface, the name matterjs-server has for
+	// its one; controller.Config.Interfaces); empty is every interface.
 	PrimaryInterface        string
 	VendorID                uint
 	Trust                   string
@@ -298,7 +299,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.ListenAllowedHosts, "listen-allowed-hosts", "", "the DNS names a TCP --listen without a token answers under, name[,name...] (host names only, no port); loopback names and IP literals always pass, every other Host is answered 403")
 	fs.StringVar(&c.StoragePath, "storage-path", defaultStorage(), "the directory of the controller's database and the server's settings")
 	fs.StringVar(&c.MatterListen, "matter-listen", "", "the controller's UDP address for Matter (default [::]:0)")
-	fs.StringVar(&c.PrimaryInterface, "primary-interface", "", "the one host interface the controller finds devices on; empty is every interface")
+	fs.StringVar(&c.PrimaryInterface, "primary-interface", "", "the host interfaces the controller finds devices on, name[,name...]; one the host does not have stops the start; empty is every interface")
 	fs.UintVar(&c.VendorID, "vendor-id", 0, "our fabric's vendor id on the first run (default 0xFFF1)")
 	fs.StringVar(&c.Trust, "trust", "production", "the attestation roots: production (the DCL snapshot) or development (plus the CSA test roots)")
 	fs.StringVar(&c.LogLevel, "log-level", "info", "the log level: critical, error, warning, notice, info or debug")
@@ -515,6 +516,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		return fmt.Errorf("--vendor-id %d is above 0xFFFF", c.VendorID)
 	}
 	if err := checkRegulatory(c); err != nil {
+		return err
+	}
+	if err := checkInterfaces(c); err != nil {
 		return err
 	}
 	if err := checkPollInterval(c); err != nil {
@@ -1080,7 +1084,7 @@ func nodeStarter(c Config, radio *nodeRadio, seal *sealing, log *slog.Logger) st
 // identity from its spec (the --bridge-* flags or its registry entry),
 // its store under --storage-path, the daemon's logger, the
 // surface policies and the mDNS interfaces every node shares
-// (surfacePolicies, mdnsInterfaces), and — the first node only — the
+// (surfacePolicies, interfaceNames), and — the first node only — the
 // radio's BLE peripheral and Wi-Fi driver (nodeRadio.apply); the store
 // sealed under --seal-key-file's key (nil seal: not sealed).
 func bridgeConfig(c Config, s nodeSpec, radio *nodeRadio, seal *sealing, log *slog.Logger) (node.Config, error) {
@@ -1092,7 +1096,7 @@ func bridgeConfig(c Config, s nodeSpec, radio *nodeRadio, seal *sealing, log *sl
 	if err != nil {
 		return node.Config{}, err
 	}
-	network := node.Network{Listen: s.Listen, MDNS: node.MDNSResponder{Interfaces: mdnsInterfaces(c.BridgeMDNSInterfaces)}}
+	network := node.Network{Listen: s.Listen, MDNS: node.MDNSResponder{Interfaces: interfaceNames(c.BridgeMDNSInterfaces)}}
 	radio.apply(s, &network)
 	return node.Config{
 		Network: network,
@@ -1121,10 +1125,10 @@ func bridgeConfig(c Config, s nodeSpec, radio *nodeRadio, seal *sealing, log *sl
 	}, nil
 }
 
-// mdnsInterfaces is --bridge-mdns-interfaces as a list, each name
-// trimmed; nil for none. An empty name stays, so node.Config.Validate
-// refuses it ("eth0,," is a typo, not every interface).
-func mdnsInterfaces(value string) []string {
+// interfaceNames is --bridge-mdns-interfaces or --primary-interface as a list, each name
+// trimmed; nil for none. An empty name stays, so node.Config.Validate or
+// checkInterfaces refuses it ("eth0,," is a typo, not every interface).
+func interfaceNames(value string) []string {
 	if strings.TrimSpace(value) == "" {
 		return nil
 	}
@@ -1133,6 +1137,31 @@ func mdnsInterfaces(value string) []string {
 		out = append(out, strings.TrimSpace(name))
 	}
 	return out
+}
+
+// checkInterfaces refuses a --primary-interface with an empty or repeated name
+// or one the host has no interface for, as controller.New does, but by the
+// flag's name and before a store opens. An interface that is down is taken.
+func checkInterfaces(c Config) error {
+	if !c.Controller {
+		return nil
+	}
+	names := interfaceNames(c.PrimaryInterface)
+	for i, name := range names {
+		why := ""
+		switch _, err := net.InterfaceByName(name); {
+		case name == "":
+			why = "a name is empty"
+		case slices.Contains(names[:i], name):
+			why = fmt.Sprintf("%q stands twice", name)
+		case err != nil:
+			why = fmt.Sprintf("the host has no interface %q", name)
+		default:
+			continue
+		}
+		return fmt.Errorf("--primary-interface (%s) %q: %s", env("primary-interface"), c.PrimaryInterface, why)
+	}
+	return nil
 }
 
 // startBridge builds one device node with its bridge half's observers and
@@ -1208,9 +1237,7 @@ const controllerMetricsPrefix = "fabricserver.controller."
 // controllerFlags gives the controller what c's flags say of its interfaces
 // (--primary-interface) and of the time the nodes get (timeConfig).
 func controllerFlags(cfg *controller.Config, c Config, log *slog.Logger) (err error) {
-	if c.PrimaryInterface != "" {
-		cfg.Interfaces = []string{c.PrimaryInterface}
-	}
+	cfg.Interfaces = interfaceNames(c.PrimaryInterface)
 	cfg.Time, err = timeConfig(c, log)
 	return err
 }

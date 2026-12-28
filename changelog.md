@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `--primary-interface` takes several interfaces, `name[,name…]`, and its error
+  names the flag. It has the add-on option `primary_interface`.
 - For Go users: the definitions of the vendor clusters are this module's,
   `thingfabric.dev/go-fabric-server/cluster/custom`, with the same package names
   as in go-fabric v0.50.0, which has them no more. The server knows the same

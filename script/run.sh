@@ -190,6 +190,9 @@ pass_option() {
 # commissioning; the daemon refuses another value.
 pass_option 'regulatory_location' FABRIC_SERVER_REGULATORY_LOCATION
 pass_option 'country_code' FABRIC_SERVER_COUNTRY_CODE
+# The interfaces the controller finds devices on; the daemon refuses one the
+# host does not have.
+pass_option 'primary_interface' FABRIC_SERVER_PRIMARY_INTERFACE
 # The host's time for the nodes, and the zone with it.
 pass_option 'enable_time_sync' FABRIC_SERVER_ENABLE_TIME_SYNC
 pass_option 'time_zone' FABRIC_SERVER_TIME_ZONE

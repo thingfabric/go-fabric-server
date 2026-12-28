@@ -47,7 +47,7 @@ or a backup hook or make it print its version and exit.
 | `--listen-allowed-hosts` | — | the DNS names a TCP `--listen` without a token answers under, `name[,name…]` (host names only); loopback IP literals, `localhost` and names under `.localhost` always pass, any other `Host` is 403 on every route ([Authentication](#authentication)) |
 | `--storage-path` | `$STATE_DIRECTORY`, else `$XDG_STATE_HOME/fabric-server`, else `./data` | the controller's database and the server's settings |
 | `--matter-listen` | `[::]:0` | the controller's UDP address for Matter; the controller also opens outgoing TCP to a peer that serves it (a camera's offers need it) and serves a Camera Controller endpoint (endpoint 1) |
-| `--primary-interface` | — | the one host interface the controller finds devices on, by name (`eth0`): it asks and answers mDNS there, sends group messages there, and reaches a link-local address only there; other addresses follow the routing table. Empty is every interface; a name the host does not have stops the start |
+| `--primary-interface` | — | the host interfaces the controller finds devices on, `name[,name…]` (`eth0`); empty is every interface; an empty or repeated name, or one the host does not have, stops the start ([Ports and network](#ports-and-network)); add-on option `primary_interface` |
 | `--vendor-id` | `0xFFF1` | our fabric's vendor id, on the first run |
 | `--trust` | `production` | attestation roots: `production` (the DCL snapshot go-fabric embeds) or `development` (plus the CSA test roots) |
 | `--log-level` | `info` | `critical`, `error`, `warning`, `notice`, `info`, `debug`; `set_loglevel` changes it until the next start |
@@ -688,10 +688,20 @@ there ([the add-on's page](../addon/DOCS.md#revocation-sets-and-own-certificates
   alone, with their addresses (go-fabric `node.MDNSResponder.Interfaces`); empty
   keeps every multicast-capable interface. go-fabric's container filter
   still applies (a named `docker0` or `hassio` stays filtered), the UDP
-  listen socket is not scoped, and the controller's own mDNS browse is not
-  affected. A name the host does not have is accepted: the pages' node
+  listen socket is not scoped, and the controller is not affected. A name the host does not have is accepted: the pages' node
   Diagnostics (`GET …/node/mdns`, go-fabric `Node.DiagnoseMDNS`) report it, a named bridge and a
   named interface without an advertised address.
+- `--primary-interface enp1s0` holds the controller to the named interfaces, on
+  a host with VLANs or container bridges for one. Its mDNS queries go out there
+  and an answer from any other interface is dropped, its group messages and
+  announcements go there, and it reaches a device's IPv6 link-local address only
+  there. An interface that is down is taken, and used once it is up. It is no
+  firewall: every other address is reached as the host's routing table says, and
+  a device's messages are taken on every interface `--matter-listen` covers. It
+  does not hold the connections that are no Matter, to the DCL and to Bluetooth
+  proxies. The device nodes have `--bridge-mdns-interfaces`. matterjs-server's
+  option of this name takes one interface
+  (`packages/matter-server/src/cli.ts:249-253` at `8ceddf9a`).
 - A Thread node behind a border router that also answers the node's
   operational instance with an SRV to its own host (seen with a tvOS
   border router) has two hosts in discovery, one of them the router's
