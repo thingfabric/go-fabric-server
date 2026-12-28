@@ -6,7 +6,9 @@
 // matterjs-server: with that server's command line, and waiting for that
 // server's readiness line. This command translates the command line into the
 // daemon's flags, runs the daemon in its own process and writes the
-// readiness line. It is a test tool: no release, image or add-on carries it
+// readiness line. The suite also reads matter.js's log lines: after a line of
+// the daemon's that states a fact it reads, the command writes that fact in the
+// suite's form (translator). It is a test tool: no release, image or add-on carries it
 // (script/cert/run-cert.sh builds it).
 //
 // An option the daemon has no counterpart for is refused by name, never
@@ -63,7 +65,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// adapter reads the port after the last colon.
 		_, _ = fmt.Fprintf(stdout, "Webserver listening on http://%s\n", bound)
 	}
-	err = daemon.Run(ctx, cfg, stderr)
+	log := &translator{out: stderr}
+	log.startICD(ctx, cfg.StoragePath)
+	err = daemon.Run(ctx, cfg, log)
 	if refused := (*certContextError)(nil); errors.As(context.Cause(ctx), &refused) {
 		return refused
 	}

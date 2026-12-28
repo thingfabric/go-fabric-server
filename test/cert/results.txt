@@ -8,6 +8,9 @@
 #     [fail=<step> error=<text>] [-- <reason>]
 #
 #   pass            every step passed but the ones skipped, which are named
+#   derived         the same, with bytes our log leaves out computed by the
+#                   launcher from what it states (test/cert/dut); measured from
+#                   the launcher's mark in the evidence
 #   controller-gap  the same; the suite knows no command of the API for them
 #   skipped         the suite skips every step
 #   no-record       the suite skips the case as a whole: no evidence of a step

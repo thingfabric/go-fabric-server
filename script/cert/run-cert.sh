@@ -15,8 +15,10 @@
 # --tc            one case, test/cert/<id>.test.ts; repeatable (default: the
 #                 whole suite)
 # --device        the devices the suite commissions: matterjs (default) are
-#                 matter.js test devices; chip-local are the CHIP apps, which
-#                 on macOS need MATTER_CERT_APP_DIR
+#                 matter.js test devices; chip-local are the CHIP apps. On
+#                 Linux on amd64 they are copied out of the image of
+#                 test/cert/chip-image.ref; elsewhere MATTER_CERT_APP_DIR names
+#                 a directory of them
 # --interface     the one interface the suite's own nodes speak mDNS on
 #                 (default: all). A host with tunnels (utun* on macOS) needs
 #                 it: there every multicast times out, and a test device that
@@ -88,15 +90,42 @@ done
 case "$device" in
 matterjs) ;;
 chip-local)
-	case "$(uname -s)" in
-	Linux) export MATTER_CHIP_BINS_SOURCE=cert-bins MATTER_CHIP_PLATFORM=linux/arm64 ;;
-	Darwin) [[ -n "${MATTER_CERT_APP_DIR:-}" ]] || fail "MATTER_CERT_APP_DIR must name the local CHIP apps on macOS" ;;
+	case "$(uname -s)-$(uname -m)" in
+	Linux-x86_64) ;;
+	Linux-* | Darwin-*) [[ -n "${MATTER_CERT_APP_DIR:-}" ]] || fail "MATTER_CERT_APP_DIR must name CHIP apps built for this host" ;;
 	*) fail "chip-local runs on Linux and macOS only" ;;
 	esac
 	;;
 *) fail "invalid --device \"$device\", expected matterjs or chip-local" ;;
 esac
 docker info >/dev/null 2>&1 || fail "Docker does not answer: the suite's harness containers need it"
+
+chip_image=$(tr -d '[:space:]' <"$root/test/cert/chip-image.ref")
+# The harness containers and the apps are of one image.
+export MATTER_CHIP_IMAGE="$chip_image"
+if [[ "$device" == chip-local ]]; then
+	# Cases a python script starts name their app by its path in the image.
+	export MATTER_CERT_TH_SERVER_APP_PATH=/bin/chip-all-clusters-app-nlfaultinject
+	export MATTER_CERT_CAMERA_APP_PATH=/bin/chip-camera-app
+	if [[ -z "${MATTER_CERT_APP_DIR:-}" ]]; then
+		apps="$cert/apps/${chip_image##*:}"
+		if [[ ! -d "$apps" ]]; then
+			step "copy the CHIP apps out of $chip_image"
+			rm -rf "$apps.part"
+			mkdir -p "$apps.part/lib"
+			docker run --rm --platform linux/amd64 --entrypoint tar "$chip_image" \
+				-C /bin -chf - chip-all-clusters-app chip-all-clusters-app-nlfaultinject chip-all-clusters-app-nogroupcast \
+				chip-bridge-app chip-ota-provider-app chip-ota-requestor-app matter-network-manager-app \
+				lit-icd-app-nopersist chip-tv-app chip-lock-app | tar -C "$apps.part" -xf -
+			# What an app needs and a desktop may not have.
+			docker run --rm --platform linux/amd64 --entrypoint sh "$chip_image" -c \
+				'cd /usr/lib/x86_64-linux-gnu && tar -chf - libevent_core-2.1.so.7 libevent_pthreads-2.1.so.7' | tar -C "$apps.part/lib" -xf -
+			mv "$apps.part" "$apps"
+		fi
+		export MATTER_CERT_APP_DIR="$apps"
+		export LD_LIBRARY_PATH="$apps/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+	fi
+fi
 
 mkdir -p "$evidence"
 if ((run && build)); then

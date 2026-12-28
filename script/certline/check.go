@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"debug/buildinfo"
 	"encoding/json"
@@ -59,6 +60,22 @@ type result struct {
 	} `json:"steps"`
 	Verdict  string `json:"verdict"`
 	RunError string `json:"runError"`
+	// derived: the launcher's log has a line it derived. It is read from the
+	// log beside the record, which does not say it.
+	derived bool
+}
+
+// derivedMark begins the line test/cert/dut writes after one it derived.
+const derivedMark = "dut: derived: "
+
+// derivedIn reports whether a log of the controller under test beside a record
+// has a derived line.
+func derivedIn(dir string) (bool, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "controller-dut.log")) //nolint:gosec // the run asked for
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return bytes.Contains(raw, []byte(derivedMark)), err
 }
 
 func readRun(dir string) (runInfo, error) {
@@ -109,6 +126,9 @@ func evidence(dir string, info runInfo, tc string) (*result, error) {
 			return nil, fmt.Errorf("its record is of a device %s", d.Flavor)
 		}
 	}
+	if r.derived, err = derivedIn(filepath.Dir(files[0])); err != nil {
+		return nil, err
+	}
 	return &r, nil
 }
 
@@ -150,6 +170,8 @@ func measure(c caseRun, r *result) (row, error) {
 		return m, nil
 	case c.Exit != 0 || m.fail != "":
 		return m, fmt.Errorf("verdict %s, first failing step %q, exit code %d", r.Verdict, m.fail, c.Exit)
+	case r.Verdict == "pass" && r.derived:
+		m.state = stateDerived
 	case r.Verdict == "pass":
 		m.state = statePass
 	case r.Verdict == "controller-gap":
