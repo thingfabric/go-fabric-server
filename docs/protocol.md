@@ -1084,12 +1084,13 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   answers again once the new node runs (uncommissioned, its endpoints
   assigned anew on the next `declare`). Which bridged device goes to which
   node is the client's decision.
-- On connect the bare `server_info`: `{bridge_schema_version: 2,
+- On connect the bare `server_info`: `{bridge_schema_version: 3,
   sdk_version, capabilities, node}`; `node` is the key of the node the
   connection feeds (additive, so it did not move the number). The bridge
   half's schema number counts on its own, from 1, and moves on a change a
   client must follow: 2 since 0.14.0 (`device_key` in place of
-  `device_address` and `channel_address`).
+  `device_address` and `channel_address`), 3 since 0.25.0 (a node opens its
+  pairing window on request, and `pairing_codes` is `null` while none is open).
 - **One bridge client at a time, per node.** A node has one author. A second
   connection gets one error frame, `{"error_code": 200, "details": "the
   bridge half has a client; one bridge client at a time"}`, and the close
@@ -1122,7 +1123,9 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 | `remove` | `{device}` | `{}` |
 | `forget` | `{device}` | `{device}` |
 | `result` | `{correlation, ok? \| error: {status?, cluster_status?}, response?}` | `{}`; `status` and `cluster_status` are 0–255, another value is refused and the event stays pending |
-| `pairing_codes` | — | `{qr_code, manual_code, window, generation}`: the codes that pair now — those of the open window (`window`: go-fabric's `WindowKind`, `none`, `own`, `basic`, `enhanced` or `administrator-basic`; `generation`: go-fabric's `WindowSnapshot.Generation`, the last window's while none is open; it counts within one run of the node and starts again after a daemon restart, so a client compares it only within one run), the configured ones while none is open; while one is, the codes go-fabric's node gives for it (`node.Node.WindowCodes`, go-fabric v0.33.0, thingfabric/go-fabric#665): the configured ones for the node's own window and an administrator's basic window, the fresh window's own for a window the pages opened with other credentials; `null` codes for an administrator's enhanced window, whose codes the node never has (the passcode is the administrator's; the node holds only its verifier) |
+| `pairing_codes` | — | `{qr_code, manual_code, window, generation}`: the codes that pair now, those of the open window. `window` is go-fabric's `WindowKind` (`none`, `own`, `basic`, `enhanced` or `administrator-basic`), `generation` its `WindowSnapshot.Generation`, the last window's while none is open; it counts within one run of the node and starts again after a daemon restart, so a client compares it only within one run. The codes are the fresh window's own for a window opened with `open_pairing_window` or on the pages, the configured ones for the node's own window (`--bridge-window-while-unpaired`) and an administrator's basic window. They are `null` while no window is open, since no code pairs then, and for an administrator's enhanced window, of which the node holds only the verifier |
+| `open_pairing_window` | `{timeout?}` | as `pairing_codes`, of the window it opened: on a fresh passcode and discriminator, for `timeout` seconds (180–900, default 900). The window closes on its timeout, once a controller has paired, or with `close_pairing_window`. It replaces an open window of the node's own, one opened on the pages included; while an administrator's window is open it is refused (`UnknownError`), and `NodeNotReady` before the node has started |
+| `close_pairing_window` | — | `{}`; closes the open window, whoever opened it; without one it does nothing |
 | `node_info` | — | `{aggregator_endpoint, devices: [{key, endpoint, device_type, name, reachable}], fabrics: [...], commissioning_window: {open, own}, subscriptions}` |
 | `surface` | — | the node's surface report, go-fabric's `surface.Report` (below) |
 | `get_diagnostic_reports`, `get_diagnostic_report`, `diagnose` | as on `/ws` | the node's diagnostic reports and the server's own ([Diagnostic reports](#diagnostic-reports)); `NodeNotReady` (3) before the half is bound to its node |
@@ -1336,7 +1339,7 @@ go-fabric to 32 UTF-8 bytes on a rune boundary
 | `commissioning_window` | `{open, own, commissioning_mode, discriminator, window_status, qr_code, manual_code, window, generation}`, the last four as `pairing_codes` answers them for this window (the generation per run, as there) |
 | `subscriptions` | `{count}` when the node's subscription count moved (read every 5 s) |
 | `server_shutdown` | `{}` |
-| `diagnostic_report` | a report's `summary`, once the client issued a report command ([Diagnostic reports](#diagnostic-reports)); additive, so `bridge_schema_version` stays 2 |
+| `diagnostic_report` | a report's `summary`, once the client issued a report command ([Diagnostic reports](#diagnostic-reports)); additive, so it did not move `bridge_schema_version` |
 
 `state` is the cluster's served attributes by property name, `attributes`
 the names of those that changed.

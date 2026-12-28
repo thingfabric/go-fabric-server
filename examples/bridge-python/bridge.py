@@ -62,7 +62,9 @@ async def main():
 
         read = asyncio.create_task(reader())
         print("declared:", await call("declare", DECLARATION))
-        print("pair with:", await call("pairing_codes"))
+        # Opens the pairing window for 15 minutes; a product does it when its
+        # user asks to pair.
+        print("pair with:", await call("open_pairing_window"))
         await call("start_listening")
         await read
 

@@ -134,6 +134,8 @@ func init() {
 		"forget":                 cmdForget,
 		"result":                 cmdResult,
 		"pairing_codes":          cmdPairingCodes,
+		"open_pairing_window":    cmdOpenPairingWindow,
+		"close_pairing_window":   cmdClosePairingWindow,
 		"node_info":              cmdNodeInfo,
 		"surface":                cmdSurface,
 		"get_diagnostic_reports": cmdGetDiagnosticReports,
@@ -145,7 +147,7 @@ func init() {
 // nodeCommands are the commands that act on the node itself; dispatch
 // answers them NodeNotReady while the half is bound to none.
 var nodeCommands = map[string]bool{
-	"declare": true, "remove": true, "forget": true, "pairing_codes": true, "node_info": true, "surface": true,
+	"declare": true, "remove": true, "forget": true, "pairing_codes": true, "open_pairing_window": true, "close_pairing_window": true, "node_info": true, "surface": true,
 	"get_diagnostic_reports": true, "get_diagnostic_report": true, "diagnose": true,
 }
 

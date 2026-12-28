@@ -57,6 +57,7 @@ or a backup hook or make it print its version and exit.
 | `--bridge-listen` | `:5540` | the bridge node's UDP address for Matter |
 | `--bridge-passcode` | drawn | the bridge node's setup passcode; unset, a random one is drawn on the first start (go-fabric `node.NewCommissioningCredentials`) and kept in `bridge-credentials.json` under `--storage-path`; the flag overrides it, and the public test passcode `20202021` logs a warning (`fabricserver.bridge.public_passcode`) |
 | `--bridge-discriminator` | `3840` | the bridge node's discriminator |
+| `--bridge-window-while-unpaired` | `false` | keep every device node's commissioning window open, on its configured passcode, while the node has no fabric; without it a node is commissionable only once a `/bridge` client (`open_pairing_window`) or the pages open a window ([The pages](#the-pages)) |
 | `--bridge-vendor-id`, `--bridge-product-id` | `0xFFF1`, `0x8001` | the bridge node's vendor and product (the CSA test vendor) |
 | `--bridge-label` | `fabric-server bridge` | the bridge node's NodeLabel, at most 32 bytes: a longer one stops the start with `--bridge` (naming the byte count). A registry node's label holds the pages' 64 characters and the node serves it cut to 32 bytes on a rune boundary |
 | `--bridge-mdns-interfaces` | — | the host interfaces every device node (the bridge node and each registry node) announces and answers mDNS on, `name[,name…]`; empty is every multicast-capable interface ([Ports and network](#ports-and-network)); an empty or repeated name stops the start |
@@ -64,7 +65,7 @@ or a backup hook or make it print its version and exit.
 | `--bridge-extensions` | — | the features go-fabric implements ahead of matter.js that the bridge node serves, by register ID, `id[,id…]`: `BD-Thread-NetComm-ThreadVariant`, `BD-chip-ClosureControl-RulesInServer`, `BD-chip-GeneralCommissioning-TermsAndConditions`, `BD-chip-Thermostat-Events`, `BD-chip-TimeSynchronization-Features`, `BD-chip-Valve-RulesInServer` (go-fabric's `node.AheadRows`; `--help` lists the binary's) ([Surface policies](#surface-policies)); an unknown ID stops the start with the known ones (since go-fabric v0.36.0 also the retired BD-chip-Thermostat-Schedules, which selected nothing since v0.29.0) |
 | `--bridge-spec-level` | the pin's (`1.6.1`) | the Matter specification level the bridge node composes at: `1.4`, `1.4.1`, `1.4.2`, `1.5.1`, `1.6.0`, `1.6.1` at go-fabric v0.32.0; another value stops the start with the list |
 | `--bridge-profile` | — | the controller profiles the bridge node composes for, `name[,name…]`: `alexa`, `apple-home`, `google-home`, `home-assistant`, `smartthings` at go-fabric v0.32.0; an unknown name, or two whose levels differ without `--bridge-spec-level`, stops the start |
-| `--bridge-bluetooth-adapter` | — | the BLE adapter of the first device node (the `--bridge-*` one): `0` is `hci0`, an adapter name is taken as it is. While that node has no fabric it is commissioned over Bluetooth LE — a node without a network at first boot. Needs `--bridge`, a `--bridge-passcode` other than the public test passcode `20202021` (refused: anyone in Bluetooth range could commission the node), and with `--controller` an adapter other than `--bluetooth-adapter`'s; the host runs bluetoothd and lets the daemon use `org.bluez` on the system bus; the start fails when the adapter cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
+| `--bridge-bluetooth-adapter` | — | the BLE adapter of the first device node (the `--bridge-*` one): `0` is `hci0`, an adapter name is taken as it is. While that node has no fabric and its pairing window is open it is commissioned over Bluetooth LE; a node without a network at first boot, which nobody can ask to open the window, needs `--bridge-window-while-unpaired`. Needs `--bridge`, a `--bridge-passcode` other than the public test passcode `20202021` (refused: anyone in Bluetooth range could commission the node), and with `--controller` an adapter other than `--bluetooth-adapter`'s; the host runs bluetoothd and lets the daemon use `org.bluez` on the system bus; the start fails when the adapter cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
 | `--bridge-wifi-interface` | — | the Wi-Fi interface (`wlan0`) the first device node joins the network a commissioner provisions on, through wpa_supplicant; the node then serves NetworkCommissioning with the Wi-Fi feature. Needs `--bridge`; the host runs wpa_supplicant with its D-Bus interface (`fi.w1.wpa_supplicant1` on the system bus) and NetworkManager does not manage the interface; the start fails when the driver cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
 | `--node-limit` | `8` | the most device nodes the pages may create beside the `--bridge-*` one ([Several device nodes](#several-device-nodes)); `0` creates none |
 | `--controller-keep-onboarding-codes` | `false` | keep the pairing code of a device paired in its own (Basic) commissioning mode; the code of a window another controller opened (an Enhanced Commissioning Window), of a pairing by address and of a pairing that replaced the passcode is not kept (go-fabric `controller.Config.KeepOnboardingCodes`, `controller/controller.go:147-158`) and show it in the controller pages' onboarding inventory, to an admin by `--web-admin-source`, or in token mode to a request that carries the API token (501 in token mode without one). The database then holds one setup code per paired device, unsealed unless `--seal-key-file` ([Sealing at rest](#sealing-at-rest)); without `--web` the start warns, nothing shows them; without `--seal-key-file` the start warns (`fabricserver.seal.off`); add-on option `keep_onboarding_codes` |
@@ -117,8 +118,9 @@ id they were given, so changing it means a new fabric and pairing again.
 With `--bridge` the daemon runs a Matter bridge node besides (or, with
 `--controller=false`, instead of) the controller: an Aggregator whose
 bridged devices the `/bridge` client declares (`docs/protocol.md`, the
-bridge half). Its pairing codes are never logged: the client reads them
-with `pairing_codes`, an admin on the pages. Its passcode is drawn at
+bridge half). To pair it, the client opens a pairing window
+(`open_pairing_window`) and gets the codes, or an admin does on the pages; the
+codes are never logged. Its configured passcode is drawn at
 random on the first start and kept in `bridge-credentials.json`
 (`--bridge-passcode` overrides it); a daemon that ran on the former
 default `20202021` gets new codes once. The node carries the CSA test
@@ -939,21 +941,23 @@ front of Home Assistant that rewrites `Host` makes the browser's `Origin`
 differ from it, and go-fabric-ui refuses an admin write with 403
 `origin_not_allowed`: such a proxy must forward `Host` unchanged.
 
-A device node without a fabric reopens its own commissioning window, on
-the configured passcode, after a window the page opened on fresh
-credentials closes or expires (go-fabric-ui `changelog.md` 0.13.0:
-go-fabric's design). The server keeps that: it sets no
-`node.Commissioning.WindowOnDemand`, whose zero value opens the window as
-before. The page's "open window" replaces that own window in place
-(go-fabric-ui `Options.ReplaceOwnWindow`, 0.17.0; it answered 409 before
-for as long as the node had no fabric); a window the page opened that
-still runs, and another administrator's window, are still 409. While the
-page's window runs, `/bridge`'s `pairing_codes` names that window
-(`basic`, its generation) with the page's fresh codes (go-fabric's
-`node.Node.WindowCodes`, since go-fabric v0.33.0,
-thingfabric/go-fabric#665), and the configured codes again once the own
-window is back; an administrator's enhanced window has `null` codes (the
-node holds only its verifier).
+A device node opens its commissioning window on request: a `/bridge` client
+with `open_pairing_window`, an admin on the pages. Each window has a fresh
+passcode and discriminator and closes when a controller has paired, when it is
+closed, or when its time is up; then the node accepts no pairing and is not
+announced as commissionable, over the network or Bluetooth, whether or not it
+has a fabric. While the page's window runs, `/bridge`'s `pairing_codes` names
+that window (`basic`, its generation) with its codes (go-fabric's
+`node.Node.WindowCodes`); an administrator's enhanced window has `null` codes
+(the node holds only its verifier).
+
+`--bridge-window-while-unpaired` keeps the window of every device node open
+while the node has no fabric, on the configured passcode, as before 0.25.0: for
+a node that nobody can reach to ask, such as one without a network that is
+commissioned over Bluetooth. After a window opened on fresh credentials closes,
+such a node reopens its own. The page's "open window" replaces it in place
+(go-fabric-ui `Options.ReplaceOwnWindow`); a window the page opened that still
+runs, and another administrator's window, are 409.
 The device nodes state the Aggregator as their device type
 (`ProductDescription.DeviceType`), so the commissionable record names it
 before a device is declared, and keep go-fabric's `LocationCapability`
@@ -1144,12 +1148,13 @@ gains Wi-Fi network diagnostics (go-fabric `node/config.go`
 `Network.WiFi`) — so its paired controllers see a changed root endpoint.
 
 ```sh
-fabric-server --bridge --bridge-bluetooth-adapter hci1 --bridge-wifi-interface wlan0
+fabric-server --bridge --bridge-window-while-unpaired --bridge-bluetooth-adapter hci1 --bridge-wifi-interface wlan0
 ```
 
-- **When the node is on the radio.** Only while it has no fabric: at the
+- **When the node is on the radio.** Only while it has no fabric and its
+  pairing window is open: with `--bridge-window-while-unpaired` at the
   first start, and again after its last fabric is removed or the pages
-  erase it (the node an erase brings back gets the same adapter and
+  erase it; without it, while a window opened on request runs (the node an erase brings back gets the same adapter and
   driver). An erase that does not stop the old node within its 30 s
   budget fails as an erase (`node_erase_failed` on the status page; erase
   again to retry) rather than putting a replacement on a radio the old

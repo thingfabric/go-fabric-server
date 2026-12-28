@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Breaking (`/bridge`):** a device node opens its pairing window on request.
+  Before, it was open for as long as the node had no fabric. A client opens it
+  with the new `open_pairing_window` (`{timeout?}`), which answers with the
+  codes, and closes it with `close_pairing_window`; the pages open it as
+  before. `pairing_codes` and the `commissioning_window` event have `null`
+  codes while no window is open; they had the configured ones, which would
+  pair nothing now. `bridge_schema_version` is 3. The Go client has
+  `Bridge.OpenPairingWindow` and `Bridge.ClosePairingWindow`.
+  Migration: a client that showed `pairing_codes` calls `open_pairing_window`
+  when the user wants to pair and shows that answer, or the daemon runs with
+  `--bridge-window-while-unpaired`, which keeps the window open on the
+  configured passcode as before.
 - go-fabric v0.50.0 (was v0.49.0). The first request after a device changed its
   addresses is answered in about a second; it failed after 13 to 15 s. A device
   on a host with many addresses keeps one that works. The debug log follows
