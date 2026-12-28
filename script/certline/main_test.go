@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -51,6 +52,43 @@ func TestCommittedTables(t *testing.T) {
 	}
 	if _, err := loadDevice("toaster"); err == nil || !strings.Contains(err.Error(), "chip-local, matterjs") {
 		t.Errorf("an unknown device: %v", err)
+	}
+}
+
+// TestPICS: test/cert/pics.txt has each key once, in order, with a claim and a
+// state, and names the keys the patch claims itself.
+func TestPICS(t *testing.T) {
+	t.Chdir("../..")
+	raw, err := os.ReadFile("test/cert/pics.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rowRE := regexp.MustCompile(`^([A-Z][\w.]+) +[01] (ran|not-run|not-judged)$`)
+	claims, last := map[string]bool{}, ""
+	for line := range strings.Lines(string(raw)) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := rowRE.FindStringSubmatch(line)
+		if m == nil || m[1] <= last {
+			t.Fatalf("%q is no row, or not in order after %s", line, last)
+		}
+		last = m[1]
+		claims[last] = strings.Contains(line, " 1 ")
+	}
+	patch, err := os.ReadFile(patchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := regexp.MustCompile(`(?m)^\+    "([A-Z][\w.]+)": 1,$`).FindAllStringSubmatch(string(patch), -1)
+	if len(own) == 0 {
+		t.Error("the patch claims no key")
+	}
+	for _, m := range own {
+		if !claims[m[1]] || !strings.Contains(string(raw), "#   "+m[1]+"\n") {
+			t.Errorf("the patch claims %s, pics.txt does not", m[1])
+		}
 	}
 }
 

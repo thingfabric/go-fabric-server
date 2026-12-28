@@ -4,7 +4,13 @@
 # What matter.js's controller certification suite shows for this server with
 # connectedhomeip's own test devices, the image of test/cert/chip-image.ref
 # (script/certline; make cert-line). One row per case of the suite; results.txt
-# says what a row and its state mean.
+# says what a row and its state mean. pics.txt lists what the server claims.
+#
+# The rows are three complete runs with the controller type matterjs-server, older
+# than the patch the line below names. With the patch six of them are out of date:
+# TC-CADMIN-1.2, 1.8 and 1.18, TC-DD-3.12 and 3.13 and TC-OPCREDS-3.3 pass in runs
+# of single cases, and are raised with the next three complete runs. Until then
+# certline reports them as better than their rows.
 ref 3724f29497f9df34af3b70b8b1e9c5c4e7e4bf00
 patch fef4932f513a9c2afc71be99deab484eefd826960f335d64caf28030958f6dd0
 device chip-local

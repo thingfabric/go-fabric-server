@@ -169,7 +169,8 @@ matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0
   `controllerapi/` and its tests.
 - Portions: code of its certification suite (`packages/testing` and
   `support/chip-testing`, at the commit of `test/cert/matterjs.ref`), which
-  `script/cert/patches/go-fabric-server-controller.patch` quotes and changes.
+  `script/cert/patches/go-fabric-server-controller.patch` quotes and changes,
+  and its PICS keys in `test/cert/pics.txt`.
 
 ### connectedhomeip — Apache-2.0
 
