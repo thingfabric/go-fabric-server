@@ -297,6 +297,7 @@ func TestEraseKeepsRadio(t *testing.T) {
 	}
 	c.StoragePath, c.BridgeListen, c.BridgeResultTimeout = t.TempDir(), "[::1]:0", time.Second
 	c.BridgePasscode = 20202022 // not the public test passcode, as Run requires with the radio
+	c.BridgeWindowWhileUnpaired = true
 	log := slog.New(slog.DiscardHandler)
 	r, w := newTestRadio(), &testWiFi{wifiDriver: &wifiDriver{}}
 	radio := &nodeRadio{ble: r, wifi: w}
@@ -376,6 +377,7 @@ func TestRunNodeRadio(t *testing.T) {
 	c.BridgeListen, c.BridgeResultTimeout = "[::1]:0", time.Second
 	c.BridgeBluetoothAdapter, c.BridgeWiFiInterface = "0", "wlan0"
 	c.BridgePasscode = 20202022 // the public test passcode is refused with the radio
+	c.BridgeWindowWhileUnpaired = true
 	var out lockedBuffer
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

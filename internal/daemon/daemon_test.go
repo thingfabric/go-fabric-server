@@ -40,7 +40,7 @@ func TestParseFlagsAndEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c.Listen != "127.0.0.1:5580" || c.Token != "from-env" || !c.DisableAutoSubscription || !c.Controller || c.Trust != "production" ||
-		c.Bridge || c.BridgePasscode != 0 || c.BridgeDiscriminator != 3840 || c.BridgeResultTimeout.Seconds() != 5 {
+		c.Bridge || c.BridgePasscode != 0 || c.BridgeDiscriminator != 3840 || c.BridgeWindowWhileUnpaired || c.BridgeResultTimeout.Seconds() != 5 {
 		t.Fatalf("%+v", c)
 	}
 	if c.NodeLimit != defaultNodeLimit {
@@ -223,7 +223,7 @@ func TestRunRegistry(t *testing.T) {
 	cfg := Config{
 		Listen: "unix:" + sock, LogLevel: "info", StoragePath: dir, Bridge: true,
 		BridgeListen: "[::1]:0", BridgePasscode: 20202021, BridgeDiscriminator: 3840,
-		BridgeVendorID: 0xFFF1, BridgeProductID: 0x8001, BridgeLabel: "test", BridgeResultTimeout: time.Second,
+		BridgeVendorID: 0xFFF1, BridgeProductID: 0x8001, BridgeLabel: "test", BridgeResultTimeout: time.Second, BridgeWindowWhileUnpaired: true,
 		NodeLimit: defaultNodeLimit, Web: web, WebAdminSource: "127.0.0.1", WebAdminUnauthenticated: true,
 	}
 	run := func() (*fsclient.Bridge, func()) {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	neturl "net/url"
 	"strings"
+	"time"
 )
 
 // BridgeInfo is the bridge half's server_info.
@@ -183,8 +184,8 @@ func (b *Bridge) Result(ctx context.Context, correlation uint64, response any, e
 // PairingWindow is pairing_codes' answer: the codes that pair with the
 // node now, and the window they belong to.
 type PairingWindow struct {
-	// QR and Manual are the codes; nil while a window opened with other
-	// credentials is open, whose codes the node does not give.
+	// QR and Manual are the codes; nil while no window is open, and while an
+	// administrator's enhanced window is, whose codes the node does not have.
 	QR     *string `json:"qr_code"`
 	Manual *string `json:"manual_code"`
 	// Window is the open window's kind (go-fabric node.WindowKind: none,
@@ -202,8 +203,27 @@ func (b *Bridge) Pairing(ctx context.Context) (PairingWindow, error) {
 	return call[PairingWindow](ctx, b.Client, "pairing_codes", nil)
 }
 
-// PairingCodes are the node's QR payload and manual code; both "" while a
-// window opened with other credentials is open ([Bridge.Pairing]).
+// OpenPairingWindow opens the node's commissioning window on fresh
+// credentials and returns its codes, which a controller pairs with until the
+// window closes: after timeout (180 s to 900 s in whole seconds, 0 is 900 s),
+// once a controller has paired, or with [Bridge.ClosePairingWindow]. It
+// replaces a window of the node's own.
+func (b *Bridge) OpenPairingWindow(ctx context.Context, timeout time.Duration) (PairingWindow, error) {
+	var args map[string]any
+	if timeout != 0 {
+		args = map[string]any{"timeout": int(timeout / time.Second)}
+	}
+	return call[PairingWindow](ctx, b.Client, "open_pairing_window", args)
+}
+
+// ClosePairingWindow closes the node's open commissioning window; without
+// one it does nothing.
+func (b *Bridge) ClosePairingWindow(ctx context.Context) error {
+	return b.Call(ctx, "close_pairing_window", nil, nil)
+}
+
+// PairingCodes are the node's QR payload and manual code; both "" while
+// [Bridge.Pairing] has none.
 func (b *Bridge) PairingCodes(ctx context.Context) (qr, manual string, err error) {
 	r, err := b.Pairing(ctx)
 	if r.QR != nil {

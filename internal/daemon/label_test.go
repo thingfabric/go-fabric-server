@@ -98,6 +98,7 @@ func TestRegistryLabelCut(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.StoragePath, c.BridgeListen = t.TempDir(), "[::1]:0"
+	c.BridgeWindowWhileUnpaired = true
 	log := slog.New(slog.DiscardHandler)
 	life := newNodeLifecycle(ctx, nodeStarter(c, nil, nil, log), newBridgeRoutes(), log)
 	reg, err := openRegistry(registryOptions{dir: c.StoragePath, limit: 1, primary: primaryNode(c), life: life})
@@ -165,4 +166,28 @@ func commissionableTXT(n *node.Node, key string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// TestBridgeWindowOnRequest: a device node leaves its commissioning window to
+// a request, unless --bridge-window-while-unpaired.
+func TestBridgeWindowOnRequest(t *testing.T) {
+	for _, tc := range []struct {
+		args     []string
+		onDemand bool
+	}{
+		{nil, true},
+		{[]string{"--bridge-window-while-unpaired"}, false},
+	} {
+		c, err := ParseFlags(tc.args, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := bridgeConfig(c, primaryNode(c), nil, nil, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Commissioning.WindowOnDemand != tc.onDemand {
+			t.Errorf("%v: WindowOnDemand %v, want %v", tc.args, cfg.Commissioning.WindowOnDemand, tc.onDemand)
+		}
+	}
 }
