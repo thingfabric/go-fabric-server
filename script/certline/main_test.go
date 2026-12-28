@@ -71,7 +71,7 @@ func TestPICS(t *testing.T) {
 			continue
 		}
 		m := rowRE.FindStringSubmatch(line)
-		if m == nil || m[1] <= last {
+		if len(m) != 3 || m[1] <= last {
 			t.Fatalf("%q is no row, or not in order after %s", line, last)
 		}
 		last = m[1]
@@ -81,7 +81,7 @@ func TestPICS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	own := regexp.MustCompile(`(?m)^\+    "([A-Z][\w.]+)": 1,$`).FindAllStringSubmatch(string(patch), -1)
+	own := regexp.MustCompile(`(?m)^\+ {4}"([A-Z][\w.]+)": 1,$`).FindAllStringSubmatch(string(patch), -1)
 	if len(own) == 0 {
 		t.Error("the patch claims no key")
 	}
@@ -139,9 +139,9 @@ func TestLoadTableRefuses(t *testing.T) {
 }
 
 func TestShard(t *testing.T) {
-	cases := []string{"a", "b", "c", "d", "e"}
-	var got []string
-	for _, s := range []string{"1/3", "2/3", "3/3"} {
+	cases, parts := []string{"a", "b", "c", "d", "e"}, []string{"1/3", "2/3", "3/3"}
+	got := make([]string, 0, len(parts))
+	for _, s := range parts {
 		sh, err := parseShard(s)
 		if err != nil {
 			t.Fatal(err)
