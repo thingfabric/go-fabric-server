@@ -120,7 +120,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `interview_node` | implemented | a full read without version filters |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
 | `get_node_ip_addresses` | implemented | from the node's record |
-| `open_commissioning_window` | implemented | an enhanced window (`client.Node.OpenCommissioningWindow`), `timeout` in seconds; `iteration`, `option`, `discriminator` accepted and not used, as matterjs-server |
+| `open_commissioning_window` | implemented | an enhanced window (`client.Node.OpenCommissioningWindow`), `timeout` in seconds; `iteration`, `option`, `discriminator` accepted and not used, as matterjs-server; with `basic: true` a basic window ([Basic commissioning window](#basic-commissioning-window)) |
 | `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only |
 | `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
 | `set_group`, `remove_group`, `get_groups` | our extension | the groups the controller sends to; keys are write-only ([Groups](#groups)) |
@@ -187,6 +187,33 @@ matterjs-server has neither the arguments nor the reason. Its
 `8ceddf9a`). A client that does not know `terms-required` can read it as `other`.
 The Go client has `CommissionWithCodeAndTerms`, `CommissionOnNetworkWithTerms`
 and `protocol.Error.Terms`.
+
+### Basic commissioning window
+
+Our extension. `open_commissioning_window` opens an enhanced window: the server
+draws a passcode and answers with its codes. With `basic: true` it opens a basic
+window, in which the node takes its own code, the one printed on it, for
+`timeout` seconds. The answer has the same keys:
+
+```json
+{"setup_pin_code": null, "setup_manual_code": null, "setup_qr_code": null,
+ "discriminator": null, "vendor_id": 65521, "product_id": 32769,
+ "commissioning_timeout": 300}
+```
+
+The codes are `null` because the server does not know the node's own code. One
+it keeps with `--controller-keep-onboarding-codes` is not served here either
+([Extensions](#extensions)). `vendor_id` and `product_id` are `null` when the
+server has not read them from the node.
+
+A node whose AdministratorCommissioning cluster lacks the Basic feature has no
+such window: `InvalidArguments`, and nothing is opened. A server that does not
+know `basic` ignores it and opens an enhanced window, so a client can tell by
+the codes. matterjs-server always opens an enhanced one
+(`WebSocketControllerHandler.ts:2398-2413`,
+`ControllerCommandHandler.ts:2851-2866` at `8ceddf9a`). Why `option` does not
+select the window: `docs/by_design.md` B35. The Go client has
+`OpenBasicCommissioningWindow`.
 
 ### Fabric-scoped lists
 
@@ -804,6 +831,8 @@ Ignorable by a client that does not know them:
   attempt's error when none answered (Go client: `PingNodeAddresses`);
 - `tc_version` and `tc_acknowledgements` on the commissioning commands, and
   `terms` on their error ([Terms and conditions](#terms-and-conditions));
+- `basic` on `open_commissioning_window`
+  ([Basic commissioning window](#basic-commissioning-window));
 - `ip_addresses` on a commissioned `matter` node of
   `get_network_topology`: the node's known addresses (a test node has
   none);

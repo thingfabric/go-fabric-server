@@ -26,6 +26,11 @@ All notable changes to this project are documented here. The format follows
   its deadline. It was refused with `other` before. The server accepts no terms
   on its own. In the Go client: `CommissionWithCodeAndTerms`,
   `CommissionOnNetworkWithTerms` and `protocol.Error.Terms`.
+- `/ws`: `open_commissioning_window` with `basic: true` opens a basic window, in
+  which the node takes its own code. The answer's codes are `null`. A node
+  without this kind of window answers `InvalidArguments`. Without `basic`
+  nothing changes, and `option` stays without effect. In the Go client:
+  `OpenBasicCommissioningWindow`.
 
 ## [0.25.0] - 2026-12-28
 

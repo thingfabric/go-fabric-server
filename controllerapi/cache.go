@@ -70,6 +70,8 @@ var (
 	aggregatorType     = schema.DeviceTypeByName("Aggregator")
 	attrSpecVersion    = basicInformation.AttributeByName("SpecificationVersion")
 	attrDataModelRev   = basicInformation.AttributeByName("DataModelRevision")
+	attrVendorID       = basicInformation.AttributeByName("VendorId")
+	attrProductID      = basicInformation.AttributeByName("ProductId")
 	attrDeviceTypeList = descriptor.AttributeByName("DeviceTypeList")
 )
 

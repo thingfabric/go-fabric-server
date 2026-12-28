@@ -332,6 +332,12 @@ func TestControllerCommands(t *testing.T) {
 	}
 	_, err = c.OpenCommissioningWindow(ctx, 7, 300)
 	check("open_commissioning_window", `{"node_id":7,"timeout":300}`, err)
+	f.answer("open_commissioning_window", `{"setup_pin_code":null,"setup_manual_code":null,"setup_qr_code":null,"discriminator":null,"vendor_id":65521,"product_id":null,"commissioning_timeout":300}`)
+	bw, err := c.OpenBasicCommissioningWindow(ctx, 7, 300)
+	check("open_commissioning_window", `{"node_id":7,"timeout":300,"basic":true}`, err)
+	if bw.VendorID == nil || *bw.VendorID != 65521 || bw.ProductID != nil || bw.CommissioningTimeout != 300 {
+		t.Errorf("open_commissioning_window basic %+v", bw)
+	}
 	_, err = c.GetMatterFabrics(ctx, 7)
 	check("get_matter_fabrics", `{"node_id":7}`, err)
 	check("remove_matter_fabric", `{"node_id":7,"fabric_index":2}`, c.RemoveMatterFabric(ctx, 7, 2))

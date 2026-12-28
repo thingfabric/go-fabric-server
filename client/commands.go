@@ -249,6 +249,23 @@ func (c *Client) OpenCommissioningWindow(ctx context.Context, nodeID uint64, tim
 	return call[map[string]any](ctx, c, "open_commissioning_window", map[string]any{"node_id": nodeID, "timeout": timeout})
 }
 
+// BasicWindow is the answer of open_commissioning_window with basic: the
+// node's own code commissions it, and the server does not know that code.
+type BasicWindow struct {
+	// VendorID and ProductID are nil when the server does not know them.
+	VendorID  *uint16 `json:"vendor_id"`
+	ProductID *uint16 `json:"product_id"`
+	// CommissioningTimeout is in seconds.
+	CommissioningTimeout int64 `json:"commissioning_timeout"`
+}
+
+// OpenBasicCommissioningWindow is open_commissioning_window with basic: the
+// node takes its own code for timeout seconds. A node without this kind of
+// window is refused with [protocol.InvalidArguments].
+func (c *Client) OpenBasicCommissioningWindow(ctx context.Context, nodeID uint64, timeout int) (BasicWindow, error) {
+	return call[BasicWindow](ctx, c, "open_commissioning_window", map[string]any{"node_id": nodeID, "timeout": timeout, "basic": true})
+}
+
 // GetMatterFabrics is get_matter_fabrics.
 func (c *Client) GetMatterFabrics(ctx context.Context, nodeID uint64) ([]map[string]any, error) {
 	return call[[]map[string]any](ctx, c, "get_matter_fabrics", map[string]any{"node_id": nodeID})
