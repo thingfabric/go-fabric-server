@@ -15,6 +15,12 @@ import (
 	"strings"
 	"testing"
 
+	"thingfabric.dev/go-fabric/cluster/spec"
+	_ "thingfabric.dev/go-fabric/cluster/spec/thermostat"
+	_ "thingfabric.dev/go-fabric/cluster/spec/windowcovering"
+	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/datatype"
+
 	"thingfabric.dev/go-fabric-server/cluster/custom"
 	"thingfabric.dev/go-fabric-server/cluster/custom/aqaraambientsensingconfiguration"
 	"thingfabric.dev/go-fabric-server/cluster/custom/aqaralighting"
@@ -26,11 +32,6 @@ import (
 	"thingfabric.dev/go-fabric-server/cluster/custom/yeelightbasic"
 	"thingfabric.dev/go-fabric-server/cluster/custom/yeelightbasicconfig"
 	"thingfabric.dev/go-fabric-server/cluster/custom/yeelightcubecontrol"
-	"thingfabric.dev/go-fabric/cluster/spec"
-	_ "thingfabric.dev/go-fabric/cluster/spec/thermostat"
-	_ "thingfabric.dev/go-fabric/cluster/spec/windowcovering"
-	"thingfabric.dev/go-fabric/controller/client"
-	"thingfabric.dev/go-fabric/datatype"
 )
 
 // registeredByImport are the definitions that importing the packages alone put

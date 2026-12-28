@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 The go-fabric-server Authors.
 
-package custom
+package custom //nolint:revive // the package comment is in custom_gen.go
 
 import (
 	_ "embed"

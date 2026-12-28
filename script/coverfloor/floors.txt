@@ -27,7 +27,7 @@ cluster/custom/thermostatextension 98
 cluster/custom/yeelightbasicconfig 98
 cluster/custom/yeelightcubecontrol 98
 cluster/custom/yeelightenhancedcoloreffectconfigv2 98
-controllerapi     85
+controllerapi     87
 internal/daemon   88
 internal/gen      89
 internal/otastore 79

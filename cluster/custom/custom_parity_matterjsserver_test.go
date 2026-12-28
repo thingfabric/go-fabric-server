@@ -12,11 +12,12 @@ import (
 	"strings"
 	"testing"
 
-	effectsdef "thingfabric.dev/go-fabric-server/cluster/custom/yeelightenhancedcoloreffectconfigv2"
 	"thingfabric.dev/go-fabric/cluster/spec"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/tlv"
+
+	effectsdef "thingfabric.dev/go-fabric-server/cluster/custom/yeelightenhancedcoloreffectconfigv2"
 )
 
 // The tests of matterjs-server's packages/custom-clusters/test at 9df552b,

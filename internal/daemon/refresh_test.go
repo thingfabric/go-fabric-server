@@ -192,8 +192,9 @@ func TestRefreshRules(t *testing.T) {
 		if err := checkPollInterval(c); err != nil {
 			t.Fatal(err)
 		}
-		var out []string
-		for _, r := range refreshRules(c) {
+		rules := refreshRules(c)
+		out := make([]string, 0, len(rules))
+		for _, r := range rules {
 			if first := r.First; r.Name == "eve energy" && (first < 30*time.Second || first >= time.Minute) {
 				t.Errorf("the first round after %s, want 30 to 60 s", first)
 			}

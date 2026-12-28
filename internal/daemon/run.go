@@ -1160,7 +1160,7 @@ func checkInterfaces(c Config) error {
 	}
 	names := interfaceNames(c.PrimaryInterface)
 	for i, name := range names {
-		why := ""
+		var why string
 		switch _, err := net.InterfaceByName(name); {
 		case name == "":
 			why = "a name is empty"
