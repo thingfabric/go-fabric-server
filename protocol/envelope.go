@@ -67,7 +67,23 @@ const (
 	ReasonAttestationRejected = "attestation-rejected"
 	ReasonTimeout             = "timeout"
 	ReasonOther               = "other"
+	// ReasonTermsRequired is this server's own: the device requires an
+	// acknowledgement of its terms and conditions, which [Error.Terms]
+	// describes.
+	ReasonTermsRequired = "terms-required"
 )
+
+// Terms is what a device that requires an acknowledgement of its terms and
+// conditions says about it — our extension, on the error of a commissioning
+// refused with [ReasonTermsRequired].
+type Terms struct {
+	// Version is the lowest version of the terms an acknowledgement has to
+	// name (tc_version).
+	Version uint16 `json:"version"`
+	// Deadline is the device's TCUpdateDeadline in seconds since
+	// 2000-01-01T00:00:00Z, null when it states none.
+	Deadline *uint32 `json:"deadline"`
+}
 
 // MessageID is a request's message_id as the client sent it: a JSON
 // string, or a JSON number, which is answered as the same number literal
@@ -139,9 +155,10 @@ type Result struct {
 // Reason why commissioning failed (docs/websockets_api.md:57-74).
 // ReportID, our extension, names the diagnostic report go-fabric kept of
 // the failed operation (a commissioning's pairing report), which
-// get_diagnostic_report serves; absent when none was kept. A client that
-// does not know the key ignores it: matter-python-client parses an error
-// frame non-strictly, as matterjs-server's ws-client does.
+// get_diagnostic_report serves; absent when none was kept. Terms, our
+// extension too, goes with ReasonTermsRequired. A client that does not know a
+// key ignores it: matter-python-client parses an error frame non-strictly, as
+// matterjs-server's ws-client does.
 type Error struct {
 	MessageID     MessageID `json:"message_id"`
 	ErrorCode     ErrorCode `json:"error_code"`
@@ -150,6 +167,7 @@ type Error struct {
 	ClusterStatus *int      `json:"cluster_status,omitempty"`
 	Reason        *string   `json:"reason,omitempty"`
 	ReportID      string    `json:"report_id,omitempty"`
+	Terms         *Terms    `json:"terms,omitempty"`
 }
 
 func (e *Error) Error() string {
@@ -170,6 +188,12 @@ func (e *Error) WithReason(reason string) *Error {
 // WithReportID returns e with ReportID set.
 func (e *Error) WithReportID(id string) *Error {
 	e.ReportID = id
+	return e
+}
+
+// WithTerms returns e with Terms set.
+func (e *Error) WithTerms(t Terms) *Error {
+	e.Terms = &t
 	return e
 }
 

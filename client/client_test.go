@@ -259,6 +259,10 @@ func TestControllerCommands(t *testing.T) {
 	if n.NodeID != 9 {
 		t.Errorf("commission_on_network %+v", n)
 	}
+	_, err = c.CommissionWithCodeAndTerms(ctx, "MT:X", false, Terms{Version: 2, Acknowledgements: 3})
+	check("commission_with_code", `{"code":"MT:X","network_only":false,"tc_version":2,"tc_acknowledgements":3}`, err)
+	_, err = c.CommissionOnNetworkWithTerms(ctx, 20202021, 0, 0, "", Terms{Version: 2, Acknowledgements: 0})
+	check("commission_on_network", `{"setup_pin_code":20202021,"filter_type":0,"tc_version":2,"tc_acknowledgements":0}`, err)
 	found, err := c.Discover(ctx)
 	check("discover_commissionable_nodes", "", err)
 	if len(found) != 1 {

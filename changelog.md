@@ -19,6 +19,13 @@ All notable changes to this project are documented here. The format follows
   `regulatory_location` and `country_code`: where the devices are used, which a
   commissioning tells a device with Wi-Fi or Thread. A wrong value stops the
   start.
+- `/ws`: `commission_with_code` and `commission_on_network` take the user's
+  acknowledgement of a device's terms and conditions, `tc_version` and
+  `tc_acknowledgements`. A device that requires terms and gets none is refused
+  with the new reason `terms-required` and `terms`: the version it asks for and
+  its deadline. It was refused with `other` before. The server accepts no terms
+  on its own. In the Go client: `CommissionWithCodeAndTerms`,
+  `CommissionOnNetworkWithTerms` and `protocol.Error.Terms`.
 
 ## [0.25.0] - 2026-12-28
 

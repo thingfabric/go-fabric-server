@@ -13,6 +13,7 @@ import (
 	"thingfabric.dev/go-fabric/client/discovery"
 	"thingfabric.dev/go-fabric/client/handshake"
 	"thingfabric.dev/go-fabric/controller"
+	"thingfabric.dev/go-fabric/controller/commissioner"
 	"thingfabric.dev/go-fabric/diagreport"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -59,6 +60,25 @@ func TestCommissionErrorReportID(t *testing.T) {
 		if b, _ := json.Marshal(bare); strings.Contains(string(b), "report_id") {
 			t.Errorf("%v without a report: frame %s", c.err, b)
 		}
+	}
+}
+
+// TestCommissionErrorTerms: a device that requires terms is terms-required
+// with the version and the deadline it states, null when it states none; no
+// other error has the key.
+func TestCommissionErrorTerms(t *testing.T) {
+	deadline := uint32(4_000_000_000)
+	for want, terms := range map[string]*commissioner.TermsRequiredError{
+		`"reason":"terms-required","report_id":"pr-1","terms":{"version":3,"deadline":4000000000}`: {Version: 3, Deadline: &deadline},
+		`"reason":"terms-required","report_id":"pr-1","terms":{"version":0,"deadline":null}`:       {},
+	} {
+		e := commissionError(&diagreport.Error{ReportID: "pr-1", Err: fmt.Errorf("pair: %w", terms)})
+		if b, err := json.Marshal(e); err != nil || e.ErrorCode != protocol.NodeCommissionFailed || !strings.Contains(string(b), want) {
+			t.Errorf("%+v: frame %s (%v), want %s", terms, b, err, want)
+		}
+	}
+	if b, _ := json.Marshal(commissionError(controller.ErrNoDevice)); strings.Contains(string(b), "terms") {
+		t.Errorf("another error's frame %s", b)
 	}
 }
 

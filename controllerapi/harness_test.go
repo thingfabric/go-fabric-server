@@ -30,6 +30,7 @@ import (
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
+	"thingfabric.dev/go-fabric/surface"
 
 	fsclient "thingfabric.dev/go-fabric-server/client"
 	"thingfabric.dev/go-fabric-server/controllerapi"
@@ -110,6 +111,9 @@ type envOptions struct {
 	httpServer func(*http.Server)
 	// device edits the device's node configuration (an OTA requestor).
 	device func(*node.Config)
+	// surface are the surface policies the light is composed under; device
+	// sets the node's to the same.
+	surface surface.Policies
 	// reports is Services.Reports: the diagnostic report source.
 	reports protocol.ReportSource
 	// thermostat adds a thermostat with Presets (PRES) beside the light:
@@ -132,7 +136,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	t.Cleanup(cancel)
 	siteLog := watchStall(t)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: siteLog, Loopback: o.camera})
-	light, err := device.NewOnOffLight(ctx, device.Options{StableKey: device.StringKey("light:1"), Name: "light"},
+	light, err := device.NewOnOffLight(ctx, device.Options{StableKey: device.StringKey("light:1"), Name: "light", Surface: o.surface},
 		onoffdef.Declare{Initial: onoffdef.Patch{OnOff: new(false)}})
 	if err != nil {
 		t.Fatal(err)

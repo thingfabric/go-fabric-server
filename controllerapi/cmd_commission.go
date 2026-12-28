@@ -121,6 +121,28 @@ func (s *Server) pairOptions() controller.PairOptions {
 	return o
 }
 
+// termsArgs are the user's acknowledgement of a device's terms and
+// conditions, on commission_with_code and commission_on_network (our
+// extension): the version of the terms and the bits of the accepted ones.
+type termsArgs struct {
+	TCVersion          *uint16 `json:"tc_version"`
+	TCAcknowledgements *uint16 `json:"tc_acknowledgements"`
+}
+
+// acknowledgement is what the commissioning sends the device
+// (controller.PairOptions.TermsAndConditions): nil without the arguments,
+// since the server accepts nothing on its own; one without the other is
+// refused.
+func (a termsArgs) acknowledgement(command string) (*controller.TermsAndConditionsAcknowledgement, *protocol.Error) {
+	switch {
+	case a.TCVersion == nil && a.TCAcknowledgements == nil:
+		return nil, nil
+	case a.TCVersion == nil || a.TCAcknowledgements == nil:
+		return nil, invalidArgs(command, "tc_version and tc_acknowledgements are given together or not at all")
+	}
+	return &controller.TermsAndConditionsAcknowledgement{Version: *a.TCVersion, Acknowledgements: *a.TCAcknowledgements}, nil
+}
+
 // bleNetwork picks the stored credentials a BLE commissioning provisions:
 // the ids given, else the default entries; an id given that is not stored
 // is InvalidArguments (matterjs-server WebSocketControllerHandler.ts:1309-1356,
@@ -162,6 +184,7 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 		WifiCredentialsID *string         `json:"wifi_credentials_id"`
 		ThreadDatasetID   *string         `json:"thread_dataset_id"`
 		DiscoveryTimeoutS json.RawMessage `json:"discovery_timeout_s"`
+		termsArgs
 	}
 	if err := c.args(&a); err != nil {
 		return nil, err
@@ -177,11 +200,16 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 	if perr != nil {
 		return nil, perr
 	}
+	terms, perr := a.acknowledgement(c.req.Command)
+	if perr != nil {
+		return nil, perr
+	}
 	wifi, thread, perr := s.bleNetwork(c.req.Command, a.WifiCredentialsID, a.ThreadDatasetID)
 	if perr != nil {
 		return nil, perr
 	}
 	opts := s.pairOptions()
+	opts.TermsAndConditions = terms
 	use, reason := bleChoice(s.opts.BLE != nil, pc, a.NetworkOnly, wifi, thread)
 	switch {
 	case use:
@@ -233,6 +261,7 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 		Filter            *uint64         `json:"filter"`
 		IPAddr            *string         `json:"ip_addr"`
 		DiscoveryTimeoutS json.RawMessage `json:"discovery_timeout_s"`
+		termsArgs
 	}
 	if err := c.args(&a); err != nil {
 		return nil, err
@@ -270,9 +299,15 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	if perr != nil {
 		return nil, perr
 	}
+	terms, perr := a.acknowledgement(c.req.Command)
+	if perr != nil {
+		return nil, perr
+	}
+	opts := s.pairOptions()
+	opts.TermsAndConditions = terms
 	pctx, cancel := s.commissionContext(ctx)
 	defer cancel()
-	n, err := s.pairOnNetwork(pctx, controller.ByPasscode(id, *a.SetupPinCode), want, s.searchTimeout(timeout))
+	n, err := s.pairOnNetwork(pctx, controller.ByPasscode(id, *a.SetupPinCode), want, s.searchTimeout(timeout), opts)
 	if err != nil {
 		return nil, commissionError(err)
 	}
@@ -328,23 +363,24 @@ const operationalPort = 5540
 // commissioned there, by the search. matterjs-server does the same
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2539-2589
 // at 8ceddf9a), but also searches after a refused attestation; here that
-// refusal is the answer (docs/by_design.md B16). A closed controller, an
+// refusal is the answer (docs/by_design.md B16), and so is a device there that
+// requires terms opts does not acknowledge. A closed controller, an
 // option go-fabric refuses and the server's shutdown end the command too: a
 // search would fail for the same reason.
-func (s *Server) pairOnNetwork(ctx context.Context, target controller.PairTarget, addr netip.Addr, search time.Duration) (*client.Node, error) {
+func (s *Server) pairOnNetwork(ctx context.Context, target controller.PairTarget, addr netip.Addr, search time.Duration, opts controller.PairOptions) (*client.Node, error) {
 	if addr.IsValid() {
-		opts := s.pairOptions()
-		opts.Address = net.UDPAddrFromAddrPort(netip.AddrPortFrom(addr, operationalPort))
-		n, err := s.b().Pair(ctx, target, opts)
+		direct := opts
+		direct.Address = net.UDPAddrFromAddrPort(netip.AddrPortFrom(addr, operationalPort))
+		n, err := s.b().Pair(ctx, target, direct)
+		var terms *commissioner.TermsRequiredError
 		if err == nil || ctx.Err() != nil || joined(n) ||
-			errors.Is(err, commissioner.ErrAttestationRejected) ||
+			errors.Is(err, commissioner.ErrAttestationRejected) || errors.As(err, &terms) ||
 			errors.Is(err, controller.ErrConfiguration) || errors.Is(err, controller.ErrClosed) {
 			return n, err
 		}
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.address_failed",
 			slog.String("address", addr.String()), slog.String("error", err.Error()))
 	}
-	opts := s.pairOptions()
 	opts.SearchTimeout = search
 	return s.b().Pair(ctx, target, opts)
 }

@@ -30,8 +30,38 @@ func (c *Client) CommissionWithCode(ctx context.Context, code string, networkOnl
 	return call[Node](ctx, c, "commission_with_code", map[string]any{"code": code, "network_only": networkOnly})
 }
 
+// Terms are the user's acknowledgement of a device's terms and conditions
+// (tc_version and tc_acknowledgements): the version of the terms and the bits
+// of the accepted ones. A device that requires them and gets none is refused
+// with reason [protocol.ReasonTermsRequired], and [protocol.Error.Terms] has the
+// lowest version it takes; the bits are the vendor's, no device states them.
+type Terms struct {
+	Version          uint16
+	Acknowledgements uint16
+}
+
+// CommissionWithCodeAndTerms is commission_with_code with the user's
+// acknowledgement of the device's terms and conditions.
+func (c *Client) CommissionWithCodeAndTerms(ctx context.Context, code string, networkOnly bool, t Terms) (Node, error) {
+	return call[Node](ctx, c, "commission_with_code", map[string]any{
+		"code": code, "network_only": networkOnly, "tc_version": t.Version, "tc_acknowledgements": t.Acknowledgements,
+	})
+}
+
 // CommissionOnNetwork is commission_on_network; filterType 0 is no filter.
 func (c *Client) CommissionOnNetwork(ctx context.Context, pin uint32, filterType int, filter uint64, ip string) (Node, error) {
+	return call[Node](ctx, c, "commission_on_network", onNetworkArgs(pin, filterType, filter, ip))
+}
+
+// CommissionOnNetworkWithTerms is commission_on_network with the user's
+// acknowledgement of the device's terms and conditions.
+func (c *Client) CommissionOnNetworkWithTerms(ctx context.Context, pin uint32, filterType int, filter uint64, ip string, t Terms) (Node, error) {
+	args := onNetworkArgs(pin, filterType, filter, ip)
+	args["tc_version"], args["tc_acknowledgements"] = t.Version, t.Acknowledgements
+	return call[Node](ctx, c, "commission_on_network", args)
+}
+
+func onNetworkArgs(pin uint32, filterType int, filter uint64, ip string) map[string]any {
 	args := map[string]any{"setup_pin_code": pin, "filter_type": filterType}
 	if filterType != 0 {
 		args["filter"] = filter
@@ -39,7 +69,7 @@ func (c *Client) CommissionOnNetwork(ctx context.Context, pin uint32, filterType
 	if ip != "" {
 		args["ip_addr"] = ip
 	}
-	return call[Node](ctx, c, "commission_on_network", args)
+	return args
 }
 
 // Discover is discover_commissionable_nodes.
