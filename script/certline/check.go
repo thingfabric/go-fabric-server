@@ -112,7 +112,7 @@ func evidence(dir string, info runInfo, tc string) (*result, error) {
 	switch {
 	case r.TC != tc:
 		return nil, fmt.Errorf("its record is of %s", r.TC)
-	case r.Run.MatterJSCommit != info.MatterJS:
+	case r.Run.MatterJSCommit != info.MatterJS && (r.Run.MatterJSCommit != notRecorded || !r.pythonWrapped()):
 		return nil, fmt.Errorf("its record is of matter.js %s", r.Run.MatterJSCommit)
 	case launcherOf(r.Run.ControllerBuild.Entry) != filepath.Join(dir, "dut") && !r.wholeSkip():
 		return nil, fmt.Errorf("its record is of the launcher %s", r.Run.ControllerBuild.Entry)
@@ -122,7 +122,7 @@ func evidence(dir string, info runInfo, tc string) (*result, error) {
 		return nil, errors.New("its record has no steps")
 	}
 	for _, d := range r.Run.Devices {
-		if d.Flavor != info.Device {
+		if d.Flavor != info.Device && (d.Flavor != flavorPython || info.Device != "chip-local") {
 			return nil, fmt.Errorf("its record is of a device %s", d.Flavor)
 		}
 	}
@@ -130,6 +130,26 @@ func evidence(dir string, info runInfo, tc string) (*result, error) {
 		return nil, err
 	}
 	return &r, nil
+}
+
+// A case that one of connectedhomeip's own scripts runs states this flavor and
+// no commit (matter.js support/chip-testing/test/cert/TC-DA-1.9.test.ts:296 at
+// 3724f2949); its devices are apps of connectedhomeip. run-cert.sh holds the
+// checkout to the ref before the case, and the launcher and the time still tie
+// the record to the run.
+const (
+	flavorPython = "python-wrapped"
+	notRecorded  = "(not recorded)"
+)
+
+// pythonWrapped reports whether every device of the record is of such a script.
+func (r *result) pythonWrapped() bool {
+	for _, d := range r.Run.Devices {
+		if d.Flavor != flavorPython {
+			return false
+		}
+	}
+	return len(r.Run.Devices) > 0
 }
 
 // wholeSkip reports whether the record is of a case that never started.

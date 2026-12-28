@@ -499,3 +499,26 @@ func TestCommandUsage(t *testing.T) {
 		}
 	}
 }
+
+// TestEvidenceOf: whose a record is, by its commit, device and launcher.
+func TestEvidenceOf(t *testing.T) {
+	for name, c := range map[string]struct{ device, flavor, commit, entry, want string }{
+		"its own":                      {"chip-local", "chip-local", sha, "", ""},
+		"held to an interface":         {"chip-local", "chip-local", sha, " --primary-interface docker0", ""},
+		"of a script":                  {"chip-local", flavorPython, notRecorded, "", ""},
+		"of a script, with the commit": {"chip-local", flavorPython, sha, "", ""},
+		"of a script, other devices":   {"matterjs", flavorPython, notRecorded, "", "of a device python-wrapped"},
+		"no commit":                    {"chip-local", "chip-local", notRecorded, "", "of matter.js (not recorded)"},
+		"another commit":               {"chip-local", flavorPython, "1234", "", "of matter.js 1234"},
+		"another device":               {"chip-local", "matterjs", sha, "", "of a device matterjs"},
+		"another launcher":             {"chip-local", "chip-local", sha, "x", "of the launcher"},
+	} {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "TC-A-1", "x", "result.json"), `{"tc":"TC-A-1","verdict":"pass","steps":[{"step":1,"verdict":"pass"}],"run":{"timestamp":"2999-01-01T00:00:00Z",`+
+			`"controllerBuild":{"entry":"`+filepath.ToSlash(filepath.Join(dir, "dut"))+c.entry+`"},"devices":[{"flavor":"`+c.flavor+`"}],"matterJsCommit":"`+c.commit+`"}}`)
+		_, err := evidence(dir, runInfo{MatterJS: sha, Device: c.device}, "TC-A-1")
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}
