@@ -45,6 +45,13 @@ func TestConfigOf(t *testing.T) {
 	if c, err := configOf(append(adapterArgs(dir), "--revocation-sets-dir", "sets"), io.Discard); err != nil || c.RevocationSetsDir != "sets" {
 		t.Fatalf("--revocation-sets-dir sets: %q, %v", c.RevocationSetsDir, err)
 	}
+	if c.PrimaryInterface != "" {
+		t.Fatalf("held to %q without being told", c.PrimaryInterface)
+	}
+	// Before the adapter's own options, where run-cert.sh sets it.
+	if c, err := configOf(append([]string{"--primary-interface", "docker0"}, adapterArgs(dir)...), io.Discard); err != nil || c.PrimaryInterface != "docker0" {
+		t.Fatalf("--primary-interface docker0: held to %q, %v", c.PrimaryInterface, err)
+	}
 	c, err = configOf([]string{"--storage-path", dir, "--listen-address", "::1", "--port", "5580"}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +67,6 @@ func TestConfigOfRefuses(t *testing.T) {
 		args []string
 		want string
 	}{
-		{append(adapterArgs(dir), "--primary-interface", "eth0"), "--primary-interface is not supported"},
 		{append(adapterArgs(dir), "--port", "70000"), "--port 70000"},
 		{append(adapterArgs(dir), "--fabricid", "1"), "fabricid"},
 		{append(adapterArgs(dir), "extra"), `unexpected argument "extra"`},

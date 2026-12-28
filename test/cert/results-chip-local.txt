@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 The go-fabric-server Authors.
+#
+# What matter.js's controller certification suite shows for this server with
+# connectedhomeip's own test devices, the image of test/cert/chip-image.ref
+# (script/certline; make cert-line). One row per case of the suite; results.txt
+# says what a row and its state mean.
+ref 3724f29497f9df34af3b70b8b1e9c5c4e7e4bf00
+device chip-local
+
+TC-ACT-3.2              pass           12
+TC-ALOGIN-12.2          pass           4
+TC-APPLAUNCHER-3.7.1    pass           2
+TC-APPLAUNCHER-3.8.1    pass           2
+TC-APPLAUNCHER-3.9.1    pass           2
+TC-AUDIOOUTPUT-7.3      pass           2
+TC-AUDIOOUTPUT-7.4      pass           2
+TC-BDX-1.2              no-record      - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-BDX-1.4              derived        2 -- launcher: BDX Init and Accept encoded again from their logged fields, the update token is its fingerprint
+TC-BDX-2.1              derived        4 -- launcher: BDX Init and Accept encoded again from their logged fields, the update token is its fingerprint
+TC-BDX-2.2              no-record      - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-BIND-2.1             no-record      - -- suite: not supported on device flavor chip-local
+TC-BIND-2.3             no-record      - -- suite: not supported on device flavor chip-local
+TC-BR-4                 no-record      - -- suite: not supported on device flavor chip-local
+TC-CADMIN-1.1           pass           19 skip=3.b
+TC-CADMIN-1.17          pass           13
+TC-CADMIN-1.18          no-record      - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
+TC-CADMIN-1.2           no-record      - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
+TC-CADMIN-1.7           pass           14 skip=3.a,3.b,3.c
+TC-CADMIN-1.8           no-record      - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
+TC-CC-3.4               pass           9
+TC-CC-4.5               pass           11
+TC-CC-5.4               pass           5
+TC-CC-6.4               pass           10
+TC-CC-7.5               pass           11
+TC-CC-9.4               pass           7
+TC-CHANNEL-5.4          pass           2
+TC-CHANNEL-5.5          pass           2
+TC-CHANNEL-5.6          pass           2
+TC-CHANNEL-5.8          pass           4
+TC-CNET-4.20            no-record      - -- suite: not supported on device flavor chip-local
+TC-CNET-4.21            no-record      - -- suite: not supported on device flavor chip-local
+TC-CONTENTLAUNCHER-10.4 pass           2
+TC-CONTENTLAUNCHER-10.6 pass           2
+TC-DA-1.3               pass           12
+TC-DA-1.4               pass           6
+TC-DA-1.8               pass           1
+TC-DA-1.9               pass           7
+TC-DD-1.8               pass           7
+TC-DD-1.9               pass           2
+TC-DD-2.2               pass           8  skip=1.a,1.b,2.a,2.b,2.c,3.a,3.b
+TC-DD-3.11              pass           10 skip=1.c,2.a,2.b,2.c
+TC-DD-3.12              no-record      - -- suite: its PICS for this kind of controller declare the commissioning flow absent
+TC-DD-3.13              no-record      - -- suite: its PICS for this kind of controller declare the commissioning flow absent
+TC-DD-3.14              pass           12 skip=4.a,4.b
+TC-DD-3.15              pass           4
+TC-DD-3.16              pass           11
+TC-DD-3.17              pass           15
+TC-DD-3.18              pass           9
+TC-DD-3.20              pass           8
+TC-DD-3.21              pass           5
+TC-DD-3.5               pass           14 skip=5,9,10
+TC-DGETH-3.2            pass           2
+TC-DGSW-3.2             pass           2
+TC-DGTHREAD-3.4         pass           3
+TC-DGWIFI-3.2           pass           2
+TC-DRLK-3.2             pass           20
+TC-G-3.2                pass           5
+TC-I-3.2                pass           4
+TC-ICDB-1.3             derived        5 -- launcher: Check-Ins encoded again from the logged counter
+TC-ICDM-6.1             pass           4
+TC-IDM-1.1              pass           3  skip=2
+TC-IDM-1.3              pass           7
+TC-IDM-2.1              pass           21
+TC-IDM-3.1              pass           15 skip=2,15
+TC-IDM-4.1              pass           10 skip=9
+TC-IDM-5.1              pass           3  skip=3
+TC-IDM-6.3              pass           1
+TC-IDM-6.4              pass           6  skip=3,4,5,6
+TC-KEYPADINPUT-3.1      pass           2
+TC-LOWPOWER-2.2         pass           2
+TC-LVL-8.1              pass           2
+TC-MEDIAINPUT-3.14      pass           2
+TC-MEDIAINPUT-3.15      pass           2
+TC-MEDIAINPUT-3.16      pass           2
+TC-MEDIAINPUT-3.17      pass           2
+TC-MEDIAPLAYBACK-6.10   pass           4
+TC-MEDIAPLAYBACK-6.5    pass           4
+TC-MEDIAPLAYBACK-6.7    pass           7
+TC-MOD-2.2              pass           3
+TC-OO-3.2               pass           7
+TC-OPCREDS-3.3          controller-gap 19 skip=11 -- suite: it knows no command of the API that updates a NOC
+TC-S-3.1                pass           9
+TC-SC-3.5               pass           4
+TC-SC-4.2               pass           3
+TC-SC-4.8               pass           4
+TC-SC-5.3               pass           8  skip=6,7
+TC-SC-6.1               pass           11 skip=6,7
+TC-SC-8.1               no-record      - -- suite: not supported on device flavor chip-local
+TC-SC-8.2               no-record      - -- suite: not supported on device flavor chip-local
+TC-SC-8.3               no-record      - -- suite: not supported on device flavor chip-local
+TC-SC-8.4               no-record      - -- suite: not supported on device flavor chip-local
+TC-SC-8.5               no-record      - -- suite: not supported on device flavor chip-local
+TC-SC-8.6               no-record      - -- suite: not supported on device flavor chip-local
+TC-SC-8.7               no-record      - -- suite: not supported on device flavor chip-local
+TC-SU-1.1               pass           2
+TC-SU-2.1               no-record      - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-2.2               no-record      - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-2.3               no-record      - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-2.4               no-record      - -- suite: not supported on device flavor chip-local
+TC-SU-2.5               no-record      - -- suite: not supported on device flavor chip-local
+TC-SU-2.6               no-record      - -- suite: not supported on device flavor chip-local
+TC-SU-2.7               no-record      - -- suite: not supported on device flavor chip-local
+TC-SU-3.1               derived        2 -- launcher: BDX Init and Accept encoded again from their logged fields, the update token is its fingerprint
+TC-SU-3.2               no-record      - -- suite: needs scripted answers of the OTA provider, which it declares absent for this kind of controller
+TC-SU-3.3               no-record      - -- suite: needs scripted answers of the OTA provider, which it declares absent for this kind of controller
+TC-SU-3.4               no-record      - -- suite: not supported on device flavor chip-local
+TC-SU-4.1               no-record      - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SWTCH-3.2            pass           23 skip=0h,4b,4d
+TC-TBRM-3.1             pass           5
+TC-TGTNAV-8.2           pass           2
+TC-TSTAT-3.2            pass           3
+TC-WEBRTCR-2.1          pass           2
+TC-WEBRTCR-2.2          pass           2
+TC-WEBRTCR-2.3          pass           2
+TC-WEBRTCR-2.4          pass           2
+TC-WEBRTCR-2.5          pass           6
+TC-WEBRTCR-2.6          pass           2
+TC-WEBRTCR-2.7          pass           2
+TC-WNCV-6.1             pass           4
+TC-WNCV-7.1             pass           3

@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -20,6 +21,10 @@ const (
 	// stateGap: the same, with steps the suite skips because it knows no
 	// command of the server's API for them.
 	stateGap = "controller-gap"
+	// stateDerived: the case passed, and the launcher derived log lines while
+	// it ran: bytes go-fabric's log leaves out, computed from what it states
+	// (test/cert/dut, derivedMark). The suite judged those, not what was sent.
+	stateDerived = "derived"
 	// stateSkipped: the suite skipped every step.
 	stateSkipped = "skipped"
 	// stateNoRecord: the suite skipped the case as a whole and left no
@@ -75,6 +80,25 @@ type table struct {
 
 func (t table) has(tc string) bool {
 	return slices.ContainsFunc(t.rows, func(r row) bool { return r.tc == tc })
+}
+
+// tables are the table of each kind of device the suite commissions.
+var tables = map[string]string{
+	"matterjs":   "test/cert/results.txt",
+	"chip-local": "test/cert/results-chip-local.txt",
+}
+
+// loadDevice reads the table of a kind of device.
+func loadDevice(device string) (table, error) {
+	path, ok := tables[device]
+	if !ok {
+		return table{}, fmt.Errorf("no table for a device %q, only for %s", device, strings.Join(slices.Sorted(maps.Keys(tables)), ", "))
+	}
+	t, err := loadTable(path, refPath)
+	if err == nil && t.device != device {
+		err = fmt.Errorf("%s is for the device %s, not %s", path, t.device, device)
+	}
+	return t, err
 }
 
 var (
@@ -173,7 +197,7 @@ func parseRow(line string) (row, error) {
 func (r row) valid() error {
 	var steps, skip, fail bool
 	switch r.state {
-	case statePass, stateGap:
+	case statePass, stateDerived, stateGap:
 		steps, skip = true, true
 	case stateSkipped:
 		steps = true

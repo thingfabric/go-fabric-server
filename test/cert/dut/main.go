@@ -6,7 +6,9 @@
 // matterjs-server: with that server's command line, and waiting for that
 // server's readiness line. This command translates the command line into the
 // daemon's flags, runs the daemon in its own process and writes the
-// readiness line. It is a test tool: no release, image or add-on carries it
+// readiness line. The suite also reads matter.js's log lines: after a line of
+// the daemon's that states a fact it reads, the command writes that fact in the
+// suite's form (translator). It is a test tool: no release, image or add-on carries it
 // (script/cert/run-cert.sh builds it).
 //
 // An option the daemon has no counterpart for is refused by name, never
@@ -63,7 +65,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// adapter reads the port after the last colon.
 		_, _ = fmt.Fprintf(stdout, "Webserver listening on http://%s\n", bound)
 	}
-	err = daemon.Run(ctx, cfg, stderr)
+	log := &translator{out: stderr}
+	log.startICD(ctx, cfg.StoragePath)
+	err = daemon.Run(ctx, cfg, log)
 	if refused := (*certContextError)(nil); errors.As(context.Cause(ctx), &refused) {
 		return refused
 	}
@@ -83,7 +87,7 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 	storage := fs.String("storage-path", "", "the daemon's flag of the same name (required)")
 	host := fs.String("listen-address", "", "the host of the daemon's --listen (required)")
 	port := fs.Uint("port", 0, "the port of the daemon's --listen; 0 is a free one")
-	primaryInterface := fs.String("primary-interface", "", "refused: the daemon has no counterpart")
+	primaryInterface := fs.String("primary-interface", "", "the daemon's flag of the same name")
 	revocationSets := fs.String("revocation-sets-dir", "", "the daemon's flag of the same name")
 	if err := fs.Parse(args); err != nil {
 		return daemon.Config{}, err
@@ -91,8 +95,6 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 	switch {
 	case fs.NArg() > 0:
 		return daemon.Config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
-	case *primaryInterface != "":
-		return daemon.Config{}, errors.New("--primary-interface is not supported: the controller half cannot be bound to one network interface")
 	case *storage == "":
 		return daemon.Config{}, errors.New("--storage-path is required")
 	case *host == "":
@@ -106,6 +108,7 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 		"--listen", net.JoinHostPort(*host, strconv.FormatUint(uint64(*port), 10)),
 		"--storage-path", *storage,
 		"--log-level", *logLevel,
+		"--primary-interface", *primaryInterface,
 		"--disable-auto-subscription=" + strconv.FormatBool(*disableAutoSubscription),
 		"--enable-test-net-dcl=" + strconv.FormatBool(*enableTestNetDCL),
 		"--dcl-offline=" + strconv.FormatBool(*dclOffline),

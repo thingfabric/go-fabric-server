@@ -28,6 +28,13 @@ All notable changes to this project are documented here. The format follows
 - The Python compatibility job's test dependencies: pytest `9.2.0` (was
   `9.0.3`), pytest-asyncio `1.5.0` (was `1.3.0`).
 
+### Added
+
+- `--primary-interface`: holds the controller to one host interface, as
+  matterjs-server's option of that name does. It asks for devices only there,
+  and answers from other interfaces are dropped. A name the host does not have
+  stops the start.
+
 ### Fixed
 
 - `set_group` answers `InvalidArguments` for every key set go-fabric refuses. A

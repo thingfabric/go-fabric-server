@@ -22,16 +22,31 @@ const (
 	goodHead = "ref " + sha + "\ndevice matterjs\n"
 )
 
-// TestCommittedTable: the table parses and is for matterjs.ref.
-func TestCommittedTable(t *testing.T) {
-	tab, err := loadTable("../../"+tablePath, "../../"+refPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range tab.rows {
-		if back, err := parseRow(r.String()); err != nil || back.String() != r.String() {
-			t.Errorf("%s: read back as %q, %v", r.tc, back, err)
+// TestCommittedTables: each table parses, is for matterjs.ref and for its
+// device, and all have the same cases.
+func TestCommittedTables(t *testing.T) {
+	t.Chdir("../..")
+	var first table
+	for _, d := range []string{"matterjs", "chip-local"} {
+		tab, err := loadDevice(d)
+		if err != nil {
+			t.Fatal(err)
 		}
+		for _, r := range tab.rows {
+			if back, err := parseRow(r.String()); err != nil || back.String() != r.String() {
+				t.Errorf("%s: read back as %q, %v", r.tc, back, err)
+			}
+			if first.rows != nil && !first.has(r.tc) {
+				t.Errorf("%s has %s, %s does not", d, r.tc, first.device)
+			}
+		}
+		if first.rows != nil && len(tab.rows) != len(first.rows) {
+			t.Errorf("%d cases for %s, %d for %s", len(tab.rows), d, len(first.rows), first.device)
+		}
+		first = tab
+	}
+	if _, err := loadDevice("toaster"); err == nil || !strings.Contains(err.Error(), "chip-local, matterjs") {
+		t.Errorf("an unknown device: %v", err)
 	}
 }
 
@@ -43,6 +58,7 @@ func TestParseTableRefuses(t *testing.T) {
 		"state":               {goodHead + "TC-A-1 green 1\n", "no state"},
 		"pass without steps":  {goodHead + "TC-A-1 pass -\n", "number of steps: true"},
 		"steps":               {goodHead + "TC-A-1 pass x\n", "no number of steps"},
+		"derived, no reason":  {goodHead + "TC-A-1 derived 1\n", "needs its reason"},
 		"no reason":           {goodHead + "TC-A-1 no-record -\n", "needs its reason"},
 		"no record, steps":    {goodHead + "TC-A-1 no-record 2 -- why\n", "number of steps: false"},
 		"skip where none":     {goodHead + "TC-A-1 out - skip=1 -- why\n", "takes no skip="},
@@ -84,6 +100,12 @@ func record(verdict string, steps ...string) *result {
 	return r
 }
 
+func derivedRecord(verdict string, steps ...string) *result {
+	r := record(verdict, steps...)
+	r.derived = true
+	return r
+}
+
 func TestMeasure(t *testing.T) {
 	for name, c := range map[string]struct {
 		run  caseRun
@@ -92,6 +114,8 @@ func TestMeasure(t *testing.T) {
 	}{
 		"pass":             {caseRun{}, record("pass", "pass", "pass"), "TC-A-1 pass 2"},
 		"pass, skips":      {caseRun{}, record("pass", "skipped", "pass", "skipped"), "TC-A-1 pass 3 skip=1,3.b"},
+		"derived":          {caseRun{}, derivedRecord("pass", "pass", "skipped"), "TC-A-1 derived 2 skip=2"},
+		"derived, fails":   {caseRun{Exit: 1}, derivedRecord("fail", "fail"), "TC-A-1 waits 1 fail=1"},
 		"gap":              {caseRun{}, record("controller-gap", "pass", "skipped"), "TC-A-1 controller-gap 2 skip=2"},
 		"skipped":          {caseRun{}, record("skipped", "skipped", "skipped"), "TC-A-1 skipped 2"},
 		"no record":        {caseRun{}, nil, "TC-A-1 no-record -"},
@@ -128,6 +152,8 @@ func TestCompare(t *testing.T) {
 		"another skip":       {"TC-A-1 pass 3 skip=1", "TC-A-1 pass 3 skip=2", false, false},
 		"a skip gone":        {"TC-A-1 pass 3 skip=1", "TC-A-1 pass 3", false, true},
 		"a step more":        {"TC-A-1 pass 3", "TC-A-1 pass 4", false, false},
+		"passes unaided":     {"TC-A-1 derived 3 -- why", "TC-A-1 pass 3", false, true},
+		"derived now":        {"TC-A-1 pass 3", "TC-A-1 derived 3 -- why", false, false},
 		"passes now":         {"TC-A-1 waits 3 fail=2 error=x -- #1", "TC-A-1 pass 3", false, true},
 		"fails later":        {"TC-A-1 waits 3 fail=2 error=x -- #1", "TC-A-1 waits 3 fail=3 error=x -- #1", false, false},
 		"skipped now":        {"TC-A-1 pass 3", "TC-A-1 skipped 3 -- why", false, false},
@@ -337,6 +363,19 @@ func TestRunAndCheck(t *testing.T) {
 		t.Errorf("rows:\n%s", got)
 	}
 
+	// A pass with a line the launcher derived is no plain pass.
+	log1 := filepath.Join(dir, "TC-A-1", "x", "controller-dut.log")
+	write(t, log1, "level=INFO msg=a\ndut: derived: the payload above\n")
+	if got := findings(tab, ""); !strings.Contains(got, `the run "TC-A-1                  derived`) {
+		t.Errorf("a derived line: %s", got)
+	}
+	if got := findings(change("TC-A-1", "TC-A-1 derived 2 skip=2.a -- why"), ""); !strings.Contains(got, " 0 findings") {
+		t.Errorf("a derived row: %s", got)
+	}
+	if err := os.Remove(log1); err != nil {
+		t.Fatal(err)
+	}
+
 	// Evidence of another origin does not count.
 	path := filepath.Join(dir, "TC-A-1", "x", "result.json")
 	raw, err := os.ReadFile(path)
@@ -451,12 +490,35 @@ func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 func TestCommandUsage(t *testing.T) {
 	t.Chdir("../..")
 	var out strings.Builder
-	if err := command(t.Context(), []string{"lint"}, &out); err != nil || !strings.Contains(out.String(), "rows, ok") {
+	if err := command(t.Context(), []string{"lint"}, &out); err != nil || !strings.Contains(out.String(), "rows for chip-local, ok") {
 		t.Errorf("lint: %v, %s", err, &out)
 	}
 	for _, args := range [][]string{nil, {"other"}, {"check"}, {"rows"}, {"run", "-nope"}, {"run", "TC-OO-3.2", "-check"}, {"lint", "x"}} {
 		if err := command(t.Context(), args, &out); err == nil {
 			t.Errorf("%q: no error", args)
+		}
+	}
+}
+
+// TestEvidenceOf: whose a record is, by its commit, device and launcher.
+func TestEvidenceOf(t *testing.T) {
+	for name, c := range map[string]struct{ device, flavor, commit, entry, want string }{
+		"its own":                      {"chip-local", "chip-local", sha, "", ""},
+		"held to an interface":         {"chip-local", "chip-local", sha, " --primary-interface docker0", ""},
+		"of a script":                  {"chip-local", flavorPython, notRecorded, "", ""},
+		"of a script, with the commit": {"chip-local", flavorPython, sha, "", ""},
+		"of a script, other devices":   {"matterjs", flavorPython, notRecorded, "", "of a device python-wrapped"},
+		"no commit":                    {"chip-local", "chip-local", notRecorded, "", "of matter.js (not recorded)"},
+		"another commit":               {"chip-local", flavorPython, "1234", "", "of matter.js 1234"},
+		"another device":               {"chip-local", "matterjs", sha, "", "of a device matterjs"},
+		"another launcher":             {"chip-local", "chip-local", sha, "x", "of the launcher"},
+	} {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "TC-A-1", "x", "result.json"), `{"tc":"TC-A-1","verdict":"pass","steps":[{"step":1,"verdict":"pass"}],"run":{"timestamp":"2999-01-01T00:00:00Z",`+
+			`"controllerBuild":{"entry":"`+filepath.ToSlash(filepath.Join(dir, "dut"))+c.entry+`"},"devices":[{"flavor":"`+c.flavor+`"}],"matterJsCommit":"`+c.commit+`"}}`)
+		_, err := evidence(dir, runInfo{MatterJS: sha, Device: c.device}, "TC-A-1")
+		if (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
 	}
 }

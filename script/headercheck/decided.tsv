@@ -7,3 +7,4 @@ script/citecheck/main_test.go	matter.js	names it as a source whose citations the
 script/citecheck/main_test.go	matterjs-server	names it as a source whose citations the check reads
 test/cert/dut/main_test.go	matter.js	names the command line its adapter starts a server with; no portion of its code
 test/cert/dut/certcontext_test.go	matter.js	names the file and the lines its adapter reads; no portion of its code
+test/cert/dut/translate_test.go	matter.js	names the files and lines whose patterns its adapter reads the log with; no portion of its code

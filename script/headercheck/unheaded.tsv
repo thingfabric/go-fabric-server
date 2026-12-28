@@ -24,4 +24,5 @@ script/citecheck/citations.txt	-	a list a check writes
 test/compat/requirements.in	-	a list of packages
 test/compat/requirements.txt	-	a list of packages, written by pip-compile
 .dockerignore	-	a list of patterns
+test/cert/chip-image.ref	-	an image reference script/cert/run-cert.sh reads
 test/cert/matterjs.ref	-	a commit sha script/cert/run-cert.sh reads

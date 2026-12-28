@@ -8,20 +8,29 @@
 # 9df552b; the default device differs (there chip-local).
 #
 #   script/cert/run-cert.sh [--tc TC-OO-3.2]... [--device matterjs|chip-local]
-#                           [--interface en0] [--matterjs-ref <ref>]
+#                           [--interface en0] [--controller-interface eth0]
+#                           [--matterjs-ref <ref>]
 #                           [--no-setup | --setup-only]
 #                           [--entry <launcher>] [--evidence <dir>]
 #
 # --tc            one case, test/cert/<id>.test.ts; repeatable (default: the
 #                 whole suite)
 # --device        the devices the suite commissions: matterjs (default) are
-#                 matter.js test devices; chip-local are the CHIP apps, which
-#                 on macOS need MATTER_CERT_APP_DIR
+#                 matter.js test devices; chip-local are the CHIP apps. On
+#                 Linux on amd64 they are copied out of the image of
+#                 test/cert/chip-image.ref; elsewhere MATTER_CERT_APP_DIR names
+#                 a directory of them
 # --interface     the one interface the suite's own nodes speak mDNS on
 #                 (default: all). A host with tunnels (utun* on macOS) needs
 #                 it: there every multicast times out, and a test device that
 #                 waits for its announcement to end leaves a command
-#                 unanswered. The controller under test is not limited
+#                 unanswered. The controller under test is not limited by it
+# --controller-interface  the one interface the controller under test finds
+#                 devices on, "" for all. With chip-local on Linux the default
+#                 is docker0, Docker's own bridge, which a container holds up:
+#                 a device on the network that is open for pairing and has a
+#                 discriminator of the suite would be sent wrong passcodes, and
+#                 it closes its window after a number of them
 # --matterjs-ref  branch, tag or full commit sha of matter.js (default: the
 #                 sha in test/cert/matterjs.ref)
 # --no-setup      reuse .cert/matter.js as the last run built it; refused when
@@ -47,10 +56,10 @@ built="$cert/built-ref"
 fail() { echo "cert: $*" >&2; exit 2; }
 step() { echo "cert: [$1]" >&2; }
 
-tcs=() device=matterjs interface="" ref="" setup=1 run=1 build=1
+tcs=() device=matterjs interface="" controller_interface=default ref="" setup=1 run=1 build=1
 while (($#)); do
 	case "$1" in
-	--tc | --device | --interface | --matterjs-ref | --entry | --evidence)
+	--tc | --device | --interface | --controller-interface | --matterjs-ref | --entry | --evidence)
 		(($# > 1)) || fail "$1 needs a value"
 		case "$1" in
 		--tc)
@@ -61,6 +70,10 @@ while (($#)); do
 		--interface)
 			[[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || fail "invalid --interface \"$2\", expected e.g. en0"
 			interface=$2
+			;;
+		--controller-interface)
+			[[ "$2" =~ ^[A-Za-z0-9._-]*$ ]] || fail "invalid --controller-interface \"$2\", expected e.g. eth0"
+			controller_interface=$2
 			;;
 		--matterjs-ref) ref=$2 ;;
 		--entry)
@@ -88,15 +101,42 @@ done
 case "$device" in
 matterjs) ;;
 chip-local)
-	case "$(uname -s)" in
-	Linux) export MATTER_CHIP_BINS_SOURCE=cert-bins MATTER_CHIP_PLATFORM=linux/arm64 ;;
-	Darwin) [[ -n "${MATTER_CERT_APP_DIR:-}" ]] || fail "MATTER_CERT_APP_DIR must name the local CHIP apps on macOS" ;;
+	case "$(uname -s)-$(uname -m)" in
+	Linux-x86_64) ;;
+	Linux-* | Darwin-*) [[ -n "${MATTER_CERT_APP_DIR:-}" ]] || fail "MATTER_CERT_APP_DIR must name CHIP apps built for this host" ;;
 	*) fail "chip-local runs on Linux and macOS only" ;;
 	esac
 	;;
 *) fail "invalid --device \"$device\", expected matterjs or chip-local" ;;
 esac
 docker info >/dev/null 2>&1 || fail "Docker does not answer: the suite's harness containers need it"
+
+chip_image=$(tr -d '[:space:]' <"$root/test/cert/chip-image.ref")
+# The harness containers and the apps are of one image.
+export MATTER_CHIP_IMAGE="$chip_image"
+if [[ "$device" == chip-local ]]; then
+	# Cases a python script starts name their app by its path in the image.
+	export MATTER_CERT_TH_SERVER_APP_PATH=/bin/chip-all-clusters-app-nlfaultinject
+	export MATTER_CERT_CAMERA_APP_PATH=/bin/chip-camera-app
+	if [[ -z "${MATTER_CERT_APP_DIR:-}" ]]; then
+		apps="$cert/apps/${chip_image##*:}"
+		if [[ ! -d "$apps" ]]; then
+			step "copy the CHIP apps out of $chip_image"
+			rm -rf "$apps.part"
+			mkdir -p "$apps.part/lib"
+			docker run --rm --platform linux/amd64 --entrypoint tar "$chip_image" \
+				-C /bin -chf - chip-all-clusters-app chip-all-clusters-app-nlfaultinject chip-all-clusters-app-nogroupcast \
+				chip-bridge-app chip-ota-provider-app chip-ota-requestor-app matter-network-manager-app \
+				lit-icd-app-nopersist chip-tv-app chip-lock-app | tar -C "$apps.part" -xf -
+			# What an app needs and a desktop may not have.
+			docker run --rm --platform linux/amd64 --entrypoint sh "$chip_image" -c \
+				'cd /usr/lib/x86_64-linux-gnu && tar -chf - libevent_core-2.1.so.7 libevent_pthreads-2.1.so.7' | tar -C "$apps.part/lib" -xf -
+			mv "$apps.part" "$apps"
+		fi
+		export MATTER_CERT_APP_DIR="$apps"
+		export LD_LIBRARY_PATH="$apps/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+	fi
+fi
 
 mkdir -p "$evidence"
 if ((run && build)); then
@@ -123,13 +163,29 @@ fi
 
 ((run)) || exit 0
 
+if [[ "$controller_interface" == default ]]; then
+	controller_interface=""
+	if [[ "$device" == chip-local && "$(uname -s)" == Linux ]]; then
+		controller_interface=docker0
+		# The bridge has no carrier without a container.
+		if [[ "$(docker container inspect -f '{{.State.Running}}' go-fabric-cert-link 2>/dev/null)" != true ]]; then
+			docker rm -f go-fabric-cert-link >/dev/null 2>&1 || true
+			docker run -d --name go-fabric-cert-link --network bridge --entrypoint sleep "$chip_image" infinity >/dev/null
+		fi
+	fi
+fi
+# In the entry, which the adapter splits: it hands the server only the variables
+# it lists.
+server_entry=$entry
+[[ -z "$controller_interface" ]] || server_entry+=" --primary-interface $controller_interface"
+
 export MATTER_CERT_CONTROLLER=matterjs-server # the adapter's name for a server behind /ws
-export MATTER_CERT_SERVER_ENTRY="$entry"
+export MATTER_CERT_SERVER_ENTRY="$server_entry"
 export MATTER_CERT_DEVICE="$device"
 export MATTER_CERT_EVIDENCE_DIR="$evidence"
 if [[ -n "$interface" ]]; then
 	# Not MATTER_MDNS_NETWORKINTERFACE: the adapter would pass that on to the
-	# controller as --primary-interface, which the launcher refuses.
+	# controller as --primary-interface, which --controller-interface sets.
 	printf '{"mdns":{"networkInterface":"%s"}}\n' "$interface" >"$cert/config.json"
 	export MATTER_PATH_CONFIG="$cert/config.json"
 fi

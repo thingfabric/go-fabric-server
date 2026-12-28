@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"debug/buildinfo"
 	"encoding/json"
@@ -59,6 +60,22 @@ type result struct {
 	} `json:"steps"`
 	Verdict  string `json:"verdict"`
 	RunError string `json:"runError"`
+	// derived: the launcher's log has a line it derived. It is read from the
+	// log beside the record, which does not say it.
+	derived bool
+}
+
+// derivedMark begins the line test/cert/dut writes after one it derived.
+const derivedMark = "dut: derived: "
+
+// derivedIn reports whether a log of the controller under test beside a record
+// has a derived line.
+func derivedIn(dir string) (bool, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "controller-dut.log")) //nolint:gosec // the run asked for
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return bytes.Contains(raw, []byte(derivedMark)), err
 }
 
 func readRun(dir string) (runInfo, error) {
@@ -95,9 +112,9 @@ func evidence(dir string, info runInfo, tc string) (*result, error) {
 	switch {
 	case r.TC != tc:
 		return nil, fmt.Errorf("its record is of %s", r.TC)
-	case r.Run.MatterJSCommit != info.MatterJS:
+	case r.Run.MatterJSCommit != info.MatterJS && (r.Run.MatterJSCommit != notRecorded || !r.pythonWrapped()):
 		return nil, fmt.Errorf("its record is of matter.js %s", r.Run.MatterJSCommit)
-	case r.Run.ControllerBuild.Entry != filepath.Join(dir, "dut") && !r.wholeSkip():
+	case filepath.FromSlash(launcherOf(r.Run.ControllerBuild.Entry)) != filepath.Join(dir, "dut") && !r.wholeSkip():
 		return nil, fmt.Errorf("its record is of the launcher %s", r.Run.ControllerBuild.Entry)
 	case r.Run.Timestamp.Before(info.Started):
 		return nil, errors.New("its record is older than the run")
@@ -105,11 +122,34 @@ func evidence(dir string, info runInfo, tc string) (*result, error) {
 		return nil, errors.New("its record has no steps")
 	}
 	for _, d := range r.Run.Devices {
-		if d.Flavor != info.Device {
+		if d.Flavor != info.Device && (d.Flavor != flavorPython || info.Device != "chip-local") {
 			return nil, fmt.Errorf("its record is of a device %s", d.Flavor)
 		}
 	}
+	if r.derived, err = derivedIn(filepath.Dir(files[0])); err != nil {
+		return nil, err
+	}
 	return &r, nil
+}
+
+// A case that one of connectedhomeip's own scripts runs states this flavor and
+// no commit (matter.js support/chip-testing/test/cert/TC-DA-1.9.test.ts:296 at
+// 3724f2949); its devices are apps of connectedhomeip. run-cert.sh holds the
+// checkout to the ref before the case, and the launcher and the time still tie
+// the record to the run.
+const (
+	flavorPython = "python-wrapped"
+	notRecorded  = "(not recorded)"
+)
+
+// pythonWrapped reports whether every device of the record is of such a script.
+func (r *result) pythonWrapped() bool {
+	for _, d := range r.Run.Devices {
+		if d.Flavor != flavorPython {
+			return false
+		}
+	}
+	return len(r.Run.Devices) > 0
 }
 
 // wholeSkip reports whether the record is of a case that never started.
@@ -150,6 +190,8 @@ func measure(c caseRun, r *result) (row, error) {
 		return m, nil
 	case c.Exit != 0 || m.fail != "":
 		return m, fmt.Errorf("verdict %s, first failing step %q, exit code %d", r.Verdict, m.fail, c.Exit)
+	case r.Verdict == "pass" && r.derived:
+		m.state = stateDerived
 	case r.Verdict == "pass":
 		m.state = statePass
 	case r.Verdict == "controller-gap":
@@ -331,4 +373,11 @@ func headCommit(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("git rev-parse HEAD: %w", err)
 	}
 	return strings.TrimSpace(string(b)), nil
+}
+
+// launcherOf is the program of a record's entry, which run-cert.sh may give the
+// interface it holds the server to; a path holds no white space there.
+func launcherOf(entry string) string {
+	program, _, _ := strings.Cut(entry, " ")
+	return program
 }

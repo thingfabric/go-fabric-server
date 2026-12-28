@@ -2,7 +2,8 @@
 // Copyright (C) 2026 The go-fabric-server Authors.
 
 // Command certline holds what matter.js's controller certification suite
-// (script/cert/run-cert.sh) shows for this server: results.txt has one row
+// (script/cert/run-cert.sh) shows for this server: a table for each kind of
+// device (results.txt, results-chip-local.txt) has one row
 // per case with the outcome it must have, and a run is compared with it in
 // both directions, as coverfloor does. A case that got better fails too:
 // raise its row in the same change.
@@ -10,11 +11,11 @@
 // Usage, from the repository's root:
 //
 //	go run ./script/certline lint
-//	go run ./script/certline run [-interface en0] [-no-setup] [-check] [-case TC-OO-3.2]...
+//	go run ./script/certline run [-device matterjs] [-interface en0] [-no-setup] [-check] [-case TC-OO-3.2]...
 //	go run ./script/certline check [-strict] RUN
 //	go run ./script/certline rows RUN...
 //
-// lint checks the table alone. run calls the suite once per case, since one
+// lint checks the tables alone. run calls the suite once per case, since one
 // call can end at its first failing case, and leaves a directory
 // .cert/runs/<start>: the one launcher every case ran, run.json with the exit
 // codes, and per case its log and evidence. check compares such a directory
@@ -32,16 +33,17 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 )
 
 const (
-	tablePath = "test/cert/results.txt"
-	refPath   = "test/cert/matterjs.ref"
-	certDir   = ".cert"
+	refPath = "test/cert/matterjs.ref"
+	certDir = ".cert"
 )
 
 // errFindings is a comparison that found something; it is printed already.
@@ -77,12 +79,14 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 	fs.SetOutput(out)
 	var (
 		o      runOptions
+		device string
 		cases  caseList
 		checks bool
 		strict bool
 	)
 	switch args[0] {
 	case "run":
+		fs.StringVar(&device, "device", "matterjs", "the kind of device the suite commissions: matterjs or chip-local")
 		fs.StringVar(&o.netInterface, "interface", "", "the interface the suite's own nodes speak mDNS on")
 		fs.BoolVar(&o.noSetup, "no-setup", false, "reuse the matter.js the last run built")
 		fs.Var(&cases, "case", "run this case only; repeatable")
@@ -96,18 +100,23 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 	if n := fs.NArg(); n > 0 && (args[0] == "run" || args[0] == "lint") {
 		return fmt.Errorf("%s takes no argument %q; a case is named with -case", args[0], fs.Arg(0))
 	}
-	if args[0] == "rows" {
-		return printRows(fs.Args(), out)
-	}
-	t, err := loadTable(tablePath, refPath)
-	if err != nil {
-		return err
-	}
 	switch args[0] {
+	case "rows":
+		return printRows(fs.Args(), out)
 	case "lint":
-		say(out, "certline: %d rows, ok\n", len(t.rows))
+		for _, d := range slices.Sorted(maps.Keys(tables)) {
+			t, err := loadDevice(d)
+			if err != nil {
+				return err
+			}
+			say(out, "certline: %d rows for %s, ok\n", len(t.rows), d)
+		}
 		return nil
 	case "run":
+		t, err := loadDevice(device)
+		if err != nil {
+			return err
+		}
 		o.cases = cases
 		dir, err := runSuite(ctx, t, o, out)
 		if err != nil || !checks {
@@ -120,11 +129,20 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 		}
 		head := ""
 		if strict {
+			var err error
 			if head, err = headCommit(ctx); err != nil {
 				return err
 			}
 		}
 		dir, err := filepath.Abs(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		info, err := readRun(dir)
+		if err != nil {
+			return err
+		}
+		t, err := loadDevice(info.Device)
 		if err != nil {
 			return err
 		}
