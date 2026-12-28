@@ -167,6 +167,9 @@ matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0
   `protocol/schema/tables_gen.go` and `bridgeapi/clusters_gen.go`; the
   conversion of names in `internal/gen/snapshot.go`; rules and values in
   `controllerapi/` and its tests.
+- Portions: code of its certification suite (`packages/testing` and
+  `support/chip-testing`, at the commit of `test/cert/matterjs.ref`), which
+  `script/cert/patches/go-fabric-server-controller.patch` quotes and changes.
 
 ### connectedhomeip — Apache-2.0
 

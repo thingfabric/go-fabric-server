@@ -1,0 +1,664 @@
+SPDX-License-Identifier: Apache-2.0
+Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0.
+
+A controller type "go-fabric-server" for matter.js's certification suite, on the
+commit of test/cert/matterjs.ref. script/cert/run-cert.sh applies it.
+
+The adapter for matterjs-server takes what sets a server behind this WebSocket
+API apart as a parameter: its name, its gaps, and the calls for a basic
+commissioning window and for a new operational certificate. matterjs-server
+stays the default and has neither call. go-fabric-server has both, and claims
+three PICS keys more.
+
+To change it: edit the checkout run-cert.sh leaves in .cert/matter.js, run
+matter.js's format, lint and test-cert-framework there, and write the output of
+`git diff --cached` after `git add -A packages support` below this text. The
+result files name the hash of this file.
+
+diff --git a/packages/testing/src/chip/cert/device-config.ts b/packages/testing/src/chip/cert/device-config.ts
+index f05153d4..94e3a4ef 100644
+--- a/packages/testing/src/chip/cert/device-config.ts
++++ b/packages/testing/src/chip/cert/device-config.ts
+@@ -50,10 +50,10 @@ export function resolveDeviceFlavor(): SelectableDeviceFlavor {
+ /**
+  * Which controller stack a cert-test run drives the DUT with.
+  */
+-export type ControllerImplementation = "chip-tool" | "matterjs" | "matterjs-server";
++export type ControllerImplementation = "chip-tool" | "matterjs" | "matterjs-server" | "go-fabric-server";
+ 
+ function isControllerImplementation(value: string): value is ControllerImplementation {
+-    return value === "matterjs" || value === "chip-tool" || value === "matterjs-server";
++    return value === "matterjs" || value === "chip-tool" || value === "matterjs-server" || value === "go-fabric-server";
+ }
+ 
+ /**
+@@ -75,6 +75,7 @@ export function resolveControllerImplementation(): ControllerImplementation {
+     }
+ 
+     throw new CertConfigError(
+-        `Unknown MATTER_CERT_CONTROLLER "${value}" (expected "chip-tool", "matterjs", or "matterjs-server")`,
++        `Unknown MATTER_CERT_CONTROLLER "${value}" ` +
++            '(expected "chip-tool", "matterjs", "matterjs-server", or "go-fabric-server")',
+     );
+ }
+diff --git a/support/chip-testing/src/cert/MatterServerControllerAdapter.ts b/support/chip-testing/src/cert/MatterServerControllerAdapter.ts
+index 588ae71f..0f979da7 100644
+--- a/support/chip-testing/src/cert/MatterServerControllerAdapter.ts
++++ b/support/chip-testing/src/cert/MatterServerControllerAdapter.ts
+@@ -71,7 +71,13 @@ import type {
+     SubscribeOptions,
+     TimedInteractionOptions,
+ } from "@matter/testing";
+-import { capabilitiesFor, CertConfigError, type LogFollower, UnsupportedByControllerError } from "@matter/testing";
++import {
++    capabilitiesFor,
++    CertConfigError,
++    type ControllerImplementation,
++    type LogFollower,
++    UnsupportedByControllerError,
++} from "@matter/testing";
+ import { env } from "node:process";
+ import { type CertContextFile, certContextFor } from "../matter-server/matter-server-cert-context.js";
+ import { type MatterServerClient, MatterServerCommandError } from "../matter-server/matter-server-client.js";
+@@ -106,9 +112,6 @@ import { timedInteractionTimeoutOf } from "./timed-interaction.js";
+ 
+ const logger = Logger.get("MatterServerControllerAdapter");
+ 
+-/** Name {@link UnsupportedByControllerError} reports for this adapter. */
+-const CONTROLLER = "matterjs-server";
+-
+ /**
+  * Outlasts matter.js's own commissioning budget, which waits out the specification's 3-minute minimum commissioning
+  * window for a device that never answers: a WS timeout before that would report a failure while the server still
+@@ -187,21 +190,43 @@ export const MATTERJS_SERVER_OUT_OF_SCOPE = {
+         "plans' need for them is clarified",
+ } as const satisfies ControllerCapabilitiesOutOfScope;
+ 
+-type MatterServerGap = keyof typeof MATTERJS_SERVER_CAPABILITY_GAPS;
++/**
++ * What sets one server behind this WebSocket API apart from another: the name it is registered by, what it declares, and
++ * the calls for operations not every such server has. An operation without its call is declared in `gaps` or
++ * `outOfScope`, whose reason the refusal gives.
++ */
++export interface MatterServerVariant {
++    /** The name a refusal reports. */
++    readonly controller: ControllerImplementation;
+ 
+-type MatterServerRefusal = MatterServerGap | keyof typeof MATTERJS_SERVER_OUT_OF_SCOPE;
++    readonly gaps: ControllerCapabilityGaps;
++    readonly outOfScope: ControllerCapabilitiesOutOfScope;
+ 
+-function refusal(capability: MatterServerRefusal, operation: string) {
+-    return new UnsupportedByControllerError(
+-        operation,
+-        CONTROLLER,
+-        isGap(capability) ? MATTERJS_SERVER_CAPABILITY_GAPS[capability] : MATTERJS_SERVER_OUT_OF_SCOPE[capability],
+-        capability,
+-    );
++    /**
++     * The arguments that make `open_commissioning_window` open a basic window, beside the node and the timeout. The
++     * server answers such a window without pairing codes.
++     */
++    readonly basicWindowArguments?: Readonly<Record<string, unknown>>;
++
++    /**
++     * The command that replaces the operational certificate of the node in `node_id`, answered once the node completed
++     * the update.
++     */
++    readonly nocUpdateCommand?: string;
+ }
+ 
+-function isGap(capability: ControllerCapability): capability is MatterServerGap {
+-    return Object.hasOwn(MATTERJS_SERVER_CAPABILITY_GAPS, capability);
++export const MATTERJS_SERVER: MatterServerVariant = {
++    controller: "matterjs-server",
++    gaps: MATTERJS_SERVER_CAPABILITY_GAPS,
++    outOfScope: MATTERJS_SERVER_OUT_OF_SCOPE,
++};
++
++function refusal(server: MatterServerVariant, capability: ControllerCapability, operation: string) {
++    const reason = server.gaps[capability] ?? server.outOfScope[capability];
++    if (reason === undefined) {
++        return new ImplementationError(`${server.controller} refuses ${operation} but does not declare ${capability}`);
++    }
++    return new UnsupportedByControllerError(operation, server.controller, reason, capability);
+ }
+ 
+ /**
+@@ -265,10 +290,11 @@ export type MatterServerLauncher = (
+ export type MatterServerStartup = Pick<MatterServerProcessOptions, "certContext" | "revocationSet">;
+ 
+ /**
+- * Starts matterjs-server from `MATTER_CERT_SERVER_ENTRY`, on the interface `MATTER_MDNS_NETWORKINTERFACE` names
+- * where it is set.
++ * Starts the server from `MATTER_CERT_SERVER_ENTRY`, on the interface `MATTER_MDNS_NETWORKINTERFACE` names where it is
++ * set.
+  */
+ async function launchFromEnvironment(
++    controller: ControllerImplementation,
+     role: string,
+     signal: AbortSignal,
+     startup: MatterServerStartup,
+@@ -276,7 +302,7 @@ async function launchFromEnvironment(
+     const entry = env.MATTER_CERT_SERVER_ENTRY;
+     if (entry === undefined || entry === "") {
+         throw new CertConfigError(
+-            'MATTER_CERT_CONTROLLER="matterjs-server" needs MATTER_CERT_SERVER_ENTRY, the server entry point to run',
++            `MATTER_CERT_CONTROLLER="${controller}" needs MATTER_CERT_SERVER_ENTRY, the server entry point to run`,
+         );
+     }
+     return MatterServerProcess.start({
+@@ -289,11 +315,12 @@ async function launchFromEnvironment(
+ }
+ 
+ /**
+- * Drives matterjs-server as the DUT controller, through its WebSocket API.
++ * Drives matterjs-server as the DUT controller, through its WebSocket API, or another server that speaks this API (see
++ * {@link MatterServerVariant}). "matterjs-server" in the text of an error names the API's server, whichever it is.
+  *
+  * An operation the WebSocket API cannot express refuses with {@link UnsupportedByControllerError} before it sends
+- * anything, naming the capability it lacks in {@link MATTERJS_SERVER_CAPABILITY_GAPS} or does not offer in
+- * {@link MATTERJS_SERVER_OUT_OF_SCOPE}; a step that needs it declares it and is skipped before it runs.
++ * anything, naming the capability the server lacks in {@link MatterServerVariant.gaps} or does not offer in
++ * {@link MatterServerVariant.outOfScope}; a step that needs it declares it and is skipped before it runs.
+  *
+  * The server runs with `--disable-auto-subscription`, so reads and subscriptions are the adapter's own: `read`,
+  * `subscribe` and `unsubscribe`. A `read` and a `subscribe` go out as the in-process adapter sends them, without data
+@@ -335,6 +362,7 @@ export class MatterServerControllerAdapter implements ControllerAdapter {
+     readonly id: string;
+     readonly attestation?: AttestationApi;
+ 
++    readonly #server: MatterServerVariant;
+     readonly #launch: MatterServerLauncher;
+     readonly #groups?: readonly CertControllerGroup[];
+     readonly #startup: MatterServerStartup;
+@@ -351,14 +379,20 @@ export class MatterServerControllerAdapter implements ControllerAdapter {
+     #connection?: MatterServerConnection;
+     #subscriptions?: MatterServerSubscriptions;
+ 
+-    constructor(id: string, options?: ControllerAdapterOptions, launch: MatterServerLauncher = launchFromEnvironment) {
+-        const lacking = capabilitiesFor(options).find(isGap);
++    constructor(
++        id: string,
++        options?: ControllerAdapterOptions,
++        launch?: MatterServerLauncher,
++        server: MatterServerVariant = MATTERJS_SERVER,
++    ) {
++        const lacking = capabilitiesFor(options).find(capability => Object.hasOwn(server.gaps, capability));
+         if (lacking !== undefined) {
+-            throw refusal(lacking, `an adapter built for ${lacking}`);
++            throw refusal(server, lacking, `an adapter built for ${lacking}`);
+         }
+ 
+         this.id = id;
+-        this.#launch = launch;
++        this.#server = server;
++        this.#launch = launch ?? ((...args) => launchFromEnvironment(server.controller, ...args));
+         this.#sustainSubscriptions = options?.sustainedSubscription === true;
+         this.#hostsWebRtcRequestor = options?.webRtcRequestor === true;
+         validateControllerGroups(id, options?.groups);
+@@ -640,6 +674,7 @@ export class MatterServerControllerAdapter implements ControllerAdapter {
+             ref,
+             queue,
+             {
++                server: this.#server,
+                 log: () => this.log,
+                 enableAutoSubscription: () => this.#autoSubscriptions.use(key),
+                 disableAutoSubscription: () => this.#autoSubscriptions.release(key),
+@@ -704,7 +739,7 @@ export class MatterServerControllerAdapter implements ControllerAdapter {
+         if (!this.#sustainSubscriptions) {
+             throw new UnsupportedByControllerError(
+                 operation,
+-                CONTROLLER,
++                this.#server.controller,
+                 "the adapter keeps the server's own subscription to a node only for a case that declares " +
+                     "sustained-subscription",
+                 "sustained-subscription",
+@@ -914,6 +949,8 @@ class MatterServerCertGroupApi implements CertGroupApi {
+ 
+ /** What the node APIs of one node share, since `node()` hands out a new one per call. */
+ interface MatterServerNodeShared {
++    readonly server: MatterServerVariant;
++
+     /** The server's log. */
+     log(): LogFollower;
+ 
+@@ -980,6 +1017,16 @@ class MatterServerCertNodeApi implements CertNodeApi {
+         return this.#client().command(command, args);
+     }
+ 
++    #refusal(capability: ControllerCapability, operation: string) {
++        return refusal(this.#shared.server, capability, operation);
++    }
++
++    #assertExpressible(path: ConcretePath) {
++        if (namesMaximumId(path)) {
++            throw this.#refusal("max-value-path-ids", `addressing ${JSON.stringify(path)}`);
++        }
++    }
++
+     async invoke(
+         cluster: string | number,
+         command: string,
+@@ -1022,7 +1069,7 @@ class MatterServerCertNodeApi implements CertNodeApi {
+         const clusterModel = serverClusterModel(cluster);
+         if (clusterModel === undefined) {
+             if (findCertCluster(cluster) !== undefined) {
+-                throw refusal("unmodeled-requests", `invoke ${cluster}.${command}`);
++                throw this.#refusal("unmodeled-requests", `invoke ${cluster}.${command}`);
+             }
+             throw new ImplementationError(`Unknown cluster ${cluster}`);
+         }
+@@ -1095,7 +1142,7 @@ class MatterServerCertNodeApi implements CertNodeApi {
+             throw new ImplementationError("writeAttributes requires at least one attribute");
+         }
+         if (entries.length > 1 || entries[0].dataVersion !== undefined) {
+-            throw refusal("multi-path-write", "writeAttributes of several paths or with a data version");
++            throw this.#refusal("multi-path-write", "writeAttributes of several paths or with a data version");
+         }
+         const [{ path, value }] = entries;
+         const statuses = await this.#write(path, value, "writeAttributes");
+@@ -1112,9 +1159,9 @@ class MatterServerCertNodeApi implements CertNodeApi {
+         if (cluster === undefined || attribute === undefined) {
+             throw new ImplementationError(`${operation} requires a concrete cluster and attribute`);
+         }
+-        assertExpressible(path);
++        this.#assertExpressible(path);
+         if (serverClusterModel(cluster)?.attributes(attribute) === undefined) {
+-            throw refusal("unmodeled-requests", `writing attribute ${attribute} of cluster ${cluster}`);
++            throw this.#refusal("unmodeled-requests", `writing attribute ${attribute} of cluster ${cluster}`);
+         }
+ 
+         const key = pathKeyOf(path);
+@@ -1191,7 +1238,7 @@ class MatterServerCertNodeApi implements CertNodeApi {
+         seedOf: (subscription: { id: number; priming: WireInteractionReport }) => T,
+         update: (attribute: WireAttribute) => void,
+     ): Promise<T> {
+-        paths.forEach(assertExpressible);
++        paths.forEach(path => this.#assertExpressible(path));
+         const keys = paths.map(pathKeyOf);
+         const concreteKeys = paths.map(concreteKeyOf);
+ 
+@@ -1229,7 +1276,7 @@ class MatterServerCertNodeApi implements CertNodeApi {
+         if (paths.length === 0) {
+             throw new ImplementationError("readEvents requires at least one path");
+         }
+-        paths.forEach(assertExpressible);
++        paths.forEach(path => this.#assertExpressible(path));
+ 
+         const result = await this.#command("read", {
+             node_id: this.#nodeId,
+@@ -1246,7 +1293,7 @@ class MatterServerCertNodeApi implements CertNodeApi {
+         if (paths.length === 0) {
+             throw new ImplementationError("subscribeEvents requires at least one path");
+         }
+-        paths.forEach(assertExpressible);
++        paths.forEach(path => this.#assertExpressible(path));
+ 
+         const keys = paths.map(eventKeyOf);
+         const subscription = await this.#subscriptions().open(
+@@ -1353,11 +1400,11 @@ class MatterServerCertNodeApi implements CertNodeApi {
+     }
+ 
+     async sessions(): Promise<never> {
+-        throw refusal("session-introspection", "the sessions the controller holds with a node");
++        throw this.#refusal("session-introspection", "the sessions the controller holds with a node");
+     }
+ 
+     async severTransportConnection(): Promise<never> {
+-        throw refusal("session-introspection", "severing the connection beneath a session");
++        throw this.#refusal("session-introspection", "severing the connection beneath a session");
+     }
+ 
+     /** One client per node, so what it recorded survives from one step to the next. */
+@@ -1421,7 +1468,7 @@ class MatterServerCertNodeApi implements CertNodeApi {
+     async announceOtaProvider(options?: AnnounceOtaProviderOptions): Promise<OtaAnnouncement> {
+         const provider = options?.provider;
+         if (provider === undefined) {
+-            throw refusal("ota-provider-script", "announcing the controller's own OTA provider");
++            throw this.#refusal("ota-provider-script", "announcing the controller's own OTA provider");
+         }
+ 
+         const announcement: OtaAnnouncementRecord = {
+@@ -1452,7 +1499,7 @@ class MatterServerCertNodeApi implements CertNodeApi {
+     }
+ 
+     async scriptOtaProvider(): Promise<never> {
+-        throw refusal("ota-provider-script", "scriptOtaProvider");
++        throw this.#refusal("ota-provider-script", "scriptOtaProvider");
+     }
+ 
+     async openCommissioningWindow(opts: {
+@@ -1460,7 +1507,8 @@ class MatterServerCertNodeApi implements CertNodeApi {
+         enhanced: boolean;
+     }): Promise<{ manualPairingCode?: string; qrPairingCode?: string }> {
+         if (!opts.enhanced) {
+-            throw refusal("basic-commissioning-window", "opening a basic commissioning window");
++            await this.#openBasicWindow(opts.timeout);
++            return {};
+         }
+ 
+         const result = await this.#command("open_commissioning_window", {
+@@ -1479,6 +1527,24 @@ class MatterServerCertNodeApi implements CertNodeApi {
+         return { manualPairingCode: result.setup_manual_code, qrPairingCode: result.setup_qr_code };
+     }
+ 
++    /** In a basic window the node takes its own code, so codes in the answer say that another window opened. */
++    async #openBasicWindow(timeout: number) {
++        const { basicWindowArguments } = this.#shared.server;
++        if (basicWindowArguments === undefined) {
++            throw this.#refusal("basic-commissioning-window", "opening a basic commissioning window");
++        }
++        const result = await this.#command("open_commissioning_window", {
++            node_id: this.#nodeId,
++            timeout,
++            ...basicWindowArguments,
++        });
++        if (!isObject(result) || result.setup_manual_code !== null || result.setup_qr_code !== null) {
++            throw new UnexpectedDataError(
++                `matterjs-server answered open_commissioning_window for a basic window with ${Diagnostic.json(result)}`,
++            );
++        }
++    }
++
+     /**
+      * Relies on `remove_node` sending RemoveFabric, which it always tries to (matterjs-server `docs/cli.md`, "Disabled
+      * auto subscription").
+@@ -1488,8 +1554,13 @@ class MatterServerCertNodeApi implements CertNodeApi {
+         this.#shared.forgetAutoSubscription();
+     }
+ 
+-    async updateOperationalCertificate(): Promise<never> {
+-        throw refusal("noc-update", "updating the operational certificate of a node");
++    /** The server commissions the node anew over CASE, so the command gets the time a commissioning gets. */
++    async updateOperationalCertificate(): Promise<void> {
++        const { nocUpdateCommand } = this.#shared.server;
++        if (nocUpdateCommand === undefined) {
++            throw this.#refusal("noc-update", "updating the operational certificate of a node");
++        }
++        await this.#client().command(nocUpdateCommand, { node_id: this.#nodeId }, { timeout: COMMISSION_TIMEOUT });
+     }
+ 
+     async operationalMdnsInstanceName(): Promise<string> {
+@@ -1499,9 +1570,9 @@ class MatterServerCertNodeApi implements CertNodeApi {
+ 
+     async #readAttributes(paths: AttributePathSpec[], options?: ReadAttributeOptions) {
+         if (options?.largeMessage) {
+-            throw refusal("tcp-transport", "a read that requires a session permitting large payloads");
++            throw this.#refusal("tcp-transport", "a read that requires a session permitting large payloads");
+         }
+-        paths.forEach(assertExpressible);
++        paths.forEach(path => this.#assertExpressible(path));
+ 
+         const result = await this.#command("read", {
+             node_id: this.#nodeId,
+@@ -1600,15 +1671,15 @@ function concreteEventKeyOf(path: EventPathSpec) {
+     return endpoint === undefined || cluster === undefined || event === undefined ? undefined : eventKeyOf(path);
+ }
+ 
+-function assertExpressible(path: { endpoint?: number; cluster?: number; attribute?: number; event?: number }) {
+-    if (
++type ConcretePath = { endpoint?: number; cluster?: number; attribute?: number; event?: number };
++
++function namesMaximumId(path: ConcretePath) {
++    return (
+         path.endpoint === WILDCARD_ENDPOINT ||
+         path.cluster === WILDCARD_CLUSTER ||
+         path.attribute === WILDCARD_LEAF ||
+         path.event === WILDCARD_LEAF
+-    ) {
+-        throw refusal("max-value-path-ids", `addressing ${JSON.stringify(path)}`);
+-    }
++    );
+ }
+ 
+ /**
+diff --git a/support/chip-testing/src/cert/go-fabric-server-controller.ts b/support/chip-testing/src/cert/go-fabric-server-controller.ts
+new file mode 100644
+index 00000000..df3892aa
+--- /dev/null
++++ b/support/chip-testing/src/cert/go-fabric-server-controller.ts
+@@ -0,0 +1,50 @@
++/**
++ * @license
++ * Copyright 2022-2026 Matter.js Authors
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++import type { ControllerCapabilityGaps, PicsValues } from "@matter/testing";
++import { MATTERJS_SERVER_CONTROLLER_PICS } from "./matter-server-controller-pics.js";
++import {
++    MATTERJS_SERVER_CAPABILITY_GAPS,
++    MATTERJS_SERVER_OUT_OF_SCOPE,
++    type MatterServerVariant,
++} from "./MatterServerControllerAdapter.js";
++
++const {
++    "basic-commissioning-window": _basicWindow,
++    "noc-update": _nocUpdate,
++    ...SHARED_CAPABILITY_GAPS
++} = MATTERJS_SERVER_CAPABILITY_GAPS;
++
++/** What go-fabric-server lacks: the gaps of matterjs-server, whose WebSocket API it speaks, without the two it fills. */
++export const GO_FABRIC_SERVER_CAPABILITY_GAPS = SHARED_CAPABILITY_GAPS satisfies ControllerCapabilityGaps;
++
++/**
++ * go-fabric-server (https://github.com/thingfabric/go-fabric-server), a Matter controller in Go behind
++ * matterjs-server's WebSocket API with extensions of its own.
++ */
++export const GO_FABRIC_SERVER: MatterServerVariant = {
++    controller: "go-fabric-server",
++    gaps: GO_FABRIC_SERVER_CAPABILITY_GAPS,
++    outOfScope: MATTERJS_SERVER_OUT_OF_SCOPE,
++    basicWindowArguments: { basic: true },
++    nocUpdateCommand: "update_operational_certificate",
++};
++
++/**
++ * What this controller claims about itself: matterjs-server's claims ({@link MATTERJS_SERVER_CONTROLLER_PICS}) and, each
++ * with its reason, those it meets beyond them.
++ */
++export const GO_FABRIC_SERVER_CONTROLLER_PICS: PicsValues = {
++    ...MATTERJS_SERVER_CONTROLLER_PICS,
++
++    // `open_commissioning_window` with `basic` opens a basic window.
++    "CADMIN.C.C01.Tx": 1,
++
++    // `parse_onboarding_payload` reports the flow of a code, and `commission_with_code` commissions a device of either
++    // flow once it is in commissioning mode.
++    "MCORE.DD.USER_INTENT_COMM_FLOW": 1,
++    "MCORE.DD.CUSTOM_COMM_FLOW": 1,
++};
+diff --git a/support/chip-testing/src/cert/index.ts b/support/chip-testing/src/cert/index.ts
+index 3c83fca2..19cd0219 100644
+--- a/support/chip-testing/src/cert/index.ts
++++ b/support/chip-testing/src/cert/index.ts
+@@ -39,6 +39,11 @@ import {
+     CHIP_TOOL_CONTROLLER_PICS,
+     ChipToolControllerAdapter,
+ } from "./ChipToolControllerAdapter.js";
++import {
++    GO_FABRIC_SERVER,
++    GO_FABRIC_SERVER_CAPABILITY_GAPS,
++    GO_FABRIC_SERVER_CONTROLLER_PICS,
++} from "./go-fabric-server-controller.js";
+ import {
+     controllerAdapterClaimsLogs,
+     InProcessControllerAdapter,
+@@ -71,6 +76,14 @@ registerControllerAdapterFactory("matterjs-server", {
+     helperImplementation: "matterjs",
+ });
+ 
++registerControllerAdapterFactory("go-fabric-server", {
++    factory: (id, options) => new MatterServerControllerAdapter(id, options, undefined, GO_FABRIC_SERVER),
++    pics: GO_FABRIC_SERVER_CONTROLLER_PICS,
++    gaps: GO_FABRIC_SERVER_CAPABILITY_GAPS,
++    outOfScope: GO_FABRIC_SERVER.outOfScope,
++    helperImplementation: "matterjs",
++});
++
+ // EvidenceRecorder (packages/testing, generic) has no knowledge of this package's own directory
+ // layout; this is the seam cert-dsl.ts documents for choosing an outDir. matter-test's working
+ // directory is already this package's root while tests run, so this is package-relative.
+diff --git a/support/chip-testing/test/cert-framework/controller-adapter.test.ts b/support/chip-testing/test/cert-framework/controller-adapter.test.ts
+index 250b004f..7ecbf24e 100644
+--- a/support/chip-testing/test/cert-framework/controller-adapter.test.ts
++++ b/support/chip-testing/test/cert-framework/controller-adapter.test.ts
+@@ -149,7 +149,7 @@ async function versionOf(node: CertNodeApi, path: AttributePathSpec) {
+ }
+ 
+ /** Every implementation `src/cert/index.ts` registers, each held to the same rules about what it declares. */
+-const IMPLEMENTATIONS = ["matterjs", "chip-tool", "matterjs-server"] as const;
++const IMPLEMENTATIONS = ["matterjs", "chip-tool", "matterjs-server", "go-fabric-server"] as const;
+ 
+ describe("InProcessControllerAdapter", () => {
+     let device: AllClustersTestInstance;
+diff --git a/support/chip-testing/test/cert-framework/device-config.test.ts b/support/chip-testing/test/cert-framework/device-config.test.ts
+index caa0fa42..b665bf4e 100644
+--- a/support/chip-testing/test/cert-framework/device-config.test.ts
++++ b/support/chip-testing/test/cert-framework/device-config.test.ts
+@@ -74,7 +74,7 @@ describe("resolveControllerImplementation", () => {
+         expect(resolveControllerImplementation()).equal("matterjs-server");
+     });
+ 
+-    for (const implementation of ["chip-tool", "matterjs"] as const) {
++    for (const implementation of ["chip-tool", "matterjs", "go-fabric-server"] as const) {
+         it(`honors an explicit "${implementation}" override`, () => {
+             env.MATTER_CERT_CONTROLLER = implementation;
+             expect(resolveControllerImplementation()).equal(implementation);
+@@ -87,7 +87,7 @@ describe("resolveControllerImplementation", () => {
+             CertConfigError,
+             'Unknown MATTER_CERT_CONTROLLER "bogus"',
+         );
+-        for (const accepted of ["chip-tool", "matterjs", "matterjs-server"]) {
++        for (const accepted of ["chip-tool", "matterjs", "matterjs-server", "go-fabric-server"]) {
+             expect(() => resolveControllerImplementation()).throws(CertConfigError, `"${accepted}"`);
+         }
+     });
+diff --git a/support/chip-testing/test/cert-framework/matter-server-adapter.test.ts b/support/chip-testing/test/cert-framework/matter-server-adapter.test.ts
+index 86e56951..efd2fde6 100644
+--- a/support/chip-testing/test/cert-framework/matter-server-adapter.test.ts
++++ b/support/chip-testing/test/cert-framework/matter-server-adapter.test.ts
+@@ -33,6 +33,11 @@ import { env } from "node:process";
+ import { fileURLToPath } from "node:url";
+ import { ControllerCommandError } from "../../src/cert/controller-command-error.js";
+ import { registerCertCustomCluster } from "../../src/cert/custom-clusters.js";
++import {
++    GO_FABRIC_SERVER,
++    GO_FABRIC_SERVER_CAPABILITY_GAPS,
++    GO_FABRIC_SERVER_CONTROLLER_PICS,
++} from "../../src/cert/go-fabric-server-controller.js";
+ import { InProcessControllerAdapter } from "../../src/cert/InProcessControllerAdapter.js";
+ import { describesController, MATTERJS_SERVER_CONTROLLER_PICS } from "../../src/cert/matter-server-controller-pics.js";
+ import { MATTERJS_SERVER_PICS } from "../../src/cert/matter-server-pics.js";
+@@ -3749,3 +3754,88 @@ describe("MatterServerControllerAdapter with a sustained subscription", () => {
+         });
+     });
+ });
++
++describe("MatterServerControllerAdapter for go-fabric-server", () => {
++    let server: FakeMatterServer;
++    let adapter: MatterServerControllerAdapter;
++    let reply: FakeServerReply;
++
++    beforeEach(async () => {
++        server = await FakeMatterServer.start();
++        server.reply = () => reply;
++
++        const lines = new LineQueue();
++        const launch = async () => {
++            const client = await MatterServerClient.connect(server.url);
++            return {
++                client,
++                entry: "fake-entry",
++                httpUrl: server.httpUrl,
++                log: new LogFollower(lines.follow(), "dut"),
++                close: async () => {
++                    await client.close();
++                    lines.close();
++                },
++            };
++        };
++        adapter = new MatterServerControllerAdapter("dut", undefined, launch, GO_FABRIC_SERVER);
++        await adapter.start();
++    });
++
++    afterEach(async () => {
++        await adapter.close();
++        await server.close();
++        expect(server.failures).deep.equals([]);
++    });
++
++    function sent() {
++        return server.requests.map(({ command, args }) => ({ command, args }));
++    }
++
++    it("opens a basic window with basic, and reports no codes", async () => {
++        reply = { result: { setup_manual_code: null, setup_qr_code: null, commissioning_timeout: 180 } };
++
++        expect(await adapter.node(NODE).openCommissioningWindow({ timeout: 180, enhanced: false })).deep.equals({});
++        expect(sent()).deep.equals([
++            { command: "open_commissioning_window", args: { node_id: 5, timeout: 180, basic: true } },
++        ]);
++    });
++
++    it("fails a basic window the server answers with codes", async () => {
++        reply = { result: { setup_manual_code: "34970112332", setup_qr_code: "MT:Y.K90AFN00KA0648G00" } };
++
++        const window = adapter.node(NODE).openCommissioningWindow({ timeout: 180, enhanced: false });
++        expect(await rejectionOf(window)).instanceOf(UnexpectedDataError);
++    });
++
++    it("updates the operational certificate with update_operational_certificate", async () => {
++        reply = { result: null };
++
++        await adapter.node(NODE).updateOperationalCertificate?.();
++        expect(sent()).deep.equals([{ command: "update_operational_certificate", args: { node_id: 5 } }]);
++    });
++
++    it("refuses by its own name what it lacks", async () => {
++        const error = await rejectionOf(Promise.resolve(adapter.node(NODE).sessions?.()));
++
++        expect(error).instanceOf(UnsupportedByControllerError);
++        expect(messageOf(error)).contains("go-fabric-server");
++        expect(server.requests).deep.equals([]);
++    });
++
++    it("differs from matterjs-server by two gaps and three PICS keys", () => {
++        const filled = Object.keys(MATTERJS_SERVER_CAPABILITY_GAPS).filter(
++            gap => !Object.hasOwn(GO_FABRIC_SERVER_CAPABILITY_GAPS, gap),
++        );
++        expect(filled).deep.equals(["basic-commissioning-window", "noc-update"]);
++
++        const claimed = Object.entries(GO_FABRIC_SERVER_CONTROLLER_PICS).filter(
++            ([key, value]) => MATTERJS_SERVER_CONTROLLER_PICS[key] !== value,
++        );
++        expect(Object.fromEntries(claimed)).deep.equals({
++            "CADMIN.C.C01.Tx": 1,
++            "MCORE.DD.USER_INTENT_COMM_FLOW": 1,
++            "MCORE.DD.CUSTOM_COMM_FLOW": 1,
++        });
++    });
++});
+diff --git a/support/chip-testing/test/cert/tc-support.ts b/support/chip-testing/test/cert/tc-support.ts
+index 7fa992ea..5a18669e 100644
+--- a/support/chip-testing/test/cert/tc-support.ts
++++ b/support/chip-testing/test/cert/tc-support.ts
+@@ -46,7 +46,8 @@ import { findCertCluster } from "../../src/cert/custom-clusters.js";
+ 
+ /**
+  * The log family the DUT controller's own output is written in, for a check that reads that log. matterjs-server is a
+- * matter.js controller in a process of its own and logs through matter.js's logger.
++ * matter.js controller in a process of its own and logs through matter.js's logger; go-fabric-server's launcher for
++ * these cases states what its log says in that form.
+  */
+ export function dutControllerLogFlavor(cx: Pick<CertStepContext, "controllerSelection">): "chip" | "matterjs" {
+     switch (cx.controllerSelection.dut) {
+@@ -54,6 +55,7 @@ export function dutControllerLogFlavor(cx: Pick<CertStepContext, "controllerSele
+             return "chip";
+         case "matterjs":
+         case "matterjs-server":
++        case "go-fabric-server":
+             return "matterjs";
+     }
+ }

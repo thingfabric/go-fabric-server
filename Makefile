@@ -81,7 +81,7 @@ action-pins: ## fail on a workflow action not pinned by commit SHA with its tag 
 # The shell scripts: the add-on entrypoint, the compat job, the checks.
 # The lint job installs the pinned shellcheck (ci.yml); locally a missing
 # shellcheck is reported and skipped.
-SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh script/cert/run-cert.sh
+SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh script/cert/run-cert.sh script/cert/run-cert_test.sh
 
 shellcheck: ## shellcheck the shell scripts (the add-on's run.sh, the compat job, the checks)
 	@if command -v shellcheck >/dev/null; then shellcheck $(SHELL_SCRIPTS) && echo "shellcheck: clean"; \
@@ -92,8 +92,8 @@ test-addon: ## the add-on's run.sh under a stub bashio: token drawn, kept, redra
 	@if command -v bash >/dev/null; then bash test/addon/run_test.sh; \
 	else echo "bash not found: test-addon skipped"; fi
 
-test-scripts: ## the guard scripts against fixtures: check-protection.sh refuses an unrequired job, named or not
-	@if command -v bash >/dev/null; then bash script/check-protection_test.sh; \
+test-scripts: ## the scripts against fixtures: check-protection.sh refuses an unrequired job, run-cert.sh patches the suite or stops
+	@if command -v bash >/dev/null; then bash script/check-protection_test.sh && bash script/cert/run-cert_test.sh; \
 	else echo "bash not found: test-scripts skipped"; fi
 
 # Not part of make ci: it needs node, Docker and the network, and builds
