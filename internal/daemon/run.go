@@ -70,10 +70,15 @@ type Config struct {
 	BridgeListen        string
 	BridgePasscode      uint
 	BridgeDiscriminator uint
-	BridgeVendorID      uint
-	BridgeProductID     uint
-	BridgeLabel         string
-	BridgeResultTimeout time.Duration
+	// BridgeWindowWhileUnpaired keeps the commissioning window of every
+	// device node open while the node has no fabric
+	// (--bridge-window-while-unpaired); without it the window is opened on
+	// request, by a /bridge client's open_pairing_window or on the pages.
+	BridgeWindowWhileUnpaired bool
+	BridgeVendorID            uint
+	BridgeProductID           uint
+	BridgeLabel               string
+	BridgeResultTimeout       time.Duration
 	// BridgeMDNSInterfaces are the host interfaces every device node's
 	// mDNS responder announces and answers on, comma-separated
 	// (--bridge-mdns-interfaces; go-fabric node.MDNSResponder.Interfaces): empty is
@@ -277,6 +282,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.BridgeListen, "bridge-listen", "", "the bridge node's UDP address for Matter (default :5540)")
 	fs.UintVar(&c.BridgePasscode, "bridge-passcode", 0, "the bridge node's setup passcode; unset (0) is a random one drawn on the first start and kept in --storage-path's "+bridgeCredentialsFile+" (the pages' admin sees the pairing codes)")
 	fs.UintVar(&c.BridgeDiscriminator, "bridge-discriminator", 3840, "the bridge node's discriminator")
+	fs.BoolVar(&c.BridgeWindowWhileUnpaired, "bridge-window-while-unpaired", false, "keep every device node's commissioning window open, on its configured passcode, while the node has no fabric; without it a node is commissionable only once a /bridge client (open_pairing_window) or the pages open a window")
 	fs.UintVar(&c.BridgeVendorID, "bridge-vendor-id", 0xFFF1, "the bridge node's vendor id (the CSA test vendor by default)")
 	fs.UintVar(&c.BridgeProductID, "bridge-product-id", 0x8001, "the bridge node's product id")
 	fs.StringVar(&c.BridgeLabel, "bridge-label", "fabric-server bridge", "the bridge node's NodeLabel, at most 32 bytes")
@@ -1042,6 +1048,7 @@ func bridgeConfig(c Config, s nodeSpec, radio *nodeRadio, seal *sealing, log *sl
 		Commissioning: node.Commissioning{
 			Passcode: uint32(s.Passcode), Discriminator: uint16(s.Discriminator), //nolint:gosec // checked above
 			PBKDFIterations: 1000, Salt: bridgeSalt,
+			WindowOnDemand: !c.BridgeWindowWhileUnpaired,
 		},
 		// DeviceType: the Aggregator's, stated, so the commissionable
 		// record names it before any device is declared — zero would infer

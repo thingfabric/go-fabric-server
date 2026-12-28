@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"maps"
 	"sort"
+	"time"
 
 	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/datatype"
@@ -702,42 +703,86 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 // the server's lock is free while it runs).
 var decodeResult = func(p *pending, raw json.RawMessage) (any, error) { return p.decode(raw) }
 
-// cmdPairingCodes names the codes that pair with the node now: those of the open window, by its kind and generation, or the
-// configured ones while none is open.
+// cmdPairingCodes names the codes that pair with the node now: those of the
+// open window, by its kind and generation; null codes while none is open.
 func cmdPairingCodes(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {
 	n := s.node.Load()
-	w := n.Window()
-	out, err := windowCodes(n, w)
-	if err != nil {
-		return nil, protocol.Errorf(protocol.UnknownError, "pairing_codes: %v", err)
-	}
-	return out, nil
+	return windowCodes(n, n.Window()), nil
 }
 
-// windowCodes are the pairing codes of window w of node n, with the
-// window's kind and generation: the configured codes (node.SetupPayload)
-// while no window is open; while one is, the codes go-fabric's node gives
-// for it (node.Node.WindowCodes, go-fabric#665) — the configured ones for
-// the node's own window and an administrator's basic window, those of the
-// credentials a fresh window was opened with (node.OpenBasicWindow) —
-// when they describe w (same generation and kind). An administrator's
-// enhanced window has none (the node holds only its verifier), and a
-// window that has moved on since w was taken answers null too: its codes
-// would not pair with w.
-func windowCodes(n *node.Node, w node.WindowSnapshot) (map[string]any, error) {
+// The bounds of open_pairing_window's timeout, in seconds: the ones of the
+// pages' window.
+const (
+	windowMinSeconds     = 180
+	windowMaxSeconds     = 900
+	windowDefaultSeconds = 900
+)
+
+// cmdOpenPairingWindow opens the node's commissioning window on fresh
+// credentials (node.OpenBasicWindow) and answers as pairing_codes does. It
+// replaces a window of the node's own, whoever opened it; an administrator's
+// stays, and so does a node that refuses commissioning.
+func cmdOpenPairingWindow(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
+	var a struct {
+		Timeout *int `json:"timeout"`
+	}
+	if err := c.args(&a); err != nil {
+		return nil, err
+	}
+	seconds := windowDefaultSeconds
+	if a.Timeout != nil {
+		seconds = *a.Timeout
+	}
+	if seconds < windowMinSeconds || seconds > windowMaxSeconds {
+		return nil, protocol.Errorf(protocol.InvalidArguments, "open_pairing_window: timeout %d is outside %d to %d seconds", seconds, windowMinSeconds, windowMaxSeconds)
+	}
+	creds, err := node.NewWindowCredentials(time.Duration(seconds) * time.Second)
+	if err != nil {
+		return nil, protocol.Errorf(protocol.UnknownError, "open_pairing_window: %v", err)
+	}
+	n := s.node.Load()
+	if err := n.OpenBasicWindow(ctx, creds); err != nil {
+		return nil, windowError("open_pairing_window", err)
+	}
+	return windowCodes(n, n.Window()), nil
+}
+
+// cmdClosePairingWindow closes the open commissioning window, whoever opened
+// it; without one it does nothing.
+func cmdClosePairingWindow(ctx context.Context, s *Server, _ *call) (any, *protocol.Error) {
+	if err := s.node.Load().CloseWindow(ctx); err != nil {
+		return nil, windowError("close_pairing_window", err)
+	}
+	return struct{}{}, nil
+}
+
+// windowError answers err of a window call: NodeNotReady while the node does
+// not run, UnknownError with the cause otherwise.
+func windowError(command string, err error) *protocol.Error {
+	if errors.Is(err, node.ErrNotStarted) || errors.Is(err, node.ErrStopped) {
+		return protocol.Errorf(protocol.NodeNotReady, "%s: %v", command, err)
+	}
+	return protocol.Errorf(protocol.UnknownError, "%s: %v", command, err)
+}
+
+// windowCodes are the pairing codes of window w of node n, with the window's
+// kind and generation: the codes go-fabric's node gives for it
+// (node.Node.WindowCodes, go-fabric#665) — the configured ones for the
+// node's own window and an administrator's basic window, those of the
+// credentials a fresh window was opened with (node.OpenBasicWindow) — when
+// they describe w (same generation and kind). Null while no window is open,
+// since no code pairs then; for an administrator's enhanced window, of which
+// the node holds only the verifier; and for a window that has moved on since
+// w was taken, whose codes would not pair with w.
+func windowCodes(n *node.Node, w node.WindowSnapshot) map[string]any {
 	out := map[string]any{"qr_code": nil, "manual_code": nil, "window": w.Kind.String(), "generation": w.Generation}
 	if !w.Open {
-		sp, err := n.SetupPayload()
-		if err != nil {
-			return nil, err
-		}
-		out["qr_code"], out["manual_code"] = sp.QR, sp.Manual
-		return out, nil
+		return out
 	}
 	if c, ok := n.WindowCodes(); ok && c.Generation == w.Generation && c.Kind == w.Kind {
 		out["qr_code"], out["manual_code"] = c.QR, c.Manual
 	}
-	return out, nil
+	return out
 }
 
 // cmdNodeInfo is the node as the controllers see it: the bridged devices,
@@ -817,12 +862,7 @@ func fabricData(f node.FabricInfo) map[string]any {
 func (s *Server) windowData(w node.WindowSnapshot) map[string]any {
 	out := map[string]any{"qr_code": nil, "manual_code": nil, "window": w.Kind.String(), "generation": w.Generation}
 	if n := s.node.Load(); n != nil {
-		codes, err := windowCodes(n, w)
-		if err != nil {
-			s.log.Warn("fabricserver.bridge.window_codes", slog.Any("err", err))
-		} else {
-			out = codes
-		}
+		out = windowCodes(n, w)
 	}
 	out["open"], out["own"], out["commissioning_mode"] = w.Open, w.Own, w.CommissioningMode
 	out["discriminator"], out["window_status"] = w.Discriminator, uint8(w.Administrator.Status)

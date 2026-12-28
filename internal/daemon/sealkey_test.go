@@ -389,7 +389,7 @@ func TestSealedNodeStore(t *testing.T) {
 	writeKey(t, keyA, 1)
 	writeKey(t, keyB, 2)
 	sealA := mustSealing(t, Config{SealKeyFile: keyA})
-	c := Config{StoragePath: dir, BridgePasscode: 20202021, BridgeDiscriminator: 3840, BridgeVendorID: 0xFFF1, BridgeProductID: 0x8001}
+	c := Config{StoragePath: dir, BridgeWindowWhileUnpaired: true, BridgePasscode: 20202021, BridgeDiscriminator: 3840, BridgeVendorID: 0xFFF1, BridgeProductID: 0x8001}
 	spec := primaryNode(c)
 	cfgFor := func(seal *sealing) node.Config {
 		t.Helper()

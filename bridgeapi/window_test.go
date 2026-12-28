@@ -5,12 +5,15 @@ package bridgeapi_test
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
+	"time"
 
 	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/bridgeapi"
 	fsclient "thingfabric.dev/go-fabric-server/client"
+	"thingfabric.dev/go-fabric-server/protocol"
 )
 
 type windowAnswer = fsclient.PairingWindow
@@ -132,5 +135,39 @@ func TestWindowCodesAcrossReconnectAndRestart(t *testing.T) {
 	}
 	if after.QR == nil || *after.QR != sp.QR || after.Window == "basic" {
 		t.Errorf("after a restart: %+v (configured %s)", after, sp.QR)
+	}
+}
+
+// TestPairingWindowCommands: a client opens the window of a node that opens
+// none by itself, gets the codes that pair, opens another in its place and
+// closes it; without a window pairing_codes has no codes.
+func TestPairingWindowCommands(t *testing.T) {
+	e := newEnv(t, bridgeapi.Options{})
+	if err := e.host.ClosePairingWindow(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := e.host.Pairing(e.ctx)
+	if err != nil || closed.Window != "none" || closed.QR != nil || closed.Manual != nil {
+		t.Fatalf("no window open: %+v %v", closed, err)
+	}
+	first, err := e.host.OpenPairingWindow(e.ctx, 5*time.Minute)
+	if err != nil || first.Window != "basic" || first.QR == nil || first.Manual == nil {
+		t.Fatalf("open: %+v %v", first, err)
+	}
+	if w := e.dev.Node().Window(); !w.Open || w.Timeout != 5*time.Minute {
+		t.Fatalf("the node's window: %+v", w)
+	}
+	second, err := e.host.OpenPairingWindow(e.ctx, 0)
+	if err != nil || second.QR == nil || *second.QR == *first.QR || second.Generation <= first.Generation {
+		t.Fatalf("open again: %+v %v", second, err)
+	}
+	if now, err := e.host.Pairing(e.ctx); err != nil || now.QR == nil || *now.QR != *second.QR {
+		t.Fatalf("pairing_codes of the second window: %+v %v", now, err)
+	}
+	for _, d := range []time.Duration{time.Millisecond, 179 * time.Second, 901 * time.Second, -time.Minute} {
+		var perr *protocol.Error
+		if _, err := e.host.OpenPairingWindow(e.ctx, d); !errors.As(err, &perr) || perr.ErrorCode != protocol.InvalidArguments {
+			t.Errorf("timeout %s: %v, want InvalidArguments", d, err)
+		}
 	}
 }
