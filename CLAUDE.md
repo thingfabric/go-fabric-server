@@ -30,9 +30,12 @@ make vuln licenses secrets   # the security job
   worked around here; the shape of that report is *Work that needs go-fabric*
   below.
 - **No Matter knowledge of our own.** Ids, names, types come from
-  `protocol/schema`, generated from go-fabric's `parity` snapshot by
-  `internal/gen`; never hand-edit `tables_gen.go` or `schema.json`, and
-  never write a table of ids.
+  `protocol/schema`, generated from go-fabric's `parity` snapshot and
+  `cluster/custom/custom.json` by `internal/gen`; never hand-edit
+  `tables_gen.go` or `schema.json`, and never write a table of ids. What
+  single vendors add to the model is this repository's: `cluster/custom`,
+  generated from matterjs-server's definitions
+  (`docs/custom-clusters.md`).
 - **matterjs-server is the wire contract** of `/ws`; cite the matterjs-server file and line a shape comes from,
   with the pin right after a go-fabric or go-fabric-ui citation
   (`file:a-b at v0.32.0`); a new or moved citation needs

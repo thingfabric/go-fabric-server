@@ -713,8 +713,8 @@ The JSON Schema of the values is served at `GET /schema`
 ### Clusters outside the Matter model
 
 The server also knows, always and without a flag, the clusters outside the
-Matter model that go-fabric defines (`cluster/custom` and its package
-`unittesting`), and reads and writes them by their types as it does the
+Matter model it has a definition of ([custom clusters](custom-clusters.md), and
+go-fabric's `unittesting`), and reads and writes them by their types as it does the
 standard ones: `read` and `write_attribute` by the attribute's type,
 `device_command` by the command's name.
 
@@ -1158,8 +1158,8 @@ payload decoder in `packages/ws-controller/src` and
   `8ceddf9a`, which registers its own without a flag too
   (`packages/custom-clusters/src/register.ts:13-16`): seven more clusters
   (Heiman's `0x120BFE90` to `0x120BFE93` and `0x120BFEFF`, ZIMI's two) and
-  Apple's attributes of the Thermostat. go-fabric took the definitions from a
-  later state of matterjs-server, `9df552b`.
+  Apple's attributes of the Thermostat. The definitions are of a later state of
+  matterjs-server, `9df552b`.
 - UnitTesting's `structAttr`: every field is optional and there is no field 8;
   in matterjs-server the fields 0 to 7 are mandatory and field 8 is optional
   (`packages/custom-clusters/src/clusters/unit-testing.ts:41-66`). A write that

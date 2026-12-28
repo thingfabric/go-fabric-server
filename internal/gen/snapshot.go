@@ -10,8 +10,9 @@ import (
 	"slices"
 	"strings"
 
-	customdefs "thingfabric.dev/go-fabric-server/cluster/custom"
 	"thingfabric.dev/go-fabric/parity"
+
+	customdefs "thingfabric.dev/go-fabric-server/cluster/custom"
 )
 
 // The parts of parity/schema.json the generator reads.

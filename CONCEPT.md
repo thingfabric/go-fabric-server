@@ -25,7 +25,7 @@ its two halves, the stages it was built in and how it compares.
 | Module | Role | Boundary |
 | --- | --- | --- |
 | go-fabric | The Matter knowledge: wire, clusters, device kit, `node` facade, controller facade. A library. | Imports no host; `contract/` is stdlib-only. |
-| **go-fabric-server** | The daemon: WebSocket/JSON API in both roles, node cache, store, operation (image, systemd, release). | Imports `node`, `device`, `controller`, `client/*` as the controller exposes them, `contract`, `parity`, `schema`, the `<cluster>def` packages, `fabrictest` in tests — **nothing below** (a guard like go-fabric's `script/archcheck`). No cluster knowledge of its own. |
+| **go-fabric-server** | The daemon: WebSocket/JSON API in both roles, node cache, store, operation (image, systemd, release). | Imports `node`, `device`, `controller`, `client/*` as the controller exposes them, `contract`, `parity`, `schema`, the `<cluster>def` packages, `fabrictest` in tests — **nothing below** (a guard like go-fabric's `script/archcheck`). No knowledge of the model's clusters of its own; which product needs what beyond the model is here (`cluster/custom`). |
 | go-hamapping | Home Assistant component vocabulary → device type and declaration. A Go module. | No `node`, no network. |
 | go-ha2fabric | The Home Assistant add-on: HA WebSocket in, go-fabric in process out. | No server. |
 
@@ -34,8 +34,9 @@ its two halves, the stages it was built in and how it compares.
 ```
 cmd/fabric-server   flags and environment, the composition root (one process, either role or both)
 protocol/           the envelope, error codes, schema numbers, the JSON codec (uint64 native), the backpressure send path
-protocol/schema/    generated from go-fabric's parity/schema.json and parity/custom.json: names ↔ ids of clusters, attributes, commands,
+protocol/schema/    generated from go-fabric's parity/schema.json and cluster/custom/custom.json: names ↔ ids of clusters, attributes, commands,
                     events, datatypes, device types; the JSON Schema of the values (an artefact for clients)
+cluster/custom/     the definitions of single vendors' clusters, generated from custom.json (docs/custom-clusters.md)
 controllerapi/      the matterjs-server-compatible half: dispatch table, node cache, events
 bridgeapi/          the device-side half: declaration, deltas, commands, events
 client/             a Go client of both halves (for tests; go-ha2fabric does not use it)

@@ -229,13 +229,13 @@ the server trusts less.
 
 **B33 — clusters outside the Matter model are known without a flag, and more
 of them than in matterjs-server.** The controller half registers every
-definition go-fabric ships (`controllerapi.RegisterClusters`): a controller
-cannot know its devices in advance, every id but the draft electrical
+definition of `cluster/custom` and go-fabric's UnitTesting
+(`controllerapi.RegisterClusters`): a controller cannot know its devices in advance, every id but the draft electrical
 measurement cluster's begins with a vendor's, so none takes the place of
 another cluster, and UnitTesting behind a flag would make the certification
 suite pass in one mode only. matterjs-server registers its own without a flag
-as well (`packages/custom-clusters/src/register.ts:13-16`). That go-fabric has
-seven clusters and one extension more than `8ceddf9a` is kept: leaving them out
+as well (`packages/custom-clusters/src/register.ts:13-16`). That there are
+seven clusters and one extension more than at `8ceddf9a` is kept: leaving them out
 would need a table of ids written by hand. `/bridge` declares none of them, for
 go-fabric has no server for one.
 
@@ -278,6 +278,19 @@ certificates it issues are valid until ten years after their issue
 `2fc8945be`), and matter.js does not renew a node's by itself either. The
 command is for the case an operator knows of, such as a key that may have
 leaked.
+
+**B37 — a vendor cluster's definition states what its source states.** The
+definitions of `cluster/custom` are generated from matterjs-server's package
+`custom-clusters` ([custom clusters](custom-clusters.md)), which knows more
+about some of them than it states in the model it builds. Three things follow.
+Values the source types as a plain `enum8` or `uint8` have no names here: it
+has their names as TypeScript constants beside the model, and none is copied
+by hand. The source's comments, observations on single firmware versions among
+them, are not taken over; a definition names its lines instead. A request out
+of its constraints is refused by the definition's decoder and not before it is
+sent, for the controller holds no request to its model, those of the standard
+clusters included; the device answers it. The parity tests of `cluster/custom`
+are written accordingly.
 
 ## Bridge half
 

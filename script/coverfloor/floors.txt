@@ -11,6 +11,22 @@ client            96 own 96
 # main only: flags and signals into daemon.Run, which internal/daemon's
 # tests cover; the build job runs the binary (--version).
 cmd/fabric-server  0
+# The vendor cluster definitions with codecs, generated with the test that
+# runs every one of them; the others have no statements.
+cluster/custom    98
+cluster/custom/aqaraambientsensingconfiguration 98
+cluster/custom/aqaraambientsensingunion 98
+cluster/custom/aqaralighting 98
+cluster/custom/aqaraoccupantlocation 98
+cluster/custom/heiman 98
+cluster/custom/heimansmokeco 98
+cluster/custom/heimansound 98
+cluster/custom/heimansystemsettings 98
+cluster/custom/ikeavalvecalibration 98
+cluster/custom/thermostatextension 98
+cluster/custom/yeelightbasicconfig 98
+cluster/custom/yeelightcubecontrol 98
+cluster/custom/yeelightenhancedcoloreffectconfigv2 98
 controllerapi     85
 internal/daemon   88
 internal/gen      89
@@ -22,4 +38,5 @@ protocol/schema   88
 script/citecheck  69
 script/certline   82
 script/coverfloor 66
+script/customsnapshot 82
 test/cert/dut     90

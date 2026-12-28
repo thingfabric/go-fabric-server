@@ -118,12 +118,38 @@ the same way; an id outside the manufacturer-specific range is refused.
 | WindowCovering (0x0102) | WAGO | `windowcoveringextension` | 5 | [window-covering.ts](https://github.com/matter-js/matterjs-server/blob/9df552b14ab837cdc2480477dee1aeaa57225ae7/packages/custom-clusters/src/extensions/window-covering.ts#L20-L56) |
 | Thermostat (0x0201) | Apple | `thermostatextension` | 12 | [thermostat.ts](https://github.com/matter-js/matterjs-server/blob/9df552b14ab837cdc2480477dee1aeaa57225ae7/packages/custom-clusters/src/extensions/thermostat.ts#L21-L164) |
 
-`ApplePresetParticipationList` has the Atomic quality. The controller has no
-atomic write yet, so it can read the list and not write it.
+`ApplePresetParticipationList` has the Atomic quality, so a plain write does
+not reach it.
 
 ## The snapshot
 
 `cluster/custom/custom.json` has the definitions as JSON, in the form of go-fabric's
 schema (`parity.SchemaJSON()`), each with its source. The packages are generated
 from it with go-fabric's generator
-([its page](https://docs.thingfabric.dev/reference/custom-clusters/)).
+([its page](https://docs.thingfabric.dev/reference/custom-clusters/)):
+
+| Command | Does |
+| --- | --- |
+| `make generate-clusters` | writes the packages from the snapshot |
+| `make clusters-check` | compares only, and lists the files that differ; part of `make ci` |
+| `make generate-custom-clusters COMMIT=<40 digits>` | reads the snapshot anew from a matterjs-server clone; needs a matter.js clone at go-fabric's pin with its dependencies installed |
+| `make custom-clusters-check` | holds the snapshot to a matterjs-server clone, at the commit it was read at: every cluster and every added element, with its lines |
+
+A new commit moves the links and the lines on this page, and `make generate`
+afterwards takes the definitions into the protocol's schema.
+
+## A gap at the source
+
+Eight enumerations of the source are `const enum` declarations beside elements
+typed as a plain `enum8` or `uint8`: two of IKEA's
+([ikea.ts](https://github.com/matter-js/matterjs-server/blob/9df552b14ab837cdc2480477dee1aeaa57225ae7/packages/custom-clusters/src/clusters/ikea.ts#L9-L19)),
+one of TCL's
+([tcl.ts](https://github.com/matter-js/matterjs-server/blob/9df552b14ab837cdc2480477dee1aeaa57225ae7/packages/custom-clusters/src/clusters/tcl.ts#L17))
+and five of Yeelight's
+([yeelight.ts](https://github.com/matter-js/matterjs-server/blob/9df552b14ab837cdc2480477dee1aeaa57225ae7/packages/custom-clusters/src/clusters/yeelight.ts#L44-L84)).
+TypeScript removes such a declaration, so the model has the type without its
+values, and the packages here have the numbers without the names. The files of
+Aqara, Heiman and ZIMI declare theirs with `enumeration(…)`, whose values the
+model has; the same in the three files would close the gap. It is a candidate
+for a report to matterjs-server, not reported yet (go-fabric's register of such
+candidates lists it as UC-21).
