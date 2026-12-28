@@ -78,6 +78,8 @@ disable_ota=false
 dcl_offline=true
 regulatory_location=indoor
 country_code=DE
+custom_cluster_poll_interval=300
+disable_thread_table_refresh=true
 keep_onboarding_codes=false
 seal_databases=false
 bridge=false
@@ -118,6 +120,8 @@ grep -qxF 'FABRIC_SERVER_DISABLE_OTA=false' "$T/daemon.env" || fail "first start
 grep -qxF 'FABRIC_SERVER_DCL_OFFLINE=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DCL_OFFLINE"
 grep -qxF 'FABRIC_SERVER_REGULATORY_LOCATION=indoor' "$T/daemon.env" || fail "first start: FABRIC_SERVER_REGULATORY_LOCATION"
 grep -qxF 'FABRIC_SERVER_COUNTRY_CODE=DE' "$T/daemon.env" || fail "first start: FABRIC_SERVER_COUNTRY_CODE"
+grep -qxF 'FABRIC_SERVER_CUSTOM_CLUSTER_POLL_INTERVAL=300' "$T/daemon.env" || fail "first start: FABRIC_SERVER_CUSTOM_CLUSTER_POLL_INTERVAL"
+grep -qxF 'FABRIC_SERVER_DISABLE_THREAD_TABLE_REFRESH=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DISABLE_THREAD_TABLE_REFRESH"
 # No issue_url in the options (removed): only the copy is offered.
 grep -qxF 'FABRIC_SERVER_ISSUE_URL=off' "$T/daemon.env" || fail "first start: FABRIC_SERVER_ISSUE_URL without issue_url"
 grep -qxF 'FABRIC_SERVER_BRIDGE_EXTENSIONS=BD-chip-Thermostat-Events,BD-chip-Valve-RulesInServer' "$T/daemon.env" ||
@@ -147,14 +151,30 @@ grep -qxF 'FABRIC_SERVER_ISSUE_URL=https://example.org/new?t={title}&b={body}' "
 [[ $(cat "$T/data/api_token") == "$before" ]] || fail "keep: a valid token was drawn again"
 cmp -s "$T/data/api_token" "$T/config/api_token" || fail "keep: the differing copy was not rewritten"
 
-# Options saved before regulatory_location and country_code existed: neither is
-# passed, so the daemon's defaults apply and it starts.
-new_case noregulatory
-sed -i '/^regulatory_location=/d; /^country_code=/d' "$T/options"
-run
-[[ $status -eq 0 ]] || fail "no regulatory options: status $status: $(cat "$T/out")"
-grep -qE '^FABRIC_SERVER_(REGULATORY_LOCATION|COUNTRY_CODE)=' "$T/daemon.env" &&
-	fail "no regulatory options: passed all the same: $(grep -E 'REGULATORY|COUNTRY' "$T/daemon.env")"
+# Options that saved options may lack, or have without a value (null): none is
+# passed then, so the daemon's defaults apply and it starts. The list is run.sh's
+# own calls of pass_option.
+optional=$(sed -n "s/^pass_option '\([a-z_]*\)' FABRIC_SERVER_.*/\1/p" "$root/script/run.sh")
+[[ $(wc -w <<<"$optional") -ge 4 ]] || fail "optional: found only: $optional"
+for how in missing null; do
+	new_case "optional-$how"
+	for o in $optional; do
+		sed -i "/^$o=/d" "$T/options"
+		[[ $how == missing ]] || echo "$o=null" >>"$T/options"
+	done
+	run
+	[[ $status -eq 0 ]] || fail "optional options $how: status $status: $(cat "$T/out")"
+	for o in $optional; do
+		grep -q "^FABRIC_SERVER_${o^^}=" "$T/daemon.env" && fail "optional options $how: $o passed all the same"
+	done
+done
+# Every one of them has its default and an entry in both languages.
+for o in $optional; do
+	grep -qE "^  $o: " "$root/addon/config.yaml" || fail "$o: not in addon/config.yaml"
+	for lang in en de; do
+		grep -qE "^  $o:\$" "$root/addon/translations/$lang.yaml" || fail "$o: not in translations/$lang.yaml"
+	done
+done
 
 # 3. A malformed token (a failed earlier draw) is drawn again.
 new_case malformed

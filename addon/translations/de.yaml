@@ -54,6 +54,17 @@ configuration:
       Das Land, in dem die Geräte betrieben werden; wird einem Gerät mit WLAN
       oder Thread beim Koppeln mitgeteilt: zwei Großbuchstaben, z. B. DE.
       XX nennt kein Land. Bereits gekoppelte Geräte ändern sich nicht.
+  custom_cluster_poll_interval:
+    name: Abstand für nicht gemeldete Energiewerte
+    description: >-
+      Sekunden zwischen zwei Abfragen der Energiewerte von Eve-Steckdosen mit
+      älterer Firmware, die sie nicht selbst melden: 60 bis 86400, oder 0 für
+      keine Abfrage. Ein längerer Abstand spart Thread-Verkehr.
+  disable_thread_table_refresh:
+    name: Thread-Tabellen nicht auffrischen
+    description: >-
+      Die Nachbar- und Routentabellen der Thread-Geräte nicht einmal am Tag
+      lesen. Die Netzwerkansicht zeigt dann ältere Verbindungen.
   keep_onboarding_codes:
     name: Kopplungscodes aufbewahren
     description: >-

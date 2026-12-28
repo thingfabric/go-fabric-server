@@ -32,6 +32,8 @@ HA base image + bashio + the static binary).
 | `dcl_offline` | `false` | ask no ledger, `--dcl-offline`: OTA offers the stored images only, `get_vendor_names` answers from the snapshot |
 | `regulatory_location` | `indoor-outdoor` | where the devices are used, `--regulatory-location`: `indoor`, `outdoor` or `indoor-outdoor` ([operations.md](operations.md#regulatory-location-and-country-code)) |
 | `country_code` | `XX` | the country, `--country-code`: two letters A-Z, `XX` for none |
+| `custom_cluster_poll_interval` | `60` | the seconds between two reads of the values an Eve plug does not report, `--custom-cluster-poll-interval`: 60 to 86400, `0` for none ([operations.md](operations.md#values-a-device-does-not-report)) |
+| `disable_thread_table_refresh` | `false` | no daily read of the Thread nodes' tables, `--disable-thread-table-refresh` |
 | `keep_onboarding_codes` | `false` | keep the pairing code of each device paired in the add-on's own commissioning mode and show it in the pages' onboarding inventory, `--controller-keep-onboarding-codes`; the database then holds one setup code per device (`DOCS.md`) |
 | `bridge` | `false` | also run the bridge half (`/bridge`) and its bridge node |
 | `bridge_port` | `5540` | the bridge node's Matter port |

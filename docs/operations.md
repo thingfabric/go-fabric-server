@@ -53,6 +53,8 @@ or a backup hook or make it print its version and exit.
 | `--log-level` | `info` | `critical`, `error`, `warning`, `notice`, `info`, `debug`; `set_loglevel` changes it until the next start |
 | `--default-fabric-label` | — | pins the fabric label, trimmed (blank is no pin); `set_default_fabric_label` then has no effect. Beyond 32 bytes the start stops, naming the flag and the byte count (with `--controller`) |
 | `--disable-auto-subscription` | `false` | new nodes are paired without the server's subscription; `subscribe`/`unsubscribe` become available. A camera's reports then never arrive: only a reissued session id ends a camera session (`camera_restarted`) |
+| `--custom-cluster-poll-interval` | `60` | the seconds between two reads of the energy values an Eve plug does not report: 60 to 86400, `0` for no reads; any other value stops the start ([Values a device does not report](#values-a-device-does-not-report)); add-on option `custom_cluster_poll_interval` |
+| `--disable-thread-table-refresh` | `false` | do not read the tables of the Thread nodes once a day ([Values a device does not report](#values-a-device-does-not-report)); add-on option `disable_thread_table_refresh` |
 | `--regulatory-location` | `indoor-outdoor` | where the devices are used, told to a device with Wi-Fi or Thread at commissioning: `indoor`, `outdoor` or `indoor-outdoor`; another value stops the start ([Regulatory location and country code](#regulatory-location-and-country-code)); add-on option `regulatory_location` |
 | `--country-code` | `XX` | the country the devices are used in, told to a device with Wi-Fi or Thread at commissioning: two letters A-Z (`DE`), `XX` for none; another value stops the start; add-on option `country_code` |
 | `--controller` | `true` | run the controller half (`/ws`) |
@@ -116,6 +118,32 @@ at `8ceddf9a`).
   that one, whatever the flag says.
 - A device that does not take the country code is asked once more with `XX`,
   and the commissioning goes on.
+
+### Values a device does not report
+
+The server subscribes to its nodes and learns of a change by their reports.
+Two kinds of values do not come that way, so it reads them on a schedule. What
+it reads reaches a client as any other change, with `attribute_updated`.
+
+- **Eve plugs.** An Eve plug with older firmware keeps its consumption in Eve's
+  own cluster (`0x130AFC01`) and does not report it. The server reads power,
+  energy, voltage and current every `--custom-cluster-poll-interval` seconds,
+  the first time 30 to 60 s after the plug connected. It leaves a plug alone
+  whose firmware has the standard ElectricalPowerMeasurement cluster, and every
+  node of another vendor. This is matterjs-server's rule and its option
+  (`packages/ws-controller/src/controller/CustomClusterPoller.ts:76-128`,
+  `packages/matter-server/src/cli.ts:375-383` at `8ceddf9a`); it has no value
+  that turns the reads off, which `0` does here.
+- **Thread tables.** The neighbour and route tables of a Thread node change
+  without a report. The server reads them and the network interfaces once a
+  day, the first time some minutes after the start, so that
+  `get_network_topology` shows the mesh of today. `--disable-thread-table-refresh`
+  turns it off. matterjs-server does the same
+  (`packages/ws-controller/src/controller/ThreadDetailsPoller.ts:30-42` at
+  `8ceddf9a`) and turns it off together with its Thread diagnostics.
+
+A node without an automatic subscription (`--disable-auto-subscription`) is
+not read. A battery device that sleeps for long is read when it wakes.
 
 ### The controller's vendor id on paired devices
 

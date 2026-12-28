@@ -86,6 +86,12 @@ although the devices stay paired in the add-on.
 - **country_code** (XX): the country the devices are used in, told to a
   device with Wi-Fi or Thread when it is paired: two capital letters, for
   example `DE`. `XX` states no country.
+- **custom_cluster_poll_interval** (60): the seconds between two reads of
+  the energy values of Eve plugs with older firmware, which do not report
+  them: 60 to 86400, or 0 for no reads. Any other value stops the start.
+- **disable_thread_table_refresh** (false): do not read the neighbour and
+  route tables of the Thread devices once a day; the network view then shows
+  older links.
 - **keep_onboarding_codes** (false): keep the pairing code of each
   device the add-on pairs in its own commissioning mode (not one shared
   from another controller) and show it in the web UI's onboarding inventory

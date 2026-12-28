@@ -18,6 +18,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The energy values of Eve plugs with older firmware, which do not report them,
+  are read every minute. `--custom-cluster-poll-interval` sets the seconds (60
+  to 86400), and `0` turns the reads off. Add-on option
+  `custom_cluster_poll_interval`.
+- The neighbour and route tables of the Thread nodes are read once a day, so the
+  network topology does not age. `--disable-thread-table-refresh` turns it off,
+  as does the add-on option `disable_thread_table_refresh`.
 - `--regulatory-location` (`indoor`, `outdoor`, `indoor-outdoor`) and
   `--country-code` (two letters A-Z, or `XX`), and the add-on options
   `regulatory_location` and `country_code`: where the devices are used, which a

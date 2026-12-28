@@ -76,6 +76,9 @@ var facade = map[string]bool{
 	// service get_network_topology and the controller pages answer from
 	// (go-fabric-ui's gofabric.ControllerOptions.Topology takes it).
 	"controller/topology": true,
+	// The reads of what a node does not report, on a schedule: go-fabric's
+	// rule for the Thread tables and the daemon's for single products.
+	"controller/refresh": true,
 	// The type of controller.Config.Diagnostics (go-fabric #483): the diagnostic trace's capacity, --controller-diagnostics-capacity.
 	"diag": true,
 	// The diagnostic reports' types (go-fabric docs/guides/diagnostic-reports.md): the
@@ -134,7 +137,7 @@ var exceptions = map[string]map[string]string{
 
 // testOnly are the go-fabric packages a test may import besides.
 var testOnly = map[string]bool{
-	"fabrictest": true, "clock": true,
+	"fabrictest": true, "clock": true, "clock/clocktest": true,
 	// The in-process pairing through a fake ESPHome proxy:
 	// the fake proxy, the peripheral it fronts, and the BTP side of the
 	// site device that serves it — fabrictest has no BLE device.
@@ -181,18 +184,21 @@ const vendorDefImport = "tlv"
 // entry (TestImports fails on one without, and on an entry without a
 // package), so a new package is ruled when it is added.
 var layers = map[string][]string{
-	"protocol":           {},
-	"protocol/schema":    {},
-	vendorRoot:           {}, // and the definitions below it (layerImport)
-	"internal/gen":       {vendorRoot},
-	"internal/arch":      {},
-	"internal/version":   {},
-	"internal/sealfile":  {},
-	"internal/otastore":  {},
-	"client":             {"protocol"},
-	"controllerapi":      {"protocol", "protocol/schema", "internal/sealfile", "internal/otastore", vendorRoot},
-	"bridgeapi":          {"protocol", "protocol/schema"},
-	"internal/daemon":    {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile", "internal/otastore"},
+	"protocol":          {},
+	"protocol/schema":   {},
+	vendorRoot:          {}, // and the definitions below it (layerImport)
+	"internal/gen":      {vendorRoot},
+	"internal/arch":     {},
+	"internal/version":  {},
+	"internal/sealfile": {},
+	"internal/otastore": {},
+	"client":            {"protocol"},
+	"controllerapi":     {"protocol", "protocol/schema", "internal/sealfile", "internal/otastore", vendorRoot},
+	"bridgeapi":         {"protocol", "protocol/schema"},
+	"internal/daemon": {
+		"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile", "internal/otastore",
+		vendorRoot + "/eve",
+	}, // the rule for Eve's plug (refresh.go)
 	"cmd/fabric-server":  {"internal/daemon"},
 	"test/cert/dut":      {"client", "internal/daemon", "protocol/schema"},
 	"script/certline":    {},
@@ -458,6 +464,7 @@ func TestLayersRefuse(t *testing.T) {
 		// A vendor's package comes in through cluster/custom, all or none.
 		{"controllerapi", "cluster/custom/heimansound", false},
 		{"cluster/custom", "controllerapi", false},
+		{"controllerapi", "cluster/custom/eve", false},
 		{"cluster/custom/eve", "cluster/custom", false},
 		{"cluster/custom/eve", "cluster/custom/heiman", false},
 		// A package without an entry is refused everything.
@@ -484,6 +491,7 @@ func TestLayersRefuse(t *testing.T) {
 		{"bridgeapi", "controllerapi", true},
 		{"internal/daemon", "bridgeapi", false},
 		{"internal/daemon", "client", true},
+		{"internal/daemon", "cluster/custom/eve", false},
 		{"cmd/fabric-server", "internal/daemon", false},
 	} {
 		if !layerImport(c.pkg, c.dep, c.test) {

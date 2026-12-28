@@ -29,6 +29,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/ble"
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/commissioner"
+	"thingfabric.dev/go-fabric/controller/refresh"
 	"thingfabric.dev/go-fabric/controller/topology"
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/dcl"
@@ -68,6 +69,13 @@ type Config struct {
 	LogLevel                string
 	DefaultFabricLabel      string
 	DisableAutoSubscription bool
+	// CustomClusterPollInterval is the time in seconds between two reads of
+	// values a device keeps in its vendor's cluster and does not report
+	// (--custom-cluster-poll-interval; checkPollInterval); 0 reads none.
+	CustomClusterPollInterval int
+	// DisableThreadTableRefresh leaves out the daily read of the Thread
+	// nodes' tables (--disable-thread-table-refresh; refreshRules).
+	DisableThreadTableRefresh bool
 	// RegulatoryLocation (indoor, outdoor or indoor-outdoor) and CountryCode
 	// (two letters A-Z, or XX) are what a commissioning tells a device with
 	// Wi-Fi or Thread about where it is used (--regulatory-location,
@@ -263,9 +271,10 @@ func env(flagName string) string {
 // does not restart.
 var actionFlags = map[string]bool{"version": true, "health-check": true, "backup": true}
 
-// Thirteen flags are matterjs-server's options, taken for compatibility
+// These flags are matterjs-server's options, taken for compatibility
 // (packages/matter-server/src/cli.ts:208-398 at 8ceddf9a): --storage-path,
-// --log-level, --default-fabric-label, --enable-test-net-dcl, --dcl-offline,
+// --log-level, --primary-interface, --custom-cluster-poll-interval,
+// --default-fabric-label, --enable-test-net-dcl, --dcl-offline,
 // --bluetooth-adapter, --disable-ota, --ota-upload-max-in-flight,
 // --ota-upload-max-size-mb, --disable-auto-subscription, --revocation-sets-dir
 // and --certificates-dir under their names, --vendor-id for its --vendorid. The
@@ -289,6 +298,8 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.LogLevel, "log-level", "info", "the log level: critical, error, warning, notice, info or debug")
 	fs.StringVar(&c.DefaultFabricLabel, "default-fabric-label", "", "pin the fabric label, at most 32 bytes (trimmed; blank is no pin); set_default_fabric_label then has no effect")
 	fs.BoolVar(&c.DisableAutoSubscription, "disable-auto-subscription", false, "pair new nodes without the server's own subscription; enables subscribe and unsubscribe")
+	fs.IntVar(&c.CustomClusterPollInterval, "custom-cluster-poll-interval", defaultPollInterval, "the seconds between two reads of values a device keeps in its vendor's cluster and does not report (the consumption of an Eve plug without the standard power cluster): "+strconv.Itoa(minPollInterval)+" to "+strconv.Itoa(maxPollInterval)+"; 0 reads none")
+	fs.BoolVar(&c.DisableThreadTableRefresh, "disable-thread-table-refresh", false, "do not read the neighbour and route tables of the Thread nodes once a day; the network topology then shows them as last reported or read")
 	fs.StringVar(&c.RegulatoryLocation, "regulatory-location", "indoor-outdoor", "where the devices are used, told to a device with Wi-Fi or Thread at commissioning: indoor, outdoor or indoor-outdoor; a device that supports one of the two only gets that one")
 	fs.StringVar(&c.CountryCode, "country-code", controllerapi.DefaultCountryCode, "the country the devices are used in, told to a device with Wi-Fi or Thread at commissioning: two letters A-Z (ISO 3166-1 alpha-2: DE), or XX for none stated")
 	fs.BoolVar(&c.Controller, "controller", true, "run the controller half (/ws)")
@@ -498,6 +509,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err := checkRegulatory(c); err != nil {
 		return err
 	}
+	if err := checkPollInterval(c); err != nil {
+		return err
+	}
 	if err := checkNodeRadio(c); err != nil {
 		return err
 	}
@@ -697,6 +711,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		// --web, get_network_topology needs it; topology.New observes the
 		// controller's registry itself (go-fabric v0.36.0).
 		topo := topology.New(ctrl, topology.Config{})
+		// The values the nodes do not report, read again on a schedule
+		// (refreshRules).
+		reread := refresh.New(ctrl, refresh.Config{Rules: refreshRules(c), Logger: log})
 		var cam *camera.Service
 		defer func() { //nolint:contextcheck // the teardown outlives ctx
 			// The camera service ends the sessions the closing sockets did
@@ -710,6 +727,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 				if err := cam.Close(td.context()); err != nil {
 					log.Warn("fabricserver.camera.close_failed", slog.Any("error", err))
 				}
+			}
+			if err := reread.Close(td.context()); err != nil {
+				log.Warn("fabricserver.refresh.close_failed", slog.Any("error", err))
 			}
 			topo.Close()
 			stopObserving()

@@ -139,6 +139,8 @@ options:
   dcl_offline: false
   regulatory_location: indoor-outdoor
   country_code: XX
+  custom_cluster_poll_interval: 60
+  disable_thread_table_refresh: false
   keep_onboarding_codes: false
   seal_databases: false
   bridge: false
@@ -160,6 +162,11 @@ schema:
   # again.
   regulatory_location: list(indoor|outdoor|indoor-outdoor)
   country_code: match(^[A-Z]{2}$)
+  # --custom-cluster-poll-interval (0 or 60 to 86400, checked by the daemon)
+  # and --disable-thread-table-refresh, passed by run.sh when they have a
+  # value.
+  custom_cluster_poll_interval: int(0,86400)?
+  disable_thread_table_refresh: bool?
   # --controller-keep-onboarding-codes, passed by run.sh.
   keep_onboarding_codes: bool
   # --seal-key-file /config/seal.key, the key drawn by run.sh on the first

@@ -53,6 +53,17 @@ configuration:
       The country the devices are used in, told to a device with Wi-Fi or
       Thread when it is paired: two capital letters, for example DE. XX
       states no country. Devices already paired are not changed.
+  custom_cluster_poll_interval:
+    name: Interval for energy values that are not reported
+    description: >-
+      Seconds between two reads of the energy values of Eve plugs with older
+      firmware, which do not report them: 60 to 86400, or 0 for no reads. A
+      longer interval saves Thread traffic.
+  disable_thread_table_refresh:
+    name: Do not refresh the Thread tables
+    description: >-
+      Do not read the neighbour and route tables of the Thread devices once a
+      day. The network view then shows older links.
   keep_onboarding_codes:
     name: Keep the pairing codes
     description: >-
