@@ -114,7 +114,7 @@ func evidence(dir string, info runInfo, tc string) (*result, error) {
 		return nil, fmt.Errorf("its record is of %s", r.TC)
 	case r.Run.MatterJSCommit != info.MatterJS:
 		return nil, fmt.Errorf("its record is of matter.js %s", r.Run.MatterJSCommit)
-	case r.Run.ControllerBuild.Entry != filepath.Join(dir, "dut") && !r.wholeSkip():
+	case launcherOf(r.Run.ControllerBuild.Entry) != filepath.Join(dir, "dut") && !r.wholeSkip():
 		return nil, fmt.Errorf("its record is of the launcher %s", r.Run.ControllerBuild.Entry)
 	case r.Run.Timestamp.Before(info.Started):
 		return nil, errors.New("its record is older than the run")
@@ -353,4 +353,11 @@ func headCommit(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("git rev-parse HEAD: %w", err)
 	}
 	return strings.TrimSpace(string(b)), nil
+}
+
+// launcherOf is the program of a record's entry, which run-cert.sh may give the
+// interface it holds the server to; a path holds no white space there.
+func launcherOf(entry string) string {
+	program, _, _ := strings.Cut(entry, " ")
+	return program
 }

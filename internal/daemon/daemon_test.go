@@ -113,6 +113,7 @@ func TestRunRefuses(t *testing.T) {
 		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, BridgeProfile: "nope", StoragePath: t.TempDir()}, "--bridge-profile: "},
 		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", ControllerDiagnosticsCapacity: -1, StoragePath: t.TempDir()}, "--controller-diagnostics-capacity -1 is negative"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", PrimaryInterface: "no-such-if0", StoragePath: t.TempDir()}, "no-such-if0"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "none", StoragePath: t.TempDir()}, "--trust"},
 		// --trust is checked with the test DCL and without --controller.
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "bogus", EnableTestNetDCL: true, StoragePath: t.TempDir()}, `--trust "bogus"`},

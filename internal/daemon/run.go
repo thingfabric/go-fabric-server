@@ -56,9 +56,13 @@ type Config struct {
 	// ListenAllowedHosts are the DNS names a tokenless TCP listener
 	// answers under besides loopback names and IP literals
 	// (--listen-allowed-hosts, name[,name...]; protocol.AllowHosts).
-	ListenAllowedHosts      string
-	StoragePath             string
-	MatterListen            string
+	ListenAllowedHosts string
+	StoragePath        string
+	MatterListen       string
+	// PrimaryInterface is the one host interface the controller is held to
+	// (--primary-interface, the name matterjs-server has for it;
+	// controller.Config.Interfaces); empty is every interface.
+	PrimaryInterface        string
 	VendorID                uint
 	Trust                   string
 	LogLevel                string
@@ -272,6 +276,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.ListenAllowedHosts, "listen-allowed-hosts", "", "the DNS names a TCP --listen without a token answers under, name[,name...] (host names only, no port); loopback names and IP literals always pass, every other Host is answered 403")
 	fs.StringVar(&c.StoragePath, "storage-path", defaultStorage(), "the directory of the controller's database and the server's settings")
 	fs.StringVar(&c.MatterListen, "matter-listen", "", "the controller's UDP address for Matter (default [::]:0)")
+	fs.StringVar(&c.PrimaryInterface, "primary-interface", "", "the one host interface the controller finds devices on; empty is every interface")
 	fs.UintVar(&c.VendorID, "vendor-id", 0, "our fabric's vendor id on the first run (default 0xFFF1)")
 	fs.StringVar(&c.Trust, "trust", "production", "the attestation roots: production (the DCL snapshot) or development (plus the CSA test roots)")
 	fs.StringVar(&c.LogLevel, "log-level", "info", "the log level: critical, error, warning, notice, info or debug")
@@ -633,6 +638,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			ManualStart:         true,
 			KeepOnboardingCodes: c.ControllerKeepOnboardingCodes,
 			Sealer:              seal.sealer(),
+		}
+		if c.PrimaryInterface != "" {
+			cfg.Interfaces = []string{c.PrimaryInterface}
 		}
 		controllerTelemetry(&cfg, c)
 		// The OTA push: the update manager and the provider

@@ -87,7 +87,7 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 	storage := fs.String("storage-path", "", "the daemon's flag of the same name (required)")
 	host := fs.String("listen-address", "", "the host of the daemon's --listen (required)")
 	port := fs.Uint("port", 0, "the port of the daemon's --listen; 0 is a free one")
-	primaryInterface := fs.String("primary-interface", "", "refused: the daemon has no counterpart")
+	primaryInterface := fs.String("primary-interface", "", "the daemon's flag of the same name")
 	revocationSets := fs.String("revocation-sets-dir", "", "the daemon's flag of the same name")
 	if err := fs.Parse(args); err != nil {
 		return daemon.Config{}, err
@@ -95,8 +95,6 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 	switch {
 	case fs.NArg() > 0:
 		return daemon.Config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
-	case *primaryInterface != "":
-		return daemon.Config{}, errors.New("--primary-interface is not supported: the controller half cannot be bound to one network interface")
 	case *storage == "":
 		return daemon.Config{}, errors.New("--storage-path is required")
 	case *host == "":
@@ -110,6 +108,7 @@ func configOf(args []string, stderr io.Writer) (daemon.Config, error) {
 		"--listen", net.JoinHostPort(*host, strconv.FormatUint(uint64(*port), 10)),
 		"--storage-path", *storage,
 		"--log-level", *logLevel,
+		"--primary-interface", *primaryInterface,
 		"--disable-auto-subscription=" + strconv.FormatBool(*disableAutoSubscription),
 		"--enable-test-net-dcl=" + strconv.FormatBool(*enableTestNetDCL),
 		"--dcl-offline=" + strconv.FormatBool(*dclOffline),
