@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -315,6 +316,7 @@ func TestGroupCommands(t *testing.T) {
 		{map[string]any{"epoch_start_time0": key}, "unsigned integer"},
 		{map[string]any{"epoch_start_time0": 1.5}, "unsigned integer"},
 		{map[string]any{"epoch_start_time0": 0}, "epoch_start_time0 must be at least 1"},
+		{map[string]any{"epoch_start_time0": uint64(math.MaxUint64)}, "invalid group key set"},
 		{map[string]any{"epoch_key1": key, "epoch_start_time1": 1}, "epoch_start_time1 must be greater"},
 		{map[string]any{"epoch_key2": key, "epoch_start_time2": 2}, "epoch_key2 needs epoch_key1"},
 		{map[string]any{"epoch_key1": key, "epoch_start_time1": 3, "epoch_key2": key, "epoch_start_time2": 2}, "epoch_start_time2 must be greater"},

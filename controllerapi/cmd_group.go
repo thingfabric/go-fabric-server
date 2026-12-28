@@ -56,7 +56,8 @@ func groupTarget(command string, id *protocol.Uint64) (group datatype.GroupID, o
 // (docs/websockets_api.md:1003-1005): no node is involved whose state another
 // code could tell.
 func groupError(command string, group datatype.GroupID, err error) *protocol.Error {
-	if errors.Is(err, controller.ErrGroupInvalidID) || errors.Is(err, controller.ErrGroupInvalidOperation) || errors.Is(err, controller.ErrConfiguration) {
+	if errors.Is(err, controller.ErrGroupInvalidID) || errors.Is(err, controller.ErrGroupInvalidOperation) ||
+		errors.Is(err, controller.ErrGroupKeySet) || errors.Is(err, controller.ErrConfiguration) {
 		return invalidArgs(command, "group %d: %v", group, err)
 	}
 	return protocol.Errorf(protocol.UnknownError, "%s: group %d: %v", command, group, err)

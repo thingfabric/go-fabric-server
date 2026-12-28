@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- go-fabric v0.50.0 (was v0.49.0). The first request after a device changed its
+  addresses is answered in about a second; it failed after 13 to 15 s. A device
+  on a host with many addresses keeps one that works. The debug log follows
+  interactions, software updates, intermittently connected devices and camera
+  sessions by session and exchange, without keys or tokens.
+
+### Fixed
+
+- `set_group` answers `InvalidArguments` for every key set go-fabric refuses. A
+  start time of the highest value for epoch 0 was answered `UnknownError`.
+
 ## [0.24.0] - 2026-12-27
 
 go-fabric v0.49.0 and go-fabric-ui v0.34.0. Commands to groups, vendor clusters
