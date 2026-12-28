@@ -51,8 +51,8 @@ func checkPollInterval(c Config) error {
 func refreshRules(c Config) []refresh.Rule {
 	var rules []refresh.Rule
 	if c.CustomClusterPollInterval != 0 {
-		// The first round is 30 to 60 s after the first node, by chance, so
-		// that several controllers started together spread out
+		// The first round is a random 30 to 60 s after the first such plug
+		// connected, as matterjs-server staggers its start
 		// (packages/ws-controller/src/controller/CustomClusterPoller.ts:62-63,
 		// :141 at 8ceddf9a).
 		first := refresh.MinFirst + rand.N(refresh.MinFirst) //nolint:gosec // a schedule, no secret

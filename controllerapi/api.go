@@ -43,7 +43,6 @@ import (
 	"thingfabric.dev/go-fabric/controller/topology"
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/node"
-	"thingfabric.dev/go-fabric/thread/netdiag"
 
 	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -370,7 +369,7 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 	threads := b.ThreadDiagnostics()
 	s.topoStop = []func(){
 		topo.OnChanged(s.topologyChanged), topo.AddSource(testNodeSource{s}),
-		threads.OnBatch(func(batch netdiag.Batch) { s.threadBatchChanged(threads, batch) }),
+		threads.OnBatch(func(batch controller.ThreadDiagnosticsBatch) { s.threadBatchChanged(threads, batch) }),
 	}
 	if svc.Reports != nil {
 		// Released with the topology's at Shutdown: no diagnostic_report

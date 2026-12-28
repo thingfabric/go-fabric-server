@@ -137,6 +137,8 @@ func TestThreadCommands(t *testing.T) {
 	check("all networks", all[0])
 	wantCode(t, e.client.Call(e.ctx, "get_thread_diagnostics", map[string]any{"ext_pan_id": "12"}, nil), protocol.InvalidArguments, `Invalid ext_pan_id "12": expected 16 hex characters`)
 
+	wantCode(t, e.client.Call(e.ctx, "get_thread_diagnostics", map[string]any{"ext_pan_id": nil}, nil), protocol.InvalidArguments, `Invalid ext_pan_id "null": expected 16 hex characters`)
+
 	// The other connection asked for nothing yet; what it was sent precedes the
 	// answer to its request.
 	if _, err := other.GetNodes(e.ctx, false); err != nil {

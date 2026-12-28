@@ -315,6 +315,17 @@ no MeshCoP client, by its own decision, so a dataset stored with
 whose border routers has the REST API is `no_source` on the wire and not
 `no_credentials`, which would tell the user to store a dataset.
 
+**B40 — with `--disable-auto-subscription` a node switched on is kept up to
+date.** matterjs-server then polls no node and gives none the time, also not one
+whose subscription a client switched on
+(`packages/ws-controller/src/controller/ControllerCommandHandler.ts:628-634` at
+`8ceddf9a`), so that the client alone decides what is sent. Here the choice is
+the node's: `enable_auto_subscription` hands it to the server, which then reads
+what it does not report ([operations](operations.md#values-a-device-does-not-report))
+and, with `--enable-time-sync`, gives it the time; a node without the server's
+subscription gets neither. go-fabric asks the node's own setting for both, and
+the setting outlives a restart (B14).
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

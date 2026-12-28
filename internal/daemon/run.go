@@ -285,7 +285,7 @@ func env(flagName string) string {
 var actionFlags = map[string]bool{"version": true, "health-check": true, "backup": true}
 
 // These flags are matterjs-server's options, taken for compatibility
-// (packages/matter-server/src/cli.ts:208-398 at 8ceddf9a): --storage-path,
+// (packages/matter-server/src/cli.ts:208-393 at 8ceddf9a): --storage-path,
 // --log-level, --primary-interface, --custom-cluster-poll-interval,
 // --enable-time-sync, --thread-rest-probe-port,
 // --default-fabric-label, --enable-test-net-dcl, --dcl-offline,

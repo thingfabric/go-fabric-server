@@ -119,15 +119,13 @@ var facade = map[string]bool{
 	// (node.Network.GATT, --bridge-bluetooth-adapter).
 	"wifi/wpasupplicant": true,
 	"thread":             true,
-	// The entries of Controller.BorderRouters, the batches of
-	// Controller.ThreadDiagnostics and the transport that asks a border router
-	// for them, which controller has no aliases or constructor for.
-	"thread/brdiscovery": true,
-	"thread/netdiag":     true,
-	"thread/otbr":        true,
-	"client/discovery":   true,
-	"client/exchange":    true,
-	"client/handshake":   true,
+	// The reasons of controller.ThreadDiagnosticsBatch, which controller has no
+	// aliases for, and the transport that asks a border router over REST.
+	"thread/netdiag":   true,
+	"thread/otbr":      true,
+	"client/discovery": true,
+	"client/exchange":  true,
+	"client/handshake": true,
 }
 
 // exceptions are imports below the facade one package may make, each a
@@ -148,6 +146,9 @@ var testOnly = map[string]bool{
 	// the fake proxy, the peripheral it fronts, and the BTP side of the
 	// site device that serves it — fabrictest has no BLE device.
 	"ble/esphome/esphometest": true, "controller/ble/bletest": true,
+	// The border routers a test makes up: production code names the type
+	// controller.BorderRouter.
+	"thread/brdiscovery": true,
 	// The fake border router's REST API, and the DNS-SD socket a test
 	// announces it on.
 	"thread/otbr/otbrtest": true, "mdns": true,
@@ -403,6 +404,8 @@ func TestGuardRefuses(t *testing.T) {
 		{"bridgeapi", "cluster/spec/onoff/internal", false},
 		// go-fabric's root package is no facade.
 		{"controllerapi", "", false},
+		// Test-only: controller has the type's alias.
+		{"controllerapi", "thread/brdiscovery", false},
 		// Test-only: a border router that is none.
 		{"controllerapi", "thread/otbr/otbrtest", false},
 		// Test-only: the device's attestation chain.
@@ -433,7 +436,7 @@ func TestGuardRefuses(t *testing.T) {
 		{"controllerapi", "fabrictest", true},
 		{"controllerapi", "controller/camera/cameratest", true},
 		{"controllerapi", "thread/otbr/otbrtest", true},
-		{"controllerapi", "thread/brdiscovery", false},
+		{"controllerapi", "thread/brdiscovery", true},
 		{"internal/daemon", "secure/attestation", true},
 		{"bridgeapi", "cluster/spec/powersource", false},
 		{"bridgeapi", "device", false},

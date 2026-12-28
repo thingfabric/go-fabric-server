@@ -535,7 +535,7 @@ cite matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts:85-90 7
 cite matterjs-server@8ceddf9a:packages/matter-server/src/certificates.ts:15-15 b611ba9fcd7fa17b
 cite matterjs-server@8ceddf9a:packages/matter-server/src/certificates.ts:33-107 729a412c7f65fe0b
 cite matterjs-server@8ceddf9a:packages/matter-server/src/certificates.ts:94-98 8a01501226f77e8c
-cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:208-398 f4ce149cd59f4bf0
+cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:208-393 439c33e101f696e9
 cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:249-253 5629570777a6979f
 cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:340-349 8824ce071b237a99
 cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:35-37 daf972e18c46a1a6
@@ -721,6 +721,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:463-464 ba3ab32f3175f778
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:472-472 9bf3384880e42667
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:516-519 66dd0269fc08ae6f
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:628-634 3d4b0ca79d56072e
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:646-648 06f591fba78fbc47
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:787-788 063bce93f1bfec66
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:834-851 0148077776a965e3

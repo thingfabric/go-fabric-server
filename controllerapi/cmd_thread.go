@@ -6,12 +6,12 @@ package controllerapi
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"net/netip"
 	"strings"
 
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/thread"
-	"thingfabric.dev/go-fabric/thread/brdiscovery"
 	"thingfabric.dev/go-fabric/thread/netdiag"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -177,11 +177,12 @@ func cmdGetThreadBorderRouters(_ context.Context, s *Server, _ *call) (any, *pro
 // ext_pan_id what is cached of all, and starts collecting those anew
 // (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2276-2300 at
 // 8ceddf9a). Without the service — the host asks no border router — it is null
-// and the empty list, as there with the feature disabled.
+// and the empty list, as there with the feature disabled. An ext_pan_id of null
+// is no id, not an absent one, as there.
 func cmdGetThreadDiagnostics(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
-		ExtPanID *string `json:"ext_pan_id"`
-		Force    bool    `json:"force"`
+		ExtPanID json.RawMessage `json:"ext_pan_id"`
+		Force    bool            `json:"force"`
 	}
 	if err := c.args(&a); err != nil {
 		return nil, err
@@ -195,10 +196,12 @@ func cmdGetThreadDiagnostics(ctx context.Context, s *Server, c *call) (any, *pro
 		}
 		return out, nil
 	}
-	if b, err := hex.DecodeString(*a.ExtPanID); err != nil || len(b) != 8 {
-		return nil, protocol.Errorf(protocol.InvalidArguments, "Invalid ext_pan_id %q: expected 16 hex characters", protocol.Clip(*a.ExtPanID, protocol.LoggedInputBytes))
+	id := string(a.ExtPanID)
+	_ = json.Unmarshal(a.ExtPanID, &id) // null and what is no string stay as sent
+	if b, err := hex.DecodeString(id); err != nil || len(b) != 8 {
+		return nil, protocol.Errorf(protocol.InvalidArguments, "Invalid ext_pan_id %q: expected 16 hex characters", protocol.Clip(id, protocol.LoggedInputBytes))
 	}
-	b, ok, err := svc.Fetch(ctx, *a.ExtPanID, a.Force)
+	b, ok, err := svc.Fetch(ctx, id, a.Force)
 	if err != nil {
 		return nil, protocol.Errorf(protocol.UnknownError, "get_thread_diagnostics: %v", err)
 	}
@@ -213,7 +216,7 @@ func cmdGetThreadDiagnostics(ctx context.Context, s *Server, c *call) (any, *pro
 // it is encoded when its turn comes, so the time it has left is then's
 // (packages/ws-controller/src/server/WebSocketControllerHandler.ts:666-682 at
 // 8ceddf9a).
-func (s *Server) threadBatchChanged(svc *controller.ThreadDiagnostics, b netdiag.Batch) {
+func (s *Server) threadBatchChanged(svc *controller.ThreadDiagnostics, b controller.ThreadDiagnosticsBatch) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
@@ -228,7 +231,7 @@ func (s *Server) threadBatchChanged(svc *controller.ThreadDiagnostics, b netdiag
 	}
 }
 
-func wireBorderRouters(entries []brdiscovery.Entry) []threadBorderRouter {
+func wireBorderRouters(entries []controller.BorderRouter) []threadBorderRouter {
 	out := make([]threadBorderRouter, 0, len(entries))
 	for i := range entries {
 		e := &entries[i]
@@ -277,7 +280,7 @@ var wireReasons = map[netdiag.Reason]string{
 
 // wireThreadBatch is a batch in matterjs-server's wire shape
 // (packages/ws-controller/src/server/serializeBatch.ts:95-106 at 8ceddf9a).
-func wireThreadBatch(svc *controller.ThreadDiagnostics, b netdiag.Batch) threadBatch {
+func wireThreadBatch(svc *controller.ThreadDiagnostics, b controller.ThreadDiagnosticsBatch) threadBatch {
 	w := threadBatch{
 		ExtPanIDHex: b.ExtPANID, NetworkName: b.NetworkName, CollectedAt: b.CollectedAt.UnixMilli(),
 		Source: string(b.Source), Nodes: make([]threadNode, 0, len(b.Nodes)), PartialReason: string(b.Partial),

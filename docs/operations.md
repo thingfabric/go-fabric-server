@@ -158,7 +158,7 @@ it reads reaches a client as any other change, with `attribute_updated`.
 - **Eve plugs.** An Eve plug with older firmware keeps its consumption in Eve's
   own cluster (`0x130AFC01`) and does not report it. The server reads power,
   energy, voltage and current every `--custom-cluster-poll-interval` seconds,
-  the first time 30 to 60 s after the plug connected. It leaves a plug alone
+  the first time 30 to 60 s after the first such plug connected. It leaves a plug alone
   whose firmware has the standard ElectricalPowerMeasurement cluster, and every
   node of another vendor. This is matterjs-server's rule and its option
   (`packages/ws-controller/src/controller/CustomClusterPoller.ts:76-128`,
@@ -172,8 +172,8 @@ it reads reaches a client as any other change, with `attribute_updated`.
   (`packages/ws-controller/src/controller/ThreadDetailsPoller.ts:30-42` at
   `8ceddf9a`) and turns it off together with its Thread diagnostics.
 
-A node without an automatic subscription (`--disable-auto-subscription`) is
-not read. A battery device that sleeps for long is read when it wakes.
+With `--disable-auto-subscription` only the nodes `enable_auto_subscription`
+switched on are read ([by_design.md](by_design.md), B40). A battery device that sleeps for long is read when it wakes.
 
 ### Thread diagnostics
 
@@ -192,6 +192,17 @@ for an hour, unless one forces a new collection. On a border router with the
 newer form of that API a collection first deletes the results it kept of the last
 one. Requests go only to addresses on this host's networks and through no proxy;
 `--primary-interface` does not hold them.
+
+Neither the announcement nor the API is authenticated. Any host on the network
+can announce itself as a border router, of any Thread network, and name an
+address on this host's networks, its own or another's; the server then sends its
+requests there. Such a host can answer with false data for that network, which
+the clients get as the network's diagnostics. The server itself uses them for
+nothing else. What goes out is bounded: only the paths of the REST API, on the
+one port, to at most four addresses per border router, with no redirect
+followed, four border routers asked at a time and answers limited in size and
+time. Every client of `/ws` can start a collection and force another; those of
+one network run one after the other, and callers share them.
 
 A border router without the REST API gives no diagnostics; when a network has no
 other, the answer says `no_source`. matterjs-server can also ask with
@@ -721,7 +732,9 @@ there ([the add-on's page](../addon/DOCS.md#revocation-sets-and-own-certificates
   a host with VLANs or container bridges for one. Its mDNS queries go out there
   and an answer from any other interface is dropped, its group messages and
   announcements go there, and it reaches a device's IPv6 link-local address only
-  there. An interface that is down is taken, and used once it is up. It is no
+  there. The interface has to exist when the server starts, or the start stops:
+  a VLAN or a USB adapter has to be there first. One that is down is taken, and
+  used once it is up. It is no
   firewall: every other address is reached as the host's routing table says, and
   a device's messages are taken on every interface `--matter-listen` covers. It
   does not hold the connections that are no Matter, to the DCL and to Bluetooth
