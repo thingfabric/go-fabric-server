@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-28
+
+go-fabric v0.50.0 and go-fabric-ui v0.35.0. A device node opens its pairing
+window on request, which breaks `/bridge` clients that show `pairing_codes`; a
+device that changed its addresses answers the first request; and the controller
+can be held to one host interface. The databases keep their schema.
+
 ### Changed
 
 - **Breaking (`/bridge`):** a device node opens its pairing window on request.
@@ -20,11 +27,12 @@ All notable changes to this project are documented here. The format follows
   when the user wants to pair and shows that answer, or the daemon runs with
   `--bridge-window-while-unpaired`, which keeps the window open on the
   configured passcode as before.
-- go-fabric v0.50.0 (was v0.49.0). The first request after a device changed its
-  addresses is answered in about a second; it failed after 13 to 15 s. A device
-  on a host with many addresses keeps one that works. The debug log follows
-  interactions, software updates, intermittently connected devices and camera
-  sessions by session and exchange, without keys or tokens.
+- go-fabric v0.50.0 (was v0.49.0) and go-fabric-ui v0.35.0 (was v0.34.0). The
+  first request after a device changed its addresses is answered in about a
+  second; it failed after 13 to 15 s. A device on a host with many addresses
+  keeps one that works. The debug log follows interactions, software updates,
+  intermittently connected devices and camera sessions by session and exchange,
+  without keys or tokens.
 - The Python compatibility job's test dependencies: pytest `9.2.0` (was
   `9.0.3`), pytest-asyncio `1.5.0` (was `1.3.0`).
 
