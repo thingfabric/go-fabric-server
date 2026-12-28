@@ -63,7 +63,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// adapter reads the port after the last colon.
 		_, _ = fmt.Fprintf(stdout, "Webserver listening on http://%s\n", bound)
 	}
-	err = daemon.Run(ctx, cfg, stderr)
+	log := &translator{out: stderr}
+	log.startICD(cfg.StoragePath)
+	err = daemon.Run(ctx, cfg, log)
 	if refused := (*certContextError)(nil); errors.As(context.Cause(ctx), &refused) {
 		return refused
 	}
