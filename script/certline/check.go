@@ -114,7 +114,7 @@ func evidence(dir string, info runInfo, tc string) (*result, error) {
 		return nil, fmt.Errorf("its record is of %s", r.TC)
 	case r.Run.MatterJSCommit != info.MatterJS && (r.Run.MatterJSCommit != notRecorded || !r.pythonWrapped()):
 		return nil, fmt.Errorf("its record is of matter.js %s", r.Run.MatterJSCommit)
-	case launcherOf(r.Run.ControllerBuild.Entry) != filepath.Join(dir, "dut") && !r.wholeSkip():
+	case filepath.FromSlash(launcherOf(r.Run.ControllerBuild.Entry)) != filepath.Join(dir, "dut") && !r.wholeSkip():
 		return nil, fmt.Errorf("its record is of the launcher %s", r.Run.ControllerBuild.Entry)
 	case r.Run.Timestamp.Before(info.Started):
 		return nil, errors.New("its record is older than the run")

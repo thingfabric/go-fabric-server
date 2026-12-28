@@ -335,3 +335,11 @@ func TestICDLinesOfTheDaemon(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// TestAttrsBits: a number too large for its field is 0, not cut to its size.
+func TestAttrsBits(t *testing.T) {
+	a := parseLine("a=255 b=256 c=65536 d=4294967296 e=-1")
+	if a.u8("a") != 255 || a.u8("b") != 0 || a.u16("c") != 0 || a.u32("d") != 0 || a.num("d") != 1<<32 || a.num("e") != 0 || a.u8("none") != 0 {
+		t.Errorf("%d %d %d %d %d %d", a.u8("a"), a.u8("b"), a.u16("c"), a.u32("d"), a.num("d"), a.num("e"))
+	}
+}

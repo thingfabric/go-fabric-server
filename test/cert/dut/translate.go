@@ -88,10 +88,23 @@ func parseLine(s string) attrs {
 	return a
 }
 
-func (a attrs) num(k string) uint64 {
-	n, _ := strconv.ParseUint(a[k], 0, 64)
+func (a attrs) num(k string) uint64 { return a.bits(k, 64) }
+
+// bits is the number k states when it fits in size bits; 0 for one that does
+// not, as for one that is not stated.
+func (a attrs) bits(k string, size int) uint64 {
+	n, err := strconv.ParseUint(a[k], 0, size)
+	if err != nil {
+		return 0
+	}
 	return n
 }
+
+func (a attrs) u8(k string) uint8 { return uint8(a.bits(k, 8)) } //nolint:gosec // bits holds it to 8
+
+func (a attrs) u16(k string) uint16 { return uint16(a.bits(k, 16)) } //nolint:gosec // bits holds it to 16
+
+func (a attrs) u32(k string) uint32 { return uint32(a.bits(k, 32)) } //nolint:gosec // bits holds it to 32
 
 func (a attrs) has(k string) bool { _, ok := a[k]; return ok }
 
@@ -124,7 +137,7 @@ func lower(s string) string {
 
 func (a attrs) token() string {
 	id := a["token_id"]
-	if n := int(a.num("token_bytes")) * 2; len(id) < n { //nolint:gosec // a token has at most 32 bytes
+	if n := int(a.u8("token_bytes")) * 2; len(id) < n { // a token has at most 32 bytes
 		id += strings.Repeat("0", n-len(id))
 	}
 	return id
@@ -154,16 +167,16 @@ func (a attrs) fields(pairs ...string) string {
 }
 
 func path(a attrs) (cluster, command string) {
-	c := schema.ClusterByID(uint32(a.num("cluster"))) //nolint:gosec // the log's own id
+	c := schema.ClusterByID(a.u32("cluster"))
 	if a["cluster"] != "" && c == nil {
 		c = schema.ClusterByName(a["cluster"])
 	}
 	if c == nil {
 		return "unknown", "unknown"
 	}
-	cmd := c.Command(uint32(a.num("command"))) //nolint:gosec // the log's own id
+	cmd := c.Command(a.u32("command"))
 	if cmd == nil {
-		cmd = c.Response(uint32(a.num("command"))) //nolint:gosec // the log's own id
+		cmd = c.Response(a.u32("command"))
 	}
 	if cmd == nil {
 		return lower(c.Name), "unknown"
@@ -253,10 +266,10 @@ func translateBDX(a attrs) []string {
 	id := "id: " + a.exchange() + "✉unstated"
 	drive := "," + a["drive"] + ","
 	control := bdx.TransferControl{
-		Version: uint8(a.num("version")), SenderDrive: strings.Contains(drive, ",sender,"), //nolint:gosec // the log's own field
+		Version: a.u8("version"), SenderDrive: strings.Contains(drive, ",sender,"),
 		ReceiverDrive: strings.Contains(drive, ",receiver,"), AsynchronousTransfer: strings.Contains(drive, ",async,"),
 	}
-	block := uint16(a.num("max_block_size")) //nolint:gosec // the log's own field
+	block := a.u16("max_block_size")
 	var payload []byte
 	var err error
 	switch a["type"] {

@@ -74,7 +74,8 @@ func (t *icdTranslator) add(a attrs) bool {
 // stored is the key go-fabric's store has of the node it calls name, nil when
 // it has none that can be read.
 func (t *icdTranslator) stored(ctx context.Context, name string) []byte {
-	u := url.URL{Scheme: "file", Path: t.store, RawQuery: "mode=ro"}
+	// As go-fabric opens it (store/sqlite.go, openSQLite), so that a Windows path is one too.
+	u := url.URL{Scheme: "file", OmitHost: true, Path: t.store, RawQuery: "mode=ro"}
 	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil
@@ -139,7 +140,7 @@ func (t *icdTranslator) handle(ctx context.Context, a attrs) {
 			t.write("dut: a Check-In under the pending key, not rendered")
 			return
 		}
-		payload, err := checkin.EncodeICD(key, uint32(a.num("counter")), uint16(a.num("active_mode_threshold"))) //nolint:gosec // the log's own fields
+		payload, err := checkin.EncodeICD(key, a.u32("counter"), a.u16("active_mode_threshold"))
 		if err != nil {
 			t.write("dut: Check-In: " + err.Error())
 			return
