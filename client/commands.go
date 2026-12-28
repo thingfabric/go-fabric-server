@@ -207,6 +207,14 @@ func (c *Client) RemoveNode(ctx context.Context, nodeID uint64) error {
 	return c.Call(ctx, "remove_node", map[string]any{"node_id": nodeID}, nil)
 }
 
+// UpdateOperationalCertificate is update_operational_certificate: the node
+// gets a new operational key pair and certificate and stays who it is. It
+// returns once the node uses the new certificate. An error's
+// [protocol.Error.Certificate] says which one the node holds.
+func (c *Client) UpdateOperationalCertificate(ctx context.Context, nodeID uint64) error {
+	return c.Call(ctx, "update_operational_certificate", map[string]any{"node_id": nodeID}, nil)
+}
+
 // InterviewNode is interview_node.
 func (c *Client) InterviewNode(ctx context.Context, nodeID uint64) error {
 	return c.Call(ctx, "interview_node", map[string]any{"node_id": nodeID}, nil)

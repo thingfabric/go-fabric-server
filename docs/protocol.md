@@ -33,7 +33,7 @@ the daemon and a commissioned device ([compat.md](compat.md)).
 | --- | --- |
 | request | `{"message_id": "…", "command": "…", "args": {…}}` |
 | success | `{"message_id": "…", "result": …}` |
-| failure | `{"message_id": "…", "error_code": n, "details": "…", "status"?: n, "cluster_status"?: n, "reason"?: "…", "report_id"?: "…", "terms"?: {…}}` |
+| failure | `{"message_id": "…", "error_code": n, "details": "…", "status"?: n, "cluster_status"?: n, "reason"?: "…", "report_id"?: "…", "terms"?: {…}, "certificate"?: "…"}` |
 | event | `{"event": "…", "data": …}` |
 
 - On connect the server sends the bare `server_info` object, before any
@@ -118,6 +118,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
 | `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences) |
 | `interview_node` | implemented | a full read without version filters |
+| `update_operational_certificate` | implemented | our extension: a new operational certificate for the node ([Renewing a node's certificate](#renewing-a-nodes-certificate)) |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
 | `get_node_ip_addresses` | implemented | from the node's record |
 | `open_commissioning_window` | implemented | an enhanced window (`client.Node.OpenCommissioningWindow`), `timeout` in seconds; `iteration`, `option`, `discriminator` accepted and not used, as matterjs-server; with `basic: true` a basic window ([Basic commissioning window](#basic-commissioning-window)) |
@@ -214,6 +215,40 @@ the codes. matterjs-server always opens an enhanced one
 `ControllerCommandHandler.ts:2851-2866` at `8ceddf9a`). Why `option` does not
 select the window: `docs/by_design.md` B35. The Go client has
 `OpenBasicCommissioningWindow`.
+
+### Renewing a node's certificate
+
+Our extension. `update_operational_certificate` with `node_id` gives the node a
+new operational key pair and a new certificate, issued by the server's own
+certificate authority. The node stays who it is: its node id, its fabric, its
+data and its place in other devices' lists do not change. The command answers
+`null` once the node uses the new certificate and the server has a session with
+it on that certificate. It can take minutes when the node is slow or not
+reached; a client that disconnects meanwhile does not end it, the server's
+shutdown does.
+
+An error has the code of any other command to a node (`NodeNotReady`,
+`NodeNotResolving`, `UnknownError`) and says in `certificate` what the node has
+now:
+
+| `certificate` | The node |
+| --- | --- |
+| `not-touched` | was not reached or not asked; nothing changed |
+| `previous-kept` | keeps the previous certificate and never had the new one |
+| `reverted` | had the new certificate and is back at the previous one |
+| `new-in-place` | has the new certificate, although the update ended with an error |
+| `unknown` | could not be read; it has one of the two |
+
+```json
+{"message_id": "8", "error_code": 0, "details": "update_operational_certificate: …",
+ "certificate": "previous-kept"}
+```
+
+A node that is being commissioned or changed by another administrator is
+`previous-kept`; a later call can succeed. The key is absent when the command
+was refused for its arguments or the node does not exist. The server renews no
+certificate unasked (`docs/by_design.md` B36). The Go client has
+`UpdateOperationalCertificate` and `protocol.Error.Certificate`.
 
 ### Fabric-scoped lists
 
@@ -833,6 +868,8 @@ Ignorable by a client that does not know them:
   `terms` on their error ([Terms and conditions](#terms-and-conditions));
 - `basic` on `open_commissioning_window`
   ([Basic commissioning window](#basic-commissioning-window));
+- the command `update_operational_certificate`, and `certificate` on its error
+  ([Renewing a node's certificate](#renewing-a-nodes-certificate));
 - `ip_addresses` on a commissioned `matter` node of
   `get_network_topology`: the node's known addresses (a test node has
   none);

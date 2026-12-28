@@ -31,6 +31,11 @@ All notable changes to this project are documented here. The format follows
   without this kind of window answers `InvalidArguments`. Without `basic`
   nothing changes, and `option` stays without effect. In the Go client:
   `OpenBasicCommissioningWindow`.
+- `/ws`: the command `update_operational_certificate` gives a node a new
+  operational certificate; the node keeps its id and its data. An error says in
+  `certificate` which certificate the node has. The server renews none unasked.
+  In the Go client: `UpdateOperationalCertificate` and
+  `protocol.Error.Certificate`.
 
 ## [0.25.0] - 2026-12-28
 

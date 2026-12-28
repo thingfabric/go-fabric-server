@@ -311,6 +311,7 @@ func TestControllerCommands(t *testing.T) {
 	}
 	check("unsubscribe", `{"node_id":7,"subscription_id":3}`, c.Unsubscribe(ctx, 7, 3))
 	check("remove_node", `{"node_id":7}`, c.RemoveNode(ctx, 7))
+	check("update_operational_certificate", `{"node_id":7}`, c.UpdateOperationalCertificate(ctx, 7))
 	check("interview_node", `{"node_id":7}`, c.InterviewNode(ctx, 7))
 	ping, err := c.PingNode(ctx, 7)
 	check("ping_node", `{"node_id":7}`, err)

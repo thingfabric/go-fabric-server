@@ -73,6 +73,25 @@ const (
 	ReasonTermsRequired = "terms-required"
 )
 
+// What a node holds after a failed update_operational_certificate — the
+// certificate member of its error, our extension.
+const (
+	// CertificateNotTouched: the node was not reached, or not asked: nothing
+	// was sent that could change it.
+	CertificateNotTouched = "not-touched"
+	// CertificatePreviousKept: the update ended before the node had the new
+	// certificate.
+	CertificatePreviousKept = "previous-kept"
+	// CertificateReverted: the node had the new certificate and went back to
+	// the previous one.
+	CertificateReverted = "reverted"
+	// CertificateNewInPlace: the new certificate is valid although the update
+	// ended with an error.
+	CertificateNewInPlace = "new-in-place"
+	// CertificateUnknown: the server could not read which one the node holds.
+	CertificateUnknown = "unknown"
+)
+
 // Terms is what a device that requires an acknowledgement of its terms and
 // conditions says about it — our extension, on the error of a commissioning
 // refused with [ReasonTermsRequired].
@@ -156,8 +175,9 @@ type Result struct {
 // ReportID, our extension, names the diagnostic report go-fabric kept of
 // the failed operation (a commissioning's pairing report), which
 // get_diagnostic_report serves; absent when none was kept. Terms, our
-// extension too, goes with ReasonTermsRequired. A client that does not know a
-// key ignores it: matter-python-client parses an error frame non-strictly, as
+// extension too, goes with ReasonTermsRequired, and Certificate with the error
+// of update_operational_certificate. A client that does not know a key ignores
+// it: matter-python-client parses an error frame non-strictly, as
 // matterjs-server's ws-client does.
 type Error struct {
 	MessageID     MessageID `json:"message_id"`
@@ -168,6 +188,7 @@ type Error struct {
 	Reason        *string   `json:"reason,omitempty"`
 	ReportID      string    `json:"report_id,omitempty"`
 	Terms         *Terms    `json:"terms,omitempty"`
+	Certificate   string    `json:"certificate,omitempty"`
 }
 
 func (e *Error) Error() string {
@@ -194,6 +215,12 @@ func (e *Error) WithReportID(id string) *Error {
 // WithTerms returns e with Terms set.
 func (e *Error) WithTerms(t Terms) *Error {
 	e.Terms = &t
+	return e
+}
+
+// WithCertificate returns e with Certificate set.
+func (e *Error) WithCertificate(state string) *Error {
+	e.Certificate = state
 	return e
 }
 

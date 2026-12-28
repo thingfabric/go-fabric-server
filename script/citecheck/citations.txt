@@ -111,6 +111,8 @@ file go-fabric@v0.41.1:controller/client/opcreds.go 194
 file go-fabric@v0.41.1:controller/controller.go 1621
 file go-fabric@v0.41.1:diagreport/error.go 57
 file go-fabric@v0.46.0:thread/brdiscovery/registry.go 556
+file go-fabric@v0.50.0:controller/ca/ca.go 693
+file matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts 484
 file matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts 453
 file matter.js@3724f2949:support/chip-testing/src/cert/matter-server-ota.ts 635
 file matter.js@3724f2949:support/chip-testing/src/matter-server/matter-server-cert-context.ts 105
@@ -410,6 +412,8 @@ cite go-fabric@v0.41.1:controller/client/opcreds.go:79-96 798db8feb05999d8
 cite go-fabric@v0.41.1:controller/controller.go:1483-1494 a65f84b433edaa59
 cite go-fabric@v0.41.1:diagreport/error.go:26-34 e5040a7e06a34616
 cite go-fabric@v0.46.0:thread/brdiscovery/registry.go:79-95 dac826a491e327ed
+cite go-fabric@v0.50.0:controller/ca/ca.go:42-43 4e1e907813832300
+cite matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts:304-305 0b77b064567d94c5
 cite matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts:39-40 da448ed084f082d9
 cite matter.js@3724f2949:support/chip-testing/src/cert/matter-server-ota.ts:522-522 753e2b828346fd20
 cite matter.js@3724f2949:support/chip-testing/src/cert/matter-server-ota.ts:536-536 75295a9f86822cf2

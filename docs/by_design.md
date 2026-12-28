@@ -268,6 +268,17 @@ an argument of its own, `basic`. The answer to it has no codes: the
 node's own code is not known here, and a kept one stays off `/ws`
 ([protocol.md](protocol.md#extensions)).
 
+**B36 — a node's certificate is renewed by command, never unasked.**
+`update_operational_certificate` replaces the operational certificate of a node
+(go-fabric `client.Registry.UpdateOperationalCertificate`); matterjs-server at
+`8ceddf9a` has no such command. The server has no schedule for it: the
+certificates it issues are valid for ten years
+(go-fabric `controller/ca/ca.go:42-43` at v0.50.0), as matter.js's are
+(`packages/protocol/src/certificate/CertificateAuthority.ts:304-305` at
+`2fc8945be`), and matter.js does not renew a node's by itself either. The
+command is for the case an operator knows of, such as a key that may have
+leaked.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to
