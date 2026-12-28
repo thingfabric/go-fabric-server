@@ -198,7 +198,6 @@ cite connectedhomeip@043d5633:examples/chip-tool/commands/clusters/CustomArgumen
 cite connectedhomeip@043d5633:examples/lighting-app/telink/README.md:167-167 cf528b33e5006083
 cite connectedhomeip@2167b72585a:src/controller/python/matter/ChipDeviceCtrl.py:1427-1430 3548011b02f48dab
 cite core@2026.11.0:homeassistant/components/matter/api.py:155-155 d8f32958a90a2165
-cite core@2026.11.0:homeassistant/components/matter/api.py:295-295 01b04096850cf775
 cite core@2026.11.0:homeassistant/components/matter/api.py:319-319 6a16063c8a066a2d
 cite core@2026.11.0:homeassistant/components/matter/api.py:444-444 7b6a6f2283d8d06c
 cite core@2026.11.0:homeassistant/components/matter/api.py:446-446 343004aa4d54fe27

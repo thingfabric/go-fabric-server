@@ -261,7 +261,7 @@ random one
 (`src/controller/python/matter/ChipDeviceCtrl.py:1427-1430` at `2167b72585a`).
 matterjs-server's python client sends 1 unless told otherwise
 (`python_client/matter_server/client/client.py:437-444`), and Home Assistant
-names the node only (`api.py:295`), so each of its calls carries `option: 1`.
+names the node only (`api.py:295` at core 2026.12.0), so each of its calls carries `option: 1`.
 Reading that as the model does would open a window without codes for Home
 Assistant. This server therefore ignores `option` as matterjs-server does and has
 an argument of its own, `basic`. The answer to it has no codes: the
@@ -272,7 +272,7 @@ node's own code is not known here, and a kept one stays off `/ws`
 `update_operational_certificate` replaces the operational certificate of a node
 (go-fabric `client.Registry.UpdateOperationalCertificate`); matterjs-server at
 `8ceddf9a` has no such command. The server has no schedule for it: the
-certificates it issues are valid for ten years
+certificates it issues are valid until ten years after their issue
 (go-fabric `controller/ca/ca.go:42-43` at v0.50.0), as matter.js's are
 (`packages/protocol/src/certificate/CertificateAuthority.ts:304-305` at
 `2fc8945be`), and matter.js does not renew a node's by itself either. The

@@ -161,6 +161,11 @@ given together or not at all (else `InvalidArguments`):
 - `tc_version`: the version of the terms the user accepted;
 - `tc_acknowledgements`: the bits of the accepted ones.
 
+Send them only after a refusal with `terms-required`, and for that device: they
+go to the device the command commissions, whichever that is. A search by
+passcode, also the one after a failed `ip_addr`, can find another device that
+takes the same passcode, and the refusal does not name the device.
+
 The server accepts nothing on its own. A device that requires terms and gets no
 acknowledgement, or one of a lower version, is refused with
 `NodeCommissionFailed` (1), reason `terms-required` and what the device states:
@@ -208,9 +213,8 @@ it keeps with `--controller-keep-onboarding-codes` is not served here either
 server has not read them from the node.
 
 A node whose AdministratorCommissioning cluster lacks the Basic feature has no
-such window: `InvalidArguments`, and nothing is opened. A server that does not
-know `basic` ignores it and opens an enhanced window, so a client can tell by
-the codes. matterjs-server always opens an enhanced one
+such window: `InvalidArguments`, and nothing is opened. Codes in the answer say
+that the window is an enhanced one. matterjs-server always opens an enhanced one
 (`WebSocketControllerHandler.ts:2398-2413`,
 `ControllerCommandHandler.ts:2851-2866` at `8ceddf9a`). Why `option` does not
 select the window: `docs/by_design.md` B35. The Go client has
