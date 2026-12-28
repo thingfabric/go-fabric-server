@@ -25,6 +25,8 @@ All notable changes to this project are documented here. The format follows
   on a host with many addresses keeps one that works. The debug log follows
   interactions, software updates, intermittently connected devices and camera
   sessions by session and exchange, without keys or tokens.
+- The Python compatibility job's test dependencies: pytest `9.2.0` (was
+  `9.0.3`), pytest-asyncio `1.5.0` (was `1.3.0`).
 
 ### Fixed
 
