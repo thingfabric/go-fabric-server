@@ -179,6 +179,7 @@ func TestRunRefuses(t *testing.T) {
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "bogus", EnableTestNetDCL: true, StoragePath: t.TempDir()}, `--trust "bogus"`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Trust: "bogus", StoragePath: t.TempDir()}, `--trust "bogus"`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", VendorID: 70000, StoragePath: t.TempDir()}, "--vendor-id"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", ThreadRESTProbePort: 65536, StoragePath: t.TempDir()}, "--thread-rest-probe-port (FABRIC_SERVER_THREAD_REST_PROBE_PORT) 65536"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", CustomClusterPollInterval: 30, StoragePath: t.TempDir()}, "--custom-cluster-poll-interval (FABRIC_SERVER_CUSTOM_CLUSTER_POLL_INTERVAL) 30, want 60 to 86400 seconds, or 0"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", TimeZone: "Berlin", StoragePath: t.TempDir()}, `--time-zone (FABRIC_SERVER_TIME_ZONE) "Berlin"`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", RegulatoryLocation: "Indoor", StoragePath: t.TempDir()}, `--regulatory-location (FABRIC_SERVER_REGULATORY_LOCATION) "Indoor", want indoor, outdoor or indoor-outdoor`},

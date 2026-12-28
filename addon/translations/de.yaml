@@ -84,6 +84,17 @@ configuration:
     description: >-
       Die Nachbar- und Routentabellen der Thread-Geräte nicht einmal am Tag
       lesen. Die Netzwerkansicht zeigt dann ältere Verbindungen.
+  thread_diagnostics:
+    name: Diagnose der Thread-Netze lesen
+    description: >-
+      Die Thread-Border-Router im Netzwerk nach dem Zustand ihrer Thread-Netze
+      fragen. Jeder, der sich ankündigt, bekommt Anfragen an die REST-API des
+      OpenThread Border Router; einer ohne diese API zeigt keine Diagnose.
+  thread_rest_probe_port:
+    name: Port der REST-API der Border-Router
+    description: >-
+      Der TCP-Port, auf dem die Thread-Border-Router nach der Diagnose gefragt
+      werden. Üblich ist 8081.
   keep_onboarding_codes:
     name: Kopplungscodes aufbewahren
     description: >-

@@ -38,6 +38,7 @@ import (
 	"thingfabric.dev/go-fabric/diag"
 	"thingfabric.dev/go-fabric/node"
 	expvarmetrics "thingfabric.dev/go-fabric/node/metrics/expvar"
+	"thingfabric.dev/go-fabric/thread/otbr"
 
 	"thingfabric.dev/go-fabric-server/bridgeapi"
 	"thingfabric.dev/go-fabric-server/controllerapi"
@@ -82,6 +83,12 @@ type Config struct {
 	// timeConfig.
 	EnableTimeSync bool
 	TimeZone       string
+	// ThreadDiagnostics asks the Thread border routers around for the
+	// diagnostics of their networks (--thread-diagnostics), on the TCP port
+	// ThreadRESTProbePort (--thread-rest-probe-port; checkProbePort);
+	// threadDiagnostics.
+	ThreadDiagnostics   bool
+	ThreadRESTProbePort int
 	// RegulatoryLocation (indoor, outdoor or indoor-outdoor) and CountryCode
 	// (two letters A-Z, or XX) are what a commissioning tells a device with
 	// Wi-Fi or Thread about where it is used (--regulatory-location,
@@ -280,7 +287,7 @@ var actionFlags = map[string]bool{"version": true, "health-check": true, "backup
 // These flags are matterjs-server's options, taken for compatibility
 // (packages/matter-server/src/cli.ts:208-398 at 8ceddf9a): --storage-path,
 // --log-level, --primary-interface, --custom-cluster-poll-interval,
-// --enable-time-sync,
+// --enable-time-sync, --thread-rest-probe-port,
 // --default-fabric-label, --enable-test-net-dcl, --dcl-offline,
 // --bluetooth-adapter, --disable-ota, --ota-upload-max-in-flight,
 // --ota-upload-max-size-mb, --disable-auto-subscription, --revocation-sets-dir
@@ -309,6 +316,8 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.BoolVar(&c.DisableThreadTableRefresh, "disable-thread-table-refresh", false, "do not read the neighbour and route tables of the Thread nodes once a day; the network topology then shows them as last reported or read")
 	fs.BoolVar(&c.EnableTimeSync, "enable-time-sync", false, "give the nodes with a clock this host's time: at commissioning, once a day, when they reconnect and when they report a time failure; only on a host whose clock a reliable service sets")
 	fs.StringVar(&c.TimeZone, "time-zone", "", "with --enable-time-sync: the time zone the nodes get too, an IANA name (Europe/Berlin); it replaces the one a node has; empty sends none")
+	fs.BoolVar(&c.ThreadDiagnostics, "thread-diagnostics", false, "ask the Thread border routers around for the diagnostics of their networks: every one DNS-SD announces on this host's networks gets requests to the REST API of OpenThread Border Router; without it get_thread_diagnostics has none")
+	fs.IntVar(&c.ThreadRESTProbePort, "thread-rest-probe-port", otbr.DefaultPort, "with --thread-diagnostics: the TCP port of the border routers' REST API; 0 is the default")
 	fs.StringVar(&c.RegulatoryLocation, "regulatory-location", "indoor-outdoor", "where the devices are used, told to a device with Wi-Fi or Thread at commissioning: indoor, outdoor or indoor-outdoor; a device that supports one of the two only gets that one")
 	fs.StringVar(&c.CountryCode, "country-code", controllerapi.DefaultCountryCode, "the country the devices are used in, told to a device with Wi-Fi or Thread at commissioning: two letters A-Z (ISO 3166-1 alpha-2: DE), or XX for none stated")
 	fs.BoolVar(&c.Controller, "controller", true, "run the controller half (/ws)")
@@ -525,6 +534,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		return err
 	}
 	if _, err := timeZone(c); err != nil {
+		return err
+	}
+	if err := checkProbePort(c); err != nil {
 		return err
 	}
 	if err := checkNodeRadio(c); err != nil {
@@ -1235,9 +1247,11 @@ func bridgeMetricsPrefix(key string) string {
 const controllerMetricsPrefix = "fabricserver.controller."
 
 // controllerFlags gives the controller what c's flags say of its interfaces
-// (--primary-interface) and of the time the nodes get (timeConfig).
+// (--primary-interface), of the Thread border routers (threadDiagnostics) and of
+// the time the nodes get (timeConfig).
 func controllerFlags(cfg *controller.Config, c Config, log *slog.Logger) (err error) {
 	cfg.Interfaces = interfaceNames(c.PrimaryInterface)
+	cfg.ThreadDiagnostics = threadDiagnostics(c, log)
 	cfg.Time, err = timeConfig(c, log)
 	return err
 }

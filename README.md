@@ -18,8 +18,8 @@ python-matter-server / matterjs-server contract, schema 15), and a
 > commands (schema 14's `camera_*`, `send_webrtc_provider_command` and their
 > events, on go-fabric's `controller/camera`) and the OTA commands
 > (`check_node_update`, `update_node`, `initiate_ota_upload` with
-> `POST /ota-upload/<id>`, on go-fabric's OTA push); the two Thread border
-> router commands answer `InvalidCommand` naming what they wait for. The bridge half (`/bridge`,
+> `POST /ota-upload/<id>`, on go-fabric's OTA push) and the two Thread border
+> router commands. The bridge half (`/bridge`,
 > `--bridge`) lets a host declare devices by name;
 > [`examples/bridge-python/`](examples/bridge-python/) is a host in 71 lines
 > of Python, and `--web` serves the controller's and the bridge nodes' pages, where
@@ -41,7 +41,7 @@ python-matter-server / matterjs-server contract, schema 15), and a
 | Groups | `set_group`, `remove_group`, `get_groups` | our extension: the groups `device_command` and `write_attribute` send to |
 | ICD, topology | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd`, `get_network_topology` | implemented |
 | OTA | `check_node_update`, `update_node`, `initiate_ota_upload` | implemented (go-fabric's OTA push; images from the DCL and uploads via `POST /ota-upload/<id>`; `--disable-ota` turns it off) |
-| Thread | `get_thread_border_routers`, `get_thread_diagnostics` | waits for a Thread border router route in go-fabric |
+| Thread | `get_thread_border_routers`, `get_thread_diagnostics` | implemented (the diagnostics over the REST API of OpenThread Border Router, with `--thread-diagnostics`) |
 | Camera | `camera_get_capabilities`, `camera_start_stream`, `camera_stop_stream`, `camera_snapshot`, `camera_release_stream`, `camera_provide_answer`, `camera_provide_ice_candidates`, `send_webrtc_provider_command` | implemented (go-fabric `controller/camera`; the daemon serves a Camera Controller endpoint and opens outgoing TCP) |
 
 ## Quickstart

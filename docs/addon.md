@@ -37,6 +37,8 @@ HA base image + bashio + the static binary).
 | `time_zone` | — | the time zone with it, `--time-zone`: an IANA name; empty sends none |
 | `custom_cluster_poll_interval` | `60` | the seconds between two reads of the values an Eve plug does not report, `--custom-cluster-poll-interval`: 60 to 86400, `0` for none ([operations.md](operations.md#values-a-device-does-not-report)) |
 | `disable_thread_table_refresh` | `false` | no daily read of the Thread nodes' tables, `--disable-thread-table-refresh` |
+| `thread_diagnostics` | `false` | ask the Thread border routers around for the diagnostics of their networks, `--thread-diagnostics` ([operations.md](operations.md#thread-diagnostics)) |
+| `thread_rest_probe_port` | `8081` | the TCP port of their REST API, `--thread-rest-probe-port` |
 | `keep_onboarding_codes` | `false` | keep the pairing code of each device paired in the add-on's own commissioning mode and show it in the pages' onboarding inventory, `--controller-keep-onboarding-codes`; the database then holds one setup code per device (`DOCS.md`) |
 | `bridge` | `false` | also run the bridge half (`/bridge`) and its bridge node |
 | `bridge_port` | `5540` | the bridge node's Matter port |

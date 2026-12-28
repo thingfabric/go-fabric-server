@@ -154,6 +154,8 @@ var typed = map[string]func(*testing.T, []byte) []byte{
 	"camera_stream_evicted.event.json": roundTrip[event[cameraStreamEvicted]],
 	// OTA.
 	"initiate_ota_upload.value.json": roundTrip[otaTicket],
+	// Thread.
+	"thread_diagnostics_updated.event.json": roundTrip[event[threadBatch]],
 }
 
 // pythonDir holds the fixtures in the python client's shape
@@ -183,12 +185,6 @@ var typedPython = map[string]func(*testing.T, []byte) []byte{
 	"camera_get_capabilities.error.json":        roundTrip[protocol.Error],
 	"camera_start_stream.error.privacy.json":    roundTrip[protocol.Error],
 	"webrtc_callback.event.ice_candidates.json": roundTrip[event[webrtcCallbackData]],
-}
-
-// notImplemented are documented shapes of commands and events this server
-// does not have (InvalidCommand or not emitted); they stay as fixtures.
-var notImplemented = []string{
-	"thread_diagnostics_updated.event",
 }
 
 // TestCompatPythonFixtures holds the fixtures of python/: every
@@ -271,11 +267,6 @@ func TestCompatFixtures(t *testing.T) {
 				}
 				checked[name] = true
 			default:
-				for _, n := range notImplemented {
-					if strings.HasPrefix(name, n) {
-						t.Skipf("%s is not implemented", n)
-					}
-				}
 				t.Fatalf("a fixture without a check: %s", name)
 			}
 		})

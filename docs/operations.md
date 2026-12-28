@@ -57,6 +57,8 @@ or a backup hook or make it print its version and exit.
 | `--time-zone` | — | with `--enable-time-sync`: the time zone the nodes get too, a name of the IANA database (`Europe/Berlin`); empty sends none, an unknown name stops the start; add-on option `time_zone` |
 | `--custom-cluster-poll-interval` | `60` | the seconds between two reads of the energy values an Eve plug does not report: 60 to 86400, `0` for no reads; any other value stops the start ([Values a device does not report](#values-a-device-does-not-report)); add-on option `custom_cluster_poll_interval` |
 | `--disable-thread-table-refresh` | `false` | do not read the tables of the Thread nodes once a day ([Values a device does not report](#values-a-device-does-not-report)); add-on option `disable_thread_table_refresh` |
+| `--thread-diagnostics` | `false` | ask the Thread border routers around for the diagnostics of their networks: each one DNS-SD announces gets HTTP requests ([Thread diagnostics](#thread-diagnostics)); add-on option `thread_diagnostics` |
+| `--thread-rest-probe-port` | `8081` | with `--thread-diagnostics`: the TCP port of the border routers' REST API; a value that is no port stops the start, `0` is the default; add-on option `thread_rest_probe_port` |
 | `--regulatory-location` | `indoor-outdoor` | where the devices are used, told to a device with Wi-Fi or Thread at commissioning: `indoor`, `outdoor` or `indoor-outdoor`; another value stops the start ([Regulatory location and country code](#regulatory-location-and-country-code)); add-on option `regulatory_location` |
 | `--country-code` | `XX` | the country the devices are used in, told to a device with Wi-Fi or Thread at commissioning: two letters A-Z (`DE`), `XX` for none; another value stops the start; add-on option `country_code` |
 | `--controller` | `true` | run the controller half (`/ws`) |
@@ -172,6 +174,30 @@ it reads reaches a client as any other change, with `attribute_updated`.
 
 A node without an automatic subscription (`--disable-auto-subscription`) is
 not read. A battery device that sleeps for long is read when it wakes.
+
+### Thread diagnostics
+
+`get_thread_border_routers` lists the Thread border routers DNS-SD announces.
+The server only listens for that, and does so without any option. The
+diagnostics of a Thread network, its nodes with their links and counters, have
+to be asked for, and the ones to ask are border routers that may belong to
+somebody else. So `get_thread_diagnostics` has none until `--thread-diagnostics`
+turns the requests on.
+
+With it, every border router that is announced is asked whether it has the REST
+API of OpenThread Border Router on `--thread-rest-probe-port`: up to three GET
+requests to each of at most four addresses. One that has it is asked for its
+network's nodes when a client wants them; a complete answer serves every client
+for an hour, unless one forces a new collection. On a border router with the
+newer form of that API a collection first deletes the results it kept of the last
+one. Requests go only to addresses on this host's networks and through no proxy;
+`--primary-interface` does not hold them.
+
+A border router without the REST API gives no diagnostics; when a network has no
+other, the answer says `no_source`. matterjs-server can also ask with
+the credentials of a stored Thread dataset (MeshCoP); this server does not, and
+there the option is on unless `--disable-thread-diagnostics` turns it off
+([by_design.md](by_design.md), B39).
 
 ### The controller's vendor id on paired devices
 

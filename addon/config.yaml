@@ -144,6 +144,8 @@ options:
   time_zone: ""
   custom_cluster_poll_interval: 60
   disable_thread_table_refresh: false
+  thread_diagnostics: false
+  thread_rest_probe_port: 8081
   keep_onboarding_codes: false
   seal_databases: false
   bridge: false
@@ -177,6 +179,10 @@ schema:
   # value.
   custom_cluster_poll_interval: int(0,86400)?
   disable_thread_table_refresh: bool?
+  # --thread-diagnostics and --thread-rest-probe-port, passed by run.sh when
+  # they have a value.
+  thread_diagnostics: bool?
+  thread_rest_probe_port: port?
   # --controller-keep-onboarding-codes, passed by run.sh.
   keep_onboarding_codes: bool
   # --seal-key-file /config/seal.key, the key drawn by run.sh on the first

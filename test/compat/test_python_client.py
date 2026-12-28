@@ -213,10 +213,18 @@ async def test_open_commissioning_window_on_a_missing_node(client):
 
 @pytest.mark.asyncio
 async def test_not_implemented(client):
-    """A command the server does not answer is InvalidCommand (9): the
-    Thread diagnostics wait for go-fabric's route."""
+    """A command the server does not know is InvalidCommand (9)."""
     with pytest.raises(InvalidCommand):
-        await client.send_command("get_thread_diagnostics", node_id=1)
+        await client.send_command("no_such_command", node_id=1)
+
+
+@pytest.mark.asyncio
+async def test_thread_networks(client):
+    """The border routers around, and no diagnostics without the server's
+    --thread-diagnostics."""
+    assert isinstance(await client.send_command("get_thread_border_routers"), list)
+    assert await client.send_command("get_thread_diagnostics") == []
+    assert await client.send_command("get_thread_diagnostics", ext_pan_id="1122334455667788") is None
 
 
 @pytest.mark.asyncio

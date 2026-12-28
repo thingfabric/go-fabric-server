@@ -37,9 +37,8 @@ type handler func(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 
 // handlers is the command set — the dispatch of matterjs-server's
 // #handleWebSocketRequest
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:944-1128),
-// without the commands of planned. start_listening is answered by the
-// dispatcher itself (it must hold the server's lock while it answers).
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:944-1128).
+// start_listening is answered by the dispatcher itself (it must hold the server's lock while it answers).
 var handlers map[string]handler
 
 func init() {
@@ -90,6 +89,8 @@ func init() {
 		"unregister_icd":                cmdUnregisterICD,
 		"resync_icd":                    cmdResyncICD,
 		"get_network_topology":          cmdGetNetworkTopology,
+		"get_thread_border_routers":     cmdGetThreadBorderRouters,
+		"get_thread_diagnostics":        cmdGetThreadDiagnostics,
 		"import_test_node":              cmdImportTestNode,
 		"camera_get_capabilities":       cmdCameraGetCapabilities,
 		"camera_snapshot":               cmdCameraSnapshot,
@@ -109,23 +110,6 @@ func init() {
 		"update_operational_certificate": cmdUpdateOperationalCertificate,
 	}
 }
-
-// planned names why a command of matterjs-server's dispatch is not
-// answered: the work it waits for, in go-fabric or here.
-var planned = map[string]string{
-	"get_thread_border_routers": borderRouterRoute,
-	"get_thread_diagnostics":    threadRoute,
-}
-
-// What the stubs wait for: routes of go-fabric. Its border-router registry
-// (thread/brdiscovery/registry.go:79-95 at v0.46.0, Entry) has no addresses,
-// sources, ports or the further TXT fields of matter.js's BorderRouterEntry
-// (packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 at
-// effbe2151), which get_thread_border_routers answers.
-const (
-	threadRoute       = "needs a Thread border router route in go-fabric (ADR 0027: the OTBR client and ThreadNetworkDiagnostics)"
-	borderRouterRoute = "needs go-fabric's border-router registry carrying the whole entry (ADR 0027: addresses, sources, the meshcop and TREL ports, the TXT tv, sv, rv, dd/ai, sb, at, pt and dn)"
-)
 
 // gap is the answer of a command whose route the backend does not offer:
 // InvalidCommand naming what is missing. Such a command is not in
@@ -188,6 +172,9 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, release
 	if protocol.IsReportCommand(req.Command) {
 		conn.reports.Store(true)
 	}
+	if threadCommands[req.Command] {
+		conn.thread.Store(true)
+	}
 	c := &call{conn: conn, req: req, ready: release}
 	if !preambleCommands[req.Command] {
 		release()
@@ -216,9 +203,6 @@ func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protoc
 	}()
 	h, ok := handlers[c.req.Command]
 	if !ok {
-		if why, ok := planned[c.req.Command]; ok {
-			return nil, protocol.Errorf(protocol.InvalidCommand, "not implemented in go-fabric-server %s; %s", s.opts.Version, why)
-		}
 		return nil, protocol.Errorf(protocol.InvalidCommand, "Unknown command: %s", c.req.Command)
 	}
 	if otaCommands[c.req.Command] && s.otaService() == nil {

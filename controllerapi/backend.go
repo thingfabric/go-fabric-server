@@ -29,6 +29,14 @@ type Backend interface {
 	Discover(ctx context.Context, id discovery.Identifier, timeout time.Duration) ([]client.Device, error)
 	// Groups is the groups the controller sends to.
 	Groups() *controller.Groups
+	// BorderRouters is the registry of the Thread border routers around, nil
+	// without one: get_thread_border_routers answers from it.
+	BorderRouters() *controller.BorderRouterRegistry
+	// ThreadDiagnostics collects the diagnostics of the Thread networks around,
+	// nil when the host asks no border router
+	// (controller.Config.ThreadDiagnostics): get_thread_diagnostics answers
+	// from it, and thread_diagnostics_updated follows it.
+	ThreadDiagnostics() *controller.ThreadDiagnostics
 }
 
 var _ Backend = (*controller.Controller)(nil)

@@ -104,6 +104,11 @@ although the devices stay paired in the add-on.
 - **disable_thread_table_refresh** (false): do not read the neighbour and
   route tables of the Thread devices once a day; the network view then shows
   older links.
+- **thread_diagnostics** (false): ask the Thread border routers in the network
+  for the state of their Thread networks, for clients that show it. Every
+  border router that is announced gets requests to the REST API of OpenThread
+  Border Router; one without that API gives no diagnostics.
+- **thread_rest_probe_port** (8081): the TCP port of that REST API.
 - **keep_onboarding_codes** (false): keep the pairing code of each
   device the add-on pairs in its own commissioning mode (not one shared
   from another controller) and show it in the web UI's onboarding inventory

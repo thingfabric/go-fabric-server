@@ -82,6 +82,18 @@ configuration:
     description: >-
       Do not read the neighbour and route tables of the Thread devices once a
       day. The network view then shows older links.
+  thread_diagnostics:
+    name: Read the diagnostics of the Thread networks
+    description: >-
+      Ask the Thread border routers in your network for the state of their
+      Thread networks. Every one that is announced gets requests to the REST
+      API of OpenThread Border Router; one without that API shows no
+      diagnostics.
+  thread_rest_probe_port:
+    name: Port of the border routers' REST API
+    description: >-
+      The TCP port the Thread border routers are asked on when their
+      diagnostics are read. The usual one is 8081.
   keep_onboarding_codes:
     name: Keep the pairing codes
     description: >-

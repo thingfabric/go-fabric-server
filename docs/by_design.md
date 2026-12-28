@@ -302,6 +302,19 @@ not know whether its host's zone is where the devices are: a container's is UTC
 unless somebody set it. UTC itself is right on any host, so it needs no second
 word.
 
+**B39 — Thread diagnostics are asked for only with `--thread-diagnostics`, and
+over REST alone.** matterjs-server collects them unless
+`--disable-thread-diagnostics` says no
+(`packages/matter-server/src/cli.ts:357-366` at `8ceddf9a`). It sends requests to
+every border router the network announces, devices the operator of this server
+need not own, so here the operator turns them on. Off, the answers are the ones
+matterjs-server gives with its feature off, `null` and the empty list, but the
+border routers are listed all the same, for that costs no request. go-fabric has
+no MeshCoP client, by its own decision, so a dataset stored with
+`set_thread_dataset` opens no way to a network's diagnostics. A network none of
+whose border routers has the REST API is `no_source` on the wire and not
+`no_credentials`, which would tell the user to store a dataset.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

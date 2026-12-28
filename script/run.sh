@@ -199,6 +199,9 @@ pass_option 'time_zone' FABRIC_SERVER_TIME_ZONE
 # What a device does not report, read on a schedule.
 pass_option 'custom_cluster_poll_interval' FABRIC_SERVER_CUSTOM_CLUSTER_POLL_INTERVAL
 pass_option 'disable_thread_table_refresh' FABRIC_SERVER_DISABLE_THREAD_TABLE_REFRESH
+# Requests to the Thread border routers around, and the port of their REST API.
+pass_option 'thread_diagnostics' FABRIC_SERVER_THREAD_DIAGNOSTICS
+pass_option 'thread_rest_probe_port' FABRIC_SERVER_THREAD_REST_PROBE_PORT
 # The user's revocation sets and PAA certificates: two fixed folders in the
 # add-on config folder, no option, passed when they are there. The daemon
 # refuses the start when it cannot read the first one.

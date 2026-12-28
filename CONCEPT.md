@@ -108,11 +108,11 @@ controller's `fabric-server.db`, the bridge node's `bridge.db`).
   `camera_provide_ice_candidates`, `send_webrtc_provider_command`) and their
   events, on go-fabric's `controller/camera`.
 - **With go-fabric v0.19.1:** `border_router` nodes in
-  `get_network_topology` from go-fabric's border-router registry;
-  `get_thread_border_routers` still waits, for the registry to carry
-  matter.js's whole `BorderRouterEntry` (`docs/protocol.md`).
+  `get_network_topology` from go-fabric's border-router registry.
 - **With go-fabric v0.49.0:** `device_command` and `write_attribute` to a
   group, and our own `set_group`, `remove_group` and `get_groups`.
+- **With go-fabric v0.51.0:** `get_thread_border_routers` and, with
+  `--thread-diagnostics`, `get_thread_diagnostics` (`docs/protocol.md`).
 - **Never:** a BLE proxy endpoint.
 - **Values:** `attributes` keyed `"endpoint/cluster/attribute"` in decimal;
   matterjs-server's conversion rules
@@ -183,7 +183,7 @@ daemon only (`docs/by_design.md` B24–B26).
 | Role | controller only | controller and device side in one daemon |
 
 matterjs-server has besides: links from the Thread route tables in the
-topology graph, the Thread border router commands and the migration of
+topology graph, Thread diagnostics over MeshCoP and the migration of
 python-matter-server's data; it is the server Home Assistant's official
 add-on runs.
 

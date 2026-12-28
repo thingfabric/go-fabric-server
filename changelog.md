@@ -20,6 +20,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `/ws`: `get_thread_border_routers` lists the Thread border routers around, and
+  `get_thread_diagnostics` with its event `thread_diagnostics_updated` gives the
+  state of their networks, as matterjs-server does. The diagnostics need
+  `--thread-diagnostics`, off by default, since every border router around then
+  gets requests, and a border router with the REST API of OpenThread Border
+  Router; `--thread-rest-probe-port` sets its port (8081). A stored Thread
+  dataset is not used for them. Add-on options `thread_diagnostics` and
+  `thread_rest_probe_port`. For Go users: `controllerapi.Backend` has two more
+  methods, `BorderRouters` and `ThreadDiagnostics`, which go-fabric's
+  controller has.
 - `--enable-time-sync`: devices with a clock get the host's time, when they are
   paired, once a day, when they reconnect and when they report that they have
   none. Off by default, for a host whose clock is set reliably. `--time-zone`

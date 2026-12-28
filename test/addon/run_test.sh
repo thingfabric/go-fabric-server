@@ -83,6 +83,8 @@ enable_time_sync=true
 time_zone=Europe/Berlin
 custom_cluster_poll_interval=300
 disable_thread_table_refresh=true
+thread_diagnostics=true
+thread_rest_probe_port=8080
 keep_onboarding_codes=false
 seal_databases=false
 bridge=false
@@ -128,6 +130,8 @@ grep -qxF 'FABRIC_SERVER_ENABLE_TIME_SYNC=true' "$T/daemon.env" || fail "first s
 grep -qxF 'FABRIC_SERVER_TIME_ZONE=Europe/Berlin' "$T/daemon.env" || fail "first start: FABRIC_SERVER_TIME_ZONE"
 grep -qxF 'FABRIC_SERVER_CUSTOM_CLUSTER_POLL_INTERVAL=300' "$T/daemon.env" || fail "first start: FABRIC_SERVER_CUSTOM_CLUSTER_POLL_INTERVAL"
 grep -qxF 'FABRIC_SERVER_DISABLE_THREAD_TABLE_REFRESH=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DISABLE_THREAD_TABLE_REFRESH"
+grep -qxF 'FABRIC_SERVER_THREAD_DIAGNOSTICS=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_THREAD_DIAGNOSTICS"
+grep -qxF 'FABRIC_SERVER_THREAD_REST_PROBE_PORT=8080' "$T/daemon.env" || fail "first start: FABRIC_SERVER_THREAD_REST_PROBE_PORT"
 # No issue_url in the options (removed): only the copy is offered.
 grep -qxF 'FABRIC_SERVER_ISSUE_URL=off' "$T/daemon.env" || fail "first start: FABRIC_SERVER_ISSUE_URL without issue_url"
 grep -qxF 'FABRIC_SERVER_BRIDGE_EXTENSIONS=BD-chip-Thermostat-Events,BD-chip-Valve-RulesInServer' "$T/daemon.env" ||

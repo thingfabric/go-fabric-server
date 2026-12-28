@@ -101,7 +101,7 @@ here runs the command against a fixture controller.
 | `get_loglevel`, `set_loglevel` | yes | `TestOperationPages` (`internal/daemon/operation_test.go`) |
 | `get_matter_fabrics` (job) | yes | `TestNodeCommands` |
 | `get_node`, `get_nodes` (job) | yes | `TestNodeCommands`, `TestErrors` (`controllerapi/commands_test.go`) |
-| `get_thread_border_routers`, `get_thread_diagnostics` | yes | `TestErrors` (InvalidCommand until go-fabric's route) |
+| `get_thread_border_routers`, `get_thread_diagnostics` | yes | `TestThreadCommands`, `TestThreadDiagnosticsOff` (`controllerapi/thread_test.go`) |
 | `get_vendor_names` (job) | yes | `TestGetVendorNames` (`controllerapi/acl_test.go`) |
 | `import_test_node` (job) | yes | `TestImportTestNode` (`controllerapi/s3_test.go`) |
 | `initiate_ota_upload` | yes | `TestOTAEndToEnd` (`controllerapi/ota_e2e_test.go`), `TestErrors` (`--disable-ota`) |
