@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package main
 
@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -132,8 +133,8 @@ func (a attrs) token() string {
 // fields renders "name: value" for each stated attribute, in order.
 func (a attrs) fields(pairs ...string) string {
 	var b strings.Builder
-	for i := 0; i < len(pairs); i += 2 {
-		key, name := pairs[i], pairs[i+1]
+	for pair := range slices.Chunk(pairs, 2) {
+		key, name := pair[0], pair[1]
 		if !a.has(key) {
 			continue
 		}
@@ -145,7 +146,7 @@ func (a attrs) fields(pairs ...string) string {
 			d, _ := time.ParseDuration(v)
 			v = strconv.Itoa(int(d / time.Second))
 		case "metadata_bytes":
-			v = v + "-bytes-unstated"
+			v += "-bytes-unstated"
 		}
 		b.WriteString(" " + name + ": " + v)
 	}

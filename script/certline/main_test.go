@@ -490,7 +490,7 @@ func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 func TestCommandUsage(t *testing.T) {
 	t.Chdir("../..")
 	var out strings.Builder
-	if err := command(t.Context(), []string{"lint"}, &out); err != nil || !strings.Contains(out.String(), "rows, ok") {
+	if err := command(t.Context(), []string{"lint"}, &out); err != nil || !strings.Contains(out.String(), "rows for chip-local, ok") {
 		t.Errorf("lint: %v, %s", err, &out)
 	}
 	for _, args := range [][]string{nil, {"other"}, {"check"}, {"rows"}, {"run", "-nope"}, {"run", "TC-OO-3.2", "-check"}, {"lint", "x"}} {
