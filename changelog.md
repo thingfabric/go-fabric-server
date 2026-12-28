@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A commissioning without `--regulatory-location` tells a device with Wi-Fi or
+  Thread that it is used indoors and outdoors, as matterjs-server does; it said
+  outdoors.
+
+### Added
+
+- `--regulatory-location` (`indoor`, `outdoor`, `indoor-outdoor`) and
+  `--country-code` (two letters A-Z, or `XX`), and the add-on options
+  `regulatory_location` and `country_code`: where the devices are used, which a
+  commissioning tells a device with Wi-Fi or Thread. A wrong value stops the
+  start.
+
 ## [0.25.0] - 2026-12-28
 
 go-fabric v0.50.0 and go-fabric-ui v0.35.0. A device node opens its pairing

@@ -68,8 +68,15 @@ type Config struct {
 	LogLevel                string
 	DefaultFabricLabel      string
 	DisableAutoSubscription bool
-	Controller              bool
-	Bridge                  bool
+	// RegulatoryLocation (indoor, outdoor or indoor-outdoor) and CountryCode
+	// (two letters A-Z, or XX) are what a commissioning tells a device with
+	// Wi-Fi or Thread about where it is used (--regulatory-location,
+	// --country-code; checkRegulatory). Empty is the default,
+	// indoor-outdoor and XX.
+	RegulatoryLocation string
+	CountryCode        string
+	Controller         bool
+	Bridge             bool
 	// The bridge half's node (--bridge).
 	BridgeListen        string
 	BridgePasscode      uint
@@ -282,6 +289,8 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.LogLevel, "log-level", "info", "the log level: critical, error, warning, notice, info or debug")
 	fs.StringVar(&c.DefaultFabricLabel, "default-fabric-label", "", "pin the fabric label, at most 32 bytes (trimmed; blank is no pin); set_default_fabric_label then has no effect")
 	fs.BoolVar(&c.DisableAutoSubscription, "disable-auto-subscription", false, "pair new nodes without the server's own subscription; enables subscribe and unsubscribe")
+	fs.StringVar(&c.RegulatoryLocation, "regulatory-location", "indoor-outdoor", "where the devices are used, told to a device with Wi-Fi or Thread at commissioning: indoor, outdoor or indoor-outdoor; a device that supports one of the two only gets that one")
+	fs.StringVar(&c.CountryCode, "country-code", controllerapi.DefaultCountryCode, "the country the devices are used in, told to a device with Wi-Fi or Thread at commissioning: two letters A-Z (ISO 3166-1 alpha-2: DE), or XX for none stated")
 	fs.BoolVar(&c.Controller, "controller", true, "run the controller half (/ws)")
 	fs.BoolVar(&c.Bridge, "bridge", false, "run the bridge half (/bridge): a bridge node whose devices a client declares")
 	fs.StringVar(&c.BridgeListen, "bridge-listen", "", "the bridge node's UDP address for Matter (default :5540)")
@@ -485,6 +494,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	if c.VendorID > 0xFFFF {
 		return fmt.Errorf("--vendor-id %d is above 0xFFFF", c.VendorID)
+	}
+	if err := checkRegulatory(c); err != nil {
+		return err
 	}
 	if err := checkNodeRadio(c); err != nil {
 		return err
@@ -1363,12 +1375,36 @@ func adapterCentral(ctx context.Context, adapter string) (ble.Central, error) {
 // of --bluetooth-proxy or --bluetooth-adapter, which commission_with_code
 // commissions over.
 func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, central ble.Central, seal *sealing, ledger *dcl.Client) controllerapi.Options {
-	return controllerapi.Options{
+	o := controllerapi.Options{
 		Vendors: controllerapi.DCLVendors(ledger),
 		Sealer:  seal.sealer(), PreviousSealer: seal.previousSealer(),
 		Version: version.Version, GoFabricVersion: version.GoFabric(), StoragePath: c.StoragePath,
 		DisableAutoSubscription: c.DisableAutoSubscription, DefaultFabricLabel: c.DefaultFabricLabel,
 		Logger: log, LogLevel: lvl, Metrics: expvarmetrics.New("fabricserver."), BLE: central,
-		MaxConnections: c.MaxConnections,
+		MaxConnections: c.MaxConnections, RegulatoryCountryCode: c.CountryCode,
 	}
+	if l, ok := regulatoryLocations[c.RegulatoryLocation]; ok {
+		o.RegulatoryLocation = &l
+	}
+	return o
+}
+
+// regulatoryLocations are the values of --regulatory-location.
+var regulatoryLocations = map[string]controller.RegulatoryLocation{
+	"indoor": node.RegulatoryIndoor, "outdoor": node.RegulatoryOutdoor, "indoor-outdoor": node.RegulatoryIndoorOutdoor,
+}
+
+// checkRegulatory refuses a --regulatory-location outside
+// regulatoryLocations and a --country-code that is not two letters A-Z, before
+// anything opens; go-fabric sends a country code as it is given. Empty is
+// the default.
+func checkRegulatory(c Config) error {
+	if _, ok := regulatoryLocations[c.RegulatoryLocation]; !ok && c.RegulatoryLocation != "" {
+		return fmt.Errorf("--regulatory-location (%s) %q, want indoor, outdoor or indoor-outdoor", env("regulatory-location"), c.RegulatoryLocation)
+	}
+	upper := func(b byte) bool { return 'A' <= b && b <= 'Z' }
+	if cc := c.CountryCode; cc != "" && (len(cc) != 2 || !upper(cc[0]) || !upper(cc[1])) {
+		return fmt.Errorf("--country-code (%s) %q, want two letters A-Z (DE), or XX for no country", env("country-code"), cc)
+	}
+	return nil
 }

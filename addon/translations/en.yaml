@@ -42,6 +42,17 @@ configuration:
     description: >-
       Firmware updates offer the stored images only, and vendor names come
       from the built-in list; nothing is fetched from the CSA's DCL.
+  regulatory_location:
+    name: Where the devices are used
+    description: >-
+      Told to a device with Wi-Fi or Thread when it is paired: indoor,
+      outdoor or indoor-outdoor. Devices already paired are not changed.
+  country_code:
+    name: Country
+    description: >-
+      The country the devices are used in, told to a device with Wi-Fi or
+      Thread when it is paired: two capital letters, for example DE. XX
+      states no country. Devices already paired are not changed.
   keep_onboarding_codes:
     name: Keep the pairing codes
     description: >-

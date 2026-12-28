@@ -80,6 +80,12 @@ although the devices stay paired in the add-on.
   offers only **Copy issue text**. The Diagnostics pages list the
   reports of a failed pairing, a node's reachability, an update, a start
   and of the server's own connections, and download them.
+- **regulatory_location** (indoor-outdoor): where the devices are used,
+  told to a device with Wi-Fi or Thread when it is paired: `indoor`,
+  `outdoor` or `indoor-outdoor`. Devices already paired are not changed.
+- **country_code** (XX): the country the devices are used in, told to a
+  device with Wi-Fi or Thread when it is paired: two capital letters, for
+  example `DE`. `XX` states no country.
 - **keep_onboarding_codes** (false): keep the pairing code of each
   device the add-on pairs in its own commissioning mode (not one shared
   from another controller) and show it in the web UI's onboarding inventory

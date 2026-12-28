@@ -6,6 +6,7 @@
 package controllerapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
 	"thingfabric.dev/go-fabric/datatype"
+	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -89,13 +91,30 @@ func (s *Server) commissionContext(ctx context.Context) (context.Context, contex
 // in-flight slot that long. No real device's commissioning comes near it.
 const CommissionBackstop = 15 * time.Minute
 
+// DefaultRegulatoryLocation and DefaultCountryCode are the regulatory
+// configuration a commissioning sends without a setting: the two values
+// matterjs-server gives matter.js for every commissioning
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2513-2514
+// at 8ceddf9a), in place of go-fabric's own default location, Outdoor
+// (commissioner.DefaultRegulatoryLocation). "XX" names no country.
+const (
+	DefaultRegulatoryLocation = node.RegulatoryIndoorOutdoor
+	DefaultCountryCode        = commissioner.DefaultRegulatoryCountryCode
+)
+
 // pairOptions are the pairing options of the server's mode, the template of
 // every commissioning: with --disable-auto-subscription a new node gets no
 // subscription of the server's; the attestation policy is the server's
 // (--enable-test-net-dcl accepts the findings of a test certificate); the
-// commissioning of the device found is bounded by CommissionBackstop.
+// commissioning of the device found is bounded by CommissionBackstop; the
+// regulatory configuration is the server's setting.
 func (s *Server) pairOptions() controller.PairOptions {
 	o := controller.PairOptions{OnAttestationFailure: s.opts.Attestation, CommissionTimeout: CommissionBackstop}
+	location := DefaultRegulatoryLocation
+	if s.opts.RegulatoryLocation != nil {
+		location = *s.opts.RegulatoryLocation
+	}
+	o.RegulatoryLocation, o.RegulatoryCountryCode = &location, cmp.Or(s.opts.RegulatoryCountryCode, DefaultCountryCode)
 	if s.opts.DisableAutoSubscription {
 		o.AutoSubscribe = client.AutoSubscribeOff
 	}

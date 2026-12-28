@@ -42,6 +42,18 @@ configuration:
       Firmware-Updates bieten nur die gespeicherten Images an, Herstellernamen
       kommen aus der eingebauten Liste; nichts wird aus der DCL der CSA
       geholt.
+  regulatory_location:
+    name: Einsatzort der Geräte
+    description: >-
+      Wird einem Gerät mit WLAN oder Thread beim Koppeln mitgeteilt: indoor
+      (innen), outdoor (außen) oder indoor-outdoor (beides). Bereits
+      gekoppelte Geräte ändern sich nicht.
+  country_code:
+    name: Land
+    description: >-
+      Das Land, in dem die Geräte betrieben werden; wird einem Gerät mit WLAN
+      oder Thread beim Koppeln mitgeteilt: zwei Großbuchstaben, z. B. DE.
+      XX nennt kein Land. Bereits gekoppelte Geräte ändern sich nicht.
   keep_onboarding_codes:
     name: Kopplungscodes aufbewahren
     description: >-

@@ -30,6 +30,8 @@ HA base image + bashio + the static binary).
 | `enable_test_net_dcl` | `false` | trust the CSA test roots (devices with test certificates); OTA also asks the test-net ledger and offers its test images (uploaded images are offered without it) |
 | `disable_ota` | `false` | turn the OTA push off, `--disable-ota` |
 | `dcl_offline` | `false` | ask no ledger, `--dcl-offline`: OTA offers the stored images only, `get_vendor_names` answers from the snapshot |
+| `regulatory_location` | `indoor-outdoor` | where the devices are used, `--regulatory-location`: `indoor`, `outdoor` or `indoor-outdoor` ([operations.md](operations.md#regulatory-location-and-country-code)) |
+| `country_code` | `XX` | the country, `--country-code`: two letters A-Z, `XX` for none |
 | `keep_onboarding_codes` | `false` | keep the pairing code of each device paired in the add-on's own commissioning mode and show it in the pages' onboarding inventory, `--controller-keep-onboarding-codes`; the database then holds one setup code per device (`DOCS.md`) |
 | `bridge` | `false` | also run the bridge half (`/bridge`) and its bridge node |
 | `bridge_port` | `5540` | the bridge node's Matter port |

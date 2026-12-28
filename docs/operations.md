@@ -53,6 +53,8 @@ or a backup hook or make it print its version and exit.
 | `--log-level` | `info` | `critical`, `error`, `warning`, `notice`, `info`, `debug`; `set_loglevel` changes it until the next start |
 | `--default-fabric-label` | — | pins the fabric label, trimmed (blank is no pin); `set_default_fabric_label` then has no effect. Beyond 32 bytes the start stops, naming the flag and the byte count (with `--controller`) |
 | `--disable-auto-subscription` | `false` | new nodes are paired without the server's subscription; `subscribe`/`unsubscribe` become available. A camera's reports then never arrive: only a reissued session id ends a camera session (`camera_restarted`) |
+| `--regulatory-location` | `indoor-outdoor` | where the devices are used, told to a device with Wi-Fi or Thread at commissioning: `indoor`, `outdoor` or `indoor-outdoor`; another value stops the start ([Regulatory location and country code](#regulatory-location-and-country-code)); add-on option `regulatory_location` |
+| `--country-code` | `XX` | the country the devices are used in, told to a device with Wi-Fi or Thread at commissioning: two letters A-Z (`DE`), `XX` for none; another value stops the start; add-on option `country_code` |
 | `--controller` | `true` | run the controller half (`/ws`) |
 | `--bridge` | `false` | run the bridge half (`/bridge`) and its bridge node |
 | `--bridge-listen` | `:5540` | the bridge node's UDP address for Matter |
@@ -96,6 +98,24 @@ or a backup hook or make it print its version and exit.
 | `--backup` | — | `snapshot` or `remove`: a host's pre- or post-backup hook instead of running — asks the daemon running on `--backup-socket` for the stores' snapshots, or to remove them ([Hot backup](#hot-backup)); `snapshot` waits up to 90 s for the socket and exits 1 on any failure, `remove` exits 0 also when the daemon does not answer |
 | `--backup-socket` | — | the hot backup's Unix socket: the daemon serves the stores' snapshots on it (its directory created 0700, the socket 0600, a socket a former run left replaced, any other file there refused), `--backup` asks it; empty serves none ([Hot backup](#hot-backup)) |
 | `--snapshot-on-stop` | `false` | copy every store to its snapshot (`<store>.snapshot`) once the controller and the device nodes stopped, for a host that backs up a stopped daemon's directory without the live stores; the next start removes them ([Hot backup](#hot-backup)) |
+
+### Regulatory location and country code
+
+A commissioning tells a device with Wi-Fi or Thread where it is used:
+`--regulatory-location` and `--country-code`. Both apply to every
+commissioning, from `/ws` and from the pages, and are no argument of a `/ws`
+command. A device that is commissioned already keeps what
+it was told, and a device on Ethernet alone is told nothing.
+
+Without the flags the server sends indoor and outdoor, and `XX`, which names no
+country. matterjs-server sends these two values and has no setting for them
+(`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2513-2514`
+at `8ceddf9a`).
+
+- A device that states it is for indoor use only, or for outdoor use only, gets
+  that one, whatever the flag says.
+- A device that does not take the country code is asked once more with `XX`,
+  and the commissioning goes on.
 
 ### The controller's vendor id on paired devices
 

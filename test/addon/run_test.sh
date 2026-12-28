@@ -76,6 +76,8 @@ log_level=info
 enable_test_net_dcl=false
 disable_ota=false
 dcl_offline=true
+regulatory_location=indoor
+country_code=DE
 keep_onboarding_codes=false
 seal_databases=false
 bridge=false
@@ -114,6 +116,8 @@ grep -qxF "FABRIC_SERVER_TOKEN_FILE=$T/data/api_token" "$T/daemon.env" || fail "
 grep -qxF 'FABRIC_SERVER_LISTEN=127.0.0.1:5580' "$T/daemon.env" || fail "first start: FABRIC_SERVER_LISTEN"
 grep -qxF 'FABRIC_SERVER_DISABLE_OTA=false' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DISABLE_OTA"
 grep -qxF 'FABRIC_SERVER_DCL_OFFLINE=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DCL_OFFLINE"
+grep -qxF 'FABRIC_SERVER_REGULATORY_LOCATION=indoor' "$T/daemon.env" || fail "first start: FABRIC_SERVER_REGULATORY_LOCATION"
+grep -qxF 'FABRIC_SERVER_COUNTRY_CODE=DE' "$T/daemon.env" || fail "first start: FABRIC_SERVER_COUNTRY_CODE"
 # No issue_url in the options (removed): only the copy is offered.
 grep -qxF 'FABRIC_SERVER_ISSUE_URL=off' "$T/daemon.env" || fail "first start: FABRIC_SERVER_ISSUE_URL without issue_url"
 grep -qxF 'FABRIC_SERVER_BRIDGE_EXTENSIONS=BD-chip-Thermostat-Events,BD-chip-Valve-RulesInServer' "$T/daemon.env" ||
