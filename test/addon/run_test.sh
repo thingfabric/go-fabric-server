@@ -78,6 +78,8 @@ disable_ota=false
 dcl_offline=true
 regulatory_location=indoor
 country_code=DE
+enable_time_sync=true
+time_zone=Europe/Berlin
 custom_cluster_poll_interval=300
 disable_thread_table_refresh=true
 keep_onboarding_codes=false
@@ -120,6 +122,8 @@ grep -qxF 'FABRIC_SERVER_DISABLE_OTA=false' "$T/daemon.env" || fail "first start
 grep -qxF 'FABRIC_SERVER_DCL_OFFLINE=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DCL_OFFLINE"
 grep -qxF 'FABRIC_SERVER_REGULATORY_LOCATION=indoor' "$T/daemon.env" || fail "first start: FABRIC_SERVER_REGULATORY_LOCATION"
 grep -qxF 'FABRIC_SERVER_COUNTRY_CODE=DE' "$T/daemon.env" || fail "first start: FABRIC_SERVER_COUNTRY_CODE"
+grep -qxF 'FABRIC_SERVER_ENABLE_TIME_SYNC=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_ENABLE_TIME_SYNC"
+grep -qxF 'FABRIC_SERVER_TIME_ZONE=Europe/Berlin' "$T/daemon.env" || fail "first start: FABRIC_SERVER_TIME_ZONE"
 grep -qxF 'FABRIC_SERVER_CUSTOM_CLUSTER_POLL_INTERVAL=300' "$T/daemon.env" || fail "first start: FABRIC_SERVER_CUSTOM_CLUSTER_POLL_INTERVAL"
 grep -qxF 'FABRIC_SERVER_DISABLE_THREAD_TABLE_REFRESH=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DISABLE_THREAD_TABLE_REFRESH"
 # No issue_url in the options (removed): only the copy is offered.
@@ -483,4 +487,4 @@ if [[ $failures -ne 0 ]]; then
 	echo "run.sh: $failures failure(s)"
 	exit 1
 fi
-echo "run.sh: token drawn, kept, redrawn and refused; options mapped; trust folders passed; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (26 cases)"
+echo "run.sh: token drawn, kept, redrawn and refused; options mapped; trust folders passed; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (27 cases)"

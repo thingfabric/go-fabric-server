@@ -76,6 +76,11 @@ type Config struct {
 	// DisableThreadTableRefresh leaves out the daily read of the Thread
 	// nodes' tables (--disable-thread-table-refresh; refreshRules).
 	DisableThreadTableRefresh bool
+	// EnableTimeSync gives the nodes the host's time (--enable-time-sync), and
+	// TimeZone, a name of the IANA database, the zone with it (--time-zone);
+	// timeConfig.
+	EnableTimeSync bool
+	TimeZone       string
 	// RegulatoryLocation (indoor, outdoor or indoor-outdoor) and CountryCode
 	// (two letters A-Z, or XX) are what a commissioning tells a device with
 	// Wi-Fi or Thread about where it is used (--regulatory-location,
@@ -274,6 +279,7 @@ var actionFlags = map[string]bool{"version": true, "health-check": true, "backup
 // These flags are matterjs-server's options, taken for compatibility
 // (packages/matter-server/src/cli.ts:208-398 at 8ceddf9a): --storage-path,
 // --log-level, --primary-interface, --custom-cluster-poll-interval,
+// --enable-time-sync,
 // --default-fabric-label, --enable-test-net-dcl, --dcl-offline,
 // --bluetooth-adapter, --disable-ota, --ota-upload-max-in-flight,
 // --ota-upload-max-size-mb, --disable-auto-subscription, --revocation-sets-dir
@@ -300,6 +306,8 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.BoolVar(&c.DisableAutoSubscription, "disable-auto-subscription", false, "pair new nodes without the server's own subscription; enables subscribe and unsubscribe")
 	fs.IntVar(&c.CustomClusterPollInterval, "custom-cluster-poll-interval", defaultPollInterval, "the seconds between two reads of values a device keeps in its vendor's cluster and does not report (the consumption of an Eve plug without the standard power cluster): "+strconv.Itoa(minPollInterval)+" to "+strconv.Itoa(maxPollInterval)+"; 0 reads none")
 	fs.BoolVar(&c.DisableThreadTableRefresh, "disable-thread-table-refresh", false, "do not read the neighbour and route tables of the Thread nodes once a day; the network topology then shows them as last reported or read")
+	fs.BoolVar(&c.EnableTimeSync, "enable-time-sync", false, "give the nodes with a clock this host's time: at commissioning, once a day, when they reconnect and when they report a time failure; only on a host whose clock a reliable service sets")
+	fs.StringVar(&c.TimeZone, "time-zone", "", "with --enable-time-sync: the time zone the nodes get too, an IANA name (Europe/Berlin); it replaces the one a node has; empty sends none")
 	fs.StringVar(&c.RegulatoryLocation, "regulatory-location", "indoor-outdoor", "where the devices are used, told to a device with Wi-Fi or Thread at commissioning: indoor, outdoor or indoor-outdoor; a device that supports one of the two only gets that one")
 	fs.StringVar(&c.CountryCode, "country-code", controllerapi.DefaultCountryCode, "the country the devices are used in, told to a device with Wi-Fi or Thread at commissioning: two letters A-Z (ISO 3166-1 alpha-2: DE), or XX for none stated")
 	fs.BoolVar(&c.Controller, "controller", true, "run the controller half (/ws)")
@@ -512,6 +520,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err := checkPollInterval(c); err != nil {
 		return err
 	}
+	if _, err := timeZone(c); err != nil {
+		return err
+	}
 	if err := checkNodeRadio(c); err != nil {
 		return err
 	}
@@ -665,8 +676,8 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			KeepOnboardingCodes: c.ControllerKeepOnboardingCodes,
 			Sealer:              seal.sealer(),
 		}
-		if c.PrimaryInterface != "" {
-			cfg.Interfaces = []string{c.PrimaryInterface}
+		if err := controllerFlags(&cfg, c, log); err != nil {
+			return err
 		}
 		controllerTelemetry(&cfg, c)
 		// The OTA push: the update manager and the provider
@@ -1193,6 +1204,16 @@ func bridgeMetricsPrefix(key string) string {
 // GET /metrics: go-fabric's controller metric names (contract.MetricNames)
 // under it, apart from the controller half's own fabricserver. ones.
 const controllerMetricsPrefix = "fabricserver.controller."
+
+// controllerFlags gives the controller what c's flags say of its interfaces
+// (--primary-interface) and of the time the nodes get (timeConfig).
+func controllerFlags(cfg *controller.Config, c Config, log *slog.Logger) (err error) {
+	if c.PrimaryInterface != "" {
+		cfg.Interfaces = []string{c.PrimaryInterface}
+	}
+	cfg.Time, err = timeConfig(c, log)
+	return err
+}
 
 // controllerTelemetry gives the controller its diagnostic trace's
 // capacity (--controller-diagnostics-capacity; the pages' Diagnostics tab

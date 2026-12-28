@@ -190,6 +190,9 @@ pass_option() {
 # commissioning; the daemon refuses another value.
 pass_option 'regulatory_location' FABRIC_SERVER_REGULATORY_LOCATION
 pass_option 'country_code' FABRIC_SERVER_COUNTRY_CODE
+# The host's time for the nodes, and the zone with it.
+pass_option 'enable_time_sync' FABRIC_SERVER_ENABLE_TIME_SYNC
+pass_option 'time_zone' FABRIC_SERVER_TIME_ZONE
 # What a device does not report, read on a schedule.
 pass_option 'custom_cluster_poll_interval' FABRIC_SERVER_CUSTOM_CLUSTER_POLL_INTERVAL
 pass_option 'disable_thread_table_refresh' FABRIC_SERVER_DISABLE_THREAD_TABLE_REFRESH

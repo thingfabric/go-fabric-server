@@ -18,6 +18,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `--enable-time-sync`: devices with a clock get the host's time, when they are
+  paired, once a day, when they reconnect and when they report that they have
+  none. Off by default, for a host whose clock is set reliably. `--time-zone`
+  (`Europe/Berlin`) adds the time zone; without it none is sent, where
+  matterjs-server sends the host's. Add-on options `enable_time_sync` and
+  `time_zone`.
 - The energy values of Eve plugs with older firmware, which do not report them,
   are read every minute. `--custom-cluster-poll-interval` sets the seconds (60
   to 86400), and `0` turns the reads off. Add-on option

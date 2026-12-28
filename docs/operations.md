@@ -53,6 +53,8 @@ or a backup hook or make it print its version and exit.
 | `--log-level` | `info` | `critical`, `error`, `warning`, `notice`, `info`, `debug`; `set_loglevel` changes it until the next start |
 | `--default-fabric-label` | — | pins the fabric label, trimmed (blank is no pin); `set_default_fabric_label` then has no effect. Beyond 32 bytes the start stops, naming the flag and the byte count (with `--controller`) |
 | `--disable-auto-subscription` | `false` | new nodes are paired without the server's subscription; `subscribe`/`unsubscribe` become available. A camera's reports then never arrive: only a reissued session id ends a camera session (`camera_restarted`) |
+| `--enable-time-sync` | `false` | give the nodes that have a clock this host's time; only on a host whose clock a reliable service sets ([Time for the nodes](#time-for-the-nodes)); add-on option `enable_time_sync` |
+| `--time-zone` | — | with `--enable-time-sync`: the time zone the nodes get too, a name of the IANA database (`Europe/Berlin`); empty sends none, an unknown name stops the start; add-on option `time_zone` |
 | `--custom-cluster-poll-interval` | `60` | the seconds between two reads of the energy values an Eve plug does not report: 60 to 86400, `0` for no reads; any other value stops the start ([Values a device does not report](#values-a-device-does-not-report)); add-on option `custom_cluster_poll_interval` |
 | `--disable-thread-table-refresh` | `false` | do not read the tables of the Thread nodes once a day ([Values a device does not report](#values-a-device-does-not-report)); add-on option `disable_thread_table_refresh` |
 | `--regulatory-location` | `indoor-outdoor` | where the devices are used, told to a device with Wi-Fi or Thread at commissioning: `indoor`, `outdoor` or `indoor-outdoor`; another value stops the start ([Regulatory location and country code](#regulatory-location-and-country-code)); add-on option `regulatory_location` |
@@ -118,6 +120,32 @@ at `8ceddf9a`).
   that one, whatever the flag says.
 - A device that does not take the country code is asked once more with `XX`,
   and the commissioning goes on.
+
+### Time for the nodes
+
+Some devices have a clock and no way to set it: a thermostat with a schedule,
+a lock that logs. With `--enable-time-sync` the server gives every node with the
+TimeSynchronization cluster this host's time: at commissioning, some minutes
+after the server's start, once a day, when a node reconnects (at most once a
+day) and when it reports that it has no time. Each of these sends UTC.
+
+A node judges certificates and schedules by what it is given, so the option is
+off by default and belongs on a host whose clock a reliable service sets. The
+server cannot notice a clock that is ahead. While the clock reads a time before
+the server was built, it sends nothing.
+
+`--time-zone` adds the time zone and its daylight saving changes for the nodes
+that take one; after a change of the clocks they get the next ones. It replaces
+the zone a node has, also one another controller gave it, so the server sends
+none unless the flag names one. The host's own zone is not used: that of a
+container is often UTC. `--time-zone` alone has no effect, which the start logs
+(`fabricserver.time.zone_unused`).
+
+matterjs-server has `--enable-time-sync` too, off by default
+(`packages/matter-server/src/cli.ts:340-349` at `8ceddf9a`); it sends the
+host's zone always and has no option for it
+([by_design.md](by_design.md), B38). A new node gets the time there when it
+connects (`packages/ws-controller/src/controller/TimeSyncManager.ts:9-13`).
 
 ### Values a device does not report
 

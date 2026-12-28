@@ -54,6 +54,18 @@ configuration:
       Das Land, in dem die Geräte betrieben werden; wird einem Gerät mit WLAN
       oder Thread beim Koppeln mitgeteilt: zwei Großbuchstaben, z. B. DE.
       XX nennt kein Land. Bereits gekoppelte Geräte ändern sich nicht.
+  enable_time_sync:
+    name: Den Geräten die Uhrzeit geben
+    description: >-
+      Geräten mit einer Uhr die Zeit dieses Hosts geben: beim Koppeln, einmal
+      am Tag, nach einer neuen Verbindung und wenn sie danach fragen. Nur
+      einschalten, wenn die Uhr des Hosts zuverlässig gestellt wird, etwa von
+      einem Zeitserver.
+  time_zone:
+    name: Zeitzone für die Geräte
+    description: >-
+      Die Zeitzone, die die Geräte mit der Uhrzeit bekommen, zum Beispiel
+      Europe/Berlin. Sie ersetzt die des Geräts. Leer sendet keine.
   custom_cluster_poll_interval:
     name: Abstand für nicht gemeldete Energiewerte
     description: >-

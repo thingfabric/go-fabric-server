@@ -53,6 +53,17 @@ configuration:
       The country the devices are used in, told to a device with Wi-Fi or
       Thread when it is paired: two capital letters, for example DE. XX
       states no country. Devices already paired are not changed.
+  enable_time_sync:
+    name: Give the devices the time
+    description: >-
+      Give devices with a clock the time of this host: when they are paired,
+      once a day, when they reconnect and when they ask for it. Only turn it on
+      when the host's clock is set reliably, for example by a time server.
+  time_zone:
+    name: Time zone for the devices
+    description: >-
+      The time zone the devices get with the time, for example Europe/Berlin.
+      It replaces the one a device has. Empty sends none.
   custom_cluster_poll_interval:
     name: Interval for energy values that are not reported
     description: >-

@@ -292,6 +292,16 @@ sent, for the controller holds no request to its model, those of the standard
 clusters included; the device answers it. The parity tests of `cluster/custom`
 are written accordingly.
 
+**B38 — the nodes get a time zone only when `--time-zone` names one.**
+matterjs-server's `--enable-time-sync` sends the zone of its host
+(`packages/ws-controller/src/controller/timeSyncCommands.ts:75`,
+`packages/ws-controller/src/util/hostTimeZone.ts:47-50`), and UTC where the host
+states none. Here `--enable-time-sync` vouches for the clock alone. A zone set at a
+node replaces the one it has, another administrator's too, and a process does
+not know whether its host's zone is where the devices are: a container's is UTC
+unless somebody set it. UTC itself is right on any host, so it needs no second
+word.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

@@ -86,6 +86,14 @@ although the devices stay paired in the add-on.
 - **country_code** (XX): the country the devices are used in, told to a
   device with Wi-Fi or Thread when it is paired: two capital letters, for
   example `DE`. `XX` states no country.
+- **enable_time_sync** (false): give devices with a clock this host's time:
+  when they are paired, once a day, when they reconnect and when they ask for
+  it. Only turn it on when the host's clock is set reliably, for example by a
+  time server.
+- **time_zone** (empty): the time zone the devices get with the time, a name
+  such as `Europe/Berlin`. It replaces the one a device has, also one another
+  controller gave it. Empty sends none; Home Assistant's own setting is not
+  used. A name that does not exist stops the start.
 - **custom_cluster_poll_interval** (60): the seconds between two reads of
   the energy values of Eve plugs with older firmware, which do not report
   them: 60 to 86400, or 0 for no reads. Any other value stops the start.
