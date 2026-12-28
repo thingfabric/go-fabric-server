@@ -147,6 +147,15 @@ grep -qxF 'FABRIC_SERVER_ISSUE_URL=https://example.org/new?t={title}&b={body}' "
 [[ $(cat "$T/data/api_token") == "$before" ]] || fail "keep: a valid token was drawn again"
 cmp -s "$T/data/api_token" "$T/config/api_token" || fail "keep: the differing copy was not rewritten"
 
+# Options saved before regulatory_location and country_code existed: neither is
+# passed, so the daemon's defaults apply and it starts.
+new_case noregulatory
+sed -i '/^regulatory_location=/d; /^country_code=/d' "$T/options"
+run
+[[ $status -eq 0 ]] || fail "no regulatory options: status $status: $(cat "$T/out")"
+grep -qE '^FABRIC_SERVER_(REGULATORY_LOCATION|COUNTRY_CODE)=' "$T/daemon.env" &&
+	fail "no regulatory options: passed all the same: $(grep -E 'REGULATORY|COUNTRY' "$T/daemon.env")"
+
 # 3. A malformed token (a failed earlier draw) is drawn again.
 new_case malformed
 printf 'abc\n' >"$T/data/api_token"
