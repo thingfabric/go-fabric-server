@@ -4,7 +4,7 @@
 package controllerapi
 
 import (
-	"thingfabric.dev/go-fabric/cluster/custom"
+	"thingfabric.dev/go-fabric-server/cluster/custom"
 	"thingfabric.dev/go-fabric/cluster/custom/unittesting"
 	"thingfabric.dev/go-fabric/cluster/spec"
 )

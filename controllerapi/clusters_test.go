@@ -12,7 +12,7 @@ import (
 	"reflect"
 	"testing"
 
-	"thingfabric.dev/go-fabric/cluster/custom/heimansound"
+	"thingfabric.dev/go-fabric-server/cluster/custom/heimansound"
 	"thingfabric.dev/go-fabric/cluster/custom/unittesting"
 	onoffdef "thingfabric.dev/go-fabric/cluster/spec/onoff"
 	"thingfabric.dev/go-fabric/cluster/specserver"
