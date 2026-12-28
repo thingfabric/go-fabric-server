@@ -11,17 +11,19 @@
 // Usage, from the repository's root:
 //
 //	go run ./script/certline lint
-//	go run ./script/certline run [-device matterjs] [-interface en0] [-no-setup] [-check] [-case TC-OO-3.2]...
+//	go run ./script/certline run [-device matterjs] [-interface en0] [-no-setup] [-check] [-case TC-OO-3.2]... [-shard 1/4]
 //	go run ./script/certline check [-strict] RUN
 //	go run ./script/certline rows RUN...
 //
-// lint checks the tables alone. run calls the suite once per case, since one
+// lint checks the tables alone: each names the matter.js of
+// test/cert/matterjs.ref and the patch script/cert/run-cert.sh applies to it. run calls the suite once per case, since one
 // call can end at its first failing case, and leaves a directory
 // .cert/runs/<start>: the one launcher every case ran, run.json with the exit
 // codes, and per case its log and evidence. check compares such a directory
-// with the table; -strict also asks for a complete run of the commit checked
+// with the table, and takes no run of another matter.js or patch; -strict also asks for a complete run of the commit checked
 // out, server and suite unmodified. rows prints what the runs measured as rows of the table, and
-// marks a case on which they differ.
+// marks a case on which they differ. -shard 2/4 runs the second of four parts of
+// the cases, for hosts that share a run; each part is a run of its own.
 //
 // An exit code of 0 is no pass: a case the suite skips as a whole ends so, and
 // leaves no evidence of a step.
@@ -42,8 +44,9 @@ import (
 )
 
 const (
-	refPath = "test/cert/matterjs.ref"
-	certDir = ".cert"
+	refPath   = "test/cert/matterjs.ref"
+	patchPath = "script/cert/patches/go-fabric-server-controller.patch"
+	certDir   = ".cert"
 )
 
 // errFindings is a comparison that found something; it is printed already.
@@ -90,6 +93,10 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 		fs.StringVar(&o.netInterface, "interface", "", "the interface the suite's own nodes speak mDNS on")
 		fs.BoolVar(&o.noSetup, "no-setup", false, "reuse the matter.js the last run built")
 		fs.Var(&cases, "case", "run this case only; repeatable")
+		fs.Func("shard", "run part `i/n` of the cases", func(s string) (err error) {
+			o.shard, err = parseShard(s)
+			return err
+		})
 		fs.BoolVar(&checks, "check", false, "compare the run with the table afterwards")
 	case "check":
 		fs.BoolVar(&strict, "strict", false, "ask for a complete run of the commit checked out, unmodified")

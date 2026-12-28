@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,6 +29,34 @@ type runOptions struct {
 	netInterface string
 	noSetup      bool
 	cases        []string // none: every case that is not out
+	shard        shard
+}
+
+// shard is one of n equal parts of the cases, counted from 1; the zero value is
+// all of them.
+type shard struct{ i, n int }
+
+func parseShard(s string) (shard, error) {
+	a, b, _ := strings.Cut(s, "/")
+	i, err1 := strconv.Atoi(a)
+	n, err2 := strconv.Atoi(b)
+	if err1 != nil || err2 != nil || i < 1 || i > n {
+		return shard{}, fmt.Errorf("%q is no part i/n with 1 <= i <= n", s)
+	}
+	return shard{i, n}, nil
+}
+
+// of is the shard's part of the cases: every n-th, which spreads the
+// cases of one cluster, neighbours in the table.
+func (s shard) of(cases []string) []string {
+	if s.n == 0 {
+		return cases
+	}
+	var out []string
+	for i := s.i - 1; i < len(cases); i += s.n {
+		out = append(out, cases[i])
+	}
+	return out
 }
 
 // runner is what runSuite does outside the process, for the tests.
@@ -36,7 +65,7 @@ type runner struct {
 	limit    time.Duration
 	delay    time.Duration // killDelay
 	build    func(ctx context.Context, path string) error
-	modified func(ctx context.Context, dir string) (bool, error)
+	modified func(ctx context.Context, dir, tree string) (bool, error)
 }
 
 func runSuite(ctx context.Context, t table, o runOptions, out io.Writer) (string, error) {
@@ -50,10 +79,25 @@ func buildLauncher(ctx context.Context, path string) error {
 	return c.Run()
 }
 
-// treeModified reports whether a file git tracks differs from the commit.
-func treeModified(ctx context.Context, dir string) (bool, error) {
-	b, err := exec.CommandContext(ctx, "git", "-C", dir, "status", "--porcelain", "--untracked-files=no").Output() //nolint:gosec // our own checkout
-	return len(b) > 0, err
+// treeModified reports whether a file git tracks differs from the tree the suite
+// was built from, its commit with the patch: run-cert.sh applies that to the
+// index, so the index is this tree and the files are the index's.
+func treeModified(ctx context.Context, dir, tree string) (bool, error) {
+	index, err := exec.CommandContext(ctx, "git", "-C", dir, "write-tree").Output() //nolint:gosec // our own checkout
+	if err != nil {
+		return false, err
+	}
+	// Two columns, the index against the commit and the file against the index.
+	status, err := exec.CommandContext(ctx, "git", "-C", dir, "status", "--porcelain", "--untracked-files=no").Output() //nolint:gosec // our own checkout
+	if err != nil {
+		return false, err
+	}
+	for line := range strings.Lines(string(status)) {
+		if len(line) > 1 && line[1] != ' ' {
+			return true, nil
+		}
+	}
+	return strings.TrimSpace(string(index)) != tree, nil
 }
 
 // inGroup runs a command in a process group of its own. When ctx ends, the group
@@ -78,6 +122,9 @@ func (r runner) run(ctx context.Context, t table, o runOptions, out io.Writer) (
 	cases, err := selectCases(t, o.cases)
 	if err != nil {
 		return "", err
+	}
+	if cases = o.shard.of(cases); len(cases) == 0 {
+		return "", errors.New("no case to run")
 	}
 	root, err := filepath.Abs(".")
 	if err != nil {
@@ -107,12 +154,16 @@ func (r runner) run(ctx context.Context, t table, o runOptions, out io.Writer) (
 	if err != nil {
 		return "", err
 	}
-	commit, _, _ := strings.Cut(string(built), "\n")
-	info := runInfo{Started: time.Now().UTC().Truncate(time.Second), MatterJS: strings.TrimSpace(commit), Device: t.device, Interface: o.netInterface}
-	if info.MatterJS != t.ref {
-		return "", fmt.Errorf("%s holds matter.js %s, the table is for %s", cert, info.MatterJS, t.ref)
+	// The commit, the ref asked for, the patch and the tree, a line each.
+	stamp := strings.Split(strings.TrimSpace(string(built)), "\n")
+	if len(stamp) != 4 {
+		return "", fmt.Errorf("%s/built-ref does not say which commit, patch and tree the suite was built from: run without -no-setup", cert)
 	}
-	if info.Modified, err = r.modified(ctx, filepath.Join(cert, "matter.js")); err != nil {
+	info := runInfo{Started: time.Now().UTC().Truncate(time.Second), MatterJS: stamp[0], Patch: stamp[2], Device: t.device, Interface: o.netInterface}
+	if info.MatterJS != t.ref || info.Patch != t.patch {
+		return "", fmt.Errorf("%s holds matter.js %s with the patch %s, the table is for %s with %s", cert, info.MatterJS, info.Patch, t.ref, t.patch)
+	}
+	if info.Modified, err = r.modified(ctx, filepath.Join(cert, "matter.js"), stamp[3]); err != nil {
 		return "", fmt.Errorf("the state of matter.js: %w", err)
 	}
 	if info.Suite, err = suiteCases(filepath.Join(cert, "matter.js", "support", "chip-testing", "test", "cert")); err != nil {

@@ -6,6 +6,7 @@
 # (script/certline; make cert-line). One row per case of the suite; results.txt
 # says what a row and its state mean.
 ref 3724f29497f9df34af3b70b8b1e9c5c4e7e4bf00
+patch fef4932f513a9c2afc71be99deab484eefd826960f335d64caf28030958f6dd0
 device chip-local
 
 TC-ACT-3.2              pass           12

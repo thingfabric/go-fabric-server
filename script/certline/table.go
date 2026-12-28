@@ -5,6 +5,8 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"os"
@@ -71,9 +73,11 @@ func (r row) String() string {
 	return strings.TrimRight(s, " ")
 }
 
-// table is results.txt: what the suite at ref shows with the device.
+// table is results.txt: what the suite at ref, with the patch that adds this
+// server's controller type, shows with the device.
 type table struct {
 	ref    string
+	patch  string // the SHA-256 of the patch
 	device string
 	rows   []row
 }
@@ -94,7 +98,7 @@ func loadDevice(device string) (table, error) {
 	if !ok {
 		return table{}, fmt.Errorf("no table for a device %q, only for %s", device, strings.Join(slices.Sorted(maps.Keys(tables)), ", "))
 	}
-	t, err := loadTable(path, refPath)
+	t, err := loadTable(path, refPath, patchPath)
 	if err == nil && t.device != device {
 		err = fmt.Errorf("%s is for the device %s, not %s", path, t.device, device)
 	}
@@ -103,13 +107,14 @@ func loadDevice(device string) (table, error) {
 
 var (
 	refRE   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	patchRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	caseRE  = regexp.MustCompile(`^TC-[A-Z]+-\d+(\.\d+)*$`)
 	issueRE = regexp.MustCompile(`(^|\s)([\w.-]+/[\w.-]+)?#\d+`)
 )
 
 // loadTable reads the table and checks that it is for the matter.js the suite
-// runs at.
-func loadTable(path, refFile string) (table, error) {
+// runs at, and for its patch.
+func loadTable(path, refFile, patchFile string) (table, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // a fixed path
 	if err != nil {
 		return table{}, err
@@ -124,6 +129,13 @@ func loadTable(path, refFile string) (table, error) {
 	}
 	if got := strings.TrimSpace(string(ref)); got != t.ref {
 		return table{}, fmt.Errorf("%s is for matter.js %s, %s names %s: run the suite there and renew the rows", path, t.ref, refFile, got)
+	}
+	patch, err := os.ReadFile(patchFile) //nolint:gosec // a fixed path
+	if err != nil {
+		return table{}, err
+	}
+	if sum := sha256.Sum256(patch); hex.EncodeToString(sum[:]) != t.patch {
+		return table{}, fmt.Errorf("%s is for the patch %s, %s is %x: run the suite with it and renew the rows", path, t.patch, patchFile, sum)
 	}
 	return t, nil
 }
@@ -141,6 +153,9 @@ func parseTable(text string) (table, error) {
 		case f[0] == "ref" && len(f) == 2 && refRE.MatchString(f[1]) && t.ref == "":
 			t.ref = f[1]
 			continue
+		case f[0] == "patch" && len(f) == 2 && patchRE.MatchString(f[1]) && t.patch == "":
+			t.patch = f[1]
+			continue
 		case f[0] == "device" && len(f) == 2 && t.device == "":
 			t.device = f[1]
 			continue
@@ -157,8 +172,8 @@ func parseTable(text string) (table, error) {
 	if err := sc.Err(); err != nil {
 		return t, err
 	}
-	if t.ref == "" || t.device == "" {
-		return t, fmt.Errorf("it needs a line `ref <commit of matter.js>` and a line `device <name>`")
+	if t.ref == "" || t.patch == "" || t.device == "" {
+		return t, fmt.Errorf("it needs the lines `ref <commit of matter.js>`, `patch <SHA-256 of the patch>` and `device <name>`")
 	}
 	return t, nil
 }

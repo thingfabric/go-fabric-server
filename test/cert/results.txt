@@ -23,6 +23,7 @@
 # until its row is raised. Rows are measured, not written: three complete runs of
 # one unmodified commit that agree (certline check -strict, certline rows).
 ref 3724f29497f9df34af3b70b8b1e9c5c4e7e4bf00
+patch fef4932f513a9c2afc71be99deab484eefd826960f335d64caf28030958f6dd0
 device matterjs
 
 TC-ACT-3.2 skipped 12 -- suite: not supported on device flavor matterjs
