@@ -33,7 +33,7 @@ the daemon and a commissioned device ([compat.md](compat.md)).
 | --- | --- |
 | request | `{"message_id": "…", "command": "…", "args": {…}}` |
 | success | `{"message_id": "…", "result": …}` |
-| failure | `{"message_id": "…", "error_code": n, "details": "…", "status"?: n, "cluster_status"?: n, "reason"?: "…", "report_id"?: "…"}` |
+| failure | `{"message_id": "…", "error_code": n, "details": "…", "status"?: n, "cluster_status"?: n, "reason"?: "…", "report_id"?: "…", "terms"?: {…}, "certificate"?: "…"}` |
 | event | `{"event": "…", "data": …}` |
 
 - On connect the server sends the bare `server_info` object, before any
@@ -63,7 +63,7 @@ exactly; send ids as integer literals, never in exponent form.
 | Code | Name | Raised by this server for |
 | --- | --- | --- |
 | 0 | UnknownError | a device's status answer (with `status`, `cluster_status`), any unclassified failure; on `/bridge`, a `host` statement go-fabric refuses for another reason than `ErrNotBridged` (the node's store refusing a label), `host: <go-fabric's text>` |
-| 1 | NodeCommissionFailed | a failed commissioning, with `reason`, and `report_id` when go-fabric kept a pairing report of it ([Diagnostic reports](#diagnostic-reports)) |
+| 1 | NodeCommissionFailed | a failed commissioning, with `reason`, and `report_id` when go-fabric kept a pairing report of it ([Diagnostic reports](#diagnostic-reports)); `terms` with reason `terms-required` ([Terms and conditions](#terms-and-conditions)) |
 | 2 | NodeInterviewFailed | `interview_node` failing |
 | 3 | NodeNotReady | a node not commissioned, disabled or closed; a camera command after the server's camera service closed (`<command>: the camera service is closed`, go-fabric `camera.ErrClosed`); `/bridge` `surface` without a bound node |
 | 4 | NodeNotResolving | a node not reached (timeout, network failure) |
@@ -84,7 +84,8 @@ exactly; send ids as integer literals, never in exponent form.
 | 200 | BridgeClientConnected | `/bridge` only: a second bridge client (our own code) |
 
 `reason` (commissioning): `not-discovered`, `passcode-mismatch`,
-`invalid-payload`, `timeout`, `attestation-rejected`, `other`.
+`invalid-payload`, `timeout`, `attestation-rejected`, `other`, and this
+server's own `terms-required` ([Terms and conditions](#terms-and-conditions)).
 
 The camera citations on this page are matterjs-server at `8ceddf9a`:
 "docs" is its `docs/websockets_api.md`, `types.ts`
@@ -103,8 +104,8 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `server_info` | implemented | plus `capabilities` |
 | `start_listening` | implemented | the dump (test nodes after the real ones), then events |
 | `get_nodes`, `get_node` | implemented | |
-| `commission_with_code` | implemented | QR or manual code decoded by `controller.ParsePairingCode` (an undecodable code: 8, reason `invalid-payload`); over BLE with `--bluetooth-adapter` or `--bluetooth-proxy` and a stored Wi-Fi or Thread credential (go-fabric's BlueZ or ESPHome central, see operations; the log says whether BLE was used, `fabricserver.commission.ble`, or why not, `fabricserver.commission.ble_skipped`); an attestation the policy rejects: 1, reason `attestation-rejected`; the commissioning of the device found is bounded at 15 minutes (`CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not bound |
-| `commission_on_network` | implemented | go-fabric's pairing pipeline (`Controller.Pair` with `ByPasscode`): the passcode is tried on every device the filter selects and the first to accept it is commissioned; when none does, the answer comes at the end of the search (`discovery_timeout_s`, else three minutes) with reason `passcode-mismatch`; with `ip_addr` the device at that address, port 5540, is tried first, and the search follows when none was commissioned there; the filter is not checked at that address, and a passcode the device there refuses is tried again by the search, so it costs the device two attempts; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1403-1404` at `8ceddf9a`); each commissioning is bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule the pairing applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller among them) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:446-472` at `8ceddf9a`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1428-1432` at `8ceddf9a`) |
+| `commission_with_code` | implemented | QR or manual code decoded by `controller.ParsePairingCode` (an undecodable code: 8, reason `invalid-payload`); over BLE with `--bluetooth-adapter` or `--bluetooth-proxy` and a stored Wi-Fi or Thread credential (go-fabric's BlueZ or ESPHome central, see operations; the log says whether BLE was used, `fabricserver.commission.ble`, or why not, `fabricserver.commission.ble_skipped`); an attestation the policy rejects: 1, reason `attestation-rejected`; the commissioning of the device found is bounded at 15 minutes (`CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not bound; `tc_version` and `tc_acknowledgements` ([Terms and conditions](#terms-and-conditions)) |
+| `commission_on_network` | implemented | go-fabric's pairing pipeline (`Controller.Pair` with `ByPasscode`): the passcode is tried on every device the filter selects and the first to accept it is commissioned; when none does, the answer comes at the end of the search (`discovery_timeout_s`, else three minutes) with reason `passcode-mismatch`; with `ip_addr` the device at that address, port 5540, is tried first, and the search follows when none was commissioned there; the filter is not checked at that address, and a passcode the device there refuses is tried again by the search, so it costs the device two attempts; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1403-1404` at `8ceddf9a`); each commissioning is bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule the pairing applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller among them) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:446-472` at `8ceddf9a`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1428-1432` at `8ceddf9a`); `tc_version` and `tc_acknowledgements` ([Terms and conditions](#terms-and-conditions)) |
 | `parse_onboarding_payload` | implemented | `{type: "qr", payloads: […]}` or `{type: "manual", …}`; `vendor_id`/`product_id` left out where the code says 0 |
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
@@ -117,9 +118,10 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
 | `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences) |
 | `interview_node` | implemented | a full read without version filters |
+| `update_operational_certificate` | implemented | our extension: a new operational certificate for the node ([Renewing a node's certificate](#renewing-a-nodes-certificate)) |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
 | `get_node_ip_addresses` | implemented | from the node's record |
-| `open_commissioning_window` | implemented | an enhanced window (`client.Node.OpenCommissioningWindow`), `timeout` in seconds; `iteration`, `option`, `discriminator` accepted and not used, as matterjs-server |
+| `open_commissioning_window` | implemented | an enhanced window (`client.Node.OpenCommissioningWindow`), `timeout` in seconds; `iteration`, `option`, `discriminator` accepted and not used, as matterjs-server; with `basic: true` a basic window ([Basic commissioning window](#basic-commissioning-window)) |
 | `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only |
 | `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
 | `set_group`, `remove_group`, `get_groups` | our extension | the groups the controller sends to; keys are write-only ([Groups](#groups)) |
@@ -148,6 +150,109 @@ decommission is `remove_node`, and their credential list is the store of
 the credential commands ([operations.md](operations.md#the-pages)).
 
 A command the server does not answer is absent from `capabilities`.
+
+### Terms and conditions
+
+Our extension. A device can require that its user accepts terms and conditions
+before it is commissioned. `commission_with_code` and `commission_on_network`
+take the user's acknowledgement in two arguments, both numbers from 0 to 65535,
+given together or not at all (else `InvalidArguments`):
+
+- `tc_version`: the version of the terms the user accepted;
+- `tc_acknowledgements`: the bits of the accepted ones.
+
+Send them only after a refusal with `terms-required`, and for that device: they
+go to the device the command commissions, whichever that is. A search by
+passcode, also the one after a failed `ip_addr`, can find another device that
+takes the same passcode, and the refusal does not name the device.
+
+The server accepts nothing on its own. A device that requires terms and gets no
+acknowledgement, or one of a lower version, is refused with
+`NodeCommissionFailed` (1), reason `terms-required` and what the device states:
+
+```json
+{"message_id": "7", "error_code": 1, "details": "Commissioning failed: …",
+ "reason": "terms-required", "terms": {"version": 2, "deadline": 852076800}}
+```
+
+`version` is the lowest version the device takes. `deadline` is the time by
+which it expects the acceptance of a new version, in seconds since
+2000-01-01T00:00:00Z as the attribute has it, or `null`. The device is not
+changed by the refused attempt, so the client shows the terms and sends the
+command again with the acknowledgement. With `ip_addr` the refusal of the device
+at that address is the answer; no search follows.
+
+The answer names neither the texts nor the bits the device requires: no attribute
+of the device does; they come from its vendor. An acknowledgement that lacks a
+required bit is refused by the device, reason `other`, with
+`RequiredTcNotAccepted` in `details`.
+
+matterjs-server has neither the arguments nor the reason. Its
+`commissionFailureOf` answers a failure it does not classify with `other`
+(`packages/ws-controller/src/controller/ControllerCommandHandler.ts:446-473` at
+`8ceddf9a`). A client that does not know `terms-required` can read it as `other`.
+The Go client has `CommissionWithCodeAndTerms`, `CommissionOnNetworkWithTerms`
+and `protocol.Error.Terms`.
+
+### Basic commissioning window
+
+Our extension. `open_commissioning_window` opens an enhanced window: the server
+draws a passcode and answers with its codes. With `basic: true` it opens a basic
+window, in which the node takes its own code, the one printed on it, for
+`timeout` seconds. The answer has the same keys:
+
+```json
+{"setup_pin_code": null, "setup_manual_code": null, "setup_qr_code": null,
+ "discriminator": null, "vendor_id": 65521, "product_id": 32769,
+ "commissioning_timeout": 300}
+```
+
+The codes are `null` because the server does not know the node's own code. One
+it keeps with `--controller-keep-onboarding-codes` is not served here either
+([Extensions](#extensions)). `vendor_id` and `product_id` are `null` when the
+server has not read them from the node.
+
+A node whose AdministratorCommissioning cluster lacks the Basic feature has no
+such window: `InvalidArguments`, and nothing is opened. Codes in the answer say
+that the window is an enhanced one. matterjs-server always opens an enhanced one
+(`WebSocketControllerHandler.ts:2398-2413`,
+`ControllerCommandHandler.ts:2851-2866` at `8ceddf9a`). Why `option` does not
+select the window: `docs/by_design.md` B35. The Go client has
+`OpenBasicCommissioningWindow`.
+
+### Renewing a node's certificate
+
+Our extension. `update_operational_certificate` with `node_id` gives the node a
+new operational key pair and a new certificate, issued by the server's own
+certificate authority. The node stays who it is: its node id, its fabric, its
+data and its place in other devices' lists do not change. The command answers
+`null` once the node uses the new certificate and the server has a session with
+it on that certificate. It can take minutes when the node is slow or not
+reached; a client that disconnects meanwhile does not end it, the server's
+shutdown does.
+
+An error has the code of any other command to a node (`NodeNotReady`,
+`NodeNotResolving`, `UnknownError`) and says in `certificate` what the node has
+now:
+
+| `certificate` | The node |
+| --- | --- |
+| `not-touched` | was not reached or not asked; nothing changed |
+| `previous-kept` | keeps the previous certificate and never had the new one |
+| `reverted` | had the new certificate and is back at the previous one |
+| `new-in-place` | has the new certificate, although the update ended with an error |
+| `unknown` | could not be read; it has one of the two |
+
+```json
+{"message_id": "8", "error_code": 0, "details": "update_operational_certificate: …",
+ "certificate": "previous-kept"}
+```
+
+A node that is being commissioned or changed by another administrator is
+`previous-kept`; a later call can succeed. The key is absent when the command
+was refused for its arguments or the node does not exist. The server renews no
+certificate unasked (`docs/by_design.md` B36). The Go client has
+`UpdateOperationalCertificate` and `protocol.Error.Certificate`.
 
 ### Fabric-scoped lists
 
@@ -763,6 +868,12 @@ Ignorable by a client that does not know them:
   `[{ip, port, reachable, round_trip_ms?, error?}]`, `round_trip_ms` the
   answered attempt's round trip (fractional milliseconds), `error` the last
   attempt's error when none answered (Go client: `PingNodeAddresses`);
+- `tc_version` and `tc_acknowledgements` on the commissioning commands, and
+  `terms` on their error ([Terms and conditions](#terms-and-conditions));
+- `basic` on `open_commissioning_window`
+  ([Basic commissioning window](#basic-commissioning-window));
+- the command `update_operational_certificate`, and `certificate` on its error
+  ([Renewing a node's certificate](#renewing-a-nodes-certificate));
 - `ip_addresses` on a commissioned `matter` node of
   `get_network_topology`: the node's known addresses (a test node has
   none);

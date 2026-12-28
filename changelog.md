@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A commissioning without `--regulatory-location` tells a device with Wi-Fi or
+  Thread that it is used indoors and outdoors, as matterjs-server does; it said
+  outdoors.
+
+### Added
+
+- `--regulatory-location` (`indoor`, `outdoor`, `indoor-outdoor`) and
+  `--country-code` (two letters A-Z, or `XX`), and the add-on options
+  `regulatory_location` and `country_code`: where the devices are used, which a
+  commissioning tells a device with Wi-Fi or Thread. A wrong value stops the
+  start.
+- `/ws`: `commission_with_code` and `commission_on_network` take the user's
+  acknowledgement of a device's terms and conditions, `tc_version` and
+  `tc_acknowledgements`. A device that requires terms and gets none is refused
+  with the new reason `terms-required` and `terms`: the version it asks for and
+  its deadline. It was refused with `other` before. The server accepts no terms
+  on its own. In the Go client: `CommissionWithCodeAndTerms`,
+  `CommissionOnNetworkWithTerms` and `protocol.Error.Terms`.
+- `/ws`: `open_commissioning_window` with `basic: true` opens a basic window, in
+  which the node takes its own code. The answer's codes are `null`. A node
+  without this kind of window answers `InvalidArguments`. Without `basic`
+  nothing changes, and `option` stays without effect. In the Go client:
+  `OpenBasicCommissioningWindow`.
+- `/ws`: the command `update_operational_certificate` gives a node a new
+  operational certificate; the node keeps its id and its data. An error says in
+  `certificate` which certificate the node has. The server renews none unasked.
+  In the Go client: `UpdateOperationalCertificate` and
+  `protocol.Error.Certificate`.
+
 ## [0.25.0] - 2026-12-28
 
 go-fabric v0.50.0 and go-fabric-ui v0.35.0. A device node opens its pairing

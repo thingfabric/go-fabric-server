@@ -482,15 +482,32 @@ func cmdRemoveMatterFabric(ctx context.Context, s *Server, c *call) (any, *proto
 
 // windowData is CommissioningParameters
 // (python_client/matter_server/common/models.py:281-291): every key present,
-// commissioning_timeout in seconds.
+// commissioning_timeout in seconds. The codes and the discriminator are null
+// for a basic window, whose codes are the node's own and unknown here;
+// vendor_id and product_id are null when the node's image lacks them.
 type windowData struct {
-	SetupPinCode         uint32 `json:"setup_pin_code"`
-	SetupManualCode      string `json:"setup_manual_code"`
-	SetupQRCode          string `json:"setup_qr_code"`
-	Discriminator        uint16 `json:"discriminator"`
-	VendorID             uint16 `json:"vendor_id"`
-	ProductID            uint16 `json:"product_id"`
-	CommissioningTimeout int64  `json:"commissioning_timeout"`
+	SetupPinCode         *uint32 `json:"setup_pin_code"`
+	SetupManualCode      *string `json:"setup_manual_code"`
+	SetupQRCode          *string `json:"setup_qr_code"`
+	Discriminator        *uint16 `json:"discriminator"`
+	VendorID             *uint16 `json:"vendor_id"`
+	ProductID            *uint16 `json:"product_id"`
+	CommissioningTimeout int64   `json:"commissioning_timeout"`
+}
+
+// basicWindow is the answer for a basic window of the node: what it says
+// about itself and the timeout. A code of the node the server happens to keep
+// (--controller-keep-onboarding-codes) is not served on /ws.
+func (s *Server) basicWindow(n *client.Node, timeout time.Duration) windowData {
+	id := func(a *schema.Attribute) *uint16 {
+		raw, _ := s.cachedValue(n, 0, datatype.ClusterID(basicInformation.ID), datatype.AttributeID(a.ID))
+		v, ok := uintOf(raw)
+		if !ok || v > 0xFFFF {
+			return nil
+		}
+		return new(uint16(v)) //nolint:gosec // bounded above
+	}
+	return windowData{VendorID: id(attrVendorID), ProductID: id(attrProductID), CommissioningTimeout: int64(timeout / time.Second)}
 }
 
 // cmdOpenCommissioningWindow opens an enhanced commissioning window on the
@@ -501,6 +518,12 @@ type windowData struct {
 // window takes a random discriminator and passcode), a timeout that is not
 // a positive number is InvalidArguments, and the answer carries the
 // pairing codes. The answer holds the passcode and is never logged.
+//
+// With basic (our extension) the window is a basic one, which takes the
+// node's own code, and the answer has no codes. option does not select it:
+// matterjs-server ignores it, its python client sends option 1 with every call
+// (python_client/matter_server/client/client.py:437-444), and two numberings
+// of it exist (docs/by_design.md B35).
 func cmdOpenCommissioningWindow(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -508,6 +531,7 @@ func cmdOpenCommissioningWindow(ctx context.Context, s *Server, c *call) (any, *
 		Iteration     *float64 `json:"iteration"`
 		Option        *float64 `json:"option"`
 		Discriminator *float64 `json:"discriminator"`
+		Basic         bool     `json:"basic"`
 	}
 	if err := c.args(&a); err != nil {
 		return nil, err
@@ -523,13 +547,19 @@ func cmdOpenCommissioningWindow(ctx context.Context, s *Server, c *call) (any, *
 		}
 		timeout = time.Duration(*a.Timeout * float64(time.Second))
 	}
-	w, err := n.OpenCommissioningWindow(ctx, timeout, client.WindowOptions{})
+	w, err := n.OpenCommissioningWindow(ctx, timeout, client.WindowOptions{Basic: a.Basic})
+	if errors.Is(err, client.ErrNoBasicWindow) {
+		return nil, invalidArgs(c.req.Command, "the node has no basic commissioning window; without basic the window is an enhanced one")
+	}
 	if err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
+	if a.Basic {
+		return s.basicWindow(n, w.Timeout), nil
+	}
 	return windowData{
-		SetupPinCode: w.Passcode, SetupManualCode: w.ManualCode, SetupQRCode: w.QRCode,
-		Discriminator: w.Discriminator, VendorID: uint16(w.VendorID), ProductID: w.ProductID,
+		SetupPinCode: &w.Passcode, SetupManualCode: &w.ManualCode, SetupQRCode: &w.QRCode,
+		Discriminator: &w.Discriminator, VendorID: new(uint16(w.VendorID)), ProductID: &w.ProductID,
 		CommissioningTimeout: int64(w.Timeout / time.Second),
 	}, nil
 }

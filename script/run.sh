@@ -176,6 +176,17 @@ FABRIC_SERVER_DISABLE_OTA="$(bashio::config 'disable_ota')"
 export FABRIC_SERVER_DISABLE_OTA
 FABRIC_SERVER_DCL_OFFLINE="$(bashio::config 'dcl_offline')"
 export FABRIC_SERVER_DCL_OFFLINE
+# Where the devices are used, told to a device with Wi-Fi or Thread at
+# commissioning; the daemon refuses another value. Options saved before these
+# two existed lack them: the daemon's defaults apply then.
+if bashio::config.has_value 'regulatory_location'; then
+    FABRIC_SERVER_REGULATORY_LOCATION="$(bashio::config 'regulatory_location')"
+    export FABRIC_SERVER_REGULATORY_LOCATION
+fi
+if bashio::config.has_value 'country_code'; then
+    FABRIC_SERVER_COUNTRY_CODE="$(bashio::config 'country_code')"
+    export FABRIC_SERVER_COUNTRY_CODE
+fi
 # The user's revocation sets and PAA certificates: two fixed folders in the
 # add-on config folder, no option, passed when they are there. The daemon
 # refuses the start when it cannot read the first one.

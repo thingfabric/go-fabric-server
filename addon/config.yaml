@@ -137,6 +137,8 @@ options:
   enable_test_net_dcl: false
   disable_ota: false
   dcl_offline: false
+  regulatory_location: indoor-outdoor
+  country_code: XX
   keep_onboarding_codes: false
   seal_databases: false
   bridge: false
@@ -153,6 +155,11 @@ schema:
   # --disable-ota and --dcl-offline, passed by run.sh.
   disable_ota: bool
   dcl_offline: bool
+  # --regulatory-location and --country-code, passed by run.sh: what a
+  # commissioning tells a device with Wi-Fi or Thread. The daemon checks both
+  # again.
+  regulatory_location: list(indoor|outdoor|indoor-outdoor)
+  country_code: match(^[A-Z]{2}$)
   # --controller-keep-onboarding-codes, passed by run.sh.
   keep_onboarding_codes: bool
   # --seal-key-file /config/seal.key, the key drawn by run.sh on the first

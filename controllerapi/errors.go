@@ -81,6 +81,11 @@ func nodeError(command string, err error) *protocol.Error {
 // here: commission_on_network refuses it before the search
 // (controller.ValidatePasscode).
 //
+// A device that requires terms and conditions the request did not acknowledge
+// is terms-required (our extension), with the minimum version and the deadline
+// it states. go-fabric finds that out before it changes the device, so the
+// client can show the terms and commission again.
+//
 // A failure go-fabric kept a pairing report of names it in report_id (our
 // extension): Controller.Pair wraps its error in a
 // diagreport.Error carrying the report's ID (go-fabric v0.41.1
@@ -98,6 +103,11 @@ func commissionError(err error) *protocol.Error {
 func commissionFailure(err error) *protocol.Error {
 	if errors.Is(err, controller.ErrPairingCode) {
 		return protocol.Errorf(protocol.InvalidArguments, "Invalid pairing code: %v", err).WithReason(protocol.ReasonInvalidPayload)
+	}
+	var terms *commissioner.TermsRequiredError
+	if errors.As(err, &terms) {
+		return protocol.Errorf(protocol.NodeCommissionFailed, "Commissioning failed: %v", err).
+			WithReason(protocol.ReasonTermsRequired).WithTerms(protocol.Terms{Version: terms.Version, Deadline: terms.Deadline})
 	}
 	reason := protocol.ReasonOther
 	switch {

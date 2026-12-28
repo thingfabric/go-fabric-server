@@ -259,6 +259,10 @@ func TestControllerCommands(t *testing.T) {
 	if n.NodeID != 9 {
 		t.Errorf("commission_on_network %+v", n)
 	}
+	_, err = c.CommissionWithCodeAndTerms(ctx, "MT:X", false, Terms{Version: 2, Acknowledgements: 3})
+	check("commission_with_code", `{"code":"MT:X","network_only":false,"tc_version":2,"tc_acknowledgements":3}`, err)
+	_, err = c.CommissionOnNetworkWithTerms(ctx, 20202021, 0, 0, "", Terms{Version: 2, Acknowledgements: 0})
+	check("commission_on_network", `{"setup_pin_code":20202021,"filter_type":0,"tc_version":2,"tc_acknowledgements":0}`, err)
 	found, err := c.Discover(ctx)
 	check("discover_commissionable_nodes", "", err)
 	if len(found) != 1 {
@@ -307,6 +311,7 @@ func TestControllerCommands(t *testing.T) {
 	}
 	check("unsubscribe", `{"node_id":7,"subscription_id":3}`, c.Unsubscribe(ctx, 7, 3))
 	check("remove_node", `{"node_id":7}`, c.RemoveNode(ctx, 7))
+	check("update_operational_certificate", `{"node_id":7}`, c.UpdateOperationalCertificate(ctx, 7))
 	check("interview_node", `{"node_id":7}`, c.InterviewNode(ctx, 7))
 	ping, err := c.PingNode(ctx, 7)
 	check("ping_node", `{"node_id":7}`, err)
@@ -328,6 +333,12 @@ func TestControllerCommands(t *testing.T) {
 	}
 	_, err = c.OpenCommissioningWindow(ctx, 7, 300)
 	check("open_commissioning_window", `{"node_id":7,"timeout":300}`, err)
+	f.answer("open_commissioning_window", `{"setup_pin_code":null,"setup_manual_code":null,"setup_qr_code":null,"discriminator":null,"vendor_id":65521,"product_id":null,"commissioning_timeout":300}`)
+	bw, err := c.OpenBasicCommissioningWindow(ctx, 7, 300)
+	check("open_commissioning_window", `{"node_id":7,"timeout":300,"basic":true}`, err)
+	if bw.VendorID == nil || *bw.VendorID != 65521 || bw.ProductID != nil || bw.CommissioningTimeout != 300 {
+		t.Errorf("open_commissioning_window basic %+v", bw)
+	}
 	_, err = c.GetMatterFabrics(ctx, 7)
 	check("get_matter_fabrics", `{"node_id":7}`, err)
 	check("remove_matter_fabric", `{"node_id":7,"fabric_index":2}`, c.RemoveMatterFabric(ctx, 7, 2))

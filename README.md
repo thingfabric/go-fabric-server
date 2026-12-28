@@ -34,7 +34,7 @@ python-matter-server / matterjs-server contract, schema 15), and a
 | Group | Commands | |
 | --- | --- | --- |
 | Server | `server_info`, `start_listening`, `diagnostics`, `get_loglevel`, `set_loglevel` | implemented |
-| Nodes | `get_nodes`, `get_node`, `remove_node`, `interview_node`, `ping_node`, `get_node_ip_addresses`, `import_test_node` | implemented |
+| Nodes | `get_nodes`, `get_node`, `remove_node`, `interview_node`, `ping_node`, `get_node_ip_addresses`, `import_test_node`, our extension `update_operational_certificate` | implemented |
 | Commissioning | `commission_with_code`, `commission_on_network`, `parse_onboarding_payload`, `discover`, `discover_commissionable_nodes`, `open_commissioning_window` | implemented (BLE through ESPHome Bluetooth proxies with `--bluetooth-proxy`, or with `--bluetooth-adapter`, Linux/BlueZ) |
 | Interaction | `read_attribute`, `read`, `write_attribute`, `device_command`, `batched_device_commands`, `subscribe`, `unsubscribe`, `enable_auto_subscription`, `disable_auto_subscription` | implemented |
 | Credentials, fabric | `set_/remove_wifi_credentials`, `set_/remove_thread_dataset`, `get_all_credentials`, `set_default_fabric_label`, `get_fabric_label`, `get_matter_fabrics`, `remove_matter_fabric`, `set_acl_entry`, `set_node_binding`, `get_vendor_names` | implemented |

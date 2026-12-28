@@ -761,6 +761,7 @@ func TestCommissionOnNetworkAddress(t *testing.T) {
 		{"nobody at the address", "192.0.2.7", context.DeadlineExceeded, []string{"192.0.2.7:5540", ""}, ""},
 		{"another passcode at the address", "192.0.2.7", handshake.ErrPasscodeMismatch, []string{"192.0.2.7:5540", ""}, ""},
 		{"the attestation refused", "192.0.2.7", refused, []string{"192.0.2.7:5540"}, protocol.ReasonAttestationRejected},
+		{"terms required", "192.0.2.7", fmt.Errorf("pairing: %w", &commissioner.TermsRequiredError{Version: 2}), []string{"192.0.2.7:5540"}, protocol.ReasonTermsRequired},
 		{"a closed controller", "192.0.2.7", controller.ErrClosed, []string{"192.0.2.7:5540"}, protocol.ReasonOther},
 		{"a link-local address", "fe80::99", nil, []string{""}, ""},
 	} {

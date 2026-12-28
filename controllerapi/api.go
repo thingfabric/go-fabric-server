@@ -105,6 +105,14 @@ type Options struct {
 	// Declaration) do not. An embedder that refuses every finding sets
 	// Decide: attestation.Reject is the zero value.
 	Attestation attestation.Policy
+	// RegulatoryLocation and RegulatoryCountryCode are what every
+	// commissioning tells a device with Wi-Fi or Thread about where it is
+	// used (--regulatory-location, --country-code;
+	// controller.PairOptions' fields of these names). nil is
+	// [DefaultRegulatoryLocation] and "" [DefaultCountryCode]. New does not
+	// check them.
+	RegulatoryLocation    *controller.RegulatoryLocation
+	RegulatoryCountryCode string
 	// BLE is the Bluetooth LE central commission_with_code finds a device on
 	// BLE through (--bluetooth-adapter or --bluetooth-proxy); nil commissions
 	// over DNS-SD only.

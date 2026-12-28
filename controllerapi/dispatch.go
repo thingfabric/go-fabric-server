@@ -105,6 +105,8 @@ func init() {
 		"get_diagnostic_reports":        cmdGetDiagnosticReports,
 		"get_diagnostic_report":         cmdGetDiagnosticReport,
 		"diagnose":                      cmdDiagnose,
+
+		"update_operational_certificate": cmdUpdateOperationalCertificate,
 	}
 }
 

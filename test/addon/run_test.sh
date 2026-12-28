@@ -76,6 +76,8 @@ log_level=info
 enable_test_net_dcl=false
 disable_ota=false
 dcl_offline=true
+regulatory_location=indoor
+country_code=DE
 keep_onboarding_codes=false
 seal_databases=false
 bridge=false
@@ -114,6 +116,8 @@ grep -qxF "FABRIC_SERVER_TOKEN_FILE=$T/data/api_token" "$T/daemon.env" || fail "
 grep -qxF 'FABRIC_SERVER_LISTEN=127.0.0.1:5580' "$T/daemon.env" || fail "first start: FABRIC_SERVER_LISTEN"
 grep -qxF 'FABRIC_SERVER_DISABLE_OTA=false' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DISABLE_OTA"
 grep -qxF 'FABRIC_SERVER_DCL_OFFLINE=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_DCL_OFFLINE"
+grep -qxF 'FABRIC_SERVER_REGULATORY_LOCATION=indoor' "$T/daemon.env" || fail "first start: FABRIC_SERVER_REGULATORY_LOCATION"
+grep -qxF 'FABRIC_SERVER_COUNTRY_CODE=DE' "$T/daemon.env" || fail "first start: FABRIC_SERVER_COUNTRY_CODE"
 # No issue_url in the options (removed): only the copy is offered.
 grep -qxF 'FABRIC_SERVER_ISSUE_URL=off' "$T/daemon.env" || fail "first start: FABRIC_SERVER_ISSUE_URL without issue_url"
 grep -qxF 'FABRIC_SERVER_BRIDGE_EXTENSIONS=BD-chip-Thermostat-Events,BD-chip-Valve-RulesInServer' "$T/daemon.env" ||
@@ -142,6 +146,15 @@ run
 grep -qxF 'FABRIC_SERVER_ISSUE_URL=https://example.org/new?t={title}&b={body}' "$T/daemon.env" || fail "keep: FABRIC_SERVER_ISSUE_URL not passed"
 [[ $(cat "$T/data/api_token") == "$before" ]] || fail "keep: a valid token was drawn again"
 cmp -s "$T/data/api_token" "$T/config/api_token" || fail "keep: the differing copy was not rewritten"
+
+# Options saved before regulatory_location and country_code existed: neither is
+# passed, so the daemon's defaults apply and it starts.
+new_case noregulatory
+sed -i '/^regulatory_location=/d; /^country_code=/d' "$T/options"
+run
+[[ $status -eq 0 ]] || fail "no regulatory options: status $status: $(cat "$T/out")"
+grep -qE '^FABRIC_SERVER_(REGULATORY_LOCATION|COUNTRY_CODE)=' "$T/daemon.env" &&
+	fail "no regulatory options: passed all the same: $(grep -E 'REGULATORY|COUNTRY' "$T/daemon.env")"
 
 # 3. A malformed token (a failed earlier draw) is drawn again.
 new_case malformed

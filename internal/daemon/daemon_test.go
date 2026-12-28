@@ -24,9 +24,11 @@ import (
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/attestation"
 	"thingfabric.dev/go-fabric/controller/dcl/snapshot"
+	"thingfabric.dev/go-fabric/node"
 	expvarmetrics "thingfabric.dev/go-fabric/node/metrics/expvar"
 
 	fsclient "thingfabric.dev/go-fabric-server/client"
+	"thingfabric.dev/go-fabric-server/controllerapi"
 	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
@@ -119,6 +121,10 @@ func TestRunRefuses(t *testing.T) {
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "bogus", EnableTestNetDCL: true, StoragePath: t.TempDir()}, `--trust "bogus"`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Trust: "bogus", StoragePath: t.TempDir()}, `--trust "bogus"`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", VendorID: 70000, StoragePath: t.TempDir()}, "--vendor-id"},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", RegulatoryLocation: "Indoor", StoragePath: t.TempDir()}, `--regulatory-location (FABRIC_SERVER_REGULATORY_LOCATION) "Indoor", want indoor, outdoor or indoor-outdoor`},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", CountryCode: "de", StoragePath: t.TempDir()}, `--country-code (FABRIC_SERVER_COUNTRY_CODE) "de", want two letters A-Z`},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", CountryCode: "DEU", StoragePath: t.TempDir()}, `--country-code`},
+		{Config{Listen: "127.0.0.1:0", LogLevel: "info", CountryCode: "Ü", StoragePath: t.TempDir()}, `--country-code`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", MaxConnections: -1, StoragePath: t.TempDir()}, "--max-connections -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", BluetoothAdapter: "0", StoragePath: t.TempDir()}, "--bluetooth-adapter 0: bluez: no such adapter"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdminSource: "nope", StoragePath: t.TempDir()}, "--web-admin-source"},
@@ -133,6 +139,35 @@ func TestRunRefuses(t *testing.T) {
 	var out bytes.Buffer
 	if err := Run(ctx, Config{ShowVersion: true}, &out); err != nil || !strings.Contains(out.String(), "go-fabric-server") {
 		t.Fatalf("%q %v", out.String(), err)
+	}
+}
+
+// TestRegulatorySettings: the flags and their variables reach the server's
+// options; without them the server's own defaults apply.
+func TestRegulatorySettings(t *testing.T) {
+	options := func(args ...string) controllerapi.Options {
+		t.Helper()
+		c, err := ParseFlags(args, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := checkRegulatory(c); err != nil {
+			t.Fatal(err)
+		}
+		return controllerOptions(c, slog.New(slog.DiscardHandler), new(slog.LevelVar), nil, nil, nil)
+	}
+	for value, want := range map[string]controller.RegulatoryLocation{"indoor": node.RegulatoryIndoor, "outdoor": node.RegulatoryOutdoor, "indoor-outdoor": node.RegulatoryIndoorOutdoor} {
+		if o := options("--regulatory-location", value, "--country-code", "DE"); o.RegulatoryLocation == nil || *o.RegulatoryLocation != want || o.RegulatoryCountryCode != "DE" {
+			t.Errorf("%s DE: %v %q", value, o.RegulatoryLocation, o.RegulatoryCountryCode)
+		}
+	}
+	if o := options(); o.RegulatoryLocation == nil || *o.RegulatoryLocation != controllerapi.DefaultRegulatoryLocation || o.RegulatoryCountryCode != controllerapi.DefaultCountryCode {
+		t.Errorf("without the flags: %v %q", o.RegulatoryLocation, o.RegulatoryCountryCode)
+	}
+	t.Setenv("FABRIC_SERVER_REGULATORY_LOCATION", "outdoor")
+	t.Setenv("FABRIC_SERVER_COUNTRY_CODE", "NL")
+	if o := options(); o.RegulatoryLocation == nil || *o.RegulatoryLocation != node.RegulatoryOutdoor || o.RegulatoryCountryCode != "NL" {
+		t.Errorf("from the environment: %v %q", o.RegulatoryLocation, o.RegulatoryCountryCode)
 	}
 }
 
