@@ -3,6 +3,15 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.25.0
+
+- **Changed:** the bridge can be paired only after you open its pairing window
+  in the web UI. Before, it stayed open as long as nothing was paired. Existing
+  pairings are not affected.
+- The first request after a device changed its addresses is answered in about a
+  second; it failed before.
+- A device on a host with many addresses keeps one that works.
+
 ## 0.24.0
 
 - Pairing tries every device that matches and takes the one that accepts the
