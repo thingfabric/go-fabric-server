@@ -541,9 +541,6 @@ func TestErrors(t *testing.T) {
 			t.Errorf("%s is in capabilities", cmd)
 		}
 	}
-	for _, cmd := range []string{"get_thread_border_routers", "get_thread_diagnostics"} {
-		wantCode(t, e.client.Call(ctx, cmd, nil, nil), protocol.InvalidCommand, "ADR 0027")
-	}
 	wantCode(t, e.client.Call(ctx, "camera_snapshot", nil, nil), protocol.InvalidArguments, "node_id is required")
 	wantCode(t, e.client.Call(ctx, "send_webrtc_provider_command", nil, nil), protocol.InvalidArguments, "requires command_name")
 	wantCode(t, e.client.Call(ctx, "get_node", nil, nil), protocol.InvalidArguments, "node_id is required")

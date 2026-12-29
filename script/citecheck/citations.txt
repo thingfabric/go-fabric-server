@@ -110,16 +110,15 @@ file go-fabric@v0.41.1:client/interaction/invoke.go 415
 file go-fabric@v0.41.1:controller/client/opcreds.go 194
 file go-fabric@v0.41.1:controller/controller.go 1621
 file go-fabric@v0.41.1:diagreport/error.go 57
-file go-fabric@v0.46.0:thread/brdiscovery/registry.go 556
 file go-fabric@v0.50.0:controller/ca/ca.go 693
 file matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts 484
+file matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
 file matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts 453
 file matter.js@3724f2949:support/chip-testing/src/cert/matter-server-ota.ts 635
 file matter.js@3724f2949:support/chip-testing/src/matter-server/matter-server-cert-context.ts 105
 file matter.js@3724f2949:support/chip-testing/src/matter-server/matter-server-process.ts 447
 file matter.js@3724f2949:support/chip-testing/test/cert/TC-DA-1.9.test.ts 392
 file matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts 1571
-file matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
 file matter.js@db91886c:packages/general/src/util/identifier-case.ts 124
 file matter.js@db91886c:packages/model/src/models/AttributeModel.ts 83
 file matter.js@db91886c:packages/node/src/node/ClientNode.ts 455
@@ -134,7 +133,6 @@ file matter.js@effbe2151:packages/node/src/node/client/ClientStructure.ts 1988
 file matter.js@effbe2151:packages/node/test/behaviors/icd-management/IcdManagementServerTest.ts 1415
 file matter.js@effbe2151:packages/protocol/src/action/client/ClientInteraction.ts 1419
 file matter.js@effbe2151:packages/protocol/test/thread/OperationalDatasetTest.ts 200
-file matter.js@effbe2151:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
 file matter.js@effbe2151:packages/types/src/schema/PairingCodeSchema.ts 496
 file matter.js@effbe2151:support/chip-testing/src/AllClustersTestInstance.ts 1327
 file matter.js@v0.18.0:packages/node/src/node/server/ServerEndpointInitializer.ts 151
@@ -144,6 +142,7 @@ file matterjs-server@8ceddf9a:docs/cli.md 245
 file matterjs-server@8ceddf9a:docs/websockets_api.md 2647
 file matterjs-server@8ceddf9a:packages/custom-clusters/src/clusters/unit-testing.ts 86
 file matterjs-server@8ceddf9a:packages/custom-clusters/src/register.ts 16
+file matterjs-server@8ceddf9a:packages/dashboard/src/pages/network/network-details.ts 2013
 file matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts 331
 file matterjs-server@8ceddf9a:packages/matter-server/src/certificates.ts 135
 file matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts 519
@@ -163,6 +162,7 @@ file matterjs-server@8ceddf9a:packages/ws-controller/src/camera/wireNames.ts 116
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/AttributeDataCache.ts 435
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts 3322
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerNode.ts 193
+file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/CustomClusterPoller.ts 217
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/MatterController.ts 824
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/NetworkTopologyService.ts 564
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/Nodes.ts 138
@@ -170,20 +170,26 @@ file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/OtaUploadReg
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/PeerChangeBus.ts 277
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ServerSoftwareUpdateManager.ts 31
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/TestNodeCommandHandler.ts 265
+file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ThreadDetailsPoller.ts 114
+file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ThreadDiagnosticsService.ts 964
+file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/TimeSyncManager.ts 382
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/WebRtcCallbackBridge.ts 140
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/certContext.ts 314
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/eventTimestamps.ts 44
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/onboardingPayload.ts 59
 file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/restoredPeers.ts 122
+file matterjs-server@8ceddf9a:packages/ws-controller/src/controller/timeSyncCommands.ts 108
 file matterjs-server@8ceddf9a:packages/ws-controller/src/server/ConfigStorage.ts 401
 file matterjs-server@8ceddf9a:packages/ws-controller/src/server/Converters.ts 796
 file matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketConnection.ts 349
 file matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts 2643
+file matterjs-server@8ceddf9a:packages/ws-controller/src/server/serializeBatch.ts 106
 file matterjs-server@8ceddf9a:packages/ws-controller/src/server/startingSessionSignalling.ts 265
 file matterjs-server@8ceddf9a:packages/ws-controller/src/types/WebSocketMessageTypes.ts 342
 file matterjs-server@8ceddf9a:packages/ws-controller/src/util/atomicWrite.ts 16
 file matterjs-server@8ceddf9a:packages/ws-controller/src/util/bridgeDetection.ts 38
 file matterjs-server@8ceddf9a:packages/ws-controller/src/util/formatNodeId.ts 22
+file matterjs-server@8ceddf9a:packages/ws-controller/src/util/hostTimeZone.ts 291
 file matterjs-server@8ceddf9a:packages/ws-controller/src/util/network.ts 85
 file matterjs-server@8ceddf9a:packages/ws-controller/test/CameraErrorsTest.ts 201
 file matterjs-server@8ceddf9a:packages/ws-controller/test/OtaUploadRegistryTest.ts 349
@@ -410,9 +416,9 @@ cite go-fabric@v0.41.1:client/interaction/invoke.go:196-196 5b7c374d5d887b38
 cite go-fabric@v0.41.1:controller/client/opcreds.go:79-96 798db8feb05999d8
 cite go-fabric@v0.41.1:controller/controller.go:1483-1494 a65f84b433edaa59
 cite go-fabric@v0.41.1:diagreport/error.go:26-34 e5040a7e06a34616
-cite go-fabric@v0.46.0:thread/brdiscovery/registry.go:79-95 dac826a491e327ed
 cite go-fabric@v0.50.0:controller/ca/ca.go:42-43 4e1e907813832300
 cite matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts:304-305 0b77b064567d94c5
+cite matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50
 cite matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts:39-40 da448ed084f082d9
 cite matter.js@3724f2949:support/chip-testing/src/cert/matter-server-ota.ts:522-522 753e2b828346fd20
 cite matter.js@3724f2949:support/chip-testing/src/cert/matter-server-ota.ts:536-536 75295a9f86822cf2
@@ -426,7 +432,6 @@ cite matter.js@3724f2949:support/chip-testing/src/matter-server/matter-server-pr
 cite matter.js@3724f2949:support/chip-testing/test/cert/TC-DA-1.9.test.ts:296-296 5e3470734245b1a5
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:1024-1032 7d2ffd8790f4742e
 cite matter.js@862ad75f:packages/node/src/endpoint/Endpoint.ts:987-992 19c52a13fe5fc03e
-cite matter.js@db021da0:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50
 cite matter.js@db91886c:packages/general/src/util/identifier-case.ts:21-101 a6a3acc9f2da9148
 cite matter.js@db91886c:packages/model/src/models/AttributeModel.ts:30-33 2b2bb54da241daea
 cite matter.js@db91886c:packages/model/src/models/AttributeModel.ts:42-44 bf418af66250d01c
@@ -442,7 +447,6 @@ cite matter.js@effbe2151:packages/node/src/node/client/ClientStructure.ts:582-59
 cite matter.js@effbe2151:packages/node/test/behaviors/icd-management/IcdManagementServerTest.ts:530-536 467e1b3edf5d74c6
 cite matter.js@effbe2151:packages/protocol/src/action/client/ClientInteraction.ts:1103-1114 69a7fce5cfb1a44a
 cite matter.js@effbe2151:packages/protocol/test/thread/OperationalDatasetTest.ts:11-12 848f16645e424ba0
-cite matter.js@effbe2151:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50
 cite matter.js@effbe2151:packages/types/src/schema/PairingCodeSchema.ts:330-345 759971f36cfe5db5
 cite matter.js@effbe2151:support/chip-testing/src/AllClustersTestInstance.ts:1087-1131 a1cef200175f572b
 cite matter.js@v0.18.0:packages/node/src/node/server/ServerEndpointInitializer.ts:59-65 29e5ee64dec03d74
@@ -523,6 +527,7 @@ cite matterjs-server@8ceddf9a:docs/websockets_api.md:955-1005 403100b36a041245
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:996-1005 8bc7dcd459728589
 cite matterjs-server@8ceddf9a:packages/custom-clusters/src/clusters/unit-testing.ts:41-66 b433065eeacea911
 cite matterjs-server@8ceddf9a:packages/custom-clusters/src/register.ts:13-16 255688e2555dac16
+cite matterjs-server@8ceddf9a:packages/dashboard/src/pages/network/network-details.ts:965-967 5373974e195fb7e9
 cite matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts:178-181 8643c9f9b0032ce2
 cite matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts:204-211 e4b1cbfbae8c739f
 cite matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts:235-238 db31ec1b4e5e7806
@@ -530,7 +535,13 @@ cite matterjs-server@8ceddf9a:packages/matter-server/src/MatterServer.ts:85-90 7
 cite matterjs-server@8ceddf9a:packages/matter-server/src/certificates.ts:15-15 b611ba9fcd7fa17b
 cite matterjs-server@8ceddf9a:packages/matter-server/src/certificates.ts:33-107 729a412c7f65fe0b
 cite matterjs-server@8ceddf9a:packages/matter-server/src/certificates.ts:94-98 8a01501226f77e8c
-cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:208-398 f4ce149cd59f4bf0
+cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:208-393 439c33e101f696e9
+cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:249-253 5629570777a6979f
+cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:340-349 8824ce071b237a99
+cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:35-37 daf972e18c46a1a6
+cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:357-366 188299b0ab4ee816
+cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:367-374 2d83b931f151852f
+cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:375-383 881bf7d872257994
 cite matterjs-server@8ceddf9a:packages/matter-server/src/cli.ts:40-40 2e725e6b6e5b3a3f
 cite matterjs-server@8ceddf9a:packages/matter-server/src/ota.ts:14-61 0b6da28cc832923a
 cite matterjs-server@8ceddf9a:packages/matter-server/src/revocation-sets.ts:25-66 79443e51fdebc98d
@@ -564,6 +575,8 @@ cite matterjs-server@8ceddf9a:packages/ws-client/src/models/model.ts:1863-1880 7
 cite matterjs-server@8ceddf9a:packages/ws-client/src/models/model.ts:1882-1888 835c2f0cbc44d8a6
 cite matterjs-server@8ceddf9a:packages/ws-client/src/models/model.ts:1927-1927 1ac3b19a0b303fd2
 cite matterjs-server@8ceddf9a:packages/ws-client/src/models/model.ts:1934-1945 e178c230d50b5ff3
+cite matterjs-server@8ceddf9a:packages/ws-client/src/models/model.ts:199-226 7b69d0e41952fbef
+cite matterjs-server@8ceddf9a:packages/ws-client/src/models/model.ts:25-226 5de84f860e2d7e12
 cite matterjs-server@8ceddf9a:packages/ws-client/src/models/model.ts:273-315 d8576d25c45d1c3d
 cite matterjs-server@8ceddf9a:packages/ws-client/src/models/model.ts:411-423 91b5e3dd10819b30
 cite matterjs-server@8ceddf9a:packages/ws-client/src/models/model.ts:435-442 26bd327df117819f
@@ -708,6 +721,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:463-464 ba3ab32f3175f778
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:472-472 9bf3384880e42667
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:516-519 66dd0269fc08ae6f
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:628-634 3d4b0ca79d56072e
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:646-648 06f591fba78fbc47
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:787-788 063bce93f1bfec66
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:834-851 0148077776a965e3
@@ -715,6 +729,10 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:843-851 3bc69eadf1844f5a
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerCommandHandler.ts:848-851 8cf13b26c519e84f
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ControllerNode.ts:147-147 867a85850de64b5c
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/CustomClusterPoller.ts:23-23 48378c79b6c4da1f
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/CustomClusterPoller.ts:29-34 c44a877acbd17d12
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/CustomClusterPoller.ts:62-63 d140508fd609da65
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/CustomClusterPoller.ts:76-128 8478498813c8e6ed
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/MatterController.ts:683-685 0de9f9e83f91c37a
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/NetworkTopologyService.ts:179-182 2b71e565eda3db2f
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/NetworkTopologyService.ts:197-207 d0a0d3ac948ad652
@@ -762,6 +780,9 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/TestNodeComm
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/TestNodeCommandHandler.ts:205-211 617c29465aef813a
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/TestNodeCommandHandler.ts:238-240 a20e400e400d995e
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/TestNodeCommandHandler.ts:238-248 f3298f086a2e88c7
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ThreadDetailsPoller.ts:30-42 8c321e553ef5da36
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/ThreadDiagnosticsService.ts:528-540 e1c3a1b0c2ca9499
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/TimeSyncManager.ts:9-13 ff4f3d2cff803093
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:114-121 001a2913408af92a
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:16-25 039071ee6e8b881b
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:51-122 bda26c5dd0dc166e
@@ -775,6 +796,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/certContext.
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/eventTimestamps.ts:14-44 17a02aac56c0ebc6
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/onboardingPayload.ts:40-52 1157592188d742c8
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/restoredPeers.ts:100-118 ac37344c98861ba1
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/controller/timeSyncCommands.ts:75-75 216210cb309c95b2
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/ConfigStorage.ts:235-255 570404aab9b9123e
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/ConfigStorage.ts:41-41 164e4d3381dea88b
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/ConfigStorage.ts:50-53 cb18f8abe660cad5
@@ -804,6 +826,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketConnect
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketConnection.ts:68-68 027c4e62f7368bd6
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketConnection.ts:88-349 aef8f649686231a7
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:1050-1056 b0d40bbab6656d68
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:1075-1078 f4eab6f7760b1bb3
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:113-113 831722df7ca74a54
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:1140-1140 9dfde8c9da61d069
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:1146-1161 20486bd2af8effad
@@ -830,6 +853,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControl
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:1407-1433 e5a3e339606c9d3d
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:1408-1426 14f66698a4f33717
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:1428-1432 cecfe5aa7a712075
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:143-145 5532144429a1d333
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:147-149 452b240529f5b750
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:1492-1506 47afc5dad1327ebb
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:151-158 2f9282ed5a2bfabc
@@ -860,6 +884,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControl
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2189-2229 55fb370b7cbe8b10
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2231-2235 e6e88d907e8d1e29
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2255-2274 9472d57e89b6f30b
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2276-2300 8ae5ffbd2d9e4a80
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2302-2311 401df6f71aad03ea
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:233-245 c8c048eaa3c8702f
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:2332-2351 fe4fa96ed8c6bf48
@@ -883,6 +908,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControl
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:496-504 52b775eb29fed059
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:510-514 d1c718d8f4f413db
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:536-564 24f8d0094f1e4176
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:666-682 04e888e9d306f521
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:690-702 c5b48dc09afb3bcf
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:709-709 0b67a6c6b38a389f
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:712-723 1bc07d5a41e60128
@@ -900,6 +926,8 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControl
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:929-932 d0ec1a12c7b5ac8b
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:934-934 4f8e1432e5ad5aa8
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/WebSocketControllerHandler.ts:944-1128 dc30d3adc35316d8
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/serializeBatch.ts:19-93 3d0d903cc33fc5e2
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/serializeBatch.ts:95-106 2ac4da24bea0539d
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/startingSessionSignalling.ts:106-112 17b3e231559bbdda
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/startingSessionSignalling.ts:14-15 173d41ea5b5fd3ea
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/server/startingSessionSignalling.ts:165-170 edc9baef5fd46e5f
@@ -916,6 +944,7 @@ cite matterjs-server@8ceddf9a:packages/ws-controller/src/types/WebSocketMessageT
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/util/atomicWrite.ts:14-16 f2fc24ff3a6da7a6
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/util/bridgeDetection.ts:28-38 fb53b5b45b0d4fe5
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/util/formatNodeId.ts:18-22 fa1b1772a1420e11
+cite matterjs-server@8ceddf9a:packages/ws-controller/src/util/hostTimeZone.ts:47-50 fc3ae655f8f3bfbb
 cite matterjs-server@8ceddf9a:packages/ws-controller/src/util/network.ts:19-37 e17e71e6187733bc
 cite matterjs-server@8ceddf9a:packages/ws-controller/test/CameraErrorsTest.ts:156-156 6526d5dee7805120
 cite matterjs-server@8ceddf9a:packages/ws-controller/test/OtaUploadRegistryTest.ts:323-341 e83e12dc314b1ee8

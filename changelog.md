@@ -8,12 +8,41 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `--primary-interface` takes several interfaces, `name[,name…]`, and its error
+  names the flag. It has the add-on option `primary_interface`.
+- For Go users: the definitions of the vendor clusters are this module's,
+  `thingfabric.dev/go-fabric-server/cluster/custom`, with the same package names
+  as in go-fabric v0.50.0, which has them no more. The server knows the same
+  clusters as before.
 - A commissioning without `--regulatory-location` tells a device with Wi-Fi or
   Thread that it is used indoors and outdoors, as matterjs-server does; it said
   outdoors.
 
 ### Added
 
+- `/ws`: `get_thread_border_routers` lists the Thread border routers around, and
+  `get_thread_diagnostics` with its event `thread_diagnostics_updated` gives the
+  state of their networks, as matterjs-server does. The diagnostics need
+  `--thread-diagnostics`, off by default, since every border router around then
+  gets requests, and a border router with the REST API of OpenThread Border
+  Router; `--thread-rest-probe-port` sets its port (8081). A stored Thread
+  dataset is not used for them. Add-on options `thread_diagnostics` and
+  `thread_rest_probe_port`. For Go users: `controllerapi.Backend` has two more
+  methods, `BorderRouters` and `ThreadDiagnostics`, which go-fabric's
+  controller has.
+- `--enable-time-sync`: devices with a clock get the host's time, when they are
+  paired, once a day, when they reconnect and when they report that they have
+  none. Off by default, for a host whose clock is set reliably. `--time-zone`
+  (`Europe/Berlin`) adds the time zone; without it none is sent, where
+  matterjs-server sends the host's. Add-on options `enable_time_sync` and
+  `time_zone`.
+- The energy values of Eve plugs with older firmware, which do not report them,
+  are read every minute. `--custom-cluster-poll-interval` sets the seconds (60
+  to 86400), and `0` turns the reads off. Add-on option
+  `custom_cluster_poll_interval`.
+- The neighbour and route tables of the Thread nodes are read once a day, so the
+  network topology does not age. `--disable-thread-table-refresh` turns it off,
+  as does the add-on option `disable_thread_table_refresh`.
 - `--regulatory-location` (`indoor`, `outdoor`, `indoor-outdoor`) and
   `--country-code` (two letters A-Z, or `XX`), and the add-on options
   `regulatory_location` and `country_code`: where the devices are used, which a

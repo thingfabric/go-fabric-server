@@ -1,7 +1,9 @@
 # path	work	reason
 protocol/testdata/compat/python/	matterjs-server	JSON has no comments; composed in the shape of its python client (README.md there)
 protocol/testdata/compat/	matterjs-server	JSON has no comments; the examples of its docs/websockets_api.md (README.md there)
-protocol/schema/*.json	matter.js,matterjs-server	JSON has no comments; generated from matter.js's model and matterjs-server's definitions of vendor clusters, as go-fabric carries them
+protocol/schema/*.json	matter.js,matterjs-server	JSON has no comments; generated from matter.js's model, as go-fabric carries it, and from cluster/custom/custom.json
+cluster/custom/custom.json	matterjs-server	JSON has no comments; generated from matterjs-server's definitions of vendor clusters, its sources with their commits in it
+cluster/custom/header.txt	-	the head clustergen writes into the files below, in their form
 *.md	-	a page has no head
 *.png	-	an image
 *.svg	-	an image
@@ -26,3 +28,4 @@ test/compat/requirements.txt	-	a list of packages, written by pip-compile
 .dockerignore	-	a list of patterns
 test/cert/chip-image.ref	-	an image reference script/cert/run-cert.sh reads
 test/cert/matterjs.ref	-	a commit sha script/cert/run-cert.sh reads
+script/cert/patches/*.patch	matter.js	a patch says its origin and licence in the text before it

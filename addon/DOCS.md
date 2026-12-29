@@ -86,6 +86,29 @@ although the devices stay paired in the add-on.
 - **country_code** (XX): the country the devices are used in, told to a
   device with Wi-Fi or Thread when it is paired: two capital letters, for
   example `DE`. `XX` states no country.
+- **primary_interface** (empty): the network interface of the host the add-on
+  looks for devices on, for example `eth0`, or several with commas between
+  them; for a host with several networks. Empty is every interface. A name the
+  host does not have stops the start; `ha network info` lists them.
+- **enable_time_sync** (false): give devices with a clock this host's time:
+  when they are paired, once a day, when they reconnect and when they ask for
+  it. Only turn it on when the host's clock is set reliably, for example by a
+  time server.
+- **time_zone** (empty): the time zone the devices get with the time, a name
+  such as `Europe/Berlin`. It replaces the one a device has, also one another
+  controller gave it. Empty sends none; Home Assistant's own setting is not
+  used. A name that does not exist stops the start.
+- **custom_cluster_poll_interval** (60): the seconds between two reads of
+  the energy values of Eve plugs with older firmware, which do not report
+  them: 60 to 86400, or 0 for no reads. Any other value stops the start.
+- **disable_thread_table_refresh** (false): do not read the neighbour and
+  route tables of the Thread devices once a day; the network view then shows
+  older links.
+- **thread_diagnostics** (false): ask the Thread border routers in the network
+  for the state of their Thread networks, for clients that show it. Every
+  border router that is announced gets requests to the REST API of OpenThread
+  Border Router; one without that API gives no diagnostics.
+- **thread_rest_probe_port** (8081): the TCP port of that REST API.
 - **keep_onboarding_codes** (false): keep the pairing code of each
   device the add-on pairs in its own commissioning mode (not one shared
   from another controller) and show it in the web UI's onboarding inventory

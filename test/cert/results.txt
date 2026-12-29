@@ -22,7 +22,18 @@
 # A row holds in both directions: a case that got better fails the comparison
 # until its row is raised. Rows are measured, not written: three complete runs of
 # one unmodified commit that agree (certline check -strict, certline rows).
+#
+# ref is the commit of matter.js, patch the SHA-256 of the patch run-cert.sh
+# applies to it (script/cert/patches), which adds this server's controller type.
+# certline takes no run of another commit or patch.
+#
+# The rows are older than the patch: they were measured with the controller type
+# matterjs-server at the same commit. The patch leaves every case the same call
+# but those that need a basic window (TC-CADMIN-1.2, 1.8, 1.18), a commissioning
+# flow (TC-DD-3.12, 3.13) or a certificate update (TC-OPCREDS-3.3); that the
+# other rows hold with it is not measured here.
 ref 3724f29497f9df34af3b70b8b1e9c5c4e7e4bf00
+patch fef4932f513a9c2afc71be99deab484eefd826960f335d64caf28030958f6dd0
 device matterjs
 
 TC-ACT-3.2 skipped 12 -- suite: not supported on device flavor matterjs

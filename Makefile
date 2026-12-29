@@ -81,7 +81,7 @@ action-pins: ## fail on a workflow action not pinned by commit SHA with its tag 
 # The shell scripts: the add-on entrypoint, the compat job, the checks.
 # The lint job installs the pinned shellcheck (ci.yml); locally a missing
 # shellcheck is reported and skipped.
-SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh script/cert/run-cert.sh
+SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/generate-custom-clusters.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh script/cert/run-cert.sh script/cert/run-cert_test.sh
 
 shellcheck: ## shellcheck the shell scripts (the add-on's run.sh, the compat job, the checks)
 	@if command -v shellcheck >/dev/null; then shellcheck $(SHELL_SCRIPTS) && echo "shellcheck: clean"; \
@@ -92,8 +92,8 @@ test-addon: ## the add-on's run.sh under a stub bashio: token drawn, kept, redra
 	@if command -v bash >/dev/null; then bash test/addon/run_test.sh; \
 	else echo "bash not found: test-addon skipped"; fi
 
-test-scripts: ## the guard scripts against fixtures: check-protection.sh refuses an unrequired job, named or not
-	@if command -v bash >/dev/null; then bash script/check-protection_test.sh; \
+test-scripts: ## the scripts against fixtures: check-protection.sh refuses an unrequired job, run-cert.sh patches the suite or stops
+	@if command -v bash >/dev/null; then bash script/check-protection_test.sh && bash script/cert/run-cert_test.sh; \
 	else echo "bash not found: test-scripts skipped"; fi
 
 # Not part of make ci: it needs node, Docker and the network, and builds
@@ -116,6 +116,30 @@ tidy-check: ## verify go.mod/go.sum are tidy and the module checksums verify
 
 generate: ## regenerate protocol/schema and bridgeapi/clusters_gen.go from go-fabric
 	$(GO) run ./internal/gen
+
+CLUSTERGEN = $(GO) tool clustergen -custom cluster/custom/custom.json -out cluster/custom -import $(MODULE)/cluster/custom -header cluster/custom/header.txt
+
+generate-clusters: ## regenerate the vendor cluster definitions (cluster/custom) from custom.json
+	$(CLUSTERGEN)
+
+clusters-check: ## fail when a vendor cluster definition is not what custom.json gives; lists the files
+	$(CLUSTERGEN) -check
+
+# The clones the vendor snapshot is read from: matter.js at the commit of
+# go-fabric's parity/schema.json, clean and with its dependencies installed,
+# and matterjs-server, of which only the commit is read. A failed read prints
+# nothing, and customsnapshot refuses an empty extract.
+MATTERJS_DIR        ?= ../matter.js
+MATTERJS_SERVER_DIR ?= ../matterjs-server
+
+generate-custom-clusters: ## read custom.json anew from matterjs-server at COMMIT=<40 digits>; then generate-clusters and generate
+	@echo "$(COMMIT)" | grep -qxE '[0-9a-f]{40}' || { echo "COMMIT=<the 40 characters of the matterjs-server commit to read>"; exit 2; }
+	script/generate-custom-clusters.sh "$(MATTERJS_DIR)" "$(MATTERJS_SERVER_DIR)" "$(COMMIT)" | \
+		$(GO) run ./script/customsnapshot -extract - -commit "$(COMMIT)"
+
+custom-clusters-check: ## hold custom.json to the matterjs-server clone at the commit it was read at
+	MATTERJS_SERVER_DIR="$(abspath $(MATTERJS_SERVER_DIR))" GOFABRIC_MATTERJS_SERVER_REQUIRED=1 \
+		$(GO) test -count=1 -run TestExtractCoversTheSource ./script/customsnapshot/
 
 cover: ## coverage profile of every package, as the floors count it
 	$(GO) test -count=1 -timeout 300s -coverpkg=./... -coverprofile=coverage.out ./...
@@ -215,7 +239,7 @@ spectext-check: ## compare the tracked text with the Matter specification's, who
 	@test -n "$$MATTER_SPEC_TEXT" || { echo "spectext-check: MATTER_SPEC_TEXT names no directory with the text of the specification: not compared"; exit 2; }
 	$(GO) test -count=1 -v -run TestSpecificationText ./script/headercheck
 
-ci: build vet test lint test-addon test-scripts ## everything the pipeline's main jobs run
+ci: build vet test lint clusters-check test-addon test-scripts ## everything the pipeline's main jobs run
 
 clean: ## remove build artefacts
 	rm -rf $(BIN_DIR) $(DIST_DIR) coverage.out
@@ -225,4 +249,4 @@ version: ## print the resolved build metadata
 	@echo "COMMIT     = $(COMMIT)"
 	@echo "BUILD_DATE = $(BUILD_DATE)"
 
-.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins shellcheck test-addon test-scripts cert cert-line protection-check tidy-check generate cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version
+.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins shellcheck test-addon test-scripts cert cert-line protection-check tidy-check generate generate-clusters clusters-check generate-custom-clusters custom-clusters-check cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version

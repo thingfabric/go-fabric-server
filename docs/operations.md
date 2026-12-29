@@ -47,12 +47,18 @@ or a backup hook or make it print its version and exit.
 | `--listen-allowed-hosts` | — | the DNS names a TCP `--listen` without a token answers under, `name[,name…]` (host names only); loopback IP literals, `localhost` and names under `.localhost` always pass, any other `Host` is 403 on every route ([Authentication](#authentication)) |
 | `--storage-path` | `$STATE_DIRECTORY`, else `$XDG_STATE_HOME/fabric-server`, else `./data` | the controller's database and the server's settings |
 | `--matter-listen` | `[::]:0` | the controller's UDP address for Matter; the controller also opens outgoing TCP to a peer that serves it (a camera's offers need it) and serves a Camera Controller endpoint (endpoint 1) |
-| `--primary-interface` | — | the one host interface the controller finds devices on, by name (`eth0`): it asks and answers mDNS there, sends group messages there, and reaches a link-local address only there; other addresses follow the routing table. Empty is every interface; a name the host does not have stops the start |
+| `--primary-interface` | — | the host interfaces the controller finds devices on, `name[,name…]` (`eth0`); empty is every interface; an empty or repeated name, or one the host does not have, stops the start ([Ports and network](#ports-and-network)); add-on option `primary_interface` |
 | `--vendor-id` | `0xFFF1` | our fabric's vendor id, on the first run |
 | `--trust` | `production` | attestation roots: `production` (the DCL snapshot go-fabric embeds) or `development` (plus the CSA test roots) |
 | `--log-level` | `info` | `critical`, `error`, `warning`, `notice`, `info`, `debug`; `set_loglevel` changes it until the next start |
 | `--default-fabric-label` | — | pins the fabric label, trimmed (blank is no pin); `set_default_fabric_label` then has no effect. Beyond 32 bytes the start stops, naming the flag and the byte count (with `--controller`) |
 | `--disable-auto-subscription` | `false` | new nodes are paired without the server's subscription; `subscribe`/`unsubscribe` become available. A camera's reports then never arrive: only a reissued session id ends a camera session (`camera_restarted`) |
+| `--enable-time-sync` | `false` | give the nodes that have a clock this host's time; only on a host whose clock a reliable service sets ([Time for the nodes](#time-for-the-nodes)); add-on option `enable_time_sync` |
+| `--time-zone` | — | with `--enable-time-sync`: the time zone the nodes get too, a name of the IANA database (`Europe/Berlin`); empty sends none, an unknown name stops the start; add-on option `time_zone` |
+| `--custom-cluster-poll-interval` | `60` | the seconds between two reads of the energy values an Eve plug does not report: 60 to 86400, `0` for no reads; any other value stops the start ([Values a device does not report](#values-a-device-does-not-report)); add-on option `custom_cluster_poll_interval` |
+| `--disable-thread-table-refresh` | `false` | do not read the tables of the Thread nodes once a day ([Values a device does not report](#values-a-device-does-not-report)); add-on option `disable_thread_table_refresh` |
+| `--thread-diagnostics` | `false` | ask the Thread border routers around for the diagnostics of their networks: each one DNS-SD announces gets HTTP requests ([Thread diagnostics](#thread-diagnostics)); add-on option `thread_diagnostics` |
+| `--thread-rest-probe-port` | `8081` | with `--thread-diagnostics`: the TCP port of the border routers' REST API; a value that is no port stops the start, `0` is the default; add-on option `thread_rest_probe_port` |
 | `--regulatory-location` | `indoor-outdoor` | where the devices are used, told to a device with Wi-Fi or Thread at commissioning: `indoor`, `outdoor` or `indoor-outdoor`; another value stops the start ([Regulatory location and country code](#regulatory-location-and-country-code)); add-on option `regulatory_location` |
 | `--country-code` | `XX` | the country the devices are used in, told to a device with Wi-Fi or Thread at commissioning: two letters A-Z (`DE`), `XX` for none; another value stops the start; add-on option `country_code` |
 | `--controller` | `true` | run the controller half (`/ws`) |
@@ -116,6 +122,93 @@ at `8ceddf9a`).
   that one, whatever the flag says.
 - A device that does not take the country code is asked once more with `XX`,
   and the commissioning goes on.
+
+### Time for the nodes
+
+Some devices have a clock and no way to set it: a thermostat with a schedule,
+a lock that logs. With `--enable-time-sync` the server gives every node with the
+TimeSynchronization cluster this host's time: at commissioning, some minutes
+after the server's start, once a day, when a node reconnects (at most once a
+day) and when it reports that it has no time. Each of these sends UTC.
+
+A node judges certificates and schedules by what it is given, so the option is
+off by default and belongs on a host whose clock a reliable service sets. The
+server cannot notice a clock that is ahead. While the clock reads a time before
+the server was built, it sends nothing.
+
+`--time-zone` adds the time zone and its daylight saving changes for the nodes
+that take one; after a change of the clocks they get the next ones. It replaces
+the zone a node has, also one another controller gave it, so the server sends
+none unless the flag names one. The host's own zone is not used: that of a
+container is often UTC. `--time-zone` alone has no effect, which the start logs
+(`fabricserver.time.zone_unused`).
+
+matterjs-server has `--enable-time-sync` too, off by default
+(`packages/matter-server/src/cli.ts:340-349` at `8ceddf9a`); it sends the
+host's zone always and has no option for it
+([by_design.md](by_design.md), B38). A new node gets the time there when it
+connects (`packages/ws-controller/src/controller/TimeSyncManager.ts:9-13`).
+
+### Values a device does not report
+
+The server subscribes to its nodes and learns of a change by their reports.
+Two kinds of values do not come that way, so it reads them on a schedule. What
+it reads reaches a client as any other change, with `attribute_updated`.
+
+- **Eve plugs.** An Eve plug with older firmware keeps its consumption in Eve's
+  own cluster (`0x130AFC01`) and does not report it. The server reads power,
+  energy, voltage and current every `--custom-cluster-poll-interval` seconds,
+  the first time 30 to 60 s after the first such plug connected. It leaves a plug alone
+  whose firmware has the standard ElectricalPowerMeasurement cluster, and every
+  node of another vendor. This is matterjs-server's rule and its option
+  (`packages/ws-controller/src/controller/CustomClusterPoller.ts:76-128`,
+  `packages/matter-server/src/cli.ts:375-383` at `8ceddf9a`); it has no value
+  that turns the reads off, which `0` does here.
+- **Thread tables.** The neighbour and route tables of a Thread node change
+  without a report. The server reads them and the network interfaces once a
+  day, the first time some minutes after the start, so that
+  `get_network_topology` shows the mesh of today. `--disable-thread-table-refresh`
+  turns it off. matterjs-server does the same
+  (`packages/ws-controller/src/controller/ThreadDetailsPoller.ts:30-42` at
+  `8ceddf9a`) and turns it off together with its Thread diagnostics.
+
+With `--disable-auto-subscription` only the nodes `enable_auto_subscription`
+switched on are read ([by_design.md](by_design.md), B40). A battery device that sleeps for long is read when it wakes.
+
+### Thread diagnostics
+
+`get_thread_border_routers` lists the Thread border routers DNS-SD announces.
+The server only listens for that, and does so without any option. The
+diagnostics of a Thread network, its nodes with their links and counters, have
+to be asked for, and the ones to ask are border routers that may belong to
+somebody else. So `get_thread_diagnostics` has none until `--thread-diagnostics`
+turns the requests on.
+
+With it, every border router that is announced is asked whether it has the REST
+API of OpenThread Border Router on `--thread-rest-probe-port`: up to three GET
+requests to each of at most four addresses. One that has it is asked for its
+network's nodes when a client wants them; a complete answer serves every client
+for an hour, unless one forces a new collection. On a border router with the
+newer form of that API a collection first deletes the results it kept of the last
+one. Requests go only to addresses on this host's networks and through no proxy;
+`--primary-interface` does not hold them.
+
+Neither the announcement nor the API is authenticated. Any host on the network
+can announce itself as a border router, of any Thread network, and name an
+address on this host's networks, its own or another's; the server then sends its
+requests there. Such a host can answer with false data for that network, which
+the clients get as the network's diagnostics. The server itself uses them for
+nothing else. What goes out is bounded: only the paths of the REST API, on the
+one port, to at most four addresses per border router, with no redirect
+followed, four border routers asked at a time and answers limited in size and
+time. Every client of `/ws` can start a collection and force another; those of
+one network run one after the other, and callers share them.
+
+A border router without the REST API gives no diagnostics; when a network has no
+other, the answer says `no_source`. matterjs-server can also ask with
+the credentials of a stored Thread dataset (MeshCoP); this server does not, and
+there the option is on unless `--disable-thread-diagnostics` turns it off
+([by_design.md](by_design.md), B39).
 
 ### The controller's vendor id on paired devices
 
@@ -632,10 +725,22 @@ there ([the add-on's page](../addon/DOCS.md#revocation-sets-and-own-certificates
   alone, with their addresses (go-fabric `node.MDNSResponder.Interfaces`); empty
   keeps every multicast-capable interface. go-fabric's container filter
   still applies (a named `docker0` or `hassio` stays filtered), the UDP
-  listen socket is not scoped, and the controller's own mDNS browse is not
-  affected. A name the host does not have is accepted: the pages' node
+  listen socket is not scoped, and the controller is not affected. A name the host does not have is accepted: the pages' node
   Diagnostics (`GET …/node/mdns`, go-fabric `Node.DiagnoseMDNS`) report it, a named bridge and a
   named interface without an advertised address.
+- `--primary-interface enp1s0` holds the controller to the named interfaces, on
+  a host with VLANs or container bridges for one. Its mDNS queries go out there
+  and an answer from any other interface is dropped, its group messages and
+  announcements go there, and it reaches a device's IPv6 link-local address only
+  there. The interface has to exist when the server starts, or the start stops:
+  a VLAN or a USB adapter has to be there first. One that is down is taken, and
+  used once it is up. It is no
+  firewall: every other address is reached as the host's routing table says, and
+  a device's messages are taken on every interface `--matter-listen` covers. It
+  does not hold the connections that are no Matter, to the DCL and to Bluetooth
+  proxies. The device nodes have `--bridge-mdns-interfaces`. matterjs-server's
+  option of this name takes one interface
+  (`packages/matter-server/src/cli.ts:249-253` at `8ceddf9a`).
 - A Thread node behind a border router that also answers the node's
   operational instance with an SRV to its own host (seen with a tvOS
   border router) has two hosts in discovery, one of them the router's

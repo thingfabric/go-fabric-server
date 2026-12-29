@@ -5,11 +5,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -19,7 +22,9 @@ import (
 
 const (
 	sha      = "3724f29497f9df34af3b70b8b1e9c5c4e7e4bf00"
-	goodHead = "ref " + sha + "\ndevice matterjs\n"
+	patchSum = "5f7a1f9f5a8d6d5e3c5dd3b3b2c4a0c0f6e2f3ad5a0c7d1c6b9d2f1e0a4b8c3d"
+	tree     = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+	goodHead = "ref " + sha + "\npatch " + patchSum + "\ndevice matterjs\n"
 )
 
 // TestCommittedTables: each table parses, is for matterjs.ref and for its
@@ -50,11 +55,50 @@ func TestCommittedTables(t *testing.T) {
 	}
 }
 
+// TestPICS: test/cert/pics.txt has each key once, in order, with a claim and a
+// state, and names the keys the patch claims itself.
+func TestPICS(t *testing.T) {
+	t.Chdir("../..")
+	raw, err := os.ReadFile("test/cert/pics.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rowRE := regexp.MustCompile(`^([A-Z][\w.]+) +[01] (ran|not-run|not-judged)$`)
+	claims, last := map[string]bool{}, ""
+	for line := range strings.Lines(string(raw)) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := rowRE.FindStringSubmatch(line)
+		if len(m) != 3 || m[1] <= last {
+			t.Fatalf("%q is no row, or not in order after %s", line, last)
+		}
+		last = m[1]
+		claims[last] = strings.Contains(line, " 1 ")
+	}
+	patch, err := os.ReadFile(patchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := regexp.MustCompile(`(?m)^\+ {4}"([A-Z][\w.]+)": 1,$`).FindAllStringSubmatch(string(patch), -1)
+	if len(own) == 0 {
+		t.Error("the patch claims no key")
+	}
+	for _, m := range own {
+		if !claims[m[1]] || !strings.Contains(string(raw), "#   "+m[1]+"\n") {
+			t.Errorf("the patch claims %s, pics.txt does not", m[1])
+		}
+	}
+}
+
 func TestParseTableRefuses(t *testing.T) {
 	for name, c := range map[string]struct{ text, want string }{
-		"no ref":              {"device matterjs\n", "needs a line `ref"},
+		"no ref":              {"patch " + patchSum + "\ndevice matterjs\n", "needs the lines `ref"},
+		"no patch":            {"ref " + sha + "\ndevice matterjs\n", "`patch <SHA-256"},
+		"short patch":         {"ref " + sha + "\npatch 5f7a\ndevice matterjs\n", "is no row"},
 		"short ref":           {"ref 3724\ndevice matterjs\n", "is no row"},
-		"twice":               {goodHead + "TC-A-1 pass 1\nTC-A-1 pass 1\n", "line 4: TC-A-1 has a row already"},
+		"twice":               {goodHead + "TC-A-1 pass 1\nTC-A-1 pass 1\n", "line 5: TC-A-1 has a row already"},
 		"state":               {goodHead + "TC-A-1 green 1\n", "no state"},
 		"pass without steps":  {goodHead + "TC-A-1 pass -\n", "number of steps: true"},
 		"steps":               {goodHead + "TC-A-1 pass x\n", "no number of steps"},
@@ -74,12 +118,87 @@ func TestParseTableRefuses(t *testing.T) {
 	}
 }
 
-func TestLoadTableOtherRef(t *testing.T) {
+// TestLoadTableRefuses: a table is for one commit of the suite and one patch.
+func TestLoadTableRefuses(t *testing.T) {
+	const patch = "diff\n"
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(patch)))
+	for name, c := range map[string]struct{ ref, patch, want string }{
+		"its own":       {sha, patch, ""},
+		"another ref":   {strings.Repeat("a", 40), patch, "is for matter.js " + sha},
+		"another patch": {sha, patch + "\n", "is for the patch " + sum},
+	} {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "t"), strings.Replace(goodHead, patchSum, sum, 1))
+		write(t, filepath.Join(dir, "r"), c.ref+"\n")
+		write(t, filepath.Join(dir, "p"), c.patch)
+		_, err := loadTable(filepath.Join(dir, "t"), filepath.Join(dir, "r"), filepath.Join(dir, "p"))
+		if (err == nil) != (c.want == "") || err != nil && (!strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "renew the rows")) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+func TestShard(t *testing.T) {
+	cases, parts := []string{"a", "b", "c", "d", "e"}, []string{"1/3", "2/3", "3/3"}
+	got := make([]string, 0, len(parts))
+	for _, s := range parts {
+		sh, err := parseShard(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, strings.Join(sh.of(cases), ""))
+	}
+	if want := []string{"ad", "be", "c"}; !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if all := (shard{}).of(cases); !slices.Equal(all, cases) {
+		t.Errorf("no shard: %q", all)
+	}
+	for _, s := range []string{"", "1", "0/2", "3/2", "a/2", "1/2/3", "-1/2"} {
+		if _, err := parseShard(s); err == nil {
+			t.Errorf("%q: no error", s)
+		}
+	}
+}
+
+// TestTreeModified: the patch run-cert.sh put into the index is no change, a
+// file changed after it is one, and so is an index of another tree.
+func TestTreeModified(t *testing.T) {
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, "t"), goodHead)
-	write(t, filepath.Join(dir, "r"), strings.Repeat("a", 40)+"\n")
-	if _, err := loadTable(filepath.Join(dir, "t"), filepath.Join(dir, "r")); err == nil || !strings.Contains(err.Error(), "renew the rows") {
-		t.Fatal(err)
+	git := func(args ...string) string {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		out, err := c.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	file := filepath.Join(dir, "f")
+	git("init", "-q")
+	write(t, file, "committed\n")
+	git("add", "f")
+	git("commit", "-qm", "x")
+	write(t, file, "patched\n")
+	write(t, filepath.Join(dir, "added"), "patched\n")
+	git("add", "f", "added")
+	built := git("write-tree")
+
+	check := func(name string, want bool) {
+		t.Helper()
+		if got, err := treeModified(t.Context(), dir, built); err != nil || got != want {
+			t.Errorf("%s: modified %t, %v", name, got, err)
+		}
+	}
+	check("as built", false)
+	write(t, filepath.Join(dir, "untracked"), "x\n")
+	check("an untracked file", false)
+	write(t, file, "changed\n")
+	check("a file changed", true)
+	git("add", "f")
+	check("the index changed", true)
+	if _, err := treeModified(t.Context(), filepath.Join(dir, "none"), built); err == nil {
+		t.Error("no repository: no error")
 	}
 }
 
@@ -221,12 +340,12 @@ func newRepo(t *testing.T, cases ...string) runner {
 	for _, tc := range cases {
 		write(t, filepath.Join(tests, tc+".test.ts"), "")
 	}
-	write(t, filepath.Join(certDir, "built-ref"), sha+"\nmain\n")
+	write(t, filepath.Join(certDir, "built-ref"), strings.Join([]string{sha, "main", patchSum, tree}, "\n")+"\n")
 	write(t, "suite.sh", suite)
 	if err := os.Chmod("suite.sh", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return runner{script: "./suite.sh", limit: time.Minute, delay: 10 * time.Second, build: fakeBuild(t), modified: func(context.Context, string) (bool, error) { return false, nil }}
+	return runner{script: "./suite.sh", limit: time.Minute, delay: 10 * time.Second, build: fakeBuild(t), modified: func(_ context.Context, _, built string) (bool, error) { return built != tree, nil }}
 }
 
 // fakeBuild builds a program in a repository of its own, so that its build
@@ -412,7 +531,16 @@ func TestRunAndCheck(t *testing.T) {
 		t.Errorf("a modified suite: %s", got)
 	}
 
-	// A run of the suite at another commit is not compared at all.
+	// A run of the suite with another patch, or at another commit, is not
+	// compared at all.
+	info.Patch = strings.Repeat("b", 64)
+	if err := writeRun(dir, info); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRun(tab, dir, "", &log); err == nil || errors.Is(err, errFindings) || !strings.Contains(err.Error(), "with the patch") {
+		t.Errorf("a run with another patch: %v", err)
+	}
+	info.Patch = patchSum
 	info.MatterJS = strings.Repeat("b", 40)
 	if err := writeRun(dir, info); err != nil {
 		t.Fatal(err)
@@ -440,9 +568,18 @@ func TestRunRefuses(t *testing.T) {
 	if err := os.Remove(filepath.Join(certDir, "running")); err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(certDir, "built-ref"), strings.Repeat("b", 40)+"\n")
-	if _, err := r.run(t.Context(), tab, runOptions{}, os.Stderr); err == nil || !strings.Contains(err.Error(), "the table is for") {
-		t.Errorf("another matter.js: %v", err)
+	for name, c := range map[string]struct{ stamp, want string }{
+		"another matter.js": {strings.Join([]string{strings.Repeat("b", 40), "main", patchSum, tree}, "\n"), "the table is for"},
+		"another patch":     {strings.Join([]string{sha, "main", strings.Repeat("b", 64), tree}, "\n"), "the table is for"},
+		"an older stamp":    {sha + "\nmain\n", "does not say which commit, patch and tree"},
+	} {
+		write(t, filepath.Join(certDir, "built-ref"), c.stamp)
+		if _, err := r.run(t.Context(), tab, runOptions{}, os.Stderr); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := r.run(t.Context(), tab, runOptions{shard: shard{2, 2}}, os.Stderr); err == nil || !strings.Contains(err.Error(), "no case to run") {
+		t.Errorf("an empty shard: %v", err)
 	}
 }
 
@@ -493,7 +630,7 @@ func TestCommandUsage(t *testing.T) {
 	if err := command(t.Context(), []string{"lint"}, &out); err != nil || !strings.Contains(out.String(), "rows for chip-local, ok") {
 		t.Errorf("lint: %v, %s", err, &out)
 	}
-	for _, args := range [][]string{nil, {"other"}, {"check"}, {"rows"}, {"run", "-nope"}, {"run", "TC-OO-3.2", "-check"}, {"lint", "x"}} {
+	for _, args := range [][]string{nil, {"other"}, {"check"}, {"rows"}, {"run", "-nope"}, {"run", "-shard", "3/2"}, {"run", "TC-OO-3.2", "-check"}, {"lint", "x"}} {
 		if err := command(t.Context(), args, &out); err == nil {
 			t.Errorf("%q: no error", args)
 		}

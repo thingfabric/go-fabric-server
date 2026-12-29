@@ -25,9 +25,10 @@ type runInfo struct {
 	Started   time.Time `json:"started"`
 	Finished  bool      `json:"finished"` // every case asked for was called
 	MatterJS  string    `json:"matterjs"`
+	Patch     string    `json:"patch"` // the SHA-256 of the patch on it
 	Device    string    `json:"device"`
 	Interface string    `json:"interface"` // "": all
-	Modified  bool      `json:"modified"`  // matter.js is not as committed
+	Modified  bool      `json:"modified"`  // matter.js is not its commit with the patch
 	Suite     []string  `json:"suite"`     // the cases matter.js has
 	Cases     []caseRun `json:"cases"`
 }
@@ -227,6 +228,9 @@ func checkRun(t table, dir, head string, out io.Writer) error {
 	}
 	if info.MatterJS != t.ref || info.Device != t.device {
 		return fmt.Errorf("the run is of matter.js %s with device %s, the table of %s with %s", info.MatterJS, info.Device, t.ref, t.device)
+	}
+	if info.Patch != t.patch {
+		return fmt.Errorf("the run is of matter.js with the patch %q, the table of %q", info.Patch, t.patch)
 	}
 	var found []string
 	find := func(format string, a ...any) { found = append(found, fmt.Sprintf(format, a...)) }

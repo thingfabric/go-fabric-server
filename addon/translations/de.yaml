@@ -54,6 +54,47 @@ configuration:
       Das Land, in dem die Geräte betrieben werden; wird einem Gerät mit WLAN
       oder Thread beim Koppeln mitgeteilt: zwei Großbuchstaben, z. B. DE.
       XX nennt kein Land. Bereits gekoppelte Geräte ändern sich nicht.
+  primary_interface:
+    name: Netzwerkschnittstelle für die Geräte
+    description: >-
+      Die Netzwerkschnittstelle des Hosts, auf der das Add-on Geräte sucht, zum
+      Beispiel eth0; mehrere mit Kommas getrennt. Für einen Host mit mehreren
+      Netzen. Leer heißt alle. Ein Name, den der Host nicht hat, verhindert den
+      Start.
+  enable_time_sync:
+    name: Den Geräten die Uhrzeit geben
+    description: >-
+      Geräten mit einer Uhr die Zeit dieses Hosts geben: beim Koppeln, einmal
+      am Tag, nach einer neuen Verbindung und wenn sie danach fragen. Nur
+      einschalten, wenn die Uhr des Hosts zuverlässig gestellt wird, etwa von
+      einem Zeitserver.
+  time_zone:
+    name: Zeitzone für die Geräte
+    description: >-
+      Die Zeitzone, die die Geräte mit der Uhrzeit bekommen, zum Beispiel
+      Europe/Berlin. Sie ersetzt die des Geräts. Leer sendet keine.
+  custom_cluster_poll_interval:
+    name: Abstand für nicht gemeldete Energiewerte
+    description: >-
+      Sekunden zwischen zwei Abfragen der Energiewerte von Eve-Steckdosen mit
+      älterer Firmware, die sie nicht selbst melden: 60 bis 86400, oder 0 für
+      keine Abfrage. Ein längerer Abstand spart Thread-Verkehr.
+  disable_thread_table_refresh:
+    name: Thread-Tabellen nicht auffrischen
+    description: >-
+      Die Nachbar- und Routentabellen der Thread-Geräte nicht einmal am Tag
+      lesen. Die Netzwerkansicht zeigt dann ältere Verbindungen.
+  thread_diagnostics:
+    name: Diagnose der Thread-Netze lesen
+    description: >-
+      Die Thread-Border-Router im Netzwerk nach dem Zustand ihrer Thread-Netze
+      fragen. Jeder, der sich ankündigt, bekommt Anfragen an die REST-API des
+      OpenThread Border Router; einer ohne diese API zeigt keine Diagnose.
+  thread_rest_probe_port:
+    name: Port der REST-API der Border-Router
+    description: >-
+      Der TCP-Port, auf dem die Thread-Border-Router nach der Diagnose gefragt
+      werden. Üblich ist 8081.
   keep_onboarding_codes:
     name: Kopplungscodes aufbewahren
     description: >-

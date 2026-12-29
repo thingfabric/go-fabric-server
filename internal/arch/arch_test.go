@@ -54,10 +54,9 @@ var facade = map[string]bool{
 	// bdx below. The generated <cluster>def packages' signatures name
 	// cluster/spec's types too.
 	"cluster/spec": true,
-	// The definitions of clusters outside the Matter model, which go-fabric
-	// publishes for a host to register before controller.New
-	// (docs/reference/custom-clusters.md): controllerapi.RegisterClusters.
-	"cluster/custom":             true,
+	// The definition of a cluster for tests, the one cluster outside the
+	// Matter model go-fabric publishes; the vendors' are this module's own
+	// cluster/custom.
 	"cluster/custom/unittesting": true,
 	"parity":                     true,
 	"schema":                     true,
@@ -77,6 +76,9 @@ var facade = map[string]bool{
 	// service get_network_topology and the controller pages answer from
 	// (go-fabric-ui's gofabric.ControllerOptions.Topology takes it).
 	"controller/topology": true,
+	// The reads of what a node does not report, on a schedule: go-fabric's
+	// rule for the Thread tables and the daemon's for single products.
+	"controller/refresh": true,
 	// The type of controller.Config.Diagnostics (go-fabric #483): the diagnostic trace's capacity, --controller-diagnostics-capacity.
 	"diag": true,
 	// The diagnostic reports' types (go-fabric docs/guides/diagnostic-reports.md): the
@@ -117,9 +119,13 @@ var facade = map[string]bool{
 	// (node.Network.GATT, --bridge-bluetooth-adapter).
 	"wifi/wpasupplicant": true,
 	"thread":             true,
-	"client/discovery":   true,
-	"client/exchange":    true,
-	"client/handshake":   true,
+	// The reasons of controller.ThreadDiagnosticsBatch, which controller has no
+	// aliases for, and the transport that asks a border router over REST.
+	"thread/netdiag":   true,
+	"thread/otbr":      true,
+	"client/discovery": true,
+	"client/exchange":  true,
+	"client/handshake": true,
 }
 
 // exceptions are imports below the facade one package may make, each a
@@ -135,15 +141,17 @@ var exceptions = map[string]map[string]string{
 
 // testOnly are the go-fabric packages a test may import besides.
 var testOnly = map[string]bool{
-	"fabrictest": true, "clock": true,
+	"fabrictest": true, "clock": true, "clock/clocktest": true,
 	// The in-process pairing through a fake ESPHome proxy:
 	// the fake proxy, the peripheral it fronts, and the BTP side of the
 	// site device that serves it — fabrictest has no BLE device.
 	"ble/esphome/esphometest": true, "controller/ble/bletest": true,
-	// The border-router registry's entries (go-fabric #461):
-	// the type of controller.Controller.BorderRouters and of
-	// topology.Build's second input, which only a test builds.
+	// The border routers a test makes up: production code names the type
+	// controller.BorderRouter.
 	"thread/brdiscovery": true,
+	// The fake border router's REST API, and the DNS-SD socket a test
+	// announces it on.
+	"thread/otbr/otbrtest": true, "mdns": true,
 	// go-fabric's test camera for a host's in-process tests (go-fabric
 	// #460): the camera of the controllerapi env.
 	"controller/camera/cameratest": true,
@@ -156,39 +164,62 @@ var testOnly = map[string]bool{
 	// needs that certificate; no facade hands out either.
 	"secure/attestation": true,
 	// The generic server of a definition, which cluster/custom has no servers
-	// for, and one vendor definition: the test device that serves clusters
-	// outside the Matter model.
-	"cluster/specserver": true, "cluster/custom/heimansound": true,
+	// for: the test device that serves clusters outside the Matter model.
+	"cluster/specserver": true,
 }
+
+// vendorRoot is the package that lists the vendor cluster definitions; each
+// definition is a generated package directly below it.
+const vendorRoot = "cluster/custom"
+
+// isVendorDef reports whether the module's package pkg is a generated vendor
+// cluster definition. They are ruled as one, not each in layers: they import
+// no package of the module, and of go-fabric besides the facade the codec
+// their structs encode with (vendorDefImport).
+func isVendorDef(pkg string) bool {
+	rest, ok := strings.CutPrefix(pkg, vendorRoot+"/")
+	return ok && rest != "" && !strings.Contains(rest, "/")
+}
+
+// vendorDefImport is what a vendor definition, and the tests of the
+// definitions, may import below the facade.
+const vendorDefImport = "tlv"
 
 // layers are the module's own import rules: a package may import only the
 // module packages its entry lists. Every package of the module has an
 // entry (TestImports fails on one without, and on an entry without a
 // package), so a new package is ruled when it is added.
 var layers = map[string][]string{
-	"protocol":           {},
-	"protocol/schema":    {},
-	"internal/gen":       {},
-	"internal/arch":      {},
-	"internal/version":   {},
-	"internal/sealfile":  {},
-	"internal/otastore":  {},
-	"client":             {"protocol"},
-	"controllerapi":      {"protocol", "protocol/schema", "internal/sealfile", "internal/otastore"},
-	"bridgeapi":          {"protocol", "protocol/schema"},
-	"internal/daemon":    {"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile", "internal/otastore"},
+	"protocol":          {},
+	"protocol/schema":   {},
+	vendorRoot:          {}, // and the definitions below it (layerImport)
+	"internal/gen":      {vendorRoot},
+	"internal/arch":     {},
+	"internal/version":  {},
+	"internal/sealfile": {},
+	"internal/otastore": {},
+	"client":            {"protocol"},
+	"controllerapi":     {"protocol", "protocol/schema", "internal/sealfile", "internal/otastore", vendorRoot},
+	"bridgeapi":         {"protocol", "protocol/schema"},
+	"internal/daemon": {
+		"protocol", "protocol/schema", "controllerapi", "bridgeapi", "internal/version", "internal/sealfile", "internal/otastore",
+		vendorRoot + "/eve",
+	}, // the rule for Eve's plug (refresh.go)
 	"cmd/fabric-server":  {"internal/daemon"},
 	"test/cert/dut":      {"client", "internal/daemon", "protocol/schema"},
 	"script/certline":    {},
 	"script/coverfloor":  {},
 	"script/citecheck":   {},
 	"script/headercheck": {},
+	// The snapshot's writer and its checks.
+	"script/customsnapshot": {},
 }
 
 // testLayers widen layers for a package's tests. The halves' tests drive
 // the daemon's surface through its one test seam, daemon.Mux.
 var testLayers = map[string][]string{
-	"controllerapi":   {"client", "internal/daemon"},
+	"controllerapi":   {"client", "internal/daemon", vendorRoot + "/heimansound"},
+	"protocol/schema": {vendorRoot},
 	"bridgeapi":       {"client", "internal/daemon", "controllerapi"},
 	"internal/daemon": {"client"},
 }
@@ -277,10 +308,18 @@ func TestImports(t *testing.T) {
 	if judgedUI == 0 {
 		t.Fatalf("judged no import of %s: the module path is wrong", goFabricUI)
 	}
+	defs := 0
 	for pkg := range seen {
+		if isVendorDef(pkg) {
+			defs++
+			continue
+		}
 		if _, ok := layers[pkg]; !ok {
 			t.Errorf("package %s has no entry in layers: rule it", pkg)
 		}
+	}
+	if defs == 0 {
+		t.Errorf("no definition below %s: the rule for them judges nothing", vendorRoot)
 	}
 	for pkg := range layers {
 		if !seen[pkg] {
@@ -311,11 +350,14 @@ func goModModule(t *testing.T, root string) string {
 // module package dep. A package without an entry in layers may import
 // none.
 func layerImport(pkg, dep string, isTest bool) bool {
+	if dep == pkg && (isVendorDef(pkg) || layers[pkg] != nil) { // an external test package imports its own
+		return true
+	}
 	allowed, ruled := layers[pkg]
-	if !ruled {
+	if !ruled { // a vendor definition too: it imports no package of the module
 		return false
 	}
-	if dep == pkg { // an external test package imports its own
+	if pkg == vendorRoot && isVendorDef(dep) {
 		return true
 	}
 	return slices.Contains(allowed, dep) || slices.Contains(testLayersFor(pkg, isTest), dep)
@@ -332,7 +374,7 @@ func keys(m map[string]bool) []string {
 
 // facadeImport reports whether package pkg may import go-fabric's dep.
 func facadeImport(pkg, dep string, isTest bool) bool {
-	if facade[dep] || isDef(dep) || isTest && testOnly[dep] {
+	if facade[dep] || isDef(dep) || isTest && testOnly[dep] || (isVendorDef(pkg) || isTest && pkg == vendorRoot) && dep == vendorDefImport {
 		return true
 	}
 	_, ok := exceptions[pkg][dep]
@@ -362,12 +404,19 @@ func TestGuardRefuses(t *testing.T) {
 		{"bridgeapi", "cluster/spec/onoff/internal", false},
 		// go-fabric's root package is no facade.
 		{"controllerapi", "", false},
-		// Test-only: no production file builds the registry.
+		// Test-only: controller has the type's alias.
 		{"controllerapi", "thread/brdiscovery", false},
+		// Test-only: a border router that is none.
+		{"controllerapi", "thread/otbr/otbrtest", false},
 		// Test-only: the device's attestation chain.
 		{"internal/daemon", "secure/attestation", false},
-		// A vendor's package comes in through cluster/custom, all or none.
-		{"controllerapi", "cluster/custom/heimansound", false},
+		// The vendor definitions are this module's: go-fabric has none.
+		{"controllerapi", "cluster/custom", false},
+		{"controllerapi", "cluster/custom/heimansound", true},
+		// Only a generated definition encodes with the codec.
+		{"cluster/custom", "tlv", false},
+		{"cluster/custom/eve", "im", false},
+		{"cluster/custom/eve/internal", "tlv", false},
 		{"controllerapi", "cluster/specserver", false},
 	} {
 		if facadeImport(c.pkg, c.dep, c.test) {
@@ -381,10 +430,12 @@ func TestGuardRefuses(t *testing.T) {
 		{"controllerapi", "controller/client", false},
 		{"controllerapi", "controller/topology", false},
 		{"controllerapi", "cluster/spec/onoff", false},
-		{"controllerapi", "cluster/custom", false},
+		{"cluster/custom/heimansound", "tlv", false},
+		{"cluster/custom", "tlv", true},
 		{"controllerapi", "cluster/custom/unittesting", false},
 		{"controllerapi", "fabrictest", true},
 		{"controllerapi", "controller/camera/cameratest", true},
+		{"controllerapi", "thread/otbr/otbrtest", true},
 		{"controllerapi", "thread/brdiscovery", true},
 		{"internal/daemon", "secure/attestation", true},
 		{"bridgeapi", "cluster/spec/powersource", false},
@@ -417,6 +468,14 @@ func TestLayersRefuse(t *testing.T) {
 		{"internal/daemon", "client", false},
 		{"cmd/fabric-server", "controllerapi", false},
 		{"protocol", "internal/daemon", true},
+		{"protocol", "cluster/custom", false},
+		{"protocol/schema", "cluster/custom", false},
+		// A vendor's package comes in through cluster/custom, all or none.
+		{"controllerapi", "cluster/custom/heimansound", false},
+		{"cluster/custom", "controllerapi", false},
+		{"controllerapi", "cluster/custom/eve", false},
+		{"cluster/custom/eve", "cluster/custom", false},
+		{"cluster/custom/eve", "cluster/custom/heiman", false},
 		// A package without an entry is refused everything.
 		{"protocol/wire", "protocol", false},
 		{"protocol/wire", "controllerapi", false},
@@ -432,10 +491,16 @@ func TestLayersRefuse(t *testing.T) {
 		{"client", "protocol", false},
 		{"controllerapi", "protocol/schema", false},
 		{"controllerapi", "controllerapi", true},
+		{"controllerapi", "cluster/custom", false},
+		{"controllerapi", "cluster/custom/heimansound", true},
+		{"cluster/custom", "cluster/custom/eve", false},
+		{"internal/gen", "cluster/custom", false},
+		{"protocol/schema", "cluster/custom", true},
 		{"controllerapi", "internal/daemon", true},
 		{"bridgeapi", "controllerapi", true},
 		{"internal/daemon", "bridgeapi", false},
 		{"internal/daemon", "client", true},
+		{"internal/daemon", "cluster/custom/eve", false},
 		{"cmd/fabric-server", "internal/daemon", false},
 	} {
 		if !layerImport(c.pkg, c.dep, c.test) {

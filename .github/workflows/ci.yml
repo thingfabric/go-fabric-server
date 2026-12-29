@@ -178,6 +178,8 @@ jobs:
         run: |
           go run ./internal/gen
           git diff --exit-code -- protocol/schema
+      - name: vendor cluster definitions are current
+        run: make clusters-check
       - name: release matrix (dry run)
         run: make release
       - name: image

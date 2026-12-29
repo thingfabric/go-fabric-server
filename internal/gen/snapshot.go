@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"thingfabric.dev/go-fabric/parity"
+
+	customdefs "thingfabric.dev/go-fabric-server/cluster/custom"
 )
 
 // The parts of parity/schema.json the generator reads.
@@ -44,12 +46,12 @@ type sCluster struct {
 	Events     []sEvent     `json:"events"`
 	Features   []sFeature   `json:"features"`
 	Datatypes  []sDatatype  `json:"datatypes"`
-	// Class is set for a cluster of parity/custom.json: "vendor", "test" or
+	// Class is set for a cluster of cluster/custom/custom.json: "vendor", "test" or
 	// "draft".
 	Class string `json:"class"`
 }
 
-// custom is parity/custom.json: the clusters go-fabric ships that are not in
+// custom is cluster/custom/custom.json: the clusters the server knows that are not in
 // the Matter model, and the elements vendors add to clusters that are.
 type custom struct {
 	Sources []struct {
@@ -97,7 +99,7 @@ type sAttribute struct {
 	ID        uint32 `json:"id"`
 	Name      string `json:"name"`
 	Effective sValue `json:"effective"`
-	custom    bool   // from parity/custom.json
+	custom    bool   // from cluster/custom/custom.json
 }
 
 type sField struct {
@@ -120,7 +122,7 @@ type sCommand struct {
 		Access sAccess  `json:"access"`
 		Fields []sField `json:"fields"`
 	} `json:"effective"`
-	custom bool // from parity/custom.json
+	custom bool // from cluster/custom/custom.json
 }
 
 type sEvent struct {
@@ -164,8 +166,8 @@ func loadSnapshot() (*snapshot, error) {
 
 func loadCustom() (*custom, error) {
 	var c custom
-	if err := json.Unmarshal(parity.CustomJSON(), &c); err != nil {
-		return nil, fmt.Errorf("parity/custom.json: %w", err)
+	if err := json.Unmarshal(customdefs.SnapshotJSON(), &c); err != nil {
+		return nil, fmt.Errorf("cluster/custom/custom.json: %w", err)
 	}
 	for _, list := range [][]sCluster{c.Clusters, c.Extensions} {
 		for i := range list {
@@ -190,16 +192,16 @@ func withCustom(model []sCluster, c *custom) ([]sCluster, error) {
 		x := &c.Extensions[i]
 		at := slices.IndexFunc(out, func(m sCluster) bool { return m.ID == x.ID })
 		if at < 0 {
-			return nil, fmt.Errorf("parity/custom.json extends cluster %s (%d), which the model does not have", x.Name, x.ID)
+			return nil, fmt.Errorf("cluster/custom/custom.json extends cluster %s (%d), which the model does not have", x.Name, x.ID)
 		}
 		if len(x.Events) > 0 || len(x.Features) > 0 {
-			return nil, fmt.Errorf("parity/custom.json adds events or features to %s: the generator does not merge them", x.Name)
+			return nil, fmt.Errorf("cluster/custom/custom.json adds events or features to %s: the generator does not merge them", x.Name)
 		}
 		m := &out[at]
 		for i := range x.Attributes {
 			a := &x.Attributes[i]
 			if slices.ContainsFunc(m.Attributes, func(b sAttribute) bool { return a.ID == b.ID || strings.EqualFold(a.Name, b.Name) }) {
-				return nil, fmt.Errorf("parity/custom.json: %s has the attribute %s (%d) already", m.Name, a.Name, a.ID)
+				return nil, fmt.Errorf("cluster/custom/custom.json: %s has the attribute %s (%d) already", m.Name, a.Name, a.ID)
 			}
 		}
 		for i := range x.Commands {
@@ -207,12 +209,12 @@ func withCustom(model []sCluster, c *custom) ([]sCluster, error) {
 			if slices.ContainsFunc(m.Commands, func(b sCommand) bool {
 				return a.ID == b.ID && a.Direction == b.Direction || strings.EqualFold(a.Name, b.Name)
 			}) {
-				return nil, fmt.Errorf("parity/custom.json: %s has the command %s (%d) already", m.Name, a.Name, a.ID)
+				return nil, fmt.Errorf("cluster/custom/custom.json: %s has the command %s (%d) already", m.Name, a.Name, a.ID)
 			}
 		}
 		for i := range x.Datatypes {
 			if slices.ContainsFunc(m.Datatypes, func(b sDatatype) bool { return x.Datatypes[i].Name == b.Name }) {
-				return nil, fmt.Errorf("parity/custom.json: %s has the datatype %s already", m.Name, x.Datatypes[i].Name)
+				return nil, fmt.Errorf("cluster/custom/custom.json: %s has the datatype %s already", m.Name, x.Datatypes[i].Name)
 			}
 		}
 		m.Attributes = slices.Concat(m.Attributes, x.Attributes)
@@ -222,10 +224,10 @@ func withCustom(model []sCluster, c *custom) ([]sCluster, error) {
 	for i := range c.Clusters {
 		x := &c.Clusters[i]
 		if x.Class == "" {
-			return nil, fmt.Errorf("parity/custom.json: %s has no class", x.Name)
+			return nil, fmt.Errorf("cluster/custom/custom.json: %s has no class", x.Name)
 		}
 		if slices.ContainsFunc(out, func(m sCluster) bool { return m.ID == x.ID || strings.EqualFold(m.Name, x.Name) }) {
-			return nil, fmt.Errorf("parity/custom.json: the cluster %s (%d) exists already", x.Name, x.ID)
+			return nil, fmt.Errorf("cluster/custom/custom.json: the cluster %s (%d) exists already", x.Name, x.ID)
 		}
 		out = append(out, *x)
 	}

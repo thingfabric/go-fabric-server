@@ -16,9 +16,8 @@ python-matter-server that Home Assistant's Matter integration speaks:
 - every command of matterjs-server's dispatch is answered: the implemented
   ones as matterjs-server answers them — the OTA commands and the upload
   route `POST /ota-upload/<upload_id>` included, on go-fabric's OTA push
-  ([OTA](#ota)) — the rest with `InvalidCommand` (9) and a `details` that
-  says why: the Thread commands name the go-fabric route they wait for
-  (`needs a Thread border router route in go-fabric (ADR 0027 …)`).
+  ([OTA](#ota)) and the Thread diagnostics as far as they need no MeshCoP
+  credentials ([Thread networks](#thread-networks));
 
 The test `controllerapi/compat_internal_test.go` holds the server's types
 against matterjs-server's documented examples
@@ -136,8 +135,8 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `get_network_topology` | implemented | go-fabric's `controller/topology` graph with the test nodes as a source: Thread links from the neighbor tables, Wi-Fi access points, our `ip_addresses`; opts the connection in to `network_topology_updated` |
 | `import_test_node` | implemented | a diagnostics dump's nodes as test nodes (ids from `0xFFFFFFFE00000000`), in memory, answered as matterjs-server's TestNodeCommandHandler answers |
 | `check_node_update`, `update_node`, `initiate_ota_upload` | implemented | on go-fabric's OTA push (`controller.Config.OTA`, the update manager `Controller.SoftwareUpdates`); see [OTA](#ota) |
-| `get_thread_border_routers` | waits for go-fabric | the border-router registry carrying matter.js's whole `BorderRouterEntry` (`BorderRouterEntry.ts:15-54` at db021da0): go-fabric's `thread/brdiscovery.Entry` (v0.19.1) has the extended address and PAN id, the network, vendor, model and host names and `LastSeen`, not the required `addresses` and `sources`, the meshcop and TREL ports or the TXT `tv`, `sv`, `rv`, `dd`/`ai`, `sb`, `at`, `pt`, `dn` |
-| `get_thread_diagnostics` | waits for go-fabric | a Thread border router route (ADR 0027) |
+| `get_thread_border_routers` | implemented | the border routers DNS-SD announces, in matter.js's `BorderRouterEntry` ([Thread networks](#thread-networks)) |
+| `get_thread_diagnostics` | implemented | over the border routers' REST API, with `--thread-diagnostics` only; not over MeshCoP ([Thread networks](#thread-networks)) |
 | `camera_get_capabilities`, `camera_snapshot`, `camera_release_stream` | implemented | go-fabric `controller/camera`'s `Capabilities`, `Snapshot`, `ReleaseStream`; the codecs in matterjs-server's SDP spellings (`H264`, `H265`, `H266`, `AV1`, `OPUS`, `AAC`, `JPEG`, `HEIC`, wireNames.ts:16-31), the usages and talkback modes the enum's member names; strict arguments: an unknown key is 8 naming it and the accepted keys (docs:1938) |
 | `camera_start_stream`, `camera_stop_stream` | implemented | `StartStream` with the connection as the session's owner and `client_session_key` its key; `StopSession` by id or `StopByKey` by the connection's key (a running start is cancelled); every range and limit is go-fabric's |
 | `camera_provide_answer`, `camera_provide_ice_candidates` | implemented | by id on the provider's raw route (`Provider.ProvideAnswer`, `Provider.ProvideICECandidates`), the id need not be one this server opened; by key to the connection's session, queued while its start is unanswered (at most 64) and sent after the response |
@@ -590,6 +589,39 @@ ran is told as removed. The
 same graph serves the controller pages' `/controller/topology`. What
 matterjs-server adds from route tables is left out, in go-fabric too.
 
+### Thread networks
+
+`get_thread_border_routers` answers the Thread border routers go-fabric's
+registry knows from DNS-SD, each with the keys of matter.js's
+`BorderRouterEntry` (`packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54`
+at `2fc8945be`). What a border router does not state is absent; `addresses`
+and `sources` are always there.
+
+`get_thread_diagnostics {ext_pan_id?, force?}` answers as matterjs-server's
+(`WebSocketControllerHandler.ts:2276-2300` at `8ceddf9a`). With `ext_pan_id` (16
+hex digits, else 8) it waits for that network's batch, some seconds, and a first
+part of it when the collection takes longer; without, it answers the cached
+batches of all networks at once and starts collecting. `force` passes over the
+cache, which holds a batch for an hour. `null`, or the empty list, when the
+server asks no border router (without `--thread-diagnostics`).
+
+Either command, answered or refused, opts the connection in to
+`thread_diagnostics_updated`: every batch as it is collected, the latest of a
+network winning on a slow connection.
+
+A batch has the shape of matterjs-server's `ThreadDiagnosticsBatch`
+(`packages/ws-client/src/models/model.ts:199-226` at `8ceddf9a`). `source` is
+`otbr-rest`, or `none` when no border router was asked. The values that belong to
+MeshCoP do not occur, since the server does not use it, whatever dataset
+is stored: `source` `meshcop` and the reasons `petition_rejected`,
+`dtls_failed`, `no_credentials` and `meshcop_no_responses_yet`. The reasons that
+do are `border_router_unreachable` (no border router with an address is known),
+`no_source` (none of them has the REST API, where matterjs-server says
+`no_credentials`), `rest_unreachable`, `rest_protocol`, `timeout`, `in_progress`
+and `rest_no_responses_yet`. A batch that broke off after the first nodes keeps
+them, has its reason and expires like a complete one; matterjs-server sends it as
+complete.
+
 ### Diagnostic reports
 
 Our extension (go-fabric's diagnostic reports; matterjs-server has no such
@@ -713,8 +745,8 @@ The JSON Schema of the values is served at `GET /schema`
 ### Clusters outside the Matter model
 
 The server also knows, always and without a flag, the clusters outside the
-Matter model that go-fabric defines (`cluster/custom` and its package
-`unittesting`), and reads and writes them by their types as it does the
+Matter model it has a definition of ([custom clusters](custom-clusters.md), and
+go-fabric's `unittesting`), and reads and writes them by their types as it does the
 standard ones: `read` and `write_attribute` by the attribute's type,
 `device_command` by the command's name.
 
@@ -1005,6 +1037,9 @@ payload decoder in `packages/ws-controller/src` and
   matterjs-server checks the hex only.
 - `get_all_credentials` and `set_thread_dataset` answer more about a Thread
   dataset than matterjs-server does ([Thread datasets](#thread-datasets)).
+- `get_thread_diagnostics` has diagnostics only with `--thread-diagnostics` and
+  only over REST; a stored Thread dataset does not help it
+  ([Thread networks](#thread-networks), [by_design.md](by_design.md) B39).
 - `commission_on_network` with `ip_addr` answers a refused attestation of
   the device at that address at once; matterjs-server searches first and
   answers the same reason unless the search commissions a device. An IPv6 link-local address is ignored here
@@ -1158,8 +1193,8 @@ payload decoder in `packages/ws-controller/src` and
   `8ceddf9a`, which registers its own without a flag too
   (`packages/custom-clusters/src/register.ts:13-16`): seven more clusters
   (Heiman's `0x120BFE90` to `0x120BFE93` and `0x120BFEFF`, ZIMI's two) and
-  Apple's attributes of the Thermostat. go-fabric took the definitions from a
-  later state of matterjs-server, `9df552b`.
+  Apple's attributes of the Thermostat. The definitions are of a later state of
+  matterjs-server, `9df552b`.
 - UnitTesting's `structAttr`: every field is optional and there is no field 8;
   in matterjs-server the fields 0 to 7 are mandatory and field 8 is optional
   (`packages/custom-clusters/src/clusters/unit-testing.ts:41-66`). A write that

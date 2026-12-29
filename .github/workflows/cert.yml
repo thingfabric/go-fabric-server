@@ -1,0 +1,85 @@
+# matter.js's controller certification suite against this server, with
+# connectedhomeip's own test devices (script/cert/run-cert.sh, script/certline).
+# Weekly and by hand, for signal and not as a gate: it builds matter.js and
+# takes the better part of an hour of cases, so a red run is read by hand, as
+# nightly.yml's, and the job is no required check of main (check-protection.sh
+# reads ci.yml alone). A pass here is a test result of this project and
+# certifies nothing.
+#
+# The suite's harness containers take one run at a time on a host, so each shard
+# has a runner of its own and builds the suite there. The host follows matter.js's
+# own run of these devices on amd64 (.github/workflows/chip-cert-tests.yml at
+# test/cert/matterjs.ref): its runner image, its Node.js version, and an avahi
+# daemon, through which the devices advertise.
+name: cert
+
+on:
+  schedule:
+    - cron: "17 1 * * 0" # weekly, Sunday 01:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cert-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.27.5"
+
+jobs:
+  chip-local:
+    name: certification suite, chip's devices (${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      # One shard's failure says nothing of the others.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: an mDNS responder for the devices
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y avahi-daemon
+          sudo systemctl start avahi-daemon
+      - name: run the cases
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: go run ./script/certline run -device chip-local -shard "$SHARD/4"
+      - name: compare with test/cert/results-chip-local.txt
+        if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          status=0
+          go run ./script/certline check .cert/runs/* >comparison.txt 2>&1 || status=$?
+          cat comparison.txt
+          {
+            echo "### chip-local, part $SHARD of 4"
+            echo '```text'
+            cat comparison.txt
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      # The launcher is left out: it is built from this commit.
+      - name: upload the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cert-evidence-chip-local-${{ matrix.shard }}
+          path: |
+            .cert/runs
+            !.cert/runs/*/dut
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30

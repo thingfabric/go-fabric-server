@@ -172,9 +172,9 @@ type Server struct {
 	// (testnodes.go); guarded by mu.
 	testNodes map[uint64]*testNode
 
-	// topoStop releases what Start registered on the topology service:
-	// the network_topology_updated subscriber and the test nodes'
-	// source; guarded by mu.
+	// topoStop releases what Start registered on the services: the
+	// subscribers of network_topology_updated, thread_diagnostics_updated and
+	// diagnostic_report, and the test nodes' source; guarded by mu.
 	topoStop []func()
 
 	connSeq atomic.Uint64
@@ -366,7 +366,11 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 		}
 	}
 	s.recountLocked()
-	s.topoStop = []func(){topo.OnChanged(s.topologyChanged), topo.AddSource(testNodeSource{s})}
+	threads := b.ThreadDiagnostics()
+	s.topoStop = []func(){
+		topo.OnChanged(s.topologyChanged), topo.AddSource(testNodeSource{s}),
+		threads.OnBatch(func(batch controller.ThreadDiagnosticsBatch) { s.threadBatchChanged(threads, batch) }),
+	}
 	if svc.Reports != nil {
 		// Released with the topology's at Shutdown: no diagnostic_report
 		// after server_shutdown.

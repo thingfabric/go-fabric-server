@@ -5,7 +5,9 @@
 # Runs matter.js's controller certification suite (support/chip-testing,
 # test/cert) with this server as the controller under test. The steps and the
 # environment follow matterjs-server's own runner, cert/run-cert.mjs at
-# 9df552b; the default device differs (there chip-local).
+# 9df552b; the default device differs (there chip-local). The suite knows this
+# server by a patch, script/cert/patches/go-fabric-server-controller.patch, which
+# is applied to the checkout before it is built.
 #
 #   script/cert/run-cert.sh [--tc TC-OO-3.2]... [--device matterjs|chip-local]
 #                           [--interface en0] [--controller-interface eth0]
@@ -32,10 +34,11 @@
 #                 discriminator of the suite would be sent wrong passcodes, and
 #                 it closes its window after a number of them
 # --matterjs-ref  branch, tag or full commit sha of matter.js (default: the
-#                 sha in test/cert/matterjs.ref)
+#                 sha in test/cert/matterjs.ref); refused when the patch does
+#                 not apply there
 # --no-setup      reuse .cert/matter.js as the last run built it; refused when
-#                 it is not at the ref
-# --setup-only    build matter.js and run nothing
+#                 it is not at the ref with the patch as it is now
+# --setup-only    patch and build matter.js and run nothing
 # --entry         run this launcher instead of building one
 # --evidence      write the evidence there (default: .cert/evidence)
 #
@@ -51,10 +54,15 @@ cert="$root/.cert"
 matterjs="$cert/matter.js"
 entry="$cert/dut"
 evidence="$cert/evidence"
+patch="$root/script/cert/patches/go-fabric-server-controller.patch"
+# What .cert/matter.js was built from, a line each: the commit, the ref asked
+# for, the SHA-256 of the patch, and the git tree of both together.
 built="$cert/built-ref"
 
 fail() { echo "cert: $*" >&2; exit 2; }
 step() { echo "cert: [$1]" >&2; }
+# shasum where there is no sha256sum (macOS).
+sha256() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1; }
 
 tcs=() device=matterjs interface="" controller_interface=default ref="" setup=1 run=1 build=1
 while (($#)); do
@@ -109,6 +117,8 @@ chip-local)
 	;;
 *) fail "invalid --device \"$device\", expected matterjs or chip-local" ;;
 esac
+[[ -f "$patch" ]] || fail "$patch is missing"
+patch_hash=$(sha256 <"$patch")
 docker info >/dev/null 2>&1 || fail "Docker does not answer: the suite's harness containers need it"
 
 chip_image=$(tr -d '[:space:]' <"$root/test/cert/chip-image.ref")
@@ -150,15 +160,26 @@ if ((setup)); then
 	[[ -d "$matterjs/.git" ]] || git clone --filter=blob:none https://github.com/matter-js/matter.js "$matterjs"
 	git -C "$matterjs" fetch origin "$ref"
 	git -C "$matterjs" checkout --force --detach FETCH_HEAD --
+	# Into the index too: a later setup discards it with the checkout, files it
+	# adds included, and the index says whether anything changed since.
+	git -C "$matterjs" apply --index "$patch" ||
+		fail "${patch#"$root"/} does not apply to matter.js at $ref: renew it for that commit"
 	# Without the browsers puppeteer would load into the user's cache: only
 	# matter.js's web tests run in one.
 	(cd "$matterjs" && PUPPETEER_SKIP_DOWNLOAD=true npm ci && npm run build)
-	git -C "$matterjs" rev-parse HEAD >"$built"
-	echo "$ref" >>"$built"
+	{
+		git -C "$matterjs" rev-parse HEAD
+		echo "$ref"
+		echo "$patch_hash"
+		git -C "$matterjs" write-tree
+	} >"$built.part"
+	mv "$built.part" "$built"
 else
 	[[ -f "$built" ]] || fail "--no-setup: no finished setup in $cert"
 	[[ "$(sed -n 1p "$built")" == "$(git -C "$matterjs" rev-parse HEAD)" ]] || fail "--no-setup: $matterjs moved since it was built"
-	[[ "$ref" == "$(sed -n 1p "$built")" || "$ref" == "$(sed -n 2p "$built")" ]] || fail "--no-setup: $matterjs is built at $(tr '\n' ' ' <"$built"), not at $ref"
+	[[ "$ref" == "$(sed -n 1p "$built")" || "$ref" == "$(sed -n 2p "$built")" ]] || fail "--no-setup: $matterjs is built at $(sed -n 1,2p "$built" | tr '\n' ' '), not at $ref"
+	[[ "$patch_hash" == "$(sed -n 3p "$built")" ]] || fail "--no-setup: $matterjs is built with another state of ${patch#"$root"/}"
+	[[ "$(sed -n 4p "$built")" == "$(git -C "$matterjs" write-tree)" ]] || fail "--no-setup: the patched files of $matterjs changed since it was built"
 fi
 
 ((run)) || exit 0
@@ -179,7 +200,7 @@ fi
 server_entry=$entry
 [[ -z "$controller_interface" ]] || server_entry+=" --primary-interface $controller_interface"
 
-export MATTER_CERT_CONTROLLER=matterjs-server # the adapter's name for a server behind /ws
+export MATTER_CERT_CONTROLLER=go-fabric-server # the type the patch adds
 export MATTER_CERT_SERVER_ENTRY="$server_entry"
 export MATTER_CERT_DEVICE="$device"
 export MATTER_CERT_EVIDENCE_DIR="$evidence"

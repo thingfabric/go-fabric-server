@@ -136,9 +136,14 @@ matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0
 - Portions: commands, events, camera, topology and firmware upload in
   `controllerapi/`, the connection and the envelopes in `protocol/`, the client
   in `client/`, the image store in `internal/otastore/`, and tests of these.
-- Portions: its definitions of vendor clusters, which go-fabric carries as
-  `parity/custom.json` (read there at `9df552b`) and `internal/gen` reads, in
+- Generated: the definitions of vendor clusters below `cluster/custom` and the
+  entries of `cluster/custom/custom.json` whose origin is `extract`, from
+  `packages/custom-clusters`, read at `9df552b`: ids, names, types and
+  constraints, no descriptions. `internal/gen` reads them into
   `protocol/schema/schema.json` and `protocol/schema/tables_gen.go`.
+  `script/custom-clusters-reader.ts` reads that package.
+- Ported tests: `cluster/custom/custom_parity_matterjsserver_test.go`, whose
+  cases name their file, and those of `script/customsnapshot`.
 - `protocol/testdata/compat/*.json`: the 90 JSON examples of its
   `docs/websockets_api.md` (commit
   `8ceddf9acb01d22256a8c4ce81176c192feccaa8`), unchanged but for
@@ -167,6 +172,10 @@ matter.js, Copyright 2022-2026 Matter.js Authors, Apache-2.0
   `protocol/schema/tables_gen.go` and `bridgeapi/clusters_gen.go`; the
   conversion of names in `internal/gen/snapshot.go`; rules and values in
   `controllerapi/` and its tests.
+- Portions: code of its certification suite (`packages/testing` and
+  `support/chip-testing`, at the commit of `test/cert/matterjs.ref`), which
+  `script/cert/patches/go-fabric-server-controller.patch` quotes and changes,
+  and its PICS keys in `test/cert/pics.txt`.
 
 ### connectedhomeip — Apache-2.0
 

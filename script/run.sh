@@ -176,17 +176,32 @@ FABRIC_SERVER_DISABLE_OTA="$(bashio::config 'disable_ota')"
 export FABRIC_SERVER_DISABLE_OTA
 FABRIC_SERVER_DCL_OFFLINE="$(bashio::config 'dcl_offline')"
 export FABRIC_SERVER_DCL_OFFLINE
+# pass_option <option> <flag's variable>: an option that saved options may lack,
+# as they are older than it, or have without a value. The daemon's default
+# applies then; bashio's "null" for it would stop the start.
+pass_option() {
+    local value
+    if bashio::config.has_value "$1"; then
+        value="$(bashio::config "$1")"
+        export "$2=${value}"
+    fi
+}
 # Where the devices are used, told to a device with Wi-Fi or Thread at
-# commissioning; the daemon refuses another value. Options saved before these
-# two existed lack them: the daemon's defaults apply then.
-if bashio::config.has_value 'regulatory_location'; then
-    FABRIC_SERVER_REGULATORY_LOCATION="$(bashio::config 'regulatory_location')"
-    export FABRIC_SERVER_REGULATORY_LOCATION
-fi
-if bashio::config.has_value 'country_code'; then
-    FABRIC_SERVER_COUNTRY_CODE="$(bashio::config 'country_code')"
-    export FABRIC_SERVER_COUNTRY_CODE
-fi
+# commissioning; the daemon refuses another value.
+pass_option 'regulatory_location' FABRIC_SERVER_REGULATORY_LOCATION
+pass_option 'country_code' FABRIC_SERVER_COUNTRY_CODE
+# The interfaces the controller finds devices on; the daemon refuses one the
+# host does not have.
+pass_option 'primary_interface' FABRIC_SERVER_PRIMARY_INTERFACE
+# The host's time for the nodes, and the zone with it.
+pass_option 'enable_time_sync' FABRIC_SERVER_ENABLE_TIME_SYNC
+pass_option 'time_zone' FABRIC_SERVER_TIME_ZONE
+# What a device does not report, read on a schedule.
+pass_option 'custom_cluster_poll_interval' FABRIC_SERVER_CUSTOM_CLUSTER_POLL_INTERVAL
+pass_option 'disable_thread_table_refresh' FABRIC_SERVER_DISABLE_THREAD_TABLE_REFRESH
+# Requests to the Thread border routers around, and the port of their REST API.
+pass_option 'thread_diagnostics' FABRIC_SERVER_THREAD_DIAGNOSTICS
+pass_option 'thread_rest_probe_port' FABRIC_SERVER_THREAD_REST_PROBE_PORT
 # The user's revocation sets and PAA certificates: two fixed folders in the
 # add-on config folder, no option, passed when they are there. The daemon
 # refuses the start when it cannot read the first one.

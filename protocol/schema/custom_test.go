@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"thingfabric.dev/go-fabric/parity"
+	"thingfabric.dev/go-fabric-server/cluster/custom"
 
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
@@ -34,7 +34,7 @@ func TestCustomClusters(t *testing.T) {
 	var snap struct {
 		Clusters, Extensions []cluster
 	}
-	if err := json.Unmarshal(parity.CustomJSON(), &snap); err != nil {
+	if err := json.Unmarshal(custom.SnapshotJSON(), &snap); err != nil {
 		t.Fatal(err)
 	}
 	if len(snap.Clusters) == 0 || len(snap.Extensions) == 0 {

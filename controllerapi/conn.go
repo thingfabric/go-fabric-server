@@ -42,6 +42,10 @@ type wsConn struct {
 	// :819).
 	topology atomic.Bool
 
+	// thread is set once the connection issued a Thread command: it gets
+	// thread_diagnostics_updated from then on (cmd_thread.go).
+	thread atomic.Bool
+
 	// cam is the connection's camera events and sessions (camera_events.go).
 	cam connCamera
 
