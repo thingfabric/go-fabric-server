@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+go-fabric-ui v0.36.0.
+
+### Added
+
+- The web UI's page of a commissioned node sends commands: the tab "Commands"
+  offers those a cluster accepts and shows the node's answer. The fields of a
+  command and the values of an attribute are filled in by their type, also for
+  the vendor clusters the server knows; JSON stays available. Tried with a virtual
+  device, not with a real one yet.
+
+### Changed
+
+- go-fabric-ui v0.36.0 (was v0.35.0). The page asks before it sends a command or
+  writes an attribute that needs administrator rights or a timed interaction, or
+  that no definition describes.
+
+### Security
+
+- The web UI no longer shows a node's keys, passcodes and credentials in the
+  inventory and the attribute tab.
+
 ## [0.26.0] - 2026-12-29
 
 go-fabric v0.51.0. The server gives devices the time, reads values again that a
