@@ -6,7 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-go-fabric-ui v0.36.0.
+## [0.27.0] - 2026-12-29
+
+go-fabric-ui v0.36.0. The web UI sends commands to a commissioned node. The
+databases keep their schema.
 
 ### Added
 
