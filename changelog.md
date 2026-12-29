@@ -6,8 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-29
+
+go-fabric v0.51.0. The server gives devices the time, reads values again that a
+device does not report, shows the Thread networks around, renews a node's
+certificate on request and tells a device where it is used. The databases keep
+their schema.
+
 ### Changed
 
+- go-fabric v0.51.0 (was v0.50.0). The answer of a read no longer puts an old
+  value back over a newer one that a device reported meanwhile.
 - `--primary-interface` takes several interfaces, `name[,name…]`, and its error
   names the flag. It has the add-on option `primary_interface`.
 - For Go users: the definitions of the vendor clusters are this module's,
