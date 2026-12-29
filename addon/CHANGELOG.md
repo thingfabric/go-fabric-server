@@ -3,6 +3,15 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.27.0
+
+- The web UI can send commands to a device: open the device in the controller
+  pages and choose the tab "Commands". The fields are filled in by their type,
+  as are the values in the tab "Attributes".
+- The web UI asks before it sends a command or writes an attribute that needs
+  administrator rights or a timed interaction, or that it does not know.
+- Keys, passcodes and credentials of a device are no longer shown in the web UI.
+
 ## 0.26.0
 
 - New options `enable_time_sync` and `time_zone`: devices with a clock get the
