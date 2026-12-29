@@ -23113,7 +23113,7 @@
    "repository": "https://github.com/matter-js/matterjs-server"
   }
  ],
- "x-go-fabric-version": "v0.50.1-0.20261228230904-885100ad4518",
+ "x-go-fabric-version": "v0.51.0",
  "x-matter-revision": "1.6.1",
  "x-matter-source-commit": "2fc8945be5066dea9957abb4d86a361b947fb400"
 }
