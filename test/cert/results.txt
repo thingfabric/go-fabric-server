@@ -27,11 +27,8 @@
 # applies to it (script/cert/patches), which adds this server's controller type.
 # certline takes no run of another commit or patch.
 #
-# The rows are older than the patch: they were measured with the controller type
-# matterjs-server at the same commit. The patch leaves every case the same call
-# but those that need a basic window (TC-CADMIN-1.2, 1.8, 1.18), a commissioning
-# flow (TC-DD-3.12, 3.13) or a certificate update (TC-OPCREDS-3.3); that the
-# other rows hold with it is not measured here.
+# The rows are three complete runs of one commit that agree, with the patch the line
+# below names: the server is a controller type of its own in the suite.
 ref 3724f29497f9df34af3b70b8b1e9c5c4e7e4bf00
 patch fef4932f513a9c2afc71be99deab484eefd826960f335d64caf28030958f6dd0
 device matterjs
@@ -43,19 +40,19 @@ TC-APPLAUNCHER-3.8.1 pass 2
 TC-APPLAUNCHER-3.9.1 pass 2
 TC-AUDIOOUTPUT-7.3 pass 2
 TC-AUDIOOUTPUT-7.4 pass 2
-TC-BDX-1.2 out - -- not in the first bite line
-TC-BDX-1.4 out - -- not in the first bite line
-TC-BDX-2.1 out - -- not in the first bite line
-TC-BDX-2.2 out - -- not in the first bite line
-TC-BIND-2.1 out - -- not in the first bite line
-TC-BIND-2.3 out - -- not in the first bite line
+TC-BDX-1.2 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-BDX-1.4 derived 2 -- launcher: BDX Init and Accept encoded again from their logged fields, the update token is its fingerprint
+TC-BDX-2.1 derived 4 -- launcher: BDX Init and Accept encoded again from their logged fields, the update token is its fingerprint
+TC-BDX-2.2 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-BIND-2.1 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-BIND-2.3 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
 TC-BR-4 pass 15
 TC-CADMIN-1.1 pass 19 skip=3.b
 TC-CADMIN-1.17 pass 13
-TC-CADMIN-1.18 no-record - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
-TC-CADMIN-1.2 no-record - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
+TC-CADMIN-1.18 pass 13
+TC-CADMIN-1.2 pass 18
 TC-CADMIN-1.7 pass 14 skip=3.a,3.b,3.c
-TC-CADMIN-1.8 no-record - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
+TC-CADMIN-1.8 pass 14 skip=3.a,3.b,3.c
 TC-CC-3.4 pass 9
 TC-CC-4.5 pass 11
 TC-CC-5.4 pass 5
@@ -66,20 +63,20 @@ TC-CHANNEL-5.4 pass 2
 TC-CHANNEL-5.5 pass 2
 TC-CHANNEL-5.6 pass 2
 TC-CHANNEL-5.8 pass 4
-TC-CNET-4.20 out - -- not in the first bite line
-TC-CNET-4.21 out - -- not in the first bite line
+TC-CNET-4.20 pass 7
+TC-CNET-4.21 pass 7
 TC-CONTENTLAUNCHER-10.4 pass 2
 TC-CONTENTLAUNCHER-10.6 pass 2
-TC-DA-1.3 out - -- not in the first bite line
-TC-DA-1.4 out - -- not in the first bite line
-TC-DA-1.8 out - -- not in the first bite line
-TC-DA-1.9 out - -- not in the first bite line
+TC-DA-1.3 pass 12
+TC-DA-1.4 no-record - -- suite: not supported on device flavor matterjs
+TC-DA-1.8 no-record - -- suite: not supported on device flavor matterjs
+TC-DA-1.9 no-record - -- suite: needs an app of connectedhomeip, which a run with matter.js's devices does not have
 TC-DD-1.8 pass 7
 TC-DD-1.9 pass 2
 TC-DD-2.2 pass 8 skip=1.a,1.b,2.a,2.b,2.c,3.a,3.b
 TC-DD-3.11 pass 10 skip=1.c,2.a,2.b,2.c
-TC-DD-3.12 no-record - -- suite: its PICS for this kind of controller declare the commissioning flow absent
-TC-DD-3.13 no-record - -- suite: its PICS for this kind of controller declare the commissioning flow absent
+TC-DD-3.12 pass 12 skip=1.d,2.a,2.b,2.c,2.d
+TC-DD-3.13 pass 12 skip=1.d,2.a,2.b,2.c,2.d
 TC-DD-3.14 pass 12 skip=4.a,4.b
 TC-DD-3.15 pass 4
 TC-DD-3.16 pass 11
@@ -90,17 +87,17 @@ TC-DD-3.21 pass 5
 TC-DD-3.5 pass 14 skip=5,9,10 -- fails when a foreign device on the network advertises the same discriminator (thingfabric/go-fabric#866)
 TC-DGETH-3.2 no-record - -- suite: not supported on device flavor matterjs
 TC-DGSW-3.2 no-record - -- suite: not supported on device flavor matterjs
-TC-DGTHREAD-3.4 out - -- not in the first bite line
+TC-DGTHREAD-3.4 no-record - -- suite: not supported on device flavor matterjs
 TC-DGWIFI-3.2 no-record - -- suite: not supported on device flavor matterjs
 TC-DRLK-3.2 pass 20
-TC-G-3.2 out - -- not in the first bite line
+TC-G-3.2 pass 5
 TC-I-3.2 pass 4
-TC-ICDB-1.3 out - -- not in the first bite line
-TC-ICDM-6.1 out - -- not in the first bite line
+TC-ICDB-1.3 derived 5 -- launcher: Check-Ins encoded again from the logged counter
+TC-ICDM-6.1 pass 4
 TC-IDM-1.1 pass 3 skip=2
 TC-IDM-1.3 no-record - -- suite: not supported on device flavor matterjs
 TC-IDM-2.1 pass 21
-TC-IDM-3.1 waits 15 fail=8 error=1/4294048773/25 -- thingfabric/go-fabric#859: the Unit Testing cluster is not in the snapshot
+TC-IDM-3.1 pass 15 skip=15
 TC-IDM-4.1 pass 10 skip=9
 TC-IDM-5.1 pass 3 skip=3
 TC-IDM-6.3 pass 1
@@ -117,43 +114,43 @@ TC-MEDIAPLAYBACK-6.5 pass 4
 TC-MEDIAPLAYBACK-6.7 pass 7
 TC-MOD-2.2 pass 3
 TC-OO-3.2 pass 7
-TC-OPCREDS-3.3 controller-gap 19 skip=11 -- suite: it knows no command of the API that updates a NOC
+TC-OPCREDS-3.3 pass 19
 TC-S-3.1 pass 9
-TC-SC-3.5 out - -- not in the first bite line
-TC-SC-4.2 out - -- not in the first bite line
-TC-SC-4.8 out - -- not in the first bite line
-TC-SC-5.3 out - -- not in the first bite line
-TC-SC-6.1 out - -- not in the first bite line
-TC-SC-8.1 out - -- not in the first bite line
-TC-SC-8.2 out - -- not in the first bite line
-TC-SC-8.3 out - -- not in the first bite line
-TC-SC-8.4 out - -- not in the first bite line
-TC-SC-8.5 out - -- not in the first bite line
-TC-SC-8.6 out - -- not in the first bite line
-TC-SC-8.7 out - -- not in the first bite line
-TC-SU-1.1 out - -- not in the first bite line
-TC-SU-2.1 out - -- not in the first bite line
-TC-SU-2.2 out - -- not in the first bite line
-TC-SU-2.3 out - -- not in the first bite line
-TC-SU-2.4 out - -- not in the first bite line
-TC-SU-2.5 out - -- not in the first bite line
-TC-SU-2.6 out - -- not in the first bite line
-TC-SU-2.7 out - -- not in the first bite line
-TC-SU-3.1 out - -- not in the first bite line
-TC-SU-3.2 out - -- not in the first bite line
-TC-SU-3.3 out - -- not in the first bite line
-TC-SU-3.4 out - -- not in the first bite line
-TC-SU-4.1 out - -- not in the first bite line
+TC-SC-3.5 no-record - -- suite: needs an app of connectedhomeip, which a run with matter.js's devices does not have
+TC-SC-4.2 pass 3
+TC-SC-4.8 pass 4
+TC-SC-5.3 pass 8 skip=3,4,5
+TC-SC-6.1 pass 11 skip=3,4,5
+TC-SC-8.1 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SC-8.2 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SC-8.3 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SC-8.4 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SC-8.5 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SC-8.6 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SC-8.7 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-1.1 pass 2
+TC-SU-2.1 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-2.2 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-2.3 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-2.4 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-2.5 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-2.6 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-2.7 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
+TC-SU-3.1 watch - -- the update itself works; step 1 compares the update token in the logs, where the server states its fingerprint and the device the token
+TC-SU-3.2 no-record - -- suite: needs scripted answers of the OTA provider, which it declares absent for this kind of controller
+TC-SU-3.3 no-record - -- suite: needs scripted answers of the OTA provider, which it declares absent for this kind of controller
+TC-SU-3.4 no-record - -- suite: needs scripted answers of the OTA provider, which it declares absent for this kind of controller
+TC-SU-4.1 no-record - -- suite: the DUT is a device, and it knows this controller as a controller only
 TC-SWTCH-3.2 pass 23 skip=0h,4b,4d
-TC-TBRM-3.1 out - -- not in the first bite line
+TC-TBRM-3.1 no-record - -- suite: not supported on device flavor matterjs
 TC-TGTNAV-8.2 pass 2
 TC-TSTAT-3.2 pass 3
-TC-WEBRTCR-2.1 out - -- not in the first bite line
-TC-WEBRTCR-2.2 out - -- not in the first bite line
-TC-WEBRTCR-2.3 out - -- not in the first bite line
-TC-WEBRTCR-2.4 out - -- not in the first bite line
-TC-WEBRTCR-2.5 out - -- not in the first bite line
-TC-WEBRTCR-2.6 out - -- not in the first bite line
-TC-WEBRTCR-2.7 out - -- not in the first bite line
+TC-WEBRTCR-2.1 no-record - -- suite: needs an app of connectedhomeip, which a run with matter.js's devices does not have
+TC-WEBRTCR-2.2 no-record - -- suite: needs an app of connectedhomeip, which a run with matter.js's devices does not have
+TC-WEBRTCR-2.3 no-record - -- suite: needs an app of connectedhomeip, which a run with matter.js's devices does not have
+TC-WEBRTCR-2.4 no-record - -- suite: needs an app of connectedhomeip, which a run with matter.js's devices does not have
+TC-WEBRTCR-2.5 no-record - -- suite: needs an app of connectedhomeip, which a run with matter.js's devices does not have
+TC-WEBRTCR-2.6 no-record - -- suite: needs an app of connectedhomeip, which a run with matter.js's devices does not have
+TC-WEBRTCR-2.7 no-record - -- suite: needs an app of connectedhomeip, which a run with matter.js's devices does not have
 TC-WNCV-6.1 pass 4
 TC-WNCV-7.1 pass 3
