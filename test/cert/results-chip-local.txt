@@ -6,11 +6,8 @@
 # (script/certline; make cert-line). One row per case of the suite; results.txt
 # says what a row and its state mean. pics.txt lists what the server claims.
 #
-# The rows are three complete runs with the controller type matterjs-server, older
-# than the patch the line below names. With the patch six of them are out of date:
-# TC-CADMIN-1.2, 1.8 and 1.18, TC-DD-3.12 and 3.13 and TC-OPCREDS-3.3 pass in runs
-# of single cases, and are raised with the next three complete runs. Until then
-# certline reports them as better than their rows.
+# The rows are three complete runs of one commit that agree, with the patch the line
+# below names: the server is a controller type of its own in the suite.
 ref 3724f29497f9df34af3b70b8b1e9c5c4e7e4bf00
 patch fef4932f513a9c2afc71be99deab484eefd826960f335d64caf28030958f6dd0
 device chip-local
@@ -31,10 +28,10 @@ TC-BIND-2.3             no-record      - -- suite: not supported on device flavo
 TC-BR-4                 no-record      - -- suite: not supported on device flavor chip-local
 TC-CADMIN-1.1           pass           19 skip=3.b
 TC-CADMIN-1.17          pass           13
-TC-CADMIN-1.18          no-record      - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
-TC-CADMIN-1.2           no-record      - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
+TC-CADMIN-1.18          pass           13
+TC-CADMIN-1.2           pass           18
 TC-CADMIN-1.7           pass           14 skip=3.a,3.b,3.c
-TC-CADMIN-1.8           no-record      - -- suite: needs a basic commissioning window, which it declares absent for this kind of controller
+TC-CADMIN-1.8           pass           14 skip=3.a,3.b,3.c
 TC-CC-3.4               pass           9
 TC-CC-4.5               pass           11
 TC-CC-5.4               pass           5
@@ -57,8 +54,8 @@ TC-DD-1.8               pass           7
 TC-DD-1.9               pass           2
 TC-DD-2.2               pass           8  skip=1.a,1.b,2.a,2.b,2.c,3.a,3.b
 TC-DD-3.11              pass           10 skip=1.c,2.a,2.b,2.c
-TC-DD-3.12              no-record      - -- suite: its PICS for this kind of controller declare the commissioning flow absent
-TC-DD-3.13              no-record      - -- suite: its PICS for this kind of controller declare the commissioning flow absent
+TC-DD-3.12              pass           12 skip=1.d,2.a,2.b,2.c,2.d
+TC-DD-3.13              pass           12 skip=1.d,2.a,2.b,2.c,2.d
 TC-DD-3.14              pass           12 skip=4.a,4.b
 TC-DD-3.15              pass           4
 TC-DD-3.16              pass           11
@@ -96,7 +93,7 @@ TC-MEDIAPLAYBACK-6.5    pass           4
 TC-MEDIAPLAYBACK-6.7    pass           7
 TC-MOD-2.2              pass           3
 TC-OO-3.2               pass           7
-TC-OPCREDS-3.3          controller-gap 19 skip=11 -- suite: it knows no command of the API that updates a NOC
+TC-OPCREDS-3.3          pass           19
 TC-S-3.1                pass           9
 TC-SC-3.5               pass           4
 TC-SC-4.2               pass           3
