@@ -6,9 +6,9 @@ require (
 	github.com/coder/websocket v1.8.17
 	thingfabric.dev/go-fabric v0.51.0
 	thingfabric.dev/go-fabric-ui v0.35.0
-	thingfabric.dev/go-fabric/ble/bluez v0.50.0
-	thingfabric.dev/go-fabric/ble/esphome v0.50.0
-	thingfabric.dev/go-fabric/wifi/wpasupplicant v0.50.0
+	thingfabric.dev/go-fabric/ble/bluez v0.51.0
+	thingfabric.dev/go-fabric/ble/esphome v0.51.0
+	thingfabric.dev/go-fabric/wifi/wpasupplicant v0.51.0
 )
 
 require (

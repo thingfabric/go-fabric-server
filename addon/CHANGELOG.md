@@ -3,6 +3,26 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.26.0
+
+- New options `enable_time_sync` and `time_zone`: devices with a clock get the
+  host's time. Off by default.
+- New option `custom_cluster_poll_interval`: the energy values of Eve plugs with
+  older firmware, which do not report them, are read every 60 seconds; `0` turns
+  it off.
+- New options `regulatory_location` and `country_code`: where the devices are
+  used. Without them a new device with Wi-Fi or Thread is told indoors and
+  outdoors; before, outdoors.
+- New options `thread_diagnostics` and `thread_rest_probe_port`: the state of
+  the Thread networks around. Off by default.
+- The network topology of Thread devices is refreshed once a day;
+  `disable_thread_table_refresh` turns it off.
+- New option `primary_interface`: the network interfaces the server uses for its
+  devices.
+- A device that requires terms and conditions is refused with the version it asks
+  for.
+- An old value no longer replaces a newer one the device has reported.
+
 ## 0.25.0
 
 - **Changed:** the bridge can be paired only after you open its pairing window
