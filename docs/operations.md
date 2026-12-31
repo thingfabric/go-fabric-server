@@ -46,7 +46,7 @@ its value).
 | --- | --- | --- |
 | `--listen` | `unix:$XDG_RUNTIME_DIR/fabric-server.sock` | the API listener: `host:port` or `unix:/path`; without `--listen` and without `$XDG_RUNTIME_DIR` the start stops (no default in a shared directory such as `/tmp`), and so it does when `$XDG_RUNTIME_DIR` is not a directory of the daemon's user (a symlink is not followed) or others, or a group other than the daemon user's, may write it. A runtime directory the daemon user's own group may write is accepted: that group may connect to the socket (mode 0660) anyway, and it can also remove and replace the socket, so a local client then talks to whatever a member bound there; keep it 0700 (a login session's is). A socket already at the path is dialled first: a live one (another instance) stops the start, a stale one is replaced |
 | `--token` | — | the bearer token every HTTP request must carry, white space trimmed, at least 16 bytes (empty, white space only, or a shorter token, stops the start: leave the flag and its variable out for an API without a token); required on a TCP listener beyond loopback, and with `--bridge` on any TCP listener. Prefer `--token-file` or `FABRIC_SERVER_TOKEN`: a flag is on the command line every local user can read |
-| `--token-file` | — | read the token from this file instead (white space trimmed); created with a new random token (64 hex digits, mode 0600) when missing, refused when group or others may read it, when empty or when shorter than 16 bytes; not with `--token` |
+| `--token-file` | — | read the token from this file instead (white space trimmed); created with a new random token (64 hex digits, mode 0600) when missing, refused when group or others may read it, when empty, larger than 64 KiB or when shorter than 16 bytes; one of another user logs `fabricserver.token.foreign_owner`; not with `--token` |
 | `--max-connections` | `0` (32) | the `/ws` clients served at once (`controllerapi.Options.MaxConnections`); one more is answered 503 before the upgrade; negative stops the start |
 | `--listen-allowed-hosts` | — | the DNS names a TCP `--listen` without a token answers under, `name[,name…]` (host names only); loopback IP literals, `localhost` and names under `.localhost` always pass, any other `Host` is 403 on every route ([Authentication](#authentication)) |
 | `--storage-path` | `$STATE_DIRECTORY`, else `$XDG_STATE_HOME/fabric-server`, else `./data` | the controller's database and the server's settings |
@@ -443,12 +443,20 @@ Under `--storage-path`: a new directory is created with mode 0700, an
 existing one of the daemon's user is tightened to 0700 at start
 (`fabricserver.storage.tightened`); one of another user is refused when
 group or others may write it, else kept with a warning
-(`fabricserver.storage.foreign_owner`). `nodes.json` and
-`bridge-credentials.json` are written through a new temporary file,
-synced, renamed into place and the directory synced.
+(`fabricserver.storage.foreign_owner`). One daemon at a time uses the
+directory: it holds a lock on `storage.lock` from its start to its end, and a
+second one, whichever halves it runs, stops before it touches a file there.
+
+`server.json`, `nodes.json` and `bridge-credentials.json` are written through a
+new temporary file (`<name>.tmp-…`), synced, renamed into place and the
+directory synced; one a crash left is removed at the next start
+(`fabricserver.storage.leftover_removed`). One of the three that group or
+others may read, a restored copy for example, is tightened to 0600 at start
+(`fabricserver.storage.tightened`).
 
 | File | Content |
 | --- | --- |
+| `storage.lock` | the directory's instance lock, an empty file (`flock`; not on Windows, where the stores' own locks refuse a second daemon); it stays after a stop |
 | `fabric-server.db` (+ `-wal`, `-shm`) | the controller's SQLite database: our fabric and its CA, the paired nodes and their attribute images, the groups of `set_group` with their keys (go-fabric's stores) |
 | `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |

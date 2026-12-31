@@ -468,7 +468,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		return nil
 	}
 	if c.HealthCheck != "" {
-		token, _, err := apiToken(c, false)
+		token, _, err := apiToken(c, false, slog.New(slog.DiscardHandler))
 		if err != nil {
 			return err
 		}
@@ -505,6 +505,17 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err := prepareStorage(c.StoragePath, log); err != nil {
 		return err
 	}
+	// One daemon at a time in the directory, from here to the snapshots at
+	// the stop (deferred first, so it runs last): a second start ends before
+	// it touches a file there.
+	unlock, err := lockStorage(c.StoragePath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := tidySettings(c.StoragePath, log); err != nil {
+		return err
+	}
 	// A hot backup's snapshot is adopted, or one beside its live store
 	// removed, before any store opens (go-fabric
 	// docs/guides/persistence.md, "Hot backup of a running node", step 4,
@@ -523,7 +534,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			}
 		}()
 	}
-	token, tokenCreated, err := apiToken(c, true)
+	token, tokenCreated, err := apiToken(c, true, log)
 	if err != nil {
 		return err
 	}
@@ -621,9 +632,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	warnWebAdmin(c, log)
 	warnPlainToken(c, listen, log)
 	// The API listener first, before the stores open and the controller
-	// or a node starts: a second instance on a live socket, or a tokenless
-	// listener bound beyond loopback, refuses before it touches
-	// fabric-server.db or a node's store. It accepts no request until
+	// or a node starts: an instance with another storage directory on a live
+	// socket, or a tokenless listener bound beyond loopback, refuses before it
+	// touches fabric-server.db or a node's store. It accepts no request until
 	// Serve below (the kernel queues the connections).
 	ln, err := listen.Open(ctx)
 	if err != nil {

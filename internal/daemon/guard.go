@@ -46,7 +46,7 @@ const tokenSize = 32
 // 0600 (created reports it); a probe (--health-check) only reads. A token
 // file readable by group or others, an empty token, one shorter than
 // protocol.MinTokenLength, or both flags are refused.
-func apiToken(c Config, create bool) (token string, created bool, err error) {
+func apiToken(c Config, create bool, log *slog.Logger) (token string, created bool, err error) {
 	if c.TokenFile == "" {
 		if c.Token == "" {
 			return "", false, nil
@@ -63,7 +63,7 @@ func apiToken(c Config, create bool) (token string, created bool, err error) {
 	if c.Token != "" {
 		return "", false, errors.New("--token and --token-file: one credential, not both")
 	}
-	b, err := readSecretFile(c.TokenFile)
+	b, fi, err := readSecretFile(c.TokenFile)
 	if errors.Is(err, fs.ErrNotExist) && create {
 		raw := make([]byte, tokenSize)
 		if _, err := rand.Read(raw); err != nil {
@@ -78,11 +78,12 @@ func apiToken(c Config, create bool) (token string, created bool, err error) {
 			return "", false, fmt.Errorf("--token-file: %w", err)
 		}
 		// Another start created it since the read: use that one.
-		b, err = readSecretFile(c.TokenFile)
+		b, fi, err = readSecretFile(c.TokenFile)
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("--token-file: %w", err)
 	}
+	warnForeignOwner(c.TokenFile, fi, "fabricserver.token.foreign_owner", log)
 	token = string(bytes.TrimSpace(b))
 	if token == "" {
 		return "", false, fmt.Errorf("--token-file: %s is empty", c.TokenFile)
@@ -91,19 +92,6 @@ func apiToken(c Config, create bool) (token string, created bool, err error) {
 		return "", false, fmt.Errorf("--token-file %s: %w", c.TokenFile, err)
 	}
 	return token, false, nil
-}
-
-// readSecretFile reads a file only its owner may read.
-func readSecretFile(path string) ([]byte, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, err
-	}
-	// Windows has no group or other bits (see readSealKey).
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("%s is readable by group or others (mode %v): chmod 600 it", path, info.Mode().Perm())
-	}
-	return os.ReadFile(path) //nolint:gosec // G304: the operator names the file
 }
 
 // createSecret is createSecretFile; a variable so a test can create the
@@ -314,7 +302,7 @@ func bridgePasscode(c Config, keys sealfile.Keys) (passcode uint, drawn, reseal 
 		return c.BridgePasscode, false, false, nil
 	}
 	path := filepath.Join(c.StoragePath, bridgeCredentialsFile)
-	b, err := readSecretFile(path)
+	b, _, err := readSecretFile(path)
 	if err == nil {
 		if b, reseal, err = sealfile.Open(path, b, keys); err != nil {
 			return 0, false, false, fmt.Errorf("the bridge node's passcode: %w", err)
@@ -345,7 +333,7 @@ func bridgeCredentialsSealed(c Config) bool {
 	if c.BridgePasscode != 0 {
 		return false
 	}
-	b, err := readSecretFile(filepath.Join(c.StoragePath, bridgeCredentialsFile))
+	b, _, err := readSecretFile(filepath.Join(c.StoragePath, bridgeCredentialsFile))
 	return err == nil && sealfile.IsSealed(b)
 }
 
@@ -470,19 +458,6 @@ func checkSealKeyPlace(c Config) error {
 		return fmt.Errorf("--seal-key-file %s is inside --storage-path %s: the key would be in the same backup as the stores it seals; keep it elsewhere", c.SealKeyFile, c.StoragePath)
 	}
 	return nil
-}
-
-// warnForeignOwner logs when the file at path belongs to another user
-// than the daemon's: that user can read or replace the key.
-func warnForeignOwner(path string, log *slog.Logger) {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return
-	}
-	if uid, ok := fileOwner(fi); ok && uid != os.Getuid() {
-		log.Warn("fabricserver.seal.key_foreign_owner", slog.String("path", path), slog.Int("owner", uid),
-			slog.String("reason", "the key file belongs to another user, who can read or replace it"))
-	}
 }
 
 // within reports whether path lies under dir, both made absolute and with

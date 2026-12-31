@@ -27,7 +27,7 @@ func FuzzReadSealKey(f *testing.F) {
 		if err := os.WriteFile(path, b, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		got, err := readSealKey(path)
+		got, err := readSealKey(path, discard())
 		if err != nil {
 			return
 		}

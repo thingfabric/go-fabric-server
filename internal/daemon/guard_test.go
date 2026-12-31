@@ -38,7 +38,7 @@ func TestTokenFile(t *testing.T) {
 	if err != nil || c.TokenFile != path {
 		t.Fatalf("--token-file: %+v %v", c.TokenFile, err)
 	}
-	tok, created, err := apiToken(c, true)
+	tok, created, err := apiToken(c, true, discard())
 	if err != nil || !created || len(tok) != 64 {
 		t.Fatalf("created %q %v %v", tok, created, err)
 	}
@@ -46,21 +46,21 @@ func TestTokenFile(t *testing.T) {
 	if err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("mode %v %v", fi.Mode().Perm(), err)
 	}
-	again, created, err := apiToken(c, true)
+	again, created, err := apiToken(c, true, discard())
 	if err != nil || created || again != tok {
 		t.Fatalf("read back %q %v %v", again, created, err)
 	}
-	if _, _, err := apiToken(Config{TokenFile: filepath.Join(dir, "missing")}, false); err == nil {
+	if _, _, err := apiToken(Config{TokenFile: filepath.Join(dir, "missing")}, false, discard()); err == nil {
 		t.Fatal("a probe created a token file")
 	}
-	if _, _, err := apiToken(Config{Token: "token-of-the-test", TokenFile: path}, true); err == nil || !strings.Contains(err.Error(), "--token and --token-file") {
+	if _, _, err := apiToken(Config{Token: "token-of-the-test", TokenFile: path}, true, discard()); err == nil || !strings.Contains(err.Error(), "--token and --token-file") {
 		t.Fatalf("both: %v", err)
 	}
 	empty := filepath.Join(dir, "empty")
 	if err := os.WriteFile(empty, []byte(" \n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := apiToken(Config{TokenFile: empty}, true); err == nil || !strings.Contains(err.Error(), "empty") {
+	if _, _, err := apiToken(Config{TokenFile: empty}, true, discard()); err == nil || !strings.Contains(err.Error(), "empty") {
 		t.Fatalf("empty: %v", err)
 	}
 	if runtime.GOOS != "windows" {
@@ -68,11 +68,11 @@ func TestTokenFile(t *testing.T) {
 		if err := os.WriteFile(open, []byte("x\n"), 0o644); err != nil { //nolint:gosec // the test's point
 			t.Fatal(err)
 		}
-		if _, _, err := apiToken(Config{TokenFile: open}, true); err == nil || !strings.Contains(err.Error(), "readable by group or others") {
+		if _, _, err := apiToken(Config{TokenFile: open}, true, discard()); err == nil || !strings.Contains(err.Error(), "readable by group or others") {
 			t.Fatalf("mode 0644: %v", err)
 		}
 	}
-	if tok, _, err := apiToken(Config{Token: " token-of-the-flag\n"}, true); err != nil || tok != "token-of-the-flag" {
+	if tok, _, err := apiToken(Config{Token: " token-of-the-flag\n"}, true, discard()); err != nil || tok != "token-of-the-flag" {
 		t.Fatalf("--token: %q %v", tok, err)
 	}
 }
@@ -480,7 +480,7 @@ func TestTokenFileRace(t *testing.T) {
 		}
 		return saved(p, b)
 	}
-	tok, created, err := apiToken(Config{TokenFile: path}, true)
+	tok, created, err := apiToken(Config{TokenFile: path}, true, discard())
 	if err != nil || created || tok != "token-of-the-other-start" {
 		t.Fatalf("%q %v %v", tok, created, err)
 	}
@@ -490,11 +490,11 @@ func TestTokenFileRace(t *testing.T) {
 func TestGuardErrors(t *testing.T) {
 	dir := t.TempDir()
 	// A token file that is a directory cannot be read.
-	if _, _, err := apiToken(Config{TokenFile: dir}, true); err == nil {
+	if _, _, err := apiToken(Config{TokenFile: dir}, true, discard()); err == nil {
 		t.Fatal("a directory as token file")
 	}
 	// A token file in a missing directory cannot be created.
-	if _, _, err := apiToken(Config{TokenFile: filepath.Join(dir, "none", "t")}, true); err == nil || !strings.Contains(err.Error(), "--token-file") {
+	if _, _, err := apiToken(Config{TokenFile: filepath.Join(dir, "none", "t")}, true, discard()); err == nil || !strings.Contains(err.Error(), "--token-file") {
 		t.Fatalf("missing directory: %v", err)
 	}
 	// A kept passcode file that is not JSON, or readable by others.
@@ -543,8 +543,11 @@ func TestGuardErrors(t *testing.T) {
 	}
 	// The foreign-owner warning is silent for the daemon's own file.
 	var buf bytes.Buffer
-	warnForeignOwner(file, slog.New(slog.NewTextHandler(&buf, nil)))
-	warnForeignOwner(filepath.Join(dir, "missing"), slog.New(slog.NewTextHandler(&buf, nil)))
+	if _, fi, err := readSecretFile(file); err != nil {
+		t.Fatal(err)
+	} else {
+		warnForeignOwner(file, fi, "x", slog.New(slog.NewTextHandler(&buf, nil)))
+	}
 	if buf.Len() != 0 {
 		t.Fatalf("own file warned: %s", buf.String())
 	}

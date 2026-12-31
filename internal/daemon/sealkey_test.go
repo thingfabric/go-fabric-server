@@ -474,7 +474,7 @@ func TestSealKeyCreatedSynced(t *testing.T) {
 	if len(through) != 1 || through[0] != path {
 		t.Fatalf("the key file did not go through createSecret: %v", through)
 	}
-	if got, err := readSealKey(path); err != nil || !bytes.Equal(got, key) {
+	if got, err := readSealKey(path, discard()); err != nil || !bytes.Equal(got, key) {
 		t.Fatalf("read back: %x %v, want %x", got, err, key)
 	}
 }

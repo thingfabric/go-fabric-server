@@ -88,7 +88,8 @@ backup_post: /usr/bin/fabric-server --backup remove --backup-socket /run/fabric-
 # fdf6e2b0), `*` within one component. The live stores and SQLite's
 # companions are left out: the backup holds their snapshots instead,
 # which these patterns do not match; so are the temporary files of a
-# snapshot being written. The OTA image store, /data/ota, is left out too: a
+# snapshot or a settings file being written (the next start removes one that a
+# crash left). The OTA image store, /data/ota, is left out too: a
 # ledger image is fetched again, an uploaded one uploaded again (the store's
 # files and the staged uploads).
 backup_exclude:
@@ -97,6 +98,7 @@ backup_exclude:
   - "*.db-wal"
   - "*.db-shm"
   - "*.snapshot.tmp-*"
+  - "*.json.tmp-*"
   - ota/*
   - ota/uploads/*
 

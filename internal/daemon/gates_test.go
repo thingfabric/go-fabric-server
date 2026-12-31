@@ -168,7 +168,7 @@ func TestTokenRules(t *testing.T) {
 			t.Errorf("--token %q on every interface: %v, want %q", tok, err, want)
 		}
 	}
-	if got, _, err := apiToken(Config{Token: "\t0123456789abcdef \n"}, false); err != nil || got != "0123456789abcdef" {
+	if got, _, err := apiToken(Config{Token: "\t0123456789abcdef \n"}, false, discard()); err != nil || got != "0123456789abcdef" {
 		t.Fatalf("a 16-byte token in white space: %q %v", got, err)
 	}
 	dir := t.TempDir()
@@ -176,7 +176,7 @@ func TestTokenRules(t *testing.T) {
 	if err := os.WriteFile(short, []byte("x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := apiToken(Config{TokenFile: short}, false); err == nil || !strings.Contains(err.Error(), "fewer than 16") {
+	if _, _, err := apiToken(Config{TokenFile: short}, false, discard()); err == nil || !strings.Contains(err.Error(), "fewer than 16") {
 		t.Fatalf("a one-byte token file: %v", err)
 	}
 }
