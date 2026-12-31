@@ -27,7 +27,10 @@ All notable changes to this project are documented here. The format follows
     included. Migration: a host that checked PIN codes itself lets the
     controllers store them in the server (leave `SetCredential`, `SetUser` and
     the schedule commands out of `handle_commands`), or declares the lock without
-    `requirePinForRemoteOperation`. The server keeps codes in memory only.
+    `requirePinForRemoteOperation`. The server keeps users, codes and schedules
+    in the node's store, for every declared lock: they survive a restart and a
+    declaration that replaces the device, and are deleted by `forget`, by a
+    declaration without the key or its lock, and by an erase of the node.
   - A `result` that says none of `ok`, `error` and a command's `response` is
     `InvalidArguments`; the event stays pending.
 - `/bridge`: a host that missed a deadline is not asked again at once: for one

@@ -459,7 +459,7 @@ others may read, a restored copy for example, is tightened to 0600 at start
 | `storage.lock` | the directory's instance lock, an empty file (`flock`; not on Windows, where the stores' own locks refuse a second daemon); it stays after a stop |
 | `fabric-server.db` (+ `-wal`, `-shm`) | the controller's SQLite database: our fabric and its CA, the paired nodes and their attribute images, the groups of `set_group` with their keys (go-fabric's stores) |
 | `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
-| `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |
+| `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs, the endpoint numbers of the declared keys and the users, codes and schedules of the declared locks; an erase in the pages empties it and keeps the file |
 | `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
 | `<store>.lock`, `<store>.pid` | beside every store (`fabric-server.db`, `bridge.db`, `bridge-<key>.db`): go-fabric's instance lock (`flock`) and the pid of its holder; a second process on the same store fails at start (go-fabric v0.40.0). They stay after a stop; deleting a node removes them with its store |
@@ -556,7 +556,10 @@ go-fabric `controller/controller.go:159-168` at v0.32.0):
   the ICD Check-In keys; certificates, fabric and node ids and the nodes'
   attribute values stay readable (`controller/controller.go:162-168` at go-fabric v0.32.0);
 - in `bridge.db` and every `bridge-<key>.db`: the node's credential store
-  (`node/config.go:803-817` at go-fabric v0.32.0).
+  (`node/config.go:803-817` at go-fabric v0.32.0), with the codes of the declared
+  locks and the key they are encrypted with. Without a sealing key that key lies
+  beside the codes in the same file, so whoever reads the file, or its backup,
+  can read them; the names and schedules of a lock's users are never sealed.
 
 `server.json` (the Wi-Fi credentials and Thread datasets), `nodes.json`
 (the registry nodes' passcodes) and `bridge-credentials.json` (the first

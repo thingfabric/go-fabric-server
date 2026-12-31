@@ -132,8 +132,11 @@ var facade = map[string]bool{
 // reported facade gap. go-fabric v0.12.1's JSON route
 // (client.EncodeJSON/DecodeJSON) closed the value codec's, and internal/wire is gone.
 // go-fabric v0.34.0's specjson lookup by ids (go-fabric#674) closed
-// bridgeapi's cluster/spec exception. The one open is no gap: a test tool's.
+// bridgeapi's cluster/spec exception. test/cert/dut's is no gap: a test tool's.
 var exceptions = map[string]map[string]string{
+	"bridgeapi": {
+		"store": "the port doorlockdef.AuthStore names store.DoorLockAuth and store.SettingKey in its methods, and node has no aliases for them",
+	},
 	"test/cert/dut": {
 		"icd/checkin": "the certification suite reads a Check-In's payload, which the launcher encodes again from the counter go-fabric logs",
 	},

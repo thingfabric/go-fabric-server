@@ -249,6 +249,12 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	s.mu.Lock()
 	old := maps.Clone(s.devices)
 	s.mu.Unlock()
+	if err := s.handOver(ctx, devs, old); err != nil {
+		for _, b := range devs {
+			b.release()
+		}
+		return nil, protocol.Errorf(protocol.UnknownError, "declare: %v", err)
+	}
 	results := make([]declared, len(devs))
 	named := map[string]bool{}
 	var removed []string
@@ -338,7 +344,9 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		switch {
 		case r.Error != "":
 			b.release()
+			b.records.serve(false)
 			if prev, ok := old[b.key]; ok && r.Action == "replaced" {
+				prev.records.serve(true)
 				order = append(order, prev.key)
 			}
 			continue
@@ -376,6 +384,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	for key := range old {
 		if _, ok := s.devices[key]; ok && !named[key] {
 			kept = append(kept, key)
+			old[key].records.serve(true)
 		}
 	}
 	sort.Strings(kept)
@@ -390,7 +399,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	}
 	s.mu.Unlock()
 	if batchErr == nil && len(forgetErrs) == 0 {
-		forgot, err := forgetRetained(ctx, n, named)
+		forgot, err := s.forgetRetained(ctx, n, named)
 		removed = append(removed, forgot...)
 		if err != nil {
 			other = append(other, err)
@@ -426,7 +435,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 // declarations kept for keys the document has dropped and the numbers remove
 // kept for keys the document does not name, so the keys held by remove never
 // outnumber the last document's devices.
-func forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([]string, error) {
+func (s *Server) forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([]string, error) {
 	retained, err := aggregatorRetained(ctx, n.Aggregator())
 	if err != nil {
 		return nil, fmt.Errorf("the node's retained endpoint numbers: %w", err)
@@ -436,6 +445,10 @@ func forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([
 	for _, r := range retained {
 		key := r.Key.String()
 		if named[key] {
+			continue
+		}
+		if err := s.wipeLock(ctx, key); err != nil {
+			errs = append(errs, err)
 			continue
 		}
 		if err := aggregatorForget(ctx, n.Aggregator(), r.Key); err != nil {
@@ -594,8 +607,11 @@ func cmdRemove(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if perr != nil {
 		return nil, perr
 	}
+	// The records stay for the key's return, as its endpoint number does.
+	b.records.serve(false)
 	err := s.node.Load().Aggregator().Remove(ctx, device.StringKey(a.Device))
 	if err != nil && !errors.Is(err, node.ErrUnknownKey) {
+		b.records.serve(true)
 		return nil, protocol.Errorf(protocol.UnknownError, "remove: %v", err)
 	}
 	s.mu.Lock()
@@ -630,7 +646,18 @@ func cmdForget(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	s.mu.Lock()
 	b := s.devices[a.Device]
 	s.mu.Unlock()
+	served := func(bool) {}
+	if b != nil {
+		served = b.records.serve
+	}
+	served(false)
+	// Before the key is free (handOver).
+	if err := s.wipeLock(ctx, a.Device); err != nil {
+		served(true)
+		return nil, protocol.Errorf(protocol.UnknownError, "forget: %v", err)
+	}
 	if err := s.node.Load().Aggregator().Forget(ctx, device.StringKey(a.Device)); err != nil {
+		served(true)
 		return nil, protocol.Errorf(protocol.UnknownError, "forget: %v", err)
 	}
 	s.mu.Lock()

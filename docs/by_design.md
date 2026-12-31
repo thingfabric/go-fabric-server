@@ -353,6 +353,12 @@ host forgot the check. The host is the lock's actuator instead
 (`doorlockdef.StateSource`), asked after the server's authorization, and does not
 get the code. A host that checked codes itself lets the controllers store them in
 the server, or declares a lock that requires none (protocol.md, *A lock*).
+The server keeps them in the node's store (`doorlockdef.AuthStore`), for as long
+as the declaration keeps the key: a lock that forgot its codes at each restart
+would refuse its users. Where go-fabric refuses a lock whose stored records do
+not decrypt (`cluster/lock/doorlock_server.go`, `takeRecords`), the lock here is
+served without any, since a declaration is applied whole and one damaged record
+would take every other device off the network.
 
 **B46 — what a client stores with the server is bounded.** matterjs-server keeps
 every Wi-Fi and Thread credential it is given, of any length and number

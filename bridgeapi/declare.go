@@ -40,6 +40,11 @@ type bridged struct {
 	// device with it): the device serves nothing, the node records it.
 	withheld *surface.WithheldError
 	unsub    []func()
+	// records are the lock's stored users, codes and schedules, nil for a
+	// device without a lock; rebuild builds the device from its declaration
+	// again, until it is handed over (handOver).
+	records *lockRecords
+	rebuild func(ctx context.Context) (*bridged, error)
 
 	// setMu orders the sets of the device, whose sizes it guards;
 	// stateBytes is their total, guarded by the server's lock.
@@ -275,7 +280,10 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	if d.DeviceKey != "" {
 		opts.DeviceKey = device.KeyOf(d.DeviceKey)
 	}
-	dev, err := device.New(ctx, typ, opts, decls...)
+	if b.records = s.keepLock(d.Key, decls); b.records != nil {
+		b.rebuild = func(ctx context.Context) (*bridged, error) { return s.buildDevice(ctx, raw, path) }
+	}
+	dev, err := newDevice(ctx, typ, opts, decls, b.records)
 	// A device the specification level withholds runs on: device.New
 	// returns it with its *surface.WithheldError, it serves nothing and
 	// node.Aggregator.Add records it (go-fabric ADR 0030: an operator's

@@ -1551,9 +1551,20 @@ schedule — and only then asks the host. A refused one sends no event.
   `numberOfCredentialsSupportedPerUser`, the PIN lengths). Or the lock requires
   none: without `requirePinForRemoteOperation` an operation without a code is
   admitted; one with a code the server does not know is refused either way.
-- The server keeps users, codes and schedules in memory: a restart, or a
-  declaration that replaces the device, forgets them, and a lock that requires a
-  code refuses every operation until they are stored again.
+- The server keeps users, codes and schedules in the node's store under the
+  device's key, for every declared lock, whether or not the host operates it.
+  They survive a restart, a declaration that replaces the device, and a `remove`
+  whose key comes back. They are deleted by `forget`, by a declaration that
+  names the key no more or without DoorLock, and by an erase of the node, so
+  another lock under the key starts without codes. A host that gives a key to
+  another physical lock therefore forgets it first. No event and no answer
+  carries a code.
+- Records that do not load (damaged, or sealed under another key) leave the lock
+  without users: no code opens it and none is taken, the log says
+  `fabricserver.bridge.lock_records`, and the other devices are served. The
+  records are kept, so they come back when the cause passes; `forget` and a new
+  `declare` start anew. When the node's one credential key is what is damaged,
+  every lock is so until the node is erased.
 
 Correlation and deadline are mandatory: the host answers before
 `deadline` (`--bridge-result-timeout`, 5 s by default). A result past the
