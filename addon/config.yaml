@@ -34,8 +34,8 @@ init: false
 # API listens on loopback only and, as every process with host networking
 # reaches loopback, behind a token the daemon creates in /data/api_token
 # (script/run.sh, DOCS.md), copied into the add-on config folder below. The pages (the controller's, and the bridge
-# node's with `bridge`) listen on the hassio gateway 172.30.32.1 when the
-# host has it, else on every interface; the daemon answers only the Ingress
+# node's with `bridge`) listen on the hassio gateway 172.30.32.1 only, and are
+# not served on a host without it; the daemon answers only the Ingress
 # proxy (172.30.32.2).
 host_network: true
 
@@ -88,7 +88,8 @@ backup_post: /usr/bin/fabric-server --backup remove --backup-socket /run/fabric-
 # fdf6e2b0), `*` within one component. The live stores and SQLite's
 # companions are left out: the backup holds their snapshots instead,
 # which these patterns do not match; so are the temporary files of a
-# snapshot being written. The OTA image store, /data/ota, is left out too: a
+# snapshot or a settings file being written (the next start removes one that a
+# crash left). The OTA image store, /data/ota, is left out too: a
 # ledger image is fetched again, an uploaded one uploaded again (the store's
 # files and the staged uploads).
 backup_exclude:
@@ -97,6 +98,7 @@ backup_exclude:
   - "*.db-wal"
   - "*.db-shm"
   - "*.snapshot.tmp-*"
+  - "*.json.tmp-*"
   - ota/*
   - ota/uploads/*
 
@@ -128,6 +130,10 @@ map:
 
 ingress: true
 ingress_port: 8099
+# Only Home Assistant administrators open the panel. It is the Supervisor's
+# default and stated so that the pages do not follow a change of it; the daemon
+# checks the user's groups itself as well (script/run.sh).
+panel_admin: true
 panel_icon: mdi:access-point-network
 panel_title: Fabric Controller
 

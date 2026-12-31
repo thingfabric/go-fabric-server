@@ -7,9 +7,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"strconv"
+	"strings"
 )
 
 // Encode is the one encoder of the server: encoding/json without HTML
@@ -109,7 +109,8 @@ func isNumberLiteral(b []byte) bool {
 // (json.Number for an interface field). Unknown keys are ignored, as
 // python-matter-server ignores them (parse_arguments with strict=False,
 // docs/websockets_api.md:2624-2628). A failure is InvalidArguments naming
-// the command.
+// the command, the argument where the decoder knows it, and the JSON type it
+// had: never the value, which can be a passcode or a key.
 func DecodeArgs(command string, args json.RawMessage, dst any) *Error {
 	if len(args) == 0 {
 		args = json.RawMessage("{}")
@@ -119,11 +120,45 @@ func DecodeArgs(command string, args json.RawMessage, dst any) *Error {
 	if err := dec.Decode(dst); err != nil {
 		var te *json.UnmarshalTypeError
 		if errors.As(err, &te) && te.Field != "" {
-			return Errorf(InvalidArguments, "%s: argument %s: %s is not a valid %s", command, te.Field, te.Value, te.Type)
+			// Value is the JSON type, a number's followed by its literal.
+			kind, _, _ := strings.Cut(te.Value, " ")
+			return Errorf(InvalidArguments, "%s: argument %s: %s is not a valid %s", command, te.Field, kind, te.Type)
 		}
-		return Errorf(InvalidArguments, "%s: %v", command, err)
+		var le literalError
+		if errors.As(err, &le) {
+			return Errorf(InvalidArguments, "%s: %v", command, le)
+		}
+		return Errorf(InvalidArguments, "%s: an argument does not have its type", command)
 	}
 	return nil
+}
+
+// literalError refuses a JSON value that is not the integer literal asked
+// for. It says what the value was, not the value.
+type literalError string
+
+func (e literalError) Error() string { return string(e) }
+
+// kindOf names the JSON type of the literal b.
+func kindOf(b []byte) string {
+	if len(b) == 0 {
+		return "nothing"
+	}
+	switch b[0] {
+	case '"':
+		return "a string"
+	case '{':
+		return "an object"
+	case '[':
+		return "an array"
+	case 't', 'f':
+		return "a boolean"
+	case 'n':
+		return "null"
+	case '-':
+		return "a negative number"
+	}
+	return "this number"
 }
 
 // Uint64 is an unsigned 64-bit id argument (node_id, fabric ids): a JSON
@@ -144,15 +179,16 @@ func (u *Uint64) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// ParseUint64 parses a JSON integer literal as an unsigned 64-bit number.
+// ParseUint64 parses a JSON integer literal as an unsigned 64-bit number. The
+// error does not quote b.
 func ParseUint64(b []byte) (uint64, error) {
-	s := string(bytes.TrimSpace(b))
-	if s == "" || s[0] < '0' || s[0] > '9' {
-		return 0, fmt.Errorf("%q is not an unsigned integer literal", s)
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || b[0] < '0' || b[0] > '9' {
+		return 0, literalError(kindOf(b) + " is not an unsigned integer literal")
 	}
-	v, err := strconv.ParseUint(s, 10, 64)
+	v, err := strconv.ParseUint(string(b), 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("%q is not an unsigned 64-bit integer literal", s)
+		return 0, literalError(kindOf(b) + " is not an unsigned 64-bit integer literal")
 	}
 	return v, nil
 }

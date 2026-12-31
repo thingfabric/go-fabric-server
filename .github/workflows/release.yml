@@ -1,145 +1,230 @@
 name: "Release: Create from Tag"
 # A tag vX.Y.Z builds the release matrix (linux/amd64, linux/arm64) with
-# `make release` — the single source of truth, the
-# same command as a local dry run — attaches the archives and SHA256SUMS
-# to a GitHub release whose notes are the changelog.md section, and pushes
-# the multi-arch image to ghcr.io. The template is the sibling
-# repositories' release-on-tag.yml (go-zendure2mqtt).
+# `make release` — the single source of truth, the same command as a local dry
+# run — attaches the archives and SHA256SUMS to a GitHub release whose notes
+# are the changelog.md section, and pushes the multi-arch image and the add-on
+# images (addon-image.yml) to ghcr.io.
 #
-# Integrity: a tag whose commit is not on main is refused;
-# the archives, SHA256SUMS and the image get a build provenance
-# attestation (Sigstore, verifiable with `gh attestation verify`,
-# docs/operations.md). The workflow token is read-only; each job holds only
-# the writes it needs, and only the attesting jobs hold id-token and
-# attestations.
+# What is built is built by jobs that may only read; the jobs that may write
+# run no build, no checkout and no tool of a dependency, they publish the
+# files the first ones hand over as artifacts of this run:
+#   verify    refuses the tag unless its commit is on main and passed every
+#             check of script/required-checks.txt there
+#             (script/release-provenance.sh), and the tag equals the version
+#             in internal/version, addon/config.yaml, changelog.md and
+#             README.md (make version-check).
+#   archives, build-image   build; nothing is published before both are done.
+#   release   attests the archives and creates the GitHub release.
+#   image     pushes the image as it was built, and attests it.
+#   addon     the add-on images, only after the release.
+#
+# The archives, SHA256SUMS and the images get a build provenance attestation
+# (Sigstore, verifiable with `gh attestation verify`, docs/operations.md).
 # yamllint disable-line rule:truthy
 on:
   push:
     tags:
       - 'v*'
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   GO_VERSION: "1.27.5"
+  IMAGE: ghcr.io/thingfabric/go-fabric-server
 
 jobs:
-  create_release:
+  verify:
     if: github.repository_owner == 'thingfabric'
-    name: Create GitHub Release (${{ github.ref_name }})
+    name: verify (${{ github.ref_name }})
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
+      checks: read # the checks of the tagged commit
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      commit: ${{ steps.meta.outputs.commit }}
+      date: ${{ steps.meta.outputs.date }}
+      latest: ${{ steps.meta.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      # A release is made from main only: a tag on a branch's commit (one
-      # CI never ran on as main) is refused before anything is built.
-      - name: The tag's commit is on main
-        run: |
-          git fetch --no-tags origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
-            echo "tag ${GITHUB_REF_NAME} (${GITHUB_SHA}) is not on origin/main"; exit 1; }
-      - name: Determine version from tag
-        run: |
-          TAG_NAME="${GITHUB_REF_NAME}"
-          VERSION="${TAG_NAME#v}"
-          echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
-          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          persist-credentials: false
+          fetch-depth: 0 # main and the tags: where the tag points, which is the highest
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-      - name: The tag matches internal/version
+          # No cache: a cache entry is the one input a run on another ref
+          # could have written.
+          cache: false
+      - name: The tagged commit is on main and passed every required check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: script/release-provenance.sh "$GITHUB_REF_NAME"
+      - name: The tag matches internal/version, addon/config.yaml, changelog.md and README.md
         run: |
           want=$(awk -F'"' '/^[[:space:]]*Version = /{print $2; exit}' internal/version/version.go)
-          test "$want" = "$VERSION" || { echo "tag $VERSION, internal/version $want"; exit 1; }
+          test "v$want" = "$GITHUB_REF_NAME" || { echo "::error::tag $GITHUB_REF_NAME, internal/version $want"; exit 1; }
+          make version-check
+      # `:latest` moves only when this is the highest release tag (vX.Y.Z), so
+      # a patch release of an older line or a rebuild does not move it back.
+      - name: Version, build metadata, and whether latest moves
+        id: meta
+        run: |
+          highest=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+          latest=false
+          if [ "$GITHUB_REF_NAME" = "$highest" ]; then latest=true; fi
+          {
+            echo "version=${GITHUB_REF_NAME#v}"
+            echo "commit=$(git rev-parse --short HEAD)"
+            echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "latest=$latest"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  archives:
+    name: archives (${{ github.ref_name }})
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
       - name: Build release archives + extract notes
-        run: make release RELEASE_VERSION="${VERSION}"
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: make release RELEASE_VERSION="$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+            dist/RELEASE_NOTES.md
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  build-image:
+    name: build image (${{ github.ref_name }})
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          build-args: |
+            VERSION=${{ needs.verify.outputs.version }}
+            COMMIT=${{ needs.verify.outputs.commit }}
+            BUILD_DATE=${{ needs.verify.outputs.date }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  release:
+    name: GitHub release (${{ github.ref_name }})
+    needs: [archives, build-image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: The archives are the ones SHA256SUMS lists
+        run: cd dist && sha256sum --strict -c SHA256SUMS
       - name: Attest the archives and SHA256SUMS
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/*.tar.gz
             dist/SHA256SUMS
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
-        with:
-          tag_name: ${{ env.TAG_NAME }}
-          name: ${{ env.TAG_NAME }}
-          body_path: dist/RELEASE_NOTES.md
-          draft: false
-          prerelease: false
-          files: |
-            dist/*.tar.gz
-            dist/SHA256SUMS
+      # gh is preinstalled on the runner, so no third-party action holds the
+      # token that may write. --verify-tag refuses to invent a tag.
+      - name: Create the GitHub release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+            --notes-file dist/RELEASE_NOTES.md --verify-tag dist/*.tar.gz dist/SHA256SUMS
 
   image:
-    if: github.repository_owner == 'thingfabric'
-    name: Image (${{ github.ref_name }})
+    name: push image (${{ github.ref_name }})
+    needs: [verify, release]
     runs-on: ubuntu-latest
-    needs: create_release
     permissions:
       contents: read
       packages: write
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          fetch-depth: 0 # the tags, for the latest step
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+          name: image
+          path: image
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Tags
+      # skopeo is preinstalled on the runner; it pushes the archive's bytes,
+      # so the digest is the one the build gave the image.
+      - name: Push the image
+        id: push
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          LATEST: ${{ needs.verify.outputs.latest }}
         run: |
-          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-          echo "COMMIT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
-          echo "BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
-      # `:latest` moves only when this is the highest release tag (vX.Y.Z),
-      # so a patch release of an older line does not move it back
-      # (as addon-image.yml).
-      - name: Tag latest only from the highest release tag
-        id: latest
-        run: |
-          highest=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
-          if [ "$GITHUB_REF_NAME" = "$highest" ]; then
-            echo "tag=ghcr.io/thingfabric/go-fabric-server:latest" >> "$GITHUB_OUTPUT"
+          skopeo copy --all --preserve-digests --digestfile digest oci-archive:image/image.tar "docker://$IMAGE:$VERSION"
+          if [ "$LATEST" = true ]; then
+            skopeo copy --all --preserve-digests oci-archive:image/image.tar "docker://$IMAGE:latest"
           else
-            echo "tag=" >> "$GITHUB_OUTPUT"
-            echo "${GITHUB_REF_NAME} is not the highest release tag (${highest:-none}): :latest stays"
+            echo "$GITHUB_REF_NAME is not the highest release tag: :latest stays"
           fi
-      - id: push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          build-args: |
-            VERSION=${{ env.VERSION }}
-            COMMIT=${{ env.COMMIT }}
-            BUILD_DATE=${{ env.BUILD_DATE }}
-          tags: |
-            ghcr.io/thingfabric/go-fabric-server:${{ env.VERSION }}
-            ${{ steps.latest.outputs.tag }}
+          echo "digest=$(cat digest)" >>"$GITHUB_OUTPUT"
       # Stored in GitHub's attestation store, not pushed beside the image.
       - name: Attest the image
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ghcr.io/thingfabric/go-fabric-server
+          subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
+
+  addon:
+    name: add-on
+    needs: release
+    permissions: # the most the called jobs may have
+      contents: read
+      checks: read
+      packages: write
+      id-token: write
+      attestations: write
+    # actionlint v1.7.12 refuses the $/ form zizmor asks for; in a call of a
+    # reusable workflow both name the file at the calling workflow's commit.
+    uses: ./.github/workflows/addon-image.yml # zizmor: ignore[self-repository]

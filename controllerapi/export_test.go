@@ -69,3 +69,30 @@ func SetWriteToNode(f func(*client.Node, context.Context, []client.WriteRequest,
 	writeToNode = f
 	return func() { writeToNode = prev }
 }
+
+// RawSessions is the number of sessions of send_webrtc_provider_command that
+// end with their connection.
+func (s *Server) RawSessions() int {
+	s.camMu.Lock()
+	defer s.camMu.Unlock()
+	return len(s.rawSessions)
+}
+
+// SetSubscribeNode replaces the subscribe of the subscribe command; the
+// returned function restores it.
+func SetSubscribeNode(f func(*client.Node, context.Context, client.SubscribeRequest) (*client.Subscription, error)) (restore func()) {
+	prev := subscribeNode
+	subscribeNode = f
+	return func() { subscribeNode = prev }
+}
+
+// SetSubscribed sets what runs between a subscription's registration and the
+// answer of subscribe; the returned function restores it.
+func SetSubscribed(f func(*client.Subscription)) (restore func()) {
+	prev := subscribed
+	subscribed = f
+	return func() { subscribed = prev }
+}
+
+// ActiveConnections is the number of connections being served.
+func (s *Server) ActiveConnections() int { return int(s.active.Load()) }

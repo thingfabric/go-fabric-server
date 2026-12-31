@@ -207,6 +207,10 @@ type Server struct {
 	// id (camera_events.go); camMu guards them, never under mu.
 	camMu    sync.Mutex
 	camConns map[string]*wsConn
+	// rawSessions are the open sessions send_webrtc_provider_command and
+	// device_command opened, by the connection each ends with (rawOpened); camMu guards
+	// them.
+	rawSessions map[sessionAt]*wsConn
 }
 
 type backendRef struct {
@@ -250,11 +254,13 @@ type Services struct {
 // DefaultMaxConnections is Options.MaxConnections' default: well above
 // the clients a home runs (the Home Assistant integration, an admin page, a
 // tool or two). Each client holds at most its request budget
-// (protocol.DefaultRequestBudget, 32 MiB), the small-frame lane past it
-// (protocol.SmallFrameSlots × protocol.SmallFrameLimit, 1 MiB), its reply
-// ceiling (protocol.DefaultReplyCeiling, 16 MiB) and the frame its reader
-// holds (up to 16 MiB), so the cap bounds what /ws clients can hold to
-// about 32 × 65 MiB ≈ 2 GiB; clients that send their requests one by one, as the
+// (protocol.DefaultRequestBudget, 32 MiB, its frames counted as decoded),
+// the small-frame lane past it (protocol.SmallFrameSlots, 1 MiB of frames,
+// decoded at most about 33 MiB), its reply ceiling
+// (protocol.DefaultReplyCeiling, 16 MiB), a camera's signals
+// (protocol.SignalCeiling, 1 MiB) and the frame its reader holds (up to 16
+// MiB), so the cap bounds what /ws clients can hold to about
+// 32 × 98 MiB ≈ 3 GiB; clients that send their requests one by one, as the
 // Home Assistant integration does, hold a small part of it.
 const DefaultMaxConnections = 32
 
@@ -291,7 +297,7 @@ func New(opts Options) (*Server, error) {
 	return &Server{
 		life: life, endOfLife: endOfLife,
 		opts: opts, log: log, meter: protocol.NewMeter(opts.Metrics), cfg: cfg,
-		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{},
+		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{}, rawSessions: map[sessionAt]*wsConn{},
 		dirty: map[string]bool{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}),
 	}, nil
 }
@@ -453,7 +459,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	s.endOfLife()
 	stops := s.topoStop
 	s.topoStop = nil
-	frame := protocol.MustEncode(protocol.Event{Event: "server_shutdown", Data: struct{}{}})
+	frame := s.eventFrame("server_shutdown", struct{}{})
 	conns := make([]*wsConn, 0, len(s.conns))
 	for c := range s.conns {
 		c.send.SendReliable(frame)

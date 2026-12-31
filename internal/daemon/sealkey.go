@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -82,7 +81,7 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 		}
 		return nil, nil
 	}
-	key, err := readSealKey(c.SealKeyFile)
+	key, err := readSealKey(c.SealKeyFile, log)
 	created := false
 	if errors.Is(err, fs.ErrNotExist) {
 		key, err = createSealKey(c.SealKeyFile)
@@ -98,13 +97,12 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 	if s.current, err = controller.NewAESGCMSealer(key); err != nil {
 		return nil, fmt.Errorf("--seal-key-file: %w", err)
 	}
-	warnForeignOwner(c.SealKeyFile, log)
 	if created {
 		log.Warn("fabricserver.seal.key_created", slog.String("path", c.SealKeyFile),
 			slog.String("reason", "a new key: keep a copy outside the storage directory's backup; without it the sealed stores do not open"))
 	}
 	if c.SealKeyPreviousFile != "" {
-		prev, err := readSealKey(c.SealKeyPreviousFile)
+		prev, err := readSealKey(c.SealKeyPreviousFile, log)
 		if err != nil {
 			return nil, fmt.Errorf("--seal-key-previous-file: %w", err)
 		}
@@ -120,21 +118,14 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 
 // readSealKey reads a key file: 64 hex digits, surrounding white space
 // ignored (the reference's format, go-fabric v0.32.0
-// examples/reference-controller/cli/sealkey.go:54-66), owner-only.
-func readSealKey(path string) ([]byte, error) {
-	info, err := os.Stat(path)
+// examples/reference-controller/cli/sealkey.go:54-66), owner-only; one of
+// another user is logged.
+func readSealKey(path string, log *slog.Logger) ([]byte, error) {
+	b, fi, err := readSecretFile(path)
 	if err != nil {
 		return nil, err
 	}
-	// Windows has no group or other bits: Go reports 0666 or 0444 from the
-	// read-only attribute (os.FileMode), so the check runs elsewhere only.
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return nil, fmt.Errorf("%s is readable by group or others (mode %v): chmod 600 it", path, info.Mode().Perm())
-	}
-	b, err := os.ReadFile(path) //nolint:gosec // G304: the operator names the key file
-	if err != nil {
-		return nil, err
-	}
+	warnForeignOwner(path, fi, "fabricserver.seal.key_foreign_owner", log)
 	key, err := hex.DecodeString(string(bytes.TrimSpace(b)))
 	if err != nil || len(key) != sealKeySize {
 		return nil, fmt.Errorf("%s: want %d bytes as %d hex digits", path, sealKeySize, 2*sealKeySize)
@@ -335,6 +326,27 @@ func (s *sealing) unproven() []string {
 		}
 	}
 	return out
+}
+
+// reportUnsealed names, on a start with a key, what in --storage-path the key
+// may not cover: the stores and settings files unproven lists, and a settings
+// file still in clear. A file is sealed when its half runs, so a half that is
+// off, or a node that did not start, keeps what it wrote before the key was
+// set. Run calls it after the opens.
+func (s *sealing) reportUnsealed() {
+	if s == nil || s.dir == "" {
+		return
+	}
+	left := s.unproven()
+	for _, name := range settingsFiles {
+		if b, err := os.ReadFile(filepath.Join(s.dir, name)); err == nil && !sealfile.IsSealed(b) { //nolint:gosec // the operator's --storage-path
+			left = append(left, name+" is in clear")
+		}
+	}
+	if len(left) > 0 {
+		s.log.Warn("fabricserver.seal.incomplete", slog.Any("files", left),
+			slog.String("reason", "this start did not seal these: a file is sealed when the half it belongs to runs; run once with that half on, or remove what is no longer needed"))
+	}
 }
 
 // removePrevious removes the --seal-key-previous-file file with

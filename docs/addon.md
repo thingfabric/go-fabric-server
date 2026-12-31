@@ -79,18 +79,37 @@ with the controller. `run.sh` copies it to the add-on's config folder
 (`map: app_config`, `/config/api_token`, 0600, written only when missing
 or different, never logged), where an admin reads it with the File editor
 or Samba. The pages' status page shows the API URL with the
-token and the token itself to the pages' administrator, the Ingress proxy
-(`--web-admin-source`), each hidden until revealed (go-fabric-ui
+token and the token itself to the pages' administrator, a Home Assistant
+administrator (below), each hidden until revealed (go-fabric-ui
 `Options.HostSecrets`, since go-fabric-ui v0.17.0); the config-folder
-copy stays. The map type `app_config` needs Supervisor 2026.06.0 or later
+copy stays. A file `api_token.new` there, empty or with 64 hex digits, gives the
+add-on a new token at its next start (`addon/DOCS.md`, *The API token*). The map type `app_config` needs Supervisor 2026.06.0 or later
 (the folder was `addon_configs` before it). The pages
 (go-fabric-ui: the controller's, and the bridge node's with **bridge** on)
-are on the Ingress port 8099, bound to the hassio gateway `172.30.32.1`
-(the address the Supervisor's proxy dials) when the host has it, else on
-every interface (the start logs which); on every interface that
-listener is on the LAN too, so the daemon answers only the Ingress proxy
-(`172.30.32.2`, `--web-admin-source`), which authenticates the user and is
-the pages' administrator. The proxy forwards the browser's `Host` and
+are on the Ingress port 8099, bound to the hassio gateway `172.30.32.1`, the
+address the Supervisor's proxy dials. `run.sh` waits up to 10 s for it; on a
+host without it the pages are not served and the log warns, as the proxy could
+not reach them either. A device on the LAN that routes the gateway's address
+through the host may still reach the listener, so the daemon answers only the
+Ingress proxy (`172.30.32.2`, `--web-admin-source`), which authenticates the
+user.
+
+The pages' administrator is a Home Assistant administrator
+(`--web-admin-homeassistant`, in go-ha2fabric's shape): a request of the proxy
+whose `X-Remote-User-Groups` lists `system-admin`. The Supervisor sets that
+header from 2026.10.4 on and drops one the client sends (supervisor
+`supervisor/api/ingress.py` lines 406-419 at 2026.10.4); an older one forwards
+the client's. So the daemon reads the Supervisor's version (`GET
+http://supervisor/info`, over `SUPERVISOR_SOCKET` or with `SUPERVISOR_TOKEN`),
+at the start, every 30 s until it has one and every 10 minutes after. Below
+2026.10.4, or while the version is not known, nobody is the administrator: the
+pages show the status with the warning `supervisor_too_old` or
+`supervisor_unknown`, and the log says so (`fabricserver.supervisor`,
+`fabricserver.supervisor.unreadable`). The manifest states `panel_admin: true`,
+the Supervisor's default, with which it refuses other users itself from
+2026.10.2 on.
+
+The proxy forwards the browser's `Host` and
 `Origin` unchanged and authenticates the user, so the add-on also names it
 `--web-proxy-source`: its requests pass go-fabric-ui's host check under
 the name the browser uses (`Options.AllowHost`, `fabricui/options.go:333-343` at v0.17.0)
@@ -105,7 +124,11 @@ s6-overlay's init, `run.sh` and the daemon; the host's network (UDP and
 TCP over IPv4 and IPv6, mDNS multicast on 5353, netlink); Unix sockets,
 the hot backup's `/run/fabric-server/backup.sock` among them; reads of the
 image; and writes under `/data`, the config folder `/config`, and `/run`
-and `/tmp` for s6-overlay and bashio. The Supervisor loads the file under
+and `/tmp` for s6-overlay and bashio. The daemon has a child profile of its
+own inside it: it starts no program, writes only under `/data`, `/config`,
+`/run/fabric-server` and `/tmp`, and keeps one capability
+(`dac_override`, for files a user puts into `/config` under another owner).
+The Supervisor loads the file under
 the installed slug at install, update and rebuild and refuses a file
 without exactly one `profile` line (supervisor `supervisor/utils/apparmor.py`
 lines 11-82, `supervisor/apps/app.py` lines 1506-1541 at 35a0ef4). Enforcement can
@@ -118,8 +141,8 @@ The daemon stays root inside the container. The
 Supervisor creates its API socket `supervisor.sock` root-owned with mode
 `0600`; who reaches it is a matter of which containers get the mount
 (supervisor `supervisor/api/sockets.py` lines 79-80 at 35a0ef4), so a daemon dropped
-to an unprivileged user could not reach it. This daemon uses no
-Supervisor API today, but the family keeps one shape, and dropping
+to an unprivileged user could not reach it, and with it not read the
+Supervisor's version (above). The family keeps one shape, and dropping
 privileges needs an answer to that socket question first. Root also
 keeps `/data` as it is: no ownership change on update.
 

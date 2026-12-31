@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -167,7 +168,7 @@ func TestTokenRules(t *testing.T) {
 			t.Errorf("--token %q on every interface: %v, want %q", tok, err, want)
 		}
 	}
-	if got, _, err := apiToken(Config{Token: "\t0123456789abcdef \n"}, false); err != nil || got != "0123456789abcdef" {
+	if got, _, err := apiToken(Config{Token: "\t0123456789abcdef \n"}, false, discard()); err != nil || got != "0123456789abcdef" {
 		t.Fatalf("a 16-byte token in white space: %q %v", got, err)
 	}
 	dir := t.TempDir()
@@ -175,7 +176,7 @@ func TestTokenRules(t *testing.T) {
 	if err := os.WriteFile(short, []byte("x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := apiToken(Config{TokenFile: short}, false); err == nil || !strings.Contains(err.Error(), "fewer than 16") {
+	if _, _, err := apiToken(Config{TokenFile: short}, false, discard()); err == nil || !strings.Contains(err.Error(), "fewer than 16") {
 		t.Fatalf("a one-byte token file: %v", err)
 	}
 }
@@ -219,7 +220,7 @@ func TestIngressSpoofedHeaders(t *testing.T) {
 // against rebinding forms — case, trailing dots, ports, IPv6 literals,
 // look-alike names, an empty Host — on /ws, /bridge and /health.
 func TestAPIHostRules(t *testing.T) {
-	h, err := apiHandler(Config{}, mustListen(t, "127.0.0.1:5580"), nil, newBridgeRoutes())
+	h, err := apiHandler(Config{}, mustListen(t, "127.0.0.1:5580"), nil, newBridgeRoutes(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,10 +258,11 @@ func TestAPIHostRules(t *testing.T) {
 // ?token= is not read, and every route (the status route too) needs it.
 func TestTokenForms(t *testing.T) {
 	const tok = "right"
-	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), nil, newBridgeRoutes())
+	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), nil, newBridgeRoutes(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	clients := 0
 	for _, c := range []struct {
 		query, auth string
 		want        int
@@ -282,6 +284,10 @@ func TestTokenForms(t *testing.T) {
 			if c.auth != "" {
 				r.Header.Set("Authorization", c.auth)
 			}
+			// A client of its own each time: wrong tokens are throttled per
+			// address.
+			clients++
+			r.RemoteAddr = fmt.Sprintf("198.51.100.%d:1", clients)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 			got := w.Code
@@ -310,11 +316,11 @@ func TestEveryRouteBehindTheToken(t *testing.T) {
 	}
 	srv := bridgeapi.New(bridgeapi.Options{})
 	routes := newBridgeRoutes(routeHalf{Key: fabricui.DefaultNodeKey, Server: srv}, routeHalf{Key: "second", Server: srv})
-	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), api, routes)
+	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), api, routes, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	patterns := map[string]bool{}
+	patterns, clients := map[string]bool{}, 0
 	for _, r := range apiRoutes(api, routes, "test") {
 		method, path, ok := strings.Cut(r.pattern, " ")
 		if !ok {
@@ -340,6 +346,10 @@ func TestEveryRouteBehindTheToken(t *testing.T) {
 				{"", "Bearer " + tok, true},
 			} {
 				r := httptest.NewRequest(method, "http://127.0.0.1:5580"+p+c.query, http.NoBody)
+				// A client of its own each time: wrong tokens are throttled per
+				// address.
+				clients++
+				r.RemoteAddr = fmt.Sprintf("198.51.100.%d:1", clients)
 				if c.auth != "" {
 					r.Header.Set("Authorization", c.auth)
 				}
@@ -371,7 +381,7 @@ func TestStartRefusalsFromEnvironment(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		{map[string]string{"FABRIC_SERVER_LISTEN": "127.0.0.1:0", "FABRIC_SERVER_BRIDGE": "true", "FABRIC_SERVER_TOKEN": ""}, "needs --token"},
+		{map[string]string{"FABRIC_SERVER_LISTEN": "127.0.0.1:0", "FABRIC_SERVER_BRIDGE": "true"}, "needs --token"},
 		{map[string]string{"FABRIC_SERVER_LISTEN": "127.0.0.1:0", "FABRIC_SERVER_WEB": "127.0.0.1:0", "FABRIC_SERVER_WEB_ADMIN": "1"}, "without a credential"},
 		{map[string]string{"FABRIC_SERVER_LISTEN": "0.0.0.0:0"}, "needs --token"},
 		{map[string]string{"FABRIC_SERVER_LISTEN": "[::]:0"}, "needs --token"},

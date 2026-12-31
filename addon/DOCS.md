@@ -28,8 +28,9 @@ the value, as add-on logs end up in the host journal, downloaded logs and
 issue reports.
 
 Read it first on the add-on's web UI: its status page shows the API URL
-with the token and the token itself to the Home Assistant user who opens
-it, each hidden until revealed, with a copy button. The same token is in
+with the token and the token itself to a Home Assistant administrator
+([Who may use the web UI](#who-may-use-the-web-ui)), each hidden until
+revealed, with a copy button. The same token is in
 the add-on's config folder: `app_configs/<slug>/api_token`
 (the slug ends in `_go_fabric_server`), with the **File editor** or
 **Studio Code Server** add-on, or the `app_configs` share of the **Samba
@@ -48,6 +49,17 @@ editing or deleting it changes nothing (it is written again at the next
 start). Anyone with the token has the whole controller: treat the URL like
 a password, and the config folder's copy like one too (it is in the
 add-on's backups and on the Samba share).
+
+**A new token**, for example after the old one was seen by somebody else:
+create the file `api_token.new` in the add-on's config folder, empty, and
+restart the add-on. It draws a new token, writes the copy and removes
+`api_token.new`; the old token is refused from then on. To choose the token
+yourself, put 64 hex digits into the file (`openssl rand -hex 32`); with
+anything else in it the log warns and the token stays. Then give the Matter
+integration the new API URL: **Add integration → Matter** as above updates the
+existing entry, so do not delete the integration first. A `/bridge` client needs
+the new token too. Backups made before still hold the old one: restoring such a
+backup brings it back.
 
 **Updating from 0.10.0 or earlier**: the integration's stored URL is
 refused (401) after the update until it carries the token. Home
@@ -167,10 +179,30 @@ the pages answer under the name your browser uses. A reverse proxy in
 front of Home Assistant must forward the `Host` header unchanged, or the
 web UI refuses changes (`origin_not_allowed`).
 
+## Who may use the web UI
+
+The web UI is for Home Assistant administrators: its pages pair and remove
+devices and show the API token and the pairing codes. The add-on reads the
+user's groups, which the Supervisor passes on with every request through
+Ingress. That needs **Supervisor 2026.10.4 or later**. The add-on reads the
+Supervisor's version at its start and every ten minutes:
+
+- On an older Supervisor nobody is an administrator: the web UI shows the
+  status only, with the warning `supervisor_too_old`, and the log has
+  `fabricserver.supervisor` with `admin=false`. Update the Supervisor
+  (**Settings → System → Updates**); the web UI follows within ten minutes,
+  without a restart. Pairing, the Matter integration and the bridge work
+  meanwhile; the API token is in `app_configs/<slug>/api_token`.
+- While the version cannot be read the same holds, with the warning
+  `supervisor_unknown`.
+- A user who is no administrator does not get past the Supervisor from version
+  2026.10.2 on; were such a request to arrive, it would see the status only.
+
 ## Security and watchdog
 
 The add-on runs under its own AppArmor profile (`apparmor.txt`), which
-lets it write under `/data` and its config folder only. Inside the
+lets it write under `/data` and its config folder only and lets the daemon
+itself start no other program. Inside the
 container the daemon runs as root, by decision: Home Assistant's
 Supervisor gives its API socket mode `0600`, so that only its own user,
 root, opens it in a container it is mounted into (supervisor

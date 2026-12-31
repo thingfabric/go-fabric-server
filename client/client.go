@@ -8,6 +8,11 @@
 // way; [Bridge] has the host's commands. Events arrive on
 // [Client.Events]. The tests of this repository use it; a Go program that
 // wants Matter embeds go-fabric instead.
+//
+// A call waits for its answer as long as its context allows, so give it a
+// deadline: a command may take minutes (a commissioning), and only the caller
+// knows how long is too long. A connection whose server falls silent, or sends
+// what the protocol does not allow, ends on its own, and every call with it.
 package client
 
 import (
@@ -16,12 +21,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -35,10 +42,14 @@ type Options struct {
 	// NoListen skips start_listening: no events but subscription reports.
 	NoListen bool
 	// EventBuffer is the capacity of the event channel; 0 is 1024. An event
-	// that finds it full is dropped and counted ([Client.Dropped]).
+	// that finds it full, or that would bring the data of the events waiting
+	// in it above [MaxEventBytes], is dropped and counted ([Client.Dropped]).
 	EventBuffer int
-	// HTTPClient dials the connection; nil is http.DefaultClient (or a Unix
-	// socket client for a "unix:" URL).
+	// HTTPClient dials the connection; nil is a client with Go's default
+	// transport, which uses the proxy the environment names (or a Unix
+	// socket client for a "unix:" URL). A redirect is not followed, since it
+	// would take the token elsewhere: the dial fails. A client with a
+	// CheckRedirect of its own decides that itself.
 	HTTPClient *http.Client
 	// Node is the key of the device node DialBridge connects to: the
 	// daemon serves each node at /bridge/<key> and its default node at
@@ -93,19 +104,41 @@ type Client struct {
 	nodes   []Node
 	events  chan Event
 	dropped atomic.Uint64
+	// waiting are the data sizes of the events in the channel and perhaps of
+	// some already taken, oldest first, waitingBytes their sum; read owns
+	// both.
+	waiting      []int
+	waitingBytes int
 
 	seq     atomic.Uint64
 	mu      sync.Mutex
 	pending map[string]chan frame
 	err     error
 	done    chan struct{}
-	cancel  context.CancelFunc
+	cancel  context.CancelCauseFunc
+	// silent ends the connection when it fires; every sign of life puts it
+	// off.
+	silent *time.Timer
 }
 
 type frame struct {
 	result json.RawMessage
 	err    *protocol.Error
 }
+
+// The bounds of a connection.
+const (
+	// maxFrameBytes is the largest frame read.
+	maxFrameBytes = 64 << 20
+	// MaxEventBytes bounds the data of the events that wait in the event
+	// channel: the size of the largest frame, so no event is too large for an
+	// empty channel.
+	MaxEventBytes = maxFrameBytes
+	// maxSilence is how long the server may send nothing at all, not even a
+	// ping: the pings it leaves a silent client itself, at the interval it
+	// sends them.
+	maxSilence = protocol.MaxUnansweredPings * protocol.DefaultKeepalive
+)
 
 // Dial connects to url ("ws://host:port/ws", or "unix:/path" for the
 // server's Unix socket).
@@ -144,21 +177,40 @@ func open(ctx context.Context, url, path string, opts Options) (*Client, []byte,
 	if opts.Token != "" {
 		h.Set("Authorization", "Bearer "+opts.Token)
 	}
-	ws, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: hc, HTTPHeader: h})
-	if resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
+	if hc == nil {
+		hc = &http.Client{}
 	}
-	if err != nil {
-		return nil, nil, err
+	if hc.CheckRedirect == nil {
+		own := *hc
+		own.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		hc = &own
 	}
-	ws.SetReadLimit(64 << 20)
 	n := opts.EventBuffer
 	if n <= 0 {
 		n = 1024
 	}
-	c := &Client{ws: ws, events: make(chan Event, n), pending: map[string]chan frame{}, done: make(chan struct{})}
+	c := &Client{events: make(chan Event, n), pending: map[string]chan frame{}, done: make(chan struct{})}
+	rctx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
+	c.cancel = cancel
+	// Armed by the first sign of life: until then ctx is the bound.
+	c.silent = time.AfterFunc(maxSilence, func() { cancel(errSilent) })
+	c.silent.Stop()
+	ws, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		HTTPClient: hc, HTTPHeader: h,
+		OnPingReceived: func(context.Context, []byte) bool { c.alive(); return true },
+	})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		c.end()
+		return nil, nil, dialError(url, err)
+	}
+	c.ws = ws
+	ws.SetReadLimit(maxFrameBytes)
 	_, first, err := ws.Read(ctx)
 	if err != nil {
+		c.end()
 		_ = ws.CloseNow()
 		return nil, nil, fmt.Errorf("client: server_info: %w", err)
 	}
@@ -167,13 +219,13 @@ func open(ctx context.Context, url, path string, opts Options) (*Client, []byte,
 	}
 	if json.Unmarshal(first, &head) == nil && head.ErrorCode != nil {
 		// The server refused the connection (a second bridge client).
+		c.end()
 		_ = ws.CloseNow()
 		var e protocol.Error
 		_ = json.Unmarshal(first, &e)
 		return nil, nil, &e
 	}
-	rctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	c.cancel = cancel
+	c.alive()
 	go c.read(rctx)
 	return c, first, nil
 }
@@ -196,17 +248,52 @@ func (c *Client) Done() <-chan struct{} { return c.done }
 // Close closes the connection.
 func (c *Client) Close() error {
 	err := c.ws.Close(websocket.StatusNormalClosure, "")
-	if c.cancel != nil {
-		c.cancel()
-	}
+	c.end()
 	return err
+}
+
+// end stops the reader.
+func (c *Client) end() {
+	c.silent.Stop()
+	c.cancel(nil)
+}
+
+// alive records a sign of life of the server.
+func (c *Client) alive() { c.silent.Reset(maxSilence) }
+
+// lifeReader records a sign of life for whatever it reads: a large frame on a
+// slow path is no silence, though no ping gets between its bytes.
+type lifeReader struct {
+	r io.Reader
+	c *Client
+}
+
+func (l lifeReader) Read(p []byte) (int, error) {
+	n, err := l.r.Read(p)
+	if n > 0 {
+		l.c.alive()
+	}
+	return n, err
+}
+
+// frame reads the next frame.
+func (c *Client) frame(ctx context.Context) ([]byte, error) {
+	_, r, err := c.ws.Reader(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(lifeReader{r: r, c: c})
 }
 
 func (c *Client) read(ctx context.Context) {
 	defer close(c.done)
+	defer c.end()
 	for {
-		_, data, err := c.ws.Read(ctx)
+		data, err := c.frame(ctx)
 		if err != nil {
+			if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+				err = cause
+			}
 			c.fail(err)
 			return
 		}
@@ -218,15 +305,15 @@ func (c *Client) read(ctx context.Context) {
 			ErrorCode *int                `json:"error_code"`
 		}
 		if err := json.Unmarshal(data, &head); err != nil {
-			continue
+			// Whose answer it is cannot be told, so no call is left waiting
+			// for it.
+			c.fail(errMalformed)
+			_ = c.ws.CloseNow()
+			return
 		}
 		switch {
 		case head.Event != nil:
-			select {
-			case c.events <- Event{Event: *head.Event, Data: head.Data}:
-			default:
-				c.dropped.Add(1)
-			}
+			c.push(Event{Event: *head.Event, Data: head.Data})
 		case head.MessageID != nil:
 			var f frame
 			if head.ErrorCode != nil {
@@ -249,6 +336,28 @@ func (c *Client) read(ctx context.Context) {
 	}
 }
 
+// push hands an event to the channel, or drops and counts it when its entries
+// or its bytes are taken. Only read sends, so the events still in the channel
+// are the newest len(c.events) of those counted.
+func (c *Client) push(ev Event) {
+	for len(c.waiting) > len(c.events) {
+		c.waitingBytes -= c.waiting[0]
+		c.waiting = c.waiting[1:]
+	}
+	size := len(ev.Data)
+	if c.waitingBytes+size > MaxEventBytes {
+		c.dropped.Add(1)
+		return
+	}
+	select {
+	case c.events <- ev:
+		c.waiting = append(c.waiting, size)
+		c.waitingBytes += size
+	default:
+		c.dropped.Add(1)
+	}
+}
+
 func (c *Client) fail(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -259,8 +368,17 @@ func (c *Client) fail(err error) {
 	}
 }
 
-// ErrClosed is a call on a connection that ended.
+// ErrClosed is a call on a connection that ended; the error wraps it together
+// with why the connection ended.
 var ErrClosed = errors.New("client: connection closed")
+
+var (
+	errSilent    = fmt.Errorf("the server sent nothing for %s", maxSilence)
+	errMalformed = errors.New("the server sent a frame that is no message of the protocol")
+)
+
+// closedLocked is a call's error once the connection ended; c.mu is held.
+func (c *Client) closedLocked() error { return fmt.Errorf("%w: %w", ErrClosed, c.err) }
 
 // Call sends command with args (nil for none) and decodes the result into
 // result (nil to discard). A failure the server answered is a
@@ -295,8 +413,8 @@ func (c *Client) SendRaw(ctx context.Context, id string, b []byte) (json.RawMess
 	ch := make(chan frame, 1)
 	c.mu.Lock()
 	if c.err != nil {
-		c.mu.Unlock()
-		return nil, ErrClosed
+		defer c.mu.Unlock()
+		return nil, c.closedLocked()
 	}
 	c.pending[id] = ch
 	c.mu.Unlock()
@@ -309,7 +427,9 @@ func (c *Client) SendRaw(ctx context.Context, id string, b []byte) (json.RawMess
 	select {
 	case f, ok := <-ch:
 		if !ok {
-			return nil, ErrClosed
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return nil, c.closedLocked()
 		}
 		if f.err != nil {
 			return nil, f.err

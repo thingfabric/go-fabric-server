@@ -29,7 +29,8 @@ updates:
 
   # GitHub Actions, pinned by commit SHA with the tag as a comment
   # (script/check-action-pins.sh refuses anything else):
-  # Dependabot bumps the SHA and keeps the `# vX.Y.Z` comment in sync.
+  # Dependabot bumps the SHA and keeps the `# vX.Y.Z` comment in sync. They
+  # wait for the owner (dependabot-auto-merge.yml).
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
@@ -50,7 +51,7 @@ updates:
   # runtime) and the add-on's builder (addon/Dockerfile). The add-on's
   # runtime base is the ARG BUILD_FROM, which Dependabot does not follow;
   # it moves by hand with the Makefile's ADDON_BASE and addon-image.yml's
-  # matrix.
+  # matrix. They wait for the owner too.
   - package-ecosystem: docker
     directories: ["/deploy", "/addon"]
     schedule:

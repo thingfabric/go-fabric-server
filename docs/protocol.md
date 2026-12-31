@@ -111,9 +111,9 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `read` | implemented | strict paths, `attribute_status`, `event_status`, `data_versions` |
 | `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; one entry per endpoint, for a list its first failure; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)); a Group Node ID as `node_id` writes to the group ([Groups](#groups)) |
 | `write_atomic_attribute` | implemented | schema 15: BeginWrite, the write, CommitWrite or RollbackWrite for one attribute with the Atomic quality ([Atomic writes](#atomic-writes)) |
-| `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; a Group Node ID as `node_id` sends to the group ([Groups](#groups)) |
+| `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; a Group Node ID as `node_id` sends to the group ([Groups](#groups)); a camera session opened with a WebRTC provider's `ProvideOffer` or `SolicitOffer` ends when the connection that opened it closes ([by_design.md](by_design.md) B41) |
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
-| `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node |
+| `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node; a subscription that ends while `subscribe` is still being set up is its error, one that ends after that is a `subscription_ended` behind the answer |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
 | `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences) |
 | `interview_node` | implemented | a full read without version filters |
@@ -121,11 +121,11 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
 | `get_node_ip_addresses` | implemented | from the node's record |
 | `open_commissioning_window` | implemented | an enhanced window (`client.Node.OpenCommissioningWindow`), `timeout` in seconds; `iteration`, `option`, `discriminator` accepted and not used, as matterjs-server; with `basic: true` a basic window ([Basic commissioning window](#basic-commissioning-window)) |
-| `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only |
-| `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
+| `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only; an SSID of 1 to 32 bytes, a password of at most 64, an id of at most 64 and 100 entries, else `InvalidArguments` ([B46](by_design.md)) |
+| `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs of at most 254 bytes, with the bounds of the Wi-Fi entries' id and count; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
 | `set_group`, `remove_group`, `get_groups` | our extension | the groups the controller sends to; keys are write-only ([Groups](#groups)) |
 | `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background |
-| `get_matter_fabrics`, `remove_matter_fabric` | implemented | |
+| `get_matter_fabrics`, `remove_matter_fabric` | implemented | a removal the node refuses in its NOCResponse is `UnknownError` with the status's name, `InvalidFabricIndex` for an index the node does not have ([by_design.md](by_design.md) B42); `device_command` `RemoveFabric`, which the Home Assistant integration sends, answers with the NOCResponse as before |
 | `diagnostics` | implemented | `{info, nodes, events}`, the last 25 node events |
 | `get_loglevel`, `set_loglevel` | implemented | console level — the daemon's one level source, shared with the pages' Operation page (`PUT /api/v1/operation/log/level`); `file_loglevel` stays `null`: no log file, the pages' log ring is in memory |
 | `set_acl_entry` | implemented | the whole ACL of our fabric in one write, the entries without a FabricIndex; a subject naming the node itself is left out; result `[{path: {endpoint_id, cluster_id, attribute_id}, status}]`; `135` while the node's index for our fabric is not recorded ([Fabric-scoped lists](#fabric-scoped-lists)) |
@@ -140,7 +140,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `camera_get_capabilities`, `camera_snapshot`, `camera_release_stream` | implemented | go-fabric `controller/camera`'s `Capabilities`, `Snapshot`, `ReleaseStream`; the codecs in matterjs-server's SDP spellings (`H264`, `H265`, `H266`, `AV1`, `OPUS`, `AAC`, `JPEG`, `HEIC`, wireNames.ts:16-31), the usages and talkback modes the enum's member names; strict arguments: an unknown key is 8 naming it and the accepted keys (docs:1938) |
 | `camera_start_stream`, `camera_stop_stream` | implemented | `StartStream` with the connection as the session's owner and `client_session_key` its key; `StopSession` by id or `StopByKey` by the connection's key (a running start is cancelled); every range and limit is go-fabric's |
 | `camera_provide_answer`, `camera_provide_ice_candidates` | implemented | by id on the provider's raw route (`Provider.ProvideAnswer`, `Provider.ProvideICECandidates`), the id need not be one this server opened; by key to the connection's session, queued while its start is unanswered (at most 64) and sent after the response |
-| `send_webrtc_provider_command` | implemented | the payload's JSON form is this server's, as matterjs-server's `toProviderCommandFields` (webRtcProviderArguments.ts:52-344): a key matches in any case and with any word separators, an unknown key or two spellings of one field refused, `originatingEndpointId` dropped, `null` on an optional field that is not nullable unset, every mandatory field required, each value of its field's JSON type; the request then goes to go-fabric's typed method of the command (`Provider.ProvideOffer`, `SolicitOffer`, `ProvideAnswer`, `ProvideICECandidates`), which holds it to the cluster's model, fills the originating endpoint and registers an offer's session with the controller's requestor. A value past its field's bounds is refused with go-fabric's text, which names the field by its matter.js property (`videoStreams takes 1 to 16 entries`, `iceCandidates[0].sdpMid must be at least 1 characters`), error 8 either way; a JSON refusal names the key the client sent. The response is rendered as `device_command` renders one. `device_command` `EndSession` on a WebRTC provider goes through `Provider.EndSession`, so the camera service's records go with it |
+| `send_webrtc_provider_command` | implemented | the payload's JSON form is this server's, as matterjs-server's `toProviderCommandFields` (webRtcProviderArguments.ts:52-344): a key matches in any case and with any word separators, an unknown key or two spellings of one field refused, `originatingEndpointId` dropped, `null` on an optional field that is not nullable unset, every mandatory field required, each value of its field's JSON type; the request then goes to go-fabric's typed method of the command (`Provider.ProvideOffer`, `SolicitOffer`, `ProvideAnswer`, `ProvideICECandidates`), which holds it to the cluster's model, fills the originating endpoint and registers an offer's session with the controller's requestor. A value past its field's bounds is refused with go-fabric's text, which names the field by its matter.js property (`videoStreams takes 1 to 16 entries`, `iceCandidates[0].sdpMid must be at least 1 characters`), error 8 either way; a JSON refusal names the key the client sent. The response is rendered as `device_command` renders one. `device_command` `EndSession` on a WebRTC provider goes through `Provider.EndSession`, so the camera service's records go with it. A session opened this way ends when the connection that opened it closes ([by_design.md](by_design.md) B41) |
 
 | `get_diagnostic_reports`, `get_diagnostic_report`, `diagnose` | our extension | go-fabric's diagnostic reports of the controller and the server's own; see [Diagnostic reports](#diagnostic-reports) |
 
@@ -149,6 +149,12 @@ decommission is `remove_node`, and their credential list is the store of
 the credential commands ([operations.md](operations.md#the-pages)).
 
 A command the server does not answer is absent from `capabilities`.
+
+The search of `commission_with_code` and `commission_on_network`, and the
+attempts to open a session with the passcode, end when the client that asked
+disconnects; matterjs-server searches on (`docs/by_design.md` B44). From the
+moment a device took the passcode its commissioning runs to its end without the
+client, and the new node is announced to the others as ever.
 
 ### Terms and conditions
 
@@ -464,7 +470,8 @@ store (operations, *OTA*), as matterjs-server's handlers
   every route): 200 with the image's `MatterSoftwareVersion` (`local`, its
   header's applicable range), 400 `{error_code: 101, message}` for an id
   that is unknown, spent, expired or another client's and for an image that
-  does not store, 404 without an id, 405 for another method, 413 over
+  does not store or would take the uploaded images beyond 1 GiB in all
+  ([B46](by_design.md)), 404 without an id, 405 for another method, 413 over
   `--ota-upload-max-size-mb` (by `Content-Length` or as the body streams;
   the connection is closed), 500 when writing the staging file fails,
   503 once the server shuts down (`OtaUploadHandler.ts:47-239`). Not served
@@ -519,7 +526,12 @@ nothing written), `device_command` (`null`), `batched_device_commands` (status 0
 addresses), `interview_node` (`node_updated`) and `remove_node`
 (`node_removed`); `read` and `subscribe` are 8, the ICD and
 auto-subscription commands 8, every other node command 5. Test nodes are
-lost on a restart, as in matterjs-server.
+lost on a restart, as in matterjs-server. A node whose JSON nests deeper than
+66 levels is refused (8): a value of 64 levels, as in the node data below,
+inside `attributes`. The server keeps at most 1000 test nodes and 128 MiB of
+them (their JSON, and 64 bytes more for each of its elements), which
+matterjs-server does not bound; an import past either is refused (8) and adds
+none of its nodes, and `remove_node` makes room.
 
 ### Thread datasets
 
@@ -728,7 +740,10 @@ Values follow matterjs-server's conversion:
 - bytes are base64, enums and bitmaps numbers, epoch times the raw value;
 - what go-fabric's model does not know, cluster or attribute, keeps the form
   its TLV decodes to (structs keyed by tag); the FeatureMap of such a cluster
-  is `{}`.
+  is `{}`;
+- a value nested deeper than 64 levels, which no type of the model comes near,
+  is `null`, in node data, answers and events; the log names the first one of
+  a node (`fabricserver.node.value_too_nested`).
 
 The conversion is go-fabric's (`client.EncodeJSON`/`DecodeJSON`, typed by
 its generated cluster definitions). For the 16 clusters go-fabric has no
@@ -833,7 +848,8 @@ connection opts in by the commands it issues, before they run:
 - `camera_session_ended` (`{node_id, endpoint_id, webrtc_session_id, cause,
   reason?, client_session_key?}`): to the session's owner, held while its
   start is unanswered and after the session's last `webrtc_callback`; a
-  session nobody owns to every connection that issued a `camera_*` command
+  session nobody owns — one that ended because the connection that opened it
+  closed included — to every connection that issued a `camera_*` command
   (`send_webrtc_provider_command` is none, docs:2394). Three endings
   send nothing (docs:2399-2405): the requester's own `camera_stop_stream`
   or `device_command` `EndSession`, the owner's connection closing (its
@@ -849,14 +865,24 @@ The send path works as matterjs-server's
 (`packages/ws-controller/src/server/WebSocketConnection.ts` at `8ceddf9a`): frames go to the socket at once until the
 bytes in flight pass 1 MiB; then events wait in an ordered outbox drained
 with a window. `node_updated` and `attribute_updated` coalesce (the latest
-per node, per path); past the cap (1000, or 20 per node) the oldest
+per node, per path); past the cap (1000, or 20 per node) the waiting
+`attribute_updated` of a node that has more than 20 of them become one
+`node_updated`, which holds their values; then the oldest
 `node_event` and `subscription_report` frames are dropped; `node_added`,
 `node_removed`, `endpoint_added`, `endpoint_removed` and
 `subscription_ended` are never dropped, and more of them than the cap close
-the connection, as does a write without progress for 5 minutes. Responses
+the connection, as do more waiting `thread_diagnostics_updated` of different
+networks, and a write without progress for 5 minutes. Responses
 are never queued, but they are bounded: a client that leaves more than 16
 MiB of responses unread (twice its largest response, when that is
 larger) is disconnected (`ws.closed_overflow`); one response always goes.
+A camera's `webrtc_callback` events are not queued either, and do not count as
+responses: up to 1 MiB of them is under way to a connection. A session's owner
+that is further behind gets the next one when there is room; what the camera
+sends meanwhile waits, up to 1024 signals and 1 MiB, and past that the session
+ends with the cause `signal_overflow`, and only the session. The signals of a
+session nobody owns are dropped for a connection that is further behind
+(`ws.dropped`), its `end` never.
 A ping goes to every connection every 30 seconds, which
 keeps an idle one open through a proxy; a client that
 answers neither a ping nor sends a message for three pings in a row is
@@ -870,8 +896,11 @@ At most `--max-connections` clients (32 by default,
 HTTP 503 before the upgrade, a limit matterjs-server does not have.
 
 Requests are answered concurrently, at most 64 at once per connection, and
-within a budget of 32 MiB of request frames per connection: a request holds
-its bytes until it is answered. A request of at most 64 KiB that finds the
+within a budget of 32 MiB of requests per connection: a request holds
+its bytes until it is answered, and 64 bytes more for each element of its JSON,
+which is what decoding makes of a list of small ones. On `/ws` a request whose
+`args` hold more than 65,536 elements is refused (8); no message to a device
+has room for as many. A request of at most 64 KiB that finds the
 64 slots or the budget taken runs in a lane of its own, at most 16 such
 requests at once, so a short request (a bridge host's `result`) is answered
 while long ones wait — as long as fewer than 16 short requests wait in
@@ -886,8 +915,10 @@ behind the request that waits waits as well; one request always runs,
 however large). Nothing is closed: while the server is not reading, the
 pings it sends do not count (it reads no pong then); a client that died
 meanwhile is found once it reads again. With the response bound above,
-the lane's 1 MiB and the one frame of up to 16 MiB the reader holds while
-it waits, a connection holds at most about 65 MiB. Both halves, `/ws` and
+the camera signals' 1 MiB, the lane's 1 MiB of frames (about 33 MiB decoded,
+when they are nothing but small elements) and the one frame of up to 16 MiB
+the reader holds while it waits, a `/ws` connection holds at most about 98
+MiB, and one of ordinary requests far less. Both halves, `/ws` and
 `/bridge`, read this way.
 
 ## Extensions
@@ -991,7 +1022,7 @@ payload decoder in `packages/ws-controller/src` and
   responses without a bound until its 5-minute watchdog
   (`WebSocketConnection.ts:155-158` `sendReliable` → `#directSend`,
   watchdog `:68`, at `8ceddf9a`).
-- The requests of one connection hold at most 32 MiB of request frames
+- The requests of one connection hold at most 32 MiB, counted as decoded,
   while they are answered; beyond it the server stops reading from the
   connection until one is answered. matterjs-server has no
   such budget.
@@ -1084,12 +1115,14 @@ payload decoder in `packages/ws-controller/src` and
   value of another shape, a struct the tables do not resolve, a member the
   model does not define, a top-level member no handler reads) is
   `"[unjudged]"`; the `ice-ufrag`/`ice-pwd` lines of an SDP string are
-  masked as matterjs-server masks them. The ICE server's `Credential`
+  masked as matterjs-server masks them, and the text is cut after 4 KiB. The ICE server's `Credential`
   carries the snapshot's mark and is `"[redacted]"`; its `Username` has no
   mark and is logged. Every other command logs no argument; the raw frame
-  is never logged. `fabricserver.ws.error` logs the details of these two
-  commands `"[redacted]"` when their target holds a secret (the encoder's
-  text quotes the refused value); the answer on the wire is unchanged.
+  is never logged. `fabricserver.ws.error` logs an error's details as the
+  client gets them: no refusal of an argument quotes the value, in the answer
+  or in the log, whichever command it is; it names the place and what was
+  expected (`pinCode: want bytes as base64`, `argument setup_pin_code: number
+  is not a valid uint32`).
 - A controller's image of a node is bounded: go-fabric's
   `client.DefaultMaxImageBytesPerNode`, 32 MiB (`controller.Config.MaxImageBytesPerNode`
   0, `controller/controller.go:292-305`, `controller/client/image_bounds.go:28`
@@ -1230,13 +1263,15 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   answers again once the new node runs (uncommissioned, its endpoints
   assigned anew on the next `declare`). Which bridged device goes to which
   node is the client's decision.
-- On connect the bare `server_info`: `{bridge_schema_version: 3,
+- On connect the bare `server_info`: `{bridge_schema_version: 4,
   sdk_version, capabilities, node}`; `node` is the key of the node the
   connection feeds (additive, so it did not move the number). The bridge
   half's schema number counts on its own, from 1, and moves on a change a
   client must follow: 2 since 0.14.0 (`device_key` in place of
   `device_address` and `channel_address`), 3 since 0.25.0 (a node opens its
-  pairing window on request, and `pairing_codes` is `null` while none is open).
+  pairing window on request, and `pairing_codes` is `null` while none is open),
+  4 since a `result` has to say what it answers and the server checks a
+  lock's PIN codes before it asks the host (below).
 - **One bridge client at a time, per node.** A node has one author. A second
   connection gets one error frame, `{"error_code": 200, "details": "the
   bridge half has a client; one bridge client at a time"}`, and the close
@@ -1268,7 +1303,7 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 | `host` | `{device, name?, reachable?, label?}` | `{}` |
 | `remove` | `{device}` | `{}` |
 | `forget` | `{device}` | `{device}` |
-| `result` | `{correlation, ok? \| error: {status?, cluster_status?}, response?}` | `{}`; `status` and `cluster_status` are 0–255, another value is refused and the event stays pending |
+| `result` | `{correlation, ok? \| error: {status?, cluster_status?}, response?}` | `{}`; `status` and `cluster_status` are 0–255, another value is refused and the event stays pending, as is a result with none of `ok`, `error` and a command's `response` |
 | `pairing_codes` | — | `{qr_code, manual_code, window, generation}`: the codes that pair now, those of the open window. `window` is go-fabric's `WindowKind` (`none`, `own`, `basic`, `enhanced` or `administrator-basic`), `generation` its `WindowSnapshot.Generation`, the last window's while none is open; it counts within one run of the node and starts again after a daemon restart, so a client compares it only within one run. The codes are the fresh window's own for a window opened with `open_pairing_window` or on the pages, the configured ones for the node's own window (`--bridge-window-while-unpaired`) and an administrator's basic window. They are `null` while no window is open, since no code pairs then, and for an administrator's enhanced window, of which the node holds only the verifier |
 | `open_pairing_window` | `{timeout?}` | as `pairing_codes`, of the window it opened: on a fresh passcode and discriminator, for `timeout` seconds (180–900, default 900). The window closes on its timeout, once a controller has paired, or with `close_pairing_window`. It replaces an open window of the node's own, one opened on the pages included; while an administrator's window is open it is refused (`UnknownError`), and `NodeNotReady` before the node has started |
 | `close_pairing_window` | — | `{}`; closes the open window, whoever opened it; without one it does nothing |
@@ -1316,7 +1351,11 @@ object is refused:
   string is served as one; leave the member out for "not stated". A
   declaration holds at most 8192
   devices; beyond either cap it is refused with `InvalidArguments` naming
-  the cap. A declaration's cost grows about linearly with its device
+  the cap. The state a host states is bounded as well, counted as the JSON
+  text each attribute was last given in, by `initial` or by `set`: 256 KiB
+  per device, and 16 MiB for the devices of a node together, which only a
+  `set` that grows the state can meet. A `name` (and `host`'s `label`) is at
+  most 4096 bytes, of which 32 are served. A declaration's cost grows about linearly with its device
   count (8192 devices about 16 s on a desktop); the host's `set` and host
   calls wait for it. `type` is a device type of the snapshot that
   go-fabric's kit builds.
@@ -1432,6 +1471,12 @@ list) and is a nullable struct member's null; an attribute or struct
 member the cluster does not have is refused with its path. `set` applies a
 patch through the typed server's `Set`: every value is checked, and all of
 them are stored or none; the controllers' subscriptions report the change.
+A patch that would grow the device's or the node's state past its cap
+(`declare`, above) is `InvalidArguments` and stores nothing.
+
+A refused value is quoted in the answer's `details`, which only the host
+gets; the server's log names the command and the member and shows
+`[redacted]` in place of the reason.
 
 The same codec writes what goes to the host — a `changed` event's and
 `dump`'s `state`, a `write` event's `value`, a `command` event's `fields` —
@@ -1479,7 +1524,7 @@ go-fabric to 32 UTF-8 bytes on a rune boundary
 | --- | --- |
 | `changed` | `{device, endpoint, cluster, state, attributes, origin}` after every change the host did not make with `set`: `origin` is `controller_write`, `command` (a command the kit answered from state, and what the kit does after it, such as a transition, or the OnOff switch of a LevelControl "with On/Off" command — MoveToLevelWithOnOff, MoveWithOnOff, StepWithOnOff: one `changed` of `OnOff` beside the `LevelControl` ones, from go-fabric v0.32.0 on; before, go-fabric reported that switch as the host's own `set` and the host never saw it) or `unknown` |
 | `write` | `{correlation, device, cluster, attribute, value, deadline, timeout_ms}` — only for a cluster declared with `handle_writes: true` |
-| `command` | `{correlation, device, cluster, command, fields, deadline, timeout_ms}` — only for a command named in `handle_commands` |
+| `command` | `{correlation, device, cluster, command, fields, deadline, timeout_ms}` — only for a command named in `handle_commands`, and for every operation of a lock whose host named one (below) |
 | `result_timeout` | `{correlation, device, cluster, attribute \| command}`: the deadline passed without a result |
 | `fabric_added`, `fabric_removed` | `{fabric_index, fabric_id, node_id, vendor_id, label, compressed_fabric_id}` |
 | `commissioning_window` | `{open, own, commissioning_mode, discriminator, window_status, qr_code, manual_code, window, generation}`, the last four as `pairing_codes` answers them for this window (the generation per run, as there) |
@@ -1496,7 +1541,9 @@ Without opt-in the kit applies a controller's write itself and answers a
 command from its state; the host sees `changed`. With
 `handle_writes: true` the kit asks the host before it stores a write
 (`OnWrite`): the `write` event carries the value written; `result` with
-`ok` stores it, with `error` refuses it. With `handle_commands` the host
+`ok` stores it, with `error` refuses it. A `result` that says neither is
+`InvalidArguments` and leaves the event pending: it approves nothing. For a
+command a `response` alone is an answer too. With `handle_commands` the host
 answers the named commands in place of the kit (`Handle<Command>`): the
 `command` event carries the request fields by name, `result` answers with
 a `response` (the response fields by name). The `response` may be left out
@@ -1508,11 +1555,66 @@ behind for the next. A command the host
 answers changes no state by itself: the host `set`s what the command
 changed.
 
+A command the host answers is the host's whole: beyond the request gate, the
+ACL and the timed interaction, which run for every command, go-fabric's own
+checks for it do not. So a host that names ClosureControl's `MoveTo` decides
+itself whether `latchControlModes` lets a controller latch or unlatch, and one
+that names WindowCovering's commands whether the covering is in maintenance.
+
+**A lock.** DoorLock's `LockDoor`, `UnlockDoor`, `UnlockWithTimeout` and
+`UnboltDoor` are the exception: the server authorizes them first — accessing
+fabric, operating mode, wrong-code lockout, PIN code, the user's status and
+schedule — and only then asks the host. A refused one sends no event.
+
+- Naming any of the four makes the host the lock's actuator, so every admitted
+  operation reaches it: as `LockDoor`, `UnlockDoor` or `UnboltDoor`, with empty
+  `fields`. An `UnlockWithTimeout` is an `UnlockDoor`; the server runs the
+  timeout, and its relock (as `autoRelockTime`'s) is a `LockDoor`, sent while
+  the host's `lockState` is not `Locked`.
+- `result` decides whether the lock moved; `lockState` reads what the host last
+  stated, so it `set`s the new one, before or after the `result`. The `changed`
+  that follows an operation shows that `lockState`: it is no request to move the
+  lock. `Unlatched` reads as `Unlocked`.
+- A host that checked PIN codes itself no longer gets them. Either the codes
+  are the server's: the controllers store them with `SetCredential`, `SetUser`
+  and the schedule commands, which then must not be in `handle_commands`, and
+  the declaration states `requirePinForRemoteOperation` and the capacities
+  (`numberOfTotalUsersSupported`, `numberOfPinUsersSupported`,
+  `numberOfCredentialsSupportedPerUser`, the PIN lengths). Or the lock requires
+  none: without `requirePinForRemoteOperation` an operation without a code is
+  admitted; one with a code the server does not know is refused either way.
+- The server keeps users, codes and schedules in the node's store under the
+  device's key, for every declared lock, whether or not the host operates it.
+  They survive a restart, a declaration that replaces the device, and a `remove`
+  whose key comes back. They are deleted by `forget`, by a declaration that
+  names the key no more or without DoorLock, and by an erase of the node, so
+  another lock under the key starts without codes. A host that gives a key to
+  another physical lock therefore forgets it first. No event and no answer
+  carries a code.
+- Records that do not load (damaged, or sealed under another key) leave the lock
+  without users: no code opens it and none is taken, the log says
+  `fabricserver.bridge.lock_records`, and the other devices are served. The
+  records are kept, so they come back when the cause passes; `forget` and a new
+  `declare` start anew. When the node's one credential key is what is damaged,
+  every lock is so until the node is erased.
+
 Correlation and deadline are mandatory: the host answers before
 `deadline` (`--bridge-result-timeout`, 5 s by default). A result past the
 deadline, a second result and an unknown correlation are refused with
 `InvalidArguments`; at the deadline the controller is answered and the host
-gets `result_timeout`; the endpoint stays. Without a listening client a
+gets `result_timeout`; the endpoint stays.
+
+A host that misses a deadline is not asked again at once. go-fabric handles
+the messages of one controller session one after the other, so commands wait
+behind one that waits for the host; were each given its own 5 s, the last
+would reach the host long after its controller gave up. After a missed
+deadline further events of the same device are therefore answered TIMEOUT
+without an event for as long as a deadline is, and after two devices in a row
+went unanswered those of every device. The first event after that asks the
+host again, and any `result` ends the pause of the others at once
+(`fabricserver.bridge.silent_host` in the log).
+
+Without a listening client a
 `write` or `command` is refused at once, and a client that disconnects
 answers its pending events.
 

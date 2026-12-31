@@ -146,6 +146,14 @@ func (s *Server) Capabilities() []string {
 	return out
 }
 
+// maxRequestElements bounds the elements of a request's arguments
+// (protocol.Elements), before they are decoded: decoding makes tens of bytes of
+// the two a small one takes. No request that a device can answer has as many:
+// the largest message to one is 64,000 bytes (go-fabric transport/tcp/frame.go:25
+// at v0.51.0), and an element takes a byte of it at least. The dump of
+// import_test_node is one string and has bounds of its own.
+const maxRequestElements = 1 << 16
+
 // handle answers one frame; ready is called once the frame's preamble
 // ran (call.ready), at the latest when it is answered.
 func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, release func()) {
@@ -158,9 +166,15 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, release
 	if s.log.Enabled(ctx, slog.LevelDebug) {
 		attrs := []slog.Attr{slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.String("message_id", protocol.Clip(req.MessageID.String(), protocol.LoggedInputBytes))}
 		if args, ok := loggedArgs(req.Command, req.Args); ok {
-			attrs = append(attrs, slog.Any("args", args))
+			attrs = append(attrs, slog.String("args", argsText(args)))
 		}
 		s.log.LogAttrs(ctx, slog.LevelDebug, "fabricserver.ws.request", attrs...)
+	}
+	if n := protocol.Elements(req.Args); n > maxRequestElements {
+		perr := invalidArgs(req.Command, "the arguments hold %d elements, at most %d are taken", n, maxRequestElements)
+		perr.MessageID = req.MessageID
+		conn.reply(req.MessageID, perr)
+		return
 	}
 	if req.Command == "start_listening" {
 		s.startListening(conn, req)
@@ -182,9 +196,11 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, release
 	result, err := s.dispatch(ctx, c)
 	if err != nil {
 		err.MessageID = req.MessageID
-		// The command and the details quote the client's input: cut, as
-		// on /bridge.
-		s.log.Info("fabricserver.ws.error", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.Int("code", int(err.ErrorCode)), slog.String("details", protocol.Clip(loggedDetails(req.Command, req.Args, err.Details), protocol.LoggedInputBytes)))
+		// The command and the details can name the client's input — a
+		// path, a member's name —: cut, as on /bridge. The details carry
+		// no value a client sent as one: no refusal of an argument quotes
+		// it (protocol.DecodeArgs, valueRefusal).
+		s.log.Info("fabricserver.ws.error", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.Int("code", int(err.ErrorCode)), slog.String("details", protocol.Clip(err.Details, protocol.LoggedInputBytes)))
 		conn.reply(req.MessageID, err)
 	} else {
 		conn.reply(req.MessageID, protocol.Result{MessageID: req.MessageID, Result: result})
@@ -215,7 +231,7 @@ func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protoc
 		if perr != nil {
 			return nil, perr
 		}
-		return testCommands[c.req.Command](s, c, tn)
+		return testCommands[c.req.Command](ctx, s, c, tn)
 	}
 	return h(ctx, s, c)
 }

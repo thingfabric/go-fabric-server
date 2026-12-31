@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"sort"
@@ -17,7 +18,6 @@ import (
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
 
-	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
@@ -52,7 +52,10 @@ type nodeState struct {
 	// packages/ws-controller/src/controller/ControllerCommandHandler.ts:1269,
 	// a commissioned one with false, :2595); such a node is not available
 	// before it is primed.
-	restored      bool
+	restored bool
+	// nested is set once a value of the node was left out for its nesting
+	// (renderable): the log says so once per node.
+	nested        bool
 	commissioned  time.Time
 	lastInterview time.Time
 }
@@ -97,7 +100,7 @@ func (s *Server) snapshot(n *client.Node, prev *nodeState) *nodeState {
 		commissioned: n.Record().CommissionedAt,
 	}
 	if prev != nil {
-		st.primed, st.restored, st.lastInterview = prev.primed, prev.restored, prev.lastInterview
+		st.primed, st.restored, st.lastInterview, st.nested = prev.primed, prev.restored, prev.lastInterview, prev.nested
 		if !prev.commissioned.IsZero() {
 			st.commissioned = prev.commissioned
 		}
@@ -139,6 +142,9 @@ func (s *Server) snapshot(n *client.Node, prev *nodeState) *nodeState {
 				}
 				k := attrKey(num, c.ID(), id)
 				st.attrs[k] = attributeJSON(c.ID(), id, v)
+				if !renderable(v) {
+					s.warnNested(st, slog.String("attribute", k))
+				}
 				cs.keys = append(cs.keys, k)
 			}
 			st.clusters[key] = cs
@@ -358,7 +364,7 @@ func (s *Server) loop() {
 			s.refreshAll()
 		} else {
 			for id := range ids {
-				s.refresh(id)
+				s.follow(id)
 			}
 		}
 	}
@@ -372,7 +378,7 @@ func (s *Server) refreshAll() {
 	seen := map[string]bool{}
 	for _, n := range b.Registry().Commissioned() {
 		seen[n.ID()] = true
-		s.refresh(n.ID())
+		s.follow(n.ID())
 	}
 	s.mu.Lock()
 	var gone []string
@@ -383,8 +389,29 @@ func (s *Server) refreshAll() {
 	}
 	s.mu.Unlock()
 	for _, id := range gone {
-		s.refresh(id)
+		s.follow(id)
 	}
+}
+
+// follow is a refresh of the server's own loop. What a node reports is the
+// node's: a fault in its refresh is that node's alone, logged, and the
+// others are followed on — as a command's fault is that command's (dispatch).
+func (s *Server) follow(id string) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.log.Error("fabricserver.node.refresh_failed", slog.String("node", id), slog.Any("panic", r))
+		}
+	}()
+	s.refresh(id)
+}
+
+// warnNested says once per node that a value it reported is null on /ws.
+func (s *Server) warnNested(st *nodeState, where slog.Attr) {
+	if st.nested {
+		return
+	}
+	st.nested = true
+	s.log.Warn("fabricserver.node.value_too_nested", slog.Uint64("node_id", uint64(st.nodeID)), where, slog.Int("max_depth", maxValueDepth))
 }
 
 // refresh brings one node's cache entry up to date and emits what changed:
@@ -425,18 +452,15 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 	case st == nil:
 		delete(s.nodes, id)
 		s.recountLocked()
-		s.emitLocked(func(c *wsConn) {
-			c.send.SendOrdered(protocol.MustEncode(protocol.Event{Event: "node_removed", Data: old.nodeID}), false)
-		})
+		frame := s.eventFrame("node_removed", old.nodeID)
+		s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, false) })
 		s.endNodeSubscriptions(old.nodeID)
 		return
 	case old == nil:
 		s.nodes[id] = st
 		s.recountLocked()
-		data := st.data()
-		s.emitLocked(func(c *wsConn) {
-			c.send.SendOrdered(protocol.MustEncode(protocol.Event{Event: "node_added", Data: data}), false)
-		})
+		frame := s.eventFrame("node_added", st.data())
+		s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, false) })
 		return
 	}
 	s.nodes[id] = st
@@ -444,7 +468,7 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 	if old.primed {
 		for k, v := range st.attrs {
 			if ov, ok := old.attrs[k]; ok && !bytes.Equal(ov, v) {
-				s.attributeUpdatedLocked(st.nodeID, k, v)
+				s.attributeUpdatedLocked(st, k, v)
 			}
 		}
 		for k := range old.attrs {
@@ -456,7 +480,7 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 			if ep, err := strconv.ParseUint(k[:strings.IndexByte(k, '/')], 10, 16); err == nil && !st.endpoints[datatype.EndpointNumber(ep)] {
 				continue
 			}
-			s.attributeUpdatedLocked(st.nodeID, k, nil)
+			s.attributeUpdatedLocked(st, k, nil)
 		}
 	}
 	if !structural && old.primed == st.primed {
@@ -499,25 +523,34 @@ func (s *Server) emitLocked(send func(c *wsConn)) {
 
 // attributeUpdatedLocked is attribute_updated, coalesced per node and path
 // under backpressure
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:536-564).
-func (s *Server) attributeUpdatedLocked(nodeID datatype.NodeID, key string, value any) {
-	frame := protocol.MustEncode(protocol.Event{Event: "attribute_updated", Data: []any{nodeID, key, value}})
-	coalesce := "attr:" + strconv.FormatUint(uint64(nodeID), 10) + "/" + key
-	s.emitLocked(func(c *wsConn) { c.send.SendCoalescable(coalesce, func() []byte { return frame }) })
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:536-564). For
+// a client that is far behind many of them give way to one node_updated, which
+// holds their values (protocol.Conn.SendPart; docs/by_design.md B43).
+func (s *Server) attributeUpdatedLocked(st *nodeState, key string, value any) {
+	frame := s.eventFrame("attribute_updated", []any{st.nodeID, key, value})
+	coalesce := "attr:" + strconv.FormatUint(uint64(st.nodeID), 10) + "/" + key
+	// A copy: the entry's own last interview is written under the server's
+	// lock, and whole runs without it. What the maps hold never changes.
+	now := *st
+	whole := func() []byte { return s.eventFrame("node_updated", now.data()) }
+	s.emitLocked(func(c *wsConn) { c.send.SendPart(coalesce, func() []byte { return frame }, nodeKey(st.nodeID), whole) })
 }
+
+// nodeKey is the key a node's node_updated coalesces under.
+func nodeKey(id datatype.NodeID) string { return "node:" + strconv.FormatUint(uint64(id), 10) }
 
 // nodeUpdatedLocked is node_updated, coalesced per node under backpressure
 // (packages/ws-controller/src/server/WebSocketControllerHandler.ts:467-471): a
 // later node_updated of the node replaces a queued one, so the frame sent
 // holds the state of the latest change.
 func (s *Server) nodeUpdatedLocked(st *nodeState) {
-	key := "node:" + strconv.FormatUint(uint64(st.nodeID), 10)
-	frame := protocol.MustEncode(protocol.Event{Event: "node_updated", Data: st.data()})
+	key := nodeKey(st.nodeID)
+	frame := s.eventFrame("node_updated", st.data())
 	s.emitLocked(func(c *wsConn) { c.send.SendCoalescable(key, func() []byte { return frame }) })
 }
 
 func (s *Server) endpointEventLocked(event string, nodeID datatype.NodeID, ep datatype.EndpointNumber) {
-	frame := protocol.MustEncode(protocol.Event{Event: event, Data: map[string]any{"node_id": nodeID, "endpoint_id": ep}})
+	frame := s.eventFrame(event, map[string]any{"node_id": nodeID, "endpoint_id": ep})
 	s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, false) })
 }
 

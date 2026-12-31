@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -39,6 +40,17 @@ type bridged struct {
 	// device with it): the device serves nothing, the node records it.
 	withheld *surface.WithheldError
 	unsub    []func()
+	// records are the lock's stored users, codes and schedules, nil for a
+	// device without a lock; rebuild builds the device from its declaration
+	// again, until it is handed over (handOver).
+	records *lockRecords
+	rebuild func(ctx context.Context) (*bridged, error)
+
+	// setMu orders the sets of the device, whose sizes it guards;
+	// stateBytes is their total, guarded by the server's lock.
+	setMu      sync.Mutex
+	sizes      stateSizes
+	stateBytes int
 }
 
 func (b *bridged) release() {
@@ -131,7 +143,7 @@ const (
 // withholds is no refusal: it is kept, marked withheld (buildDevice).
 func (s *Server) decodeDeclaration(ctx context.Context, raw json.RawMessage) ([]*bridged, error) {
 	var doc struct {
-		Devices []json.RawMessage `json:"devices"`
+		Devices json.RawMessage `json:"devices"`
 	}
 	if err := uniqueKeys(raw, "declare"); err != nil {
 		return nil, err
@@ -139,15 +151,13 @@ func (s *Server) decodeDeclaration(ctx context.Context, raw json.RawMessage) ([]
 	if err := strict(raw, "declare", &doc); err != nil {
 		return nil, err
 	}
-	if doc.Devices == nil {
-		return nil, errors.New("declare: devices is required (an empty list removes every device)")
+	devices, err := declaredDevices(doc.Devices)
+	if err != nil {
+		return nil, fmt.Errorf("declare: %w", err)
 	}
-	if len(doc.Devices) > MaxDeclaredDevices {
-		return nil, fmt.Errorf("declare: %d devices, at most %d per declaration", len(doc.Devices), MaxDeclaredDevices)
-	}
-	out := make([]*bridged, 0, len(doc.Devices))
+	out := make([]*bridged, 0, len(devices))
 	keys := map[string]int{}
-	for i, rawDev := range doc.Devices {
+	for i, rawDev := range devices {
 		path := fmt.Sprintf("devices[%d]", i)
 		b, err := s.buildDevice(ctx, rawDev, path)
 		if err != nil {
@@ -169,6 +179,37 @@ func (s *Server) decodeDeclaration(ctx context.Context, raw json.RawMessage) ([]
 	return out, nil
 }
 
+// declaredDevices splits the document's devices, counting before it keeps
+// one: a list past the cap costs no more than its text.
+func declaredDevices(raw json.RawMessage) ([]json.RawMessage, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, errors.New("devices is required (an empty list removes every device)")
+	}
+	if raw[0] != '[' {
+		return nil, errors.New("member devices: not a valid list")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if _, err := dec.Token(); err != nil {
+		return nil, fmt.Errorf("member devices: %s", decodeError(err))
+	}
+	devices := []json.RawMessage{}
+	n := 0
+	for ; dec.More(); n++ {
+		var dev json.RawMessage
+		if err := dec.Decode(&dev); err != nil {
+			return nil, fmt.Errorf("member devices: %s", decodeError(err))
+		}
+		if n < MaxDeclaredDevices {
+			devices = append(devices, dev)
+		}
+	}
+	if n > MaxDeclaredDevices {
+		return nil, fmt.Errorf("%d devices, at most %d per declaration", n, MaxDeclaredDevices)
+	}
+	return devices, nil
+}
+
 func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path string) (*bridged, error) {
 	var d declDevice
 	if err := strict(raw, path, &d); err != nil {
@@ -183,6 +224,9 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	if len(d.DeviceKey) > MaxKeyBytes {
 		return nil, fmt.Errorf("%s.device_key: %d bytes, at most %d", path, len(d.DeviceKey), MaxKeyBytes)
 	}
+	if err := nameTooLong(path+".name", d.Name); err != nil {
+		return nil, err
+	}
 	dt := schema.DeviceTypeByName(d.Type)
 	if dt == nil {
 		return nil, fmt.Errorf("%s.type: no device type %q", path, d.Type)
@@ -196,7 +240,7 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	b := &bridged{key: d.Key, typeName: dt.Name, declared: map[datatype.ClusterID]bool{}}
+	b := &bridged{key: d.Key, typeName: dt.Name, declared: map[datatype.ClusterID]bool{}, sizes: stateSizes{}}
 	canon := canonDevice{
 		Key: d.Key, Type: dt.Name, Name: d.Name, Vendor: d.Vendor,
 		DeviceKey: d.DeviceKey, Reachable: d.Reachable,
@@ -213,12 +257,16 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 			return nil, fmt.Errorf("%s: the %s cluster is declared twice", at, cl.Name)
 		}
 		b.declared[datatype.ClusterID(cl.ID)] = true
-		decl, cc, err := s.clusterDeclaration(k, d.Clusters[name], at, d.Key)
+		decl, cc, sizes, err := s.clusterDeclaration(k, d.Clusters[name], at, d.Key)
 		if err != nil {
 			return nil, err
 		}
+		b.sizes.store(cc.ID, sizes)
 		decls = append(decls, decl)
 		canon.Clusters = append(canon.Clusters, cc)
+	}
+	if b.stateBytes = b.sizes.total(); b.stateBytes > MaxDeviceStateBytes {
+		return nil, fmt.Errorf("%s: the declared state is %d bytes, at most %d per device", path, b.stateBytes, MaxDeviceStateBytes)
 	}
 	sort.Slice(canon.Clusters, func(i, j int) bool { return canon.Clusters[i].ID < canon.Clusters[j].ID })
 	opts := device.Options{
@@ -232,7 +280,10 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	if d.DeviceKey != "" {
 		opts.DeviceKey = device.KeyOf(d.DeviceKey)
 	}
-	dev, err := device.New(ctx, typ, opts, decls...)
+	if b.records = s.keepLock(d.Key, decls); b.records != nil {
+		b.rebuild = func(ctx context.Context) (*bridged, error) { return s.buildDevice(ctx, raw, path) }
+	}
+	dev, err := newDevice(ctx, typ, opts, decls, b.records)
 	// A device the specification level withholds runs on: device.New
 	// returns it with its *surface.WithheldError, it serves nothing and
 	// node.Aggregator.Add records it (go-fabric ADR 0030: an operator's
@@ -244,11 +295,19 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	case errors.Is(err, surface.ErrWithheld) && dev != nil && errors.As(err, &w):
 		b.withheld = w
 	default:
-		return nil, fmt.Errorf("%s (%s): %w%s", path, d.Key, err, s.surfaceHint(err))
+		if hint := s.surfaceHint(err); hint != "" {
+			return nil, fmt.Errorf("%s (%s): %w%s", path, d.Key, err, hint)
+		}
+		return nil, fmt.Errorf("%s (%s): %w", path, d.Key, &valueError{err.Error()})
 	}
 	if d.Reachable != nil {
 		if err := dev.SetReachable(ctx, *d.Reachable); err != nil {
 			return nil, fmt.Errorf("%s (%s).reachable: %w", path, d.Key, err)
+		}
+	}
+	if b.withheld == nil {
+		if err := bindLock(ctx, dev, decls); err != nil {
+			return nil, fmt.Errorf("%s (%s): %w", path, d.Key, err)
 		}
 	}
 	b.dev = dev
@@ -262,28 +321,28 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 }
 
 // clusterDeclaration is one cluster's Declare: its initial patch through
-// the package's typed Patch, the features by name, the host's hooks; and
-// the cluster's canonical form.
-func (s *Server) clusterDeclaration(k clusterKit, raw json.RawMessage, path, key string) (device.Declaration, canonCluster, error) {
+// the package's typed Patch, the features by name, the host's hooks;
+// the cluster's canonical form; and the counted size of its attributes.
+func (s *Server) clusterDeclaration(k clusterKit, raw json.RawMessage, path, key string) (device.Declaration, canonCluster, map[datatype.AttributeID]int, error) {
 	cl := k.cluster()
 	var c declCluster
 	if err := strict(raw, path, &c); err != nil {
-		return nil, canonCluster{}, err
+		return nil, canonCluster{}, nil, err
 	}
 	patch, err := k.decodePatch(c.Initial, path+".initial")
 	if err != nil {
-		return nil, canonCluster{}, err
+		return nil, canonCluster{}, nil, err
 	}
 	var features uint32
 	for i, name := range c.Features {
 		bit, ok := featureBit(cl, name)
 		if !ok {
-			return nil, canonCluster{}, fmt.Errorf("%s.features[%d]: the %s cluster has no feature %q", path, i, cl.Name, name)
+			return nil, canonCluster{}, nil, fmt.Errorf("%s.features[%d]: the %s cluster has no feature %q", path, i, cl.Name, name)
 		}
 		features |= 1 << bit
 	}
 	if features != 0 && !k.hasFeatures() {
-		return nil, canonCluster{}, fmt.Errorf("%s.features: the %s cluster takes no feature selection", path, cl.Name)
+		return nil, canonCluster{}, nil, fmt.Errorf("%s.features: the %s cluster takes no feature selection", path, cl.Name)
 	}
 	var h *hooks
 	if c.HandleWrites || len(c.HandleCommands) > 0 {
@@ -291,23 +350,26 @@ func (s *Server) clusterDeclaration(k clusterKit, raw json.RawMessage, path, key
 		for i, name := range c.HandleCommands {
 			cmd := cl.CommandByName(name)
 			if cmd == nil {
-				return nil, canonCluster{}, fmt.Errorf("%s.handle_commands[%d]: the %s cluster has no command %q", path, i, cl.Name, name)
+				return nil, canonCluster{}, nil, fmt.Errorf("%s.handle_commands[%d]: the %s cluster has no command %q", path, i, cl.Name, name)
 			}
 			if !k.handles(datatype.CommandID(cmd.ID)) {
-				return nil, canonCluster{}, fmt.Errorf("%s.handle_commands[%d]: go-fabric's %s server takes no host handler for %s", path, i, cl.Name, cmd.Name)
+				return nil, canonCluster{}, nil, fmt.Errorf("%s.handle_commands[%d]: go-fabric's %s server takes no host handler for %s", path, i, cl.Name, cmd.Name)
 			}
-			h.commands = append(h.commands, datatype.CommandID(cmd.ID))
+			// A name given twice hooks the command once.
+			if id := datatype.CommandID(cmd.ID); !slices.Contains(h.commands, id) {
+				h.commands = append(h.commands, id)
+			}
 		}
 	}
 	decl, err := k.declare(patch, features, h)
 	if err != nil {
-		return nil, canonCluster{}, fmt.Errorf("%s: %w", path, err)
+		return nil, canonCluster{}, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	cc := canonCluster{ID: datatype.ClusterID(cl.ID), Initial: patch, Features: features, HandleWrites: c.HandleWrites}
 	if h != nil {
 		cc.HandleCommands = slices.Sorted(slices.Values(h.commands))
 	}
-	return decl, cc, nil
+	return decl, cc, patchSizes(k, c.Initial), nil
 }
 
 // featureBit resolves a feature by its title (Lighting) or its code (LT),

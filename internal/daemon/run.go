@@ -220,6 +220,9 @@ type Config struct {
 	// serves none. WebAdmin lets the pages write (token mode), WebAdminSource
 	// admits only requests from that address as an admin (an Ingress
 	// proxy); without either the pages show the status only.
+	// WebAdminHomeAssistant (--web-admin-homeassistant) says the
+	// WebAdminSource proxy is Home Assistant's Ingress: of its requests only
+	// those of a Home Assistant administrator are an admin's.
 	// WebAllowedHosts are the DNS names the pages answer under besides
 	// loopback names and IP addresses (--web-allowed-hosts, name[,name...];
 	// go-fabric-ui Options.AllowedHosts).
@@ -237,6 +240,7 @@ type Config struct {
 	WebAdmin                bool
 	WebAdminUnauthenticated bool
 	WebAdminSource          string
+	WebAdminHomeAssistant   bool
 	WebAllowedHosts         string
 	WebProxySource          string
 	// IssueURL is where the pages file an issue about a diagnostic
@@ -250,6 +254,13 @@ type Config struct {
 	// by Run: it hears both halves' connections and adds its section to
 	// every report go-fabric keeps. Not a flag.
 	reports *serverReports
+
+	// unknownEnv are the FABRIC_SERVER_ variables no flag reads. Not a flag.
+	unknownEnv []string
+
+	// supervisor is what WebAdminHomeAssistant relies on, set by Run. Not a
+	// flag.
+	supervisor *supervisorGate
 
 	// apiAddr is the API listener's bound address, set by Run once it is
 	// open: the pages' admin reads the integration URL from it
@@ -366,13 +377,16 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.WebProxySource, "web-proxy-source", "", "the IP address of a proxy that forwards the browser's Host unchanged and authenticates the user (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on): its requests pass the pages' host check under any name; never an address a browser connects from (a loopback, unspecified or host address is refused)")
 	fs.StringVar(&c.IssueURL, "issue-url", DefaultIssueURL, "where the pages' \"Open issue\" files an issue about a diagnostic report: an http or https URL with a host and no credentials, {title} and {body} its placeholders (the report's public variant); "+IssueURLOff+" offers only \"Copy issue text\"")
 	fs.StringVar(&c.WebAdminSource, "web-admin-source", "", "admit page requests from this IP address only, as an admin (an Ingress proxy: 172.30.32.2 in a Home Assistant add-on); a loopback, unspecified or host address only with --web-admin-unauthenticated, as every local process shares it")
+	fs.BoolVar(&c.WebAdminHomeAssistant, "web-admin-homeassistant", false, "the --web-admin-source proxy is Home Assistant's Ingress and this is an add-on: only a Home Assistant administrator is the pages' admin, by the groups Supervisor "+minSupervisorText+" or later states; every other user, and everyone on an older Supervisor, sees the status only")
 	set := map[string]bool{}
 	if err := fs.Parse(args); err != nil {
 		return c, err
 	}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	var errs []error
+	known := map[string]bool{}
 	fs.VisitAll(func(f *flag.Flag) {
+		known[env(f.Name)] = true
 		if set[f.Name] || actionFlags[f.Name] {
 			return
 		}
@@ -397,8 +411,33 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 				errs = append(errs, fmt.Errorf("%s: %w", env(f.Name), err))
 			}
 		}
+		set[f.Name] = true
 	})
+	// A credential named without a value is a mistake (a variable that did
+	// not expand, a secret that is not there), and starting without one would
+	// open the API to whom it was meant to keep out.
+	for _, f := range []struct{ name, value string }{{"token", c.Token}, {"token-file", c.TokenFile}} {
+		if set[f.name] && f.value == "" {
+			errs = append(errs, fmt.Errorf("--%s (or %s) is given without a value: give one, or leave it out for an API without a token", f.name, env(f.name)))
+		}
+	}
+	c.unknownEnv = unknownEnv(known)
 	return c, errors.Join(errs...)
+}
+
+// unknownEnv are the names of the environment's FABRIC_SERVER_ variables that
+// belong to no flag, sorted. They are named in the log and do not stop the
+// start: Kubernetes sets some of its own for a service called fabric-server
+// (FABRIC_SERVER_SERVICE_HOST).
+func unknownEnv(known map[string]bool) []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, env("")) && !known[name] {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // defaultStorage is $STATE_DIRECTORY (systemd's StateDirectory), else
@@ -429,7 +468,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		return nil
 	}
 	if c.HealthCheck != "" {
-		token, _, err := apiToken(c, false)
+		token, _, err := apiToken(c, false, slog.New(slog.DiscardHandler))
 		if err != nil {
 			return err
 		}
@@ -466,6 +505,17 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err := prepareStorage(c.StoragePath, log); err != nil {
 		return err
 	}
+	// One daemon at a time in the directory, from here to the snapshots at
+	// the stop (deferred first, so it runs last): a second start ends before
+	// it touches a file there.
+	unlock, err := lockStorage(c.StoragePath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := tidySettings(c.StoragePath, log); err != nil {
+		return err
+	}
 	// A hot backup's snapshot is adopted, or one beside its live store
 	// removed, before any store opens (go-fabric
 	// docs/guides/persistence.md, "Hot backup of a running node", step 4,
@@ -484,7 +534,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			}
 		}()
 	}
-	token, tokenCreated, err := apiToken(c, true)
+	token, tokenCreated, err := apiToken(c, true, log)
 	if err != nil {
 		return err
 	}
@@ -517,9 +567,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			}
 			c.BridgePasscode, passcodeDrawn = passcode, drawn
 		}
-		if c.BridgePasscode == publicTestPasscode {
-			log.Warn("fabricserver.bridge.public_passcode", slog.String("reason", "--bridge-passcode is the public test passcode: anyone who reaches the node while it has no fabric can commission it"))
-		}
+		warnPublicPasscode(c, log)
 	}
 	if c.VendorID > 0xFFFF {
 		return fmt.Errorf("--vendor-id %d is above 0xFFFF", c.VendorID)
@@ -570,13 +618,21 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if tokenCreated {
 		log.Info("fabricserver.token.created", slog.String("file", c.TokenFile), slog.String("reason", "a new API token: clients send it as Authorization: Bearer <token> or ?token=<token>"))
 	}
+	if len(c.unknownEnv) > 0 {
+		log.Warn("fabricserver.env.unknown", slog.Any("names", c.unknownEnv),
+			slog.String("reason", "no flag reads these variables: a mistyped name has no effect"))
+	}
+	if listen.Network == "tcp" && c.Token == "" {
+		log.Info("fabricserver.api.no_token", slog.String("listen", listen.String()),
+			slog.String("reason", "the API takes requests without a token: every user and process of this host may use it"))
+	}
 	warnTrust(c, log)
 	warnWebAdmin(c, log)
 	warnPlainToken(c, listen, log)
 	// The API listener first, before the stores open and the controller
-	// or a node starts: a second instance on a live socket, or a tokenless
-	// listener bound beyond loopback, refuses before it touches
-	// fabric-server.db or a node's store. It accepts no request until
+	// or a node starts: an instance with another storage directory on a live
+	// socket, or a tokenless listener bound beyond loopback, refuses before it
+	// touches fabric-server.db or a node's store. It accepts no request until
 	// Serve below (the kernel queues the connections).
 	ln, err := listen.Open(ctx)
 	if err != nil {
@@ -609,6 +665,11 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			return seal.explain(err)
 		}
 		c.BridgePasscode, resealCredentials = passcode, reseal
+		// The passcode's own checks, which could not run before the key.
+		warnPublicPasscode(c, log)
+		if err := checkNodeRadio(c); err != nil {
+			return err
+		}
 	case passcodeKept:
 		// In clear (kept or drawn above): sealed once a key is set.
 		resealCredentials = seal.sealer() != nil
@@ -853,6 +914,13 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		defer func() { reg.stopAll(td.context()) }() //nolint:contextcheck // the teardown outlives ctx
 	}
 	if c.Web != "" {
+		if c.WebAdminHomeAssistant {
+			c.supervisor = newSupervisorGate(log)
+			gctx, gcancel := context.WithCancel(ctx)
+			gone := make(chan struct{})
+			go func() { defer close(gone); c.supervisor.run(gctx) }()
+			defer func() { gcancel(); <-gone }()
+		}
 		stop, err := serveWeb(ctx, c, life, def, reg, ctrlPages, ops, log)
 		if err != nil {
 			return err
@@ -862,8 +930,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 
 	// The stores of this start opened under the key: the previous key
 	// file goes when asked, if nothing else in the storage
-	// directory still needs it.
+	// directory still needs it; what the key does not cover is named.
 	seal.removePrevious()
+	seal.reportUnsealed()
 	if c.BackupSocket != "" {
 		// The hot backup's socket, once every store is open: a snapshot
 		// never meets a store's start; the hook waits for the socket. It
@@ -885,13 +954,14 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			defer func() { bcancel(); <-backupDone }()
 		}
 	}
-	handler, err := apiHandler(c, listen, api, routes)
+	handler, err := apiHandler(c, listen, api, routes, log)
 	if err != nil {
 		return err
 	}
 	srv := newHTTPServer(handler)
 	served := make(chan error, 1)
-	go func() { served <- serveAPI(srv, ln) }()
+	limited := limitConns(ln, apiLimits(c), log)
+	go func() { served <- serveAPI(srv, limited) }()
 	log.Info("fabricserver.listening", slog.String("listen", protocol.Listen{Network: listen.Network, Address: ln.Addr().String()}.String()))
 	serving = true
 	if c.Ready != nil {
@@ -966,8 +1036,12 @@ func warnPlainToken(c Config, listen protocol.Listen, log *slog.Logger) {
 		log.Warn("fabricserver.web.plain_http", slog.String("web", c.Web),
 			slog.String("reason", "the pages take the API token as their admin secret over plain HTTP (no TLS): beyond this host, put a TLS proxy in front"))
 	case c.WebAdminSource != "":
+		reason := "the pages hand the API token to --web-admin-source's requests, and to no other, over plain HTTP (no TLS)"
+		if c.WebAdminHomeAssistant {
+			reason = "the pages hand the API token to a Home Assistant administrator's requests through --web-admin-source, and to no other, over plain HTTP (no TLS)"
+		}
 		log.Info("fabricserver.web.token_to_source", slog.String("web", c.Web), slog.String("admin_source", c.WebAdminSource),
-			slog.String("reason", "the pages hand the API token to --web-admin-source's requests, and to no other, over plain HTTP (no TLS)"))
+			slog.String("reason", reason))
 	}
 }
 
@@ -1008,8 +1082,9 @@ type shutdowner interface{ Shutdown(ctx context.Context) }
 // halfShutdownBudget bounds one half's shutdown: server_shutdown
 // written, the clients closed, the calls in flight ended (the controller
 // half cancels the work its calls detached, so this is the bound of a
-// stalled client, not of a commissioning).
-const halfShutdownBudget = 5 * time.Second
+// stalled client, not of a commissioning). A variable so a test can shorten
+// it.
+var halfShutdownBudget = 5 * time.Second
 
 // shutdownHalves shuts the controller half api (nil: none) and the bridge
 // halves down at once, each within its own halfShutdownBudget: a half
@@ -1265,6 +1340,18 @@ func controllerTelemetry(cfg *controller.Config, c Config) {
 	cfg.Metrics = expvarmetrics.New(controllerMetricsPrefix)
 }
 
+// warnPublicPasscode warns when the default node's passcode is the public test
+// passcode.
+func warnPublicPasscode(c Config, log *slog.Logger) {
+	if c.BridgePasscode == publicTestPasscode {
+		log.Warn("fabricserver.bridge.public_passcode", slog.String("reason", "--bridge-passcode is the public test passcode: anyone who reaches the node while it has no fabric can commission it"))
+	}
+}
+
+// probeClient carries the token to --health-check's URL and nowhere else: no
+// redirect is followed, and no proxy of the environment is asked.
+var probeClient = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: noRedirect}
+
 // probe is --health-check: GET url (with the token) and want 200.
 func probe(ctx context.Context, url, token string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -1276,7 +1363,7 @@ func probe(ctx context.Context, url, token string) error {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := probeClient.Do(req)
 	if err != nil {
 		return err
 	}

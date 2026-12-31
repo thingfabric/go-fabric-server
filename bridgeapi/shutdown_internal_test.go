@@ -78,3 +78,43 @@ func TestShutdownRefusesALateClient(t *testing.T) {
 		t.Fatal("a client holds the half after Shutdown")
 	}
 }
+
+// TestShutdownLeavesAStalledClient: a client that reads nothing holds
+// Shutdown for shutdownFlush, not for the caller's whole time, so the node's
+// own stop behind it still has some.
+func TestShutdownLeavesAStalledClient(t *testing.T) {
+	prev := shutdownFlush
+	shutdownFlush = 50 * time.Millisecond
+	t.Cleanup(func() { shutdownFlush = prev })
+	s := New(Options{})
+	s.started.Store(true)
+	go s.poll()
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	ws, resp, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	if _, _, err := ws.Read(t.Context()); err != nil { // server_info: the client is admitted
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	c := s.conn
+	s.mu.Unlock()
+	c.send.SendReliable(make([]byte, 32<<20)) // more than a socket buffers
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	s.Shutdown(ctx)
+	if ctx.Err() != nil {
+		t.Fatal("Shutdown took all of the caller's time")
+	}
+	select {
+	case <-c.done:
+	default:
+		t.Fatal("Shutdown returned while the client's connection was served")
+	}
+}

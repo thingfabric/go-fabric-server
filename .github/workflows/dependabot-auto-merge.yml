@@ -1,34 +1,48 @@
 name: Dependabot auto-merge
 
+# Queues Dependabot's minor and patch updates of Go modules (and of the
+# compatibility job's Python packages) for auto-merge, except the family's
+# (thingfabric.dev/*: go-fabric, its nested modules, go-fabric-ui): a 0.x
+# "minor" there is a breaking lift with its own reviewed pull request
+# (dependabot.yml groups it apart).
+#
+# Updates of GitHub Actions and of base images wait for the owner, whatever
+# their size: an action runs in the job that uses it with that job's token, a
+# base image is in what ships or builds it, and the required checks run a new
+# version, they do not judge it.
+#
+# The rule fails closed: only an update type fetch-metadata names, of an
+# ecosystem in the list below, is queued; an empty or unknown one waits. The
+# ecosystem is the name in Dependabot's branch
+# (dependabot/github_actions/...). Nothing merges before the required checks
+# passed. script/workflows holds the condition to this rule.
+
+# pull_request_target on purpose: Dependabot's pull requests get no write
+# token under pull_request. No job checks out or runs anything of the pull
+# request, and the merge step acts only on one whose author is Dependabot,
+# read from the pull request rather than from whoever triggered the event.
 # yamllint disable-line rule:truthy
 on:
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [opened, reopened]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
-    # The pull request's author, not only the event's actor: github.actor is
-    # whoever triggered this event, which can be Dependabot on a pull request
-    # someone else opened (as go-fabric and go-ha2fabric check).
-    if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.actor == 'dependabot[bot]'
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Fetch Dependabot metadata
         id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-      # Non-major updates merge on green CI, except the family
-      # (thingfabric.dev/*: go-fabric, its nested modules, go-fabric-ui):
-      # a 0.x "minor" there is a breaking lift with its own reviewed pull
-      # request (dependabot.yml groups it apart).
-      - name: Enable auto-merge for non-major updates outside the family
+      - name: Enable auto-merge for minor and patch updates outside the family
         if: >-
-          steps.meta.outputs.update-type != 'version-update:semver-major' &&
+          contains(fromJSON('["go_modules", "pip"]'), steps.meta.outputs.package-ecosystem) &&
+          contains(fromJSON('["version-update:semver-minor", "version-update:semver-patch"]'), steps.meta.outputs.update-type) &&
           !contains(steps.meta.outputs.dependency-names, 'thingfabric.dev/')
         run: gh pr merge --auto --squash "$PR_URL"
         env:

@@ -160,12 +160,11 @@ func TestNodeCommands(t *testing.T) {
 		}
 	})
 	t.Run("remove_matter_fabric", func(t *testing.T) {
-		// A fabric index the node does not have: the node answers in its
-		// NOCResponse, the call itself succeeds.
-		if err := e.client.RemoveMatterFabric(ctx, id, 9); err != nil {
-			t.Fatal(err)
-		}
-		err := e.client.Call(ctx, "remove_matter_fabric", map[string]any{"node_id": id}, nil)
+		// A fabric index the node does not have: the node refuses it in
+		// its NOCResponse, and so does the command.
+		err := e.client.RemoveMatterFabric(ctx, id, 9)
+		wantCode(t, err, protocol.UnknownError, "InvalidFabricIndex")
+		err = e.client.Call(ctx, "remove_matter_fabric", map[string]any{"node_id": id}, nil)
 		wantCode(t, err, protocol.InvalidArguments, "fabric_index")
 	})
 	t.Run("open_commissioning_window", func(t *testing.T) {
@@ -636,6 +635,61 @@ func TestSubscribeMode(t *testing.T) {
 		t.Fatalf("subscribe after disable_auto_subscription: %v", err)
 	}
 	wantCode(t, e.client.Call(e.ctx, "enable_auto_subscription", map[string]any{"node_id": 4242}, nil), protocol.NodeNotExists, "")
+}
+
+// TestSubscribeEndsWhileAnswered: a subscription that ends before subscribe
+// returned is no answer but an error, and leaves another subscription under
+// the same id alone; one that ends before the answer is out is announced
+// after it.
+func TestSubscribeEndsWhileAnswered(t *testing.T) {
+	// The seam is the package's: no t.Parallel.
+	e := newEnv(t, envOptions{server: controllerapi.Options{DisableAutoSubscription: true}})
+	n := e.commission()
+	key := fmt.Sprintf("%d/6/0", e.lightEndpoint())
+	args := map[string]any{"node_id": n.NodeID, "attribute_paths": []string{key}, "min_interval": 0, "max_interval": 10, "keep_subscriptions": true}
+
+	var live, hooked *client.Subscription
+	restore := controllerapi.SetSubscribeNode(func(n *client.Node, ctx context.Context, req client.SubscribeRequest) (*client.Subscription, error) {
+		sub, err := n.Subscribe(ctx, req)
+		live = sub
+		return sub, err
+	})
+	defer func() { restore() }() //nolint:gocritic // restore is set anew below
+	c := e.raw()
+	first := c.call("subscribe", args)
+	if first.ErrorCode != nil {
+		t.Fatal(first.Details)
+	}
+
+	// The device gives the second subscription the first one's id, and it
+	// is over when Subscribe returns.
+	restore()
+	restore = controllerapi.SetSubscribeNode(func(_ *client.Node, ctx context.Context, req client.SubscribeRequest) (*client.Subscription, error) {
+		req.Closed(ctx)
+		return live, nil
+	})
+	if f := c.call("subscribe", args); f.ErrorCode == nil || !strings.Contains(f.Details, "ended") {
+		t.Fatalf("subscribe answered %s, %q", f.Result, f.Details)
+	}
+	c.quiet(eventOf("subscription_ended"))
+	var id struct {
+		SubscriptionID uint32 `json:"subscription_id"`
+	}
+	decode(t, first.Result, &id)
+	if f := c.call("unsubscribe", map[string]any{"node_id": n.NodeID, "subscription_id": id.SubscriptionID}); f.ErrorCode != nil {
+		t.Fatalf("the first subscription is gone: %s", f.Details)
+	}
+
+	// Ended between Subscribe's return and the answer.
+	restore()
+	restore = controllerapi.SetSubscribeNode((*client.Node).Subscribe)
+	restoreAnswer := controllerapi.SetSubscribed(func(sub *client.Subscription) { hooked = sub; sub.Close() })
+	defer restoreAnswer()
+	mid := c.send("subscribe", args)
+	ended, before := c.next(eventOf("subscription_ended"))
+	if len(before) == 0 || before[len(before)-1].MessageID != mid || before[len(before)-1].ErrorCode != nil || hooked == nil {
+		t.Fatalf("subscription_ended %s came after %+v, want the answer first", ended.Data, before)
+	}
 }
 
 // sameJSON compares two JSON documents as values, numbers by their text.

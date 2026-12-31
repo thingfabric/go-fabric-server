@@ -37,6 +37,13 @@ const (
 	// the bound ratchets up to twice the largest reply sent, so a large
 	// start_listening dump and the answers behind it always fit.
 	DefaultReplyCeiling = 16 << 20
+	// SignalCeiling bounds the camera signals in flight (SendSignal,
+	// TrySendSignal), apart from the replies: a camera sends them when it
+	// likes, so they are no sign of a client that asks and does not read. The
+	// number is this server's judgement: what go-fabric keeps of one
+	// session's unread signals (controller/camera/session.go:263 at
+	// v0.51.0).
+	SignalCeiling = 1 << 20
 )
 
 // Socket is the outgoing half of one WebSocket. Write blocks until the
@@ -66,7 +73,8 @@ const (
 	// MetricQueuedBytes is the gauge of bytes handed to the sockets and not
 	// yet written, over every connection.
 	MetricQueuedBytes = "ws.queued_bytes"
-	// MetricDropped counts frames dropped under backpressure.
+	// MetricDropped counts frames dropped under backpressure: droppable
+	// events above the cap, signals above SignalCeiling (TrySendSignal).
 	MetricDropped = "ws.dropped"
 	// MetricClosedOverflow counts connections closed by the send path:
 	// pinned frames above the cap, reply bytes in flight above the reply
@@ -129,8 +137,8 @@ type ConnOptions struct {
 	// the largest reply sent) closes the connection. A single reply always
 	// goes.
 	ReplyCeiling int
-	// RequestBudget bounds the bytes of request frames the calls of the
-	// connection hold at once ([Conn.Serve]); 0 is DefaultRequestBudget.
+	// RequestBudget bounds the bytes the calls of the connection hold at
+	// once, their frames counted decoded ([Conn.Serve]); 0 is DefaultRequestBudget.
 	RequestBudget int
 	// Nodes is the node count the cap scales with, a counter the half
 	// keeps current; nil counts none. It is a counter, not a callback: the
@@ -165,15 +173,36 @@ const (
 	coalescable
 )
 
+// share is which ceiling the bytes of a frame in flight count to.
+type share uint8
+
+const (
+	eventShare share = iota
+	replyShare
+	signalShare
+)
+
 type inflightFrame struct {
 	frame []byte
-	reply bool
+	share share
 }
 
 type outEntry struct {
 	key    string
 	build  func() []byte
 	policy policy
+	// part is the key of the whole a coalescable entry is a part of
+	// (SendPart), "" for none; stamp orders the values of keyed entries.
+	part  string
+	stamp uint64
+}
+
+// partGroup is the parts of one whole that wait, and the whole as the newest
+// of them knows it.
+type partGroup struct {
+	n     int
+	whole func() []byte
+	stamp uint64
 }
 
 // Conn is the send path of one connection, a port of matterjs-server's
@@ -188,11 +217,14 @@ type outEntry struct {
 // oldest first, when the outbox is above its cap. A pinned one never is; if
 // they alone exceed the cap, the connection ends. Of a coalescable one there
 // is a single entry per key, holding the newest value, which is built when its
-// turn comes.
+// turn comes; those that are parts of a whole (SendPart) give way to one entry
+// of the whole when they are many, and more of the others than the cap end the
+// connection too, since a device can choose their keys.
 //
 // Replies (SendReliable: responses, server_info, server_shutdown) do not wait
 // in either mode; this server bounds them by a ceiling of its own
-// (DefaultReplyCeiling). Two timers end a connection that is dead: the
+// (DefaultReplyCeiling). A camera's signals (SendSignal) do not wait in the
+// outbox either and have a ceiling of theirs (SignalCeiling). Two timers end a connection that is dead: the
 // watchdog when a write stands still, the keepalive when the peer gives no
 // sign of life.
 type Conn struct {
@@ -209,19 +241,25 @@ type Conn struct {
 	// replyBytes are the bytes of inflight sent by SendReliable;
 	// largestReply ratchets the reply ceiling.
 	replyBytes, largestReply int
-	outbox                   []*outEntry
-	byKey                    map[string]*outEntry
-	pinned                   int
-	seq                      uint64
-	disposed                 bool
-	capWarned                bool
-	unanswered               int  // keepalive pings since the last pong or message
-	parked                   bool // Serve's reader is not reading (setParked)
-	watchdog                 *time.Timer
-	wake                     chan struct{}
-	done                     chan struct{}
-	cancel                   context.CancelFunc
-	ctx                      context.Context
+	// signalBytes are the bytes of inflight sent as signals; room is closed
+	// and renewed when some of them are written.
+	signalBytes   int
+	room          chan struct{}
+	signalsWarned bool
+	outbox        []*outEntry
+	byKey         map[string]*outEntry
+	parts         map[string]*partGroup
+	pinned        int
+	seq           uint64
+	disposed      bool
+	capWarned     bool
+	unanswered    int  // keepalive pings since the last pong or message
+	parked        bool // Serve's reader is not reading (setParked)
+	watchdog      *time.Timer
+	wake          chan struct{}
+	done          chan struct{}
+	cancel        context.CancelFunc
+	ctx           context.Context
 
 	// terminated is why the server ended the connection
 	// (terminateLocked); "" while it did not.
@@ -263,7 +301,9 @@ func NewConn(ctx context.Context, sock Socket, opts ConnOptions) *Conn {
 		sock: sock, opts: opts, log: log.With(slog.String("conn", opts.ID)),
 		highWater: min(opts.HighWater, opts.HighWaterCeiling),
 		byKey:     map[string]*outEntry{},
+		parts:     map[string]*partGroup{},
 		wake:      make(chan struct{}, 1),
+		room:      make(chan struct{}),
 		done:      make(chan struct{}),
 		ctx:       ctx, cancel: cancel,
 	}
@@ -319,11 +359,12 @@ func (c *Conn) setParked(p bool) {
 // server_info, server_shutdown. A response may overtake the events that wait,
 // since a client finds it by its id (WebSocketConnection.ts sendReliable). A
 // peer that leaves more replies unread than the reply ceiling is terminated
-// instead: it sends requests and reads no answer.
+// instead: it sends requests and reads no answer. A nil frame is nothing to
+// send, here and in SendOrdered.
 func (c *Conn) SendReliable(frame []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.disposed {
+	if c.disposed || frame == nil {
 		return
 	}
 	c.largestReply = max(c.largestReply, len(frame))
@@ -332,7 +373,59 @@ func (c *Conn) SendReliable(frame []byte) {
 		return
 	}
 	c.replyBytes += len(frame)
-	c.directLocked(frame, true)
+	c.directLocked(frame, replyShare)
+}
+
+// SendSignal sends a camera's signal, neither queued nor dropped, once fewer
+// than SignalCeiling bytes of signals are in flight with it — one always goes.
+// It waits until then, or until the connection ends: whoever reads the signals
+// from their source stops reading, so what bounds a session's unread signals
+// there holds, and a camera that sends without end costs its session, not the
+// connection.
+func (c *Conn) SendSignal(frame []byte) {
+	for {
+		c.mu.Lock()
+		if c.trySignalLocked(frame) {
+			c.mu.Unlock()
+			return
+		}
+		room := c.room
+		c.mu.Unlock()
+		select {
+		case <-room:
+		case <-c.ctx.Done():
+			return
+		}
+	}
+}
+
+// TrySendSignal is SendSignal for a signal with no source to hold back: where
+// SendSignal waits it is dropped.
+func (c *Conn) TrySendSignal(frame []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.trySignalLocked(frame) {
+		return
+	}
+	c.opts.Meter.count(c.ctx, MetricDropped, 1)
+	if !c.signalsWarned {
+		c.signalsWarned = true
+		c.log.Warn("fabricserver.ws.dropping_signals", slog.Int("ceiling", SignalCeiling))
+	}
+}
+
+// trySignalLocked reports whether frame is dealt with: sent, or the connection
+// is over.
+func (c *Conn) trySignalLocked(frame []byte) bool {
+	if c.disposed || frame == nil {
+		return true
+	}
+	if c.signalBytes > 0 && c.signalBytes+len(frame) > SignalCeiling {
+		return false
+	}
+	c.signalBytes += len(frame)
+	c.directLocked(frame, signalShare)
+	return true
 }
 
 // SendOrdered sends an event frame in order. Under backpressure a
@@ -342,11 +435,11 @@ func (c *Conn) SendReliable(frame []byte) {
 func (c *Conn) SendOrdered(frame []byte, isDroppable bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.disposed {
+	if c.disposed || frame == nil {
 		return
 	}
 	if !c.queued {
-		c.directLocked(frame, false)
+		c.directLocked(frame, eventShare)
 		return
 	}
 	p := pinned
@@ -363,6 +456,19 @@ func (c *Conn) SendOrdered(frame []byte, isDroppable bool) {
 // send nothing. It runs with the connection's lock held: it must not call back
 // into the connection.
 func (c *Conn) SendCoalescable(key string, build func() []byte) {
+	c.sendKeyed(key, build, "", nil)
+}
+
+// SendPart is SendCoalescable for a value that is a part of something that has
+// a frame of its own: wholeKey is that frame's key and whole builds it, as it
+// is now. When the outbox is above its cap and holds many parts of one whole,
+// one entry of the whole takes their place, so nothing is lost and their
+// number is bounded, whatever keys there are.
+func (c *Conn) SendPart(key string, build func() []byte, wholeKey string, whole func() []byte) {
+	c.sendKeyed(key, build, wholeKey, whole)
+}
+
+func (c *Conn) sendKeyed(key string, build func() []byte, part string, whole func() []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.disposed {
@@ -370,15 +476,29 @@ func (c *Conn) SendCoalescable(key string, build func() []byte) {
 	}
 	if !c.queued {
 		if f := build(); f != nil {
-			c.directLocked(f, false)
+			c.directLocked(f, eventShare)
 		}
 		return
 	}
-	if e, ok := c.byKey[key]; ok {
-		e.build = build
-		return
+	c.seq++
+	e, waiting := c.byKey[key]
+	if waiting {
+		e.build, e.stamp = build, c.seq
 	}
-	c.enqueueLocked(&outEntry{key: key, build: build, policy: coalescable})
+	if part != "" {
+		g := c.parts[part]
+		if g == nil {
+			g = &partGroup{}
+			c.parts[part] = g
+		}
+		g.whole, g.stamp = whole, c.seq
+		if !waiting {
+			g.n++
+		}
+	}
+	if !waiting {
+		c.enqueueLocked(&outEntry{key: key, build: build, policy: coalescable, part: part, stamp: c.seq})
+	}
 }
 
 // Flush waits until every frame sent so far is written, or ctx ends.
@@ -411,9 +531,9 @@ func (c *Conn) Close() {
 
 // directLocked hands a frame to the socket and enters queued mode when the
 // bytes in flight pass the mark (WebSocketConnection.ts #directSend).
-func (c *Conn) directLocked(frame []byte, reply bool) {
+func (c *Conn) directLocked(frame []byte, s share) {
 	c.raiseHighWaterLocked(frame)
-	c.handLocked(frame, reply)
+	c.handLocked(frame, s)
 	if !c.queued && c.inflightBytes > c.highWater {
 		c.queued = true
 		c.log.Warn("fabricserver.ws.backpressure", slog.Int("in_flight_bytes", c.inflightBytes), slog.Int("high_water", c.highWater))
@@ -426,11 +546,11 @@ func (c *Conn) raiseHighWaterLocked(frame []byte) {
 	}
 }
 
-func (c *Conn) handLocked(frame []byte, reply bool) {
+func (c *Conn) handLocked(frame []byte, s share) {
 	if c.inflightBytes == 0 {
 		c.armWatchdogLocked()
 	}
-	c.inflight = append(c.inflight, inflightFrame{frame: frame, reply: reply})
+	c.inflight = append(c.inflight, inflightFrame{frame: frame, share: s})
 	c.inflightBytes += len(frame)
 	c.opts.Meter.add(c.ctx, 0, int64(len(frame)))
 	select {
@@ -453,8 +573,12 @@ func (c *Conn) enqueueLocked(e *outEntry) {
 
 // enforceCapLocked holds the outbox to its cap, as WebSocketConnection.ts
 // #enforceCap does: it gives up droppable entries, the oldest first, and
-// ends the connection when the pinned ones alone are too many. Coalescable
-// entries need no bound, a key having one.
+// ends the connection when the pinned ones alone are too many. There the
+// coalescable ones have no bound, a key having one entry; a device chooses the
+// keys, though, by the attributes it says it has. So parts of a whole beyond a
+// node's share of the cap (CapPerNode) give way to the whole before any event
+// is dropped, the remaining parts after, and keyed entries that alone are
+// still too many end the connection.
 func (c *Conn) enforceCapLocked() {
 	if c.disposed {
 		return
@@ -471,6 +595,7 @@ func (c *Conn) enforceCapLocked() {
 		c.terminateLocked("more than " + strconv.Itoa(limit) + " node and endpoint changes waiting")
 		return
 	}
+	c.collapseLocked(limit, c.opts.CapPerNode)
 	dropped := 0
 	kept := c.outbox[:0]
 	for _, e := range c.outbox {
@@ -488,6 +613,52 @@ func (c *Conn) enforceCapLocked() {
 			c.capWarned = true
 			c.log.Warn("fabricserver.ws.dropping", slog.Int("cap", limit))
 		}
+	}
+	c.collapseLocked(limit, 1)
+	if len(c.byKey) > limit {
+		c.terminateLocked("more than " + strconv.Itoa(limit) + " changed values waiting")
+	}
+}
+
+// collapseLocked puts one entry of the whole in the place of the first of its
+// parts and takes the others out, the largest group first, while the outbox is
+// above limit and a group has more than share entries.
+func (c *Conn) collapseLocked(limit, share int) {
+	for len(c.outbox) > limit {
+		key, largest := "", share
+		for k, g := range c.parts {
+			if g.n > largest || g.n == largest && key != "" && k < key {
+				key, largest = k, g.n
+			}
+		}
+		if key == "" {
+			return
+		}
+		g := c.parts[key]
+		delete(c.parts, key)
+		if e := c.byKey[key]; e != nil {
+			// It waits already: the parts add what is newer.
+			if e.stamp < g.stamp {
+				e.build, e.stamp = g.whole, g.stamp
+			}
+			g = nil
+		}
+		kept := c.outbox[:0]
+		for _, e := range c.outbox {
+			if e.part != key {
+				kept = append(kept, e)
+				continue
+			}
+			delete(c.byKey, e.key)
+			if g != nil {
+				w := &outEntry{key: key, build: g.whole, policy: coalescable, stamp: g.stamp}
+				c.byKey[key] = w
+				kept = append(kept, w)
+				g = nil
+			}
+		}
+		clear(c.outbox[len(kept):])
+		c.outbox = kept
 	}
 }
 
@@ -507,6 +678,12 @@ func (c *Conn) drainLocked() {
 			c.pinned--
 		case coalescable:
 			delete(c.byKey, e.key)
+			if g := c.parts[e.part]; g != nil {
+				g.n--
+				if g.n == 0 {
+					delete(c.parts, e.part)
+				}
+			}
 		case droppable:
 		}
 		frame := e.build()
@@ -514,7 +691,7 @@ func (c *Conn) drainLocked() {
 			continue
 		}
 		c.raiseHighWaterLocked(frame)
-		c.handLocked(frame, false)
+		c.handLocked(frame, eventShare)
 	}
 	if len(c.outbox) == 0 && c.inflightBytes == 0 {
 		c.queued = false
@@ -610,7 +787,7 @@ func (c *Conn) disposeLocked() {
 	if c.watchdog != nil {
 		c.watchdog.Stop()
 	}
-	c.outbox, c.byKey, c.pinned = nil, map[string]*outEntry{}, 0
+	c.outbox, c.byKey, c.parts, c.pinned = nil, map[string]*outEntry{}, map[string]*partGroup{}, 0
 	c.cancel()
 }
 
@@ -621,7 +798,7 @@ func (c *Conn) writer() {
 	defer func() {
 		c.mu.Lock()
 		c.opts.Meter.add(c.ctx, -1, -int64(c.inflightBytes))
-		c.inflight, c.inflightBytes, c.replyBytes = nil, 0, 0
+		c.inflight, c.inflightBytes, c.replyBytes, c.signalBytes = nil, 0, 0, 0
 		c.mu.Unlock()
 		close(c.done)
 	}()
@@ -651,8 +828,15 @@ func (c *Conn) writer() {
 		}
 		c.mu.Lock()
 		c.inflightBytes -= len(frame)
-		if f.reply {
+		switch f.share {
+		case replyShare:
 			c.replyBytes -= len(frame)
+		case signalShare:
+			c.signalBytes -= len(frame)
+			c.signalsWarned = c.signalsWarned && c.signalBytes > 0
+			close(c.room)
+			c.room = make(chan struct{})
+		case eventShare:
 		}
 		c.opts.Meter.add(c.ctx, 0, -int64(len(frame)))
 		if err != nil || disposed {

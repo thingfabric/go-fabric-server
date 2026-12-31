@@ -103,7 +103,8 @@ The add-on's web UI (Ingress) shows go-fabric-ui's two families: the
 controller pages — the nodes the integration commissioned, their
 attributes, ACL, bindings and fabrics, commissioning by code, the Wi-Fi and
 Thread credentials, the fabric label, the links between devices — and, with **bridge** on, the bridge
-node's pages. The Ingress user is the pages' administrator. The
+node's pages. A Home Assistant administrator is the pages' administrator (Supervisor
+2026.10.4 or later, [addon.md](addon.md#network-and-ingress)). The
 controller pages work on the same controller as the integration: a node
 decommissioned on the pages is a `remove_node`, and the integration hears
 `node_removed`; the credential list is the one `set_wifi_credentials` and

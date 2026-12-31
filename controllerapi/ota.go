@@ -37,6 +37,10 @@ type OTA struct {
 	// MaxUploadSize bounds an upload's body in bytes; 0 is
 	// DefaultOTAUploadSize.
 	MaxUploadSize int64
+	// MaxStoredUploads bounds the bytes all stored uploads may have together:
+	// one that would pass it is refused. 0 is DefaultOTAStoredUploads; at
+	// least MaxUploadSize.
+	MaxStoredUploads int64
 	// UploadIdleTimeout is how long an upload's body may send nothing
 	// before it is answered 408; it replaces the HTTP server's
 	// ReadTimeout for the body, so a slow but moving upload completes.
@@ -50,6 +54,9 @@ type OTA struct {
 const (
 	DefaultOTAUploadsInFlight = 5
 	DefaultOTAUploadSize      = 64 << 20
+	// DefaultOTAStoredUploads is this module's judgement: uploads are
+	// removed by hand only, and lie on the disk of the databases.
+	DefaultOTAStoredUploads = 1 << 30
 	// DefaultOTAUploadIdleTimeout is the daemon's ReadTimeout
 	// (internal/daemon serverTimeouts), applied per stall instead of to
 	// the whole body.
@@ -62,6 +69,10 @@ const (
 type otaService struct {
 	cfg OTA
 	log *slog.Logger
+
+	// storing is held while an upload is stored, so two at once cannot pass
+	// MaxStoredUploads together. Taken before mu.
+	storing sync.Mutex
 
 	mu sync.Mutex
 	// available is the update found for a node, by node id: filled from
@@ -86,6 +97,10 @@ func newOTAService(cfg OTA, log *slog.Logger) *otaService {
 	if cfg.MaxUploadSize <= 0 {
 		cfg.MaxUploadSize = DefaultOTAUploadSize
 	}
+	if cfg.MaxStoredUploads <= 0 {
+		cfg.MaxStoredUploads = DefaultOTAStoredUploads
+	}
+	cfg.MaxStoredUploads = max(cfg.MaxStoredUploads, cfg.MaxUploadSize)
 	if cfg.UploadIdleTimeout <= 0 {
 		cfg.UploadIdleTimeout = DefaultOTAUploadIdleTimeout
 	}

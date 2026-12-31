@@ -377,9 +377,41 @@ func (s *settingsStore) credentials(wifiID, threadID *string) (w *wifiCredential
 	return w, t, ""
 }
 
+// The bounds of a stored credential. An SSID, a password and a dataset are what
+// a node takes: AddOrUpdateWiFiNetwork's Ssid and Credentials,
+// AddOrUpdateThreadNetwork's OperationalDataset (Matter 1.6.1, the Network
+// Commissioning cluster). The id's length and the number of entries of a kind
+// are this server's judgement, far above what a home has: every change writes
+// server.json whole.
+const (
+	maxSSID         = 32
+	maxWifiPassword = 64
+	maxDataset      = 254
+	maxCredentialID = 64
+	maxCredentials  = 100
+)
+
+// newCredential checks the id of an entry to be added to the count stored. One
+// stored before the bounds loads, and can be replaced and removed.
+func newCredential(id string, count int) error {
+	switch {
+	case len(id) > maxCredentialID:
+		return invalidSetting(fmt.Sprintf("the id has %d bytes, at most %d", len(id), maxCredentialID))
+	case count >= maxCredentials:
+		return invalidSetting(fmt.Sprintf("%d entries are stored, the most there can be: remove one first", count))
+	}
+	return nil
+}
+
 // setWifi stores an entry. A blank password keeps the stored one for an
 // unchanged SSID only (docs/websockets_api.md:214-219).
 func (s *settingsStore) setWifi(id, ssid, credentials string) error {
+	switch {
+	case ssid == "" || len(ssid) > maxSSID:
+		return invalidSetting(fmt.Sprintf("the SSID has %d bytes, want 1 to %d", len(ssid), maxSSID))
+	case len(credentials) > maxWifiPassword:
+		return invalidSetting(fmt.Sprintf("the password has %d bytes, at most %d", len(credentials), maxWifiPassword))
+	}
 	return s.update(func(d *settingsData) error {
 		for i := range d.Wifi {
 			if e := &d.Wifi[i]; e.ID == id {
@@ -396,18 +428,27 @@ func (s *settingsStore) setWifi(id, ssid, credentials string) error {
 		if credentials == "" {
 			return invalidSetting("credentials must not be empty for a new entry")
 		}
+		if err := newCredential(id, len(d.Wifi)); err != nil {
+			return err
+		}
 		d.Wifi = append(d.Wifi, wifiCredential{ID: id, SSID: ssid, Credentials: credentials})
 		return nil
 	})
 }
 
 func (s *settingsStore) setThread(id, dataset string) error {
+	if n := len(dataset) / 2; n > maxDataset { // hex
+		return invalidSetting(fmt.Sprintf("the dataset has %d bytes, at most %d", n, maxDataset))
+	}
 	return s.update(func(d *settingsData) error {
 		for i := range d.Thread {
 			if d.Thread[i].ID == id {
 				d.Thread[i].Dataset = dataset
 				return nil
 			}
+		}
+		if err := newCredential(id, len(d.Thread)); err != nil {
+			return err
 		}
 		d.Thread = append(d.Thread, threadCredential{ID: id, Dataset: dataset})
 		return nil

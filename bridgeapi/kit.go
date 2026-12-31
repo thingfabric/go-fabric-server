@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"thingfabric.dev/go-fabric/cluster/spec"
+	doorlockdef "thingfabric.dev/go-fabric/cluster/spec/doorlock"
 	"thingfabric.dev/go-fabric/cluster/spec/specjson"
 	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/datatype"
@@ -39,6 +40,8 @@ type clusterKit interface {
 	// decodePatch decodes a patch object into the package's Patch; path
 	// names the object in an error.
 	decodePatch(raw json.RawMessage, path string) (any, error)
+	// attribute resolves a patch key to the attribute it names.
+	attribute(key string) (datatype.AttributeID, bool)
 	// declare is the package's Declare: the patch as its Initial, the
 	// feature selection, and the host's hooks.
 	declare(patch any, features uint32, h *hooks) (device.Declaration, error)
@@ -275,7 +278,7 @@ func (k *kit[P, S, D, T]) decodeAttribute(id datatype.AttributeID, val []byte, t
 		if errors.Is(err, specjson.ErrUnknown) {
 			return reflect.Value{}, fmt.Errorf("the attribute 0x%04X has no definition", id)
 		}
-		return reflect.Value{}, errors.New(codecError(err))
+		return reflect.Value{}, &valueError{codecError(err)}
 	}
 	return out.Elem(), nil
 }
@@ -366,7 +369,14 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 		}
 		dv.Field(k.onWriteField).Set(reflect.ValueOf(veto))
 	}
+	lock, isLock := any(&d).(*doorlockdef.Declare)
+	if isLock {
+		h.operate(lock)
+	}
 	for _, cmd := range h.commands {
+		if isLock && slices.Contains(lockOperations, cmd) {
+			continue
+		}
 		idx, ok := k.handlers[cmd]
 		if !ok {
 			return nil, fmt.Errorf("the %s cluster has no host handler for command 0x%02X", k.cl.Name, cmd)
@@ -447,7 +457,7 @@ func decodeResponse(f *spec.Field, raw json.RawMessage, dst any) error {
 	}
 	if d, ok := dst.(specjson.Decodable); ok && f != nil {
 		if err := specjson.Unmarshal(f, raw, d); err != nil {
-			return fmt.Errorf("response: %s", codecError(err))
+			return fmt.Errorf("response: %w", &valueError{codecError(err)})
 		}
 		return nil
 	}

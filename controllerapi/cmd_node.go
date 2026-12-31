@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"thingfabric.dev/go-fabric/cluster/spec"
+	opcreds "thingfabric.dev/go-fabric/cluster/spec/operationalcredentials"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
 
@@ -474,10 +476,40 @@ func cmdRemoveMatterFabric(ctx context.Context, s *Server, c *call) (any, *proto
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
-	if _, err := n.Invoke(ctx, 0, payload, client.InvokeOptions{}); err != nil {
+	res, err := n.Invoke(ctx, 0, payload, client.InvokeOptions{})
+	if err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
+	if refusal := nocRefusal(res); refusal != "" {
+		return nil, protocol.Errorf(protocol.UnknownError, "%s: %s", c.req.Command, refusal)
+	}
 	return struct{}{}, nil
+}
+
+// nocRefusal is why a node did not carry out a command it answers with a
+// NOCResponse: the status and the node's text, both the node's own; "" when it
+// did. The command itself succeeds either way (docs/by_design.md B42).
+func nocRefusal(res client.Result) string {
+	if !res.HasFields || res.Command != opcreds.CmdNocResponse {
+		return "the node answered without a NOCResponse"
+	}
+	r, err := spec.DecodeStruct[opcreds.NocResponse](res.Fields)
+	if err != nil {
+		return "the node's NOCResponse is not one"
+	}
+	if r.StatusCode == opcreds.NodeOperationalCertStatusOk {
+		return ""
+	}
+	name := "status " + strconv.Itoa(int(r.StatusCode))
+	for i := range opcreds.NodeOperationalCertStatusEnumDef.Values {
+		if v := &opcreds.NodeOperationalCertStatusEnumDef.Values[i]; v.Value == uint64(r.StatusCode) {
+			name = v.Name + " (" + strconv.Itoa(int(r.StatusCode)) + ")"
+		}
+	}
+	if r.DebugText != nil && *r.DebugText != "" {
+		name += ", " + strconv.Quote(protocol.Clip(*r.DebugText, protocol.LoggedInputBytes))
+	}
+	return "the node refused: " + name
 }
 
 // windowData is CommissioningParameters

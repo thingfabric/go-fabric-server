@@ -13,7 +13,8 @@ Home Assistant's Matter integration then connects to
 
 From 0.11.0 on, every release archive, `SHA256SUMS`, the container image
 and each add-on image carry a build provenance attestation (Sigstore,
-signed by the release workflow on a tag whose commit is on `main`).
+signed by the release workflow on a tag whose commit is on `main` and
+passed every required check there).
 Verify one with the GitHub CLI before installing it:
 
 ```sh
@@ -37,12 +38,15 @@ environment does not set them (`FABRIC_SERVER_VERSION`,
 `FABRIC_SERVER_HEALTH_CHECK` and `FABRIC_SERVER_BACKUP` are ignored), so a
 variable left in a unit or a container cannot turn the daemon into a probe
 or a backup hook or make it print its version and exit.
+A `FABRIC_SERVER_` variable that belongs to no flag, a mistyped one for
+example, is named in the log at the start (`fabricserver.env.unknown`, never
+its value).
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--listen` | `unix:$XDG_RUNTIME_DIR/fabric-server.sock` | the API listener: `host:port` or `unix:/path`; without `--listen` and without `$XDG_RUNTIME_DIR` the start stops (no default in a shared directory such as `/tmp`), and so it does when `$XDG_RUNTIME_DIR` is not a directory of the daemon's user (a symlink is not followed) or others, or a group other than the daemon user's, may write it. A runtime directory the daemon user's own group may write is accepted: that group may connect to the socket (mode 0660) anyway, and it can also remove and replace the socket, so a local client then talks to whatever a member bound there; keep it 0700 (a login session's is). A socket already at the path is dialled first: a live one (another instance) stops the start, a stale one is replaced |
-| `--token` | — | the bearer token every HTTP request must carry, white space trimmed, at least 16 bytes (white space only, or a shorter token, stops the start); required on a TCP listener beyond loopback, and with `--bridge` on any TCP listener. Prefer `--token-file` or `FABRIC_SERVER_TOKEN`: a flag is on the command line every local user can read |
-| `--token-file` | — | read the token from this file instead (white space trimmed); created with a new random token (64 hex digits, mode 0600) when missing, refused when group or others may read it, when empty or when shorter than 16 bytes; not with `--token` |
+| `--token` | — | the bearer token every HTTP request must carry, white space trimmed, at least 16 bytes (empty, white space only, or a shorter token, stops the start: leave the flag and its variable out for an API without a token); required on a TCP listener beyond loopback, and with `--bridge` on any TCP listener. Prefer `--token-file` or `FABRIC_SERVER_TOKEN`: a flag is on the command line every local user can read |
+| `--token-file` | — | read the token from this file instead (white space trimmed); created with a new random token (64 hex digits, mode 0600) when missing, refused when group or others may read it, when empty, larger than 64 KiB or when shorter than 16 bytes; one of another user logs `fabricserver.token.foreign_owner`; not with `--token` |
 | `--max-connections` | `0` (32) | the `/ws` clients served at once (`controllerapi.Options.MaxConnections`); one more is answered 503 before the upgrade; negative stops the start |
 | `--listen-allowed-hosts` | — | the DNS names a TCP `--listen` without a token answers under, `name[,name…]` (host names only); loopback IP literals, `localhost` and names under `.localhost` always pass, any other `Host` is 403 on every route ([Authentication](#authentication)) |
 | `--storage-path` | `$STATE_DIRECTORY`, else `$XDG_STATE_HOME/fabric-server`, else `./data` | the controller's database and the server's settings |
@@ -96,13 +100,14 @@ or a backup hook or make it print its version and exit.
 | `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode): with an API token (`--token-file`, `--token`) the pages ask for it and an admin request carries it; without one the start stops unless `--web-admin-unauthenticated` accepts a token mode without a credential; a token with a byte outside visible ASCII stops the start; not with `--web-admin-source` |
 | `--web-admin-unauthenticated` | `false` | accept an admin without a credential: `--web-admin` without an API token (with one it has no effect), where every client that reaches the pages, over plain HTTP, is their admin — every local process on a loopback `--web`, every network client beyond it —, or a `--web-admin-source` every local process shares (loopback, unspecified, an address of this host at start) |
 | `--web-admin-source` | — | answer only requests from this IP address, as an admin (an Ingress proxy: `172.30.32.2` in a Home Assistant add-on); a loopback, unspecified or host address stops the start unless `--web-admin-unauthenticated` accepts it; not with `--web-admin` |
+| `--web-admin-homeassistant` | `false` | with `--web-admin-source`: that proxy is Home Assistant's Ingress and the daemon an add-on, so of its requests only a Home Assistant administrator's is an admin's, by the user's groups Supervisor 2026.10.4 or later states; every other user, and everyone on an older Supervisor, sees the status only ([addon.md](addon.md#network-and-ingress)); without `--web-admin-source` it stops the start |
 | `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:333-343` at v0.17.0). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights; a loopback, unspecified or host address stops the start, with no override |
 | `--issue-url` | `https://github.com/thingfabric/go-fabric-server/issues/new?template=bug_report.yml&title={title}&report={body}` | where the pages' **Open issue** files an issue about a diagnostic report (go-fabric-ui `Options.IssueURL`): an `http` or `https` URL with a host and no credentials, `{title}` and `{body}` its placeholders, filled with the report's public variant; `off` offers only **Copy issue text**. The default opens the bug form with the text in its report field, since the issue guard closes an issue with a free body and the form's report field stands in for the raw log and report uploads; the former default (`…/issues/new?title={title}&body={body}`), which an add-on's stored options keep, is read as the new one. Another scheme, a URL without a host or with credentials stops the start, the value named in its redacted form ([Diagnostic reports](#diagnostic-reports)); add-on option `issue_url` |
 | `--web-allowed-hosts` | — | the DNS names the pages answer under, `name[,name…]`, host names only (no scheme, port, path or wildcard; go-fabric-ui refuses one and the start stops naming the flag). Loopback names and IP addresses always pass; any other `Host` is 403 `host_not_allowed` |
 | `--health-check URL` | — | probe a `/health` URL and exit 0 when healthy, instead of running |
 | `--version` | — | print the version and exit |
 | `--backup` | — | `snapshot` or `remove`: a host's pre- or post-backup hook instead of running — asks the daemon running on `--backup-socket` for the stores' snapshots, or to remove them ([Hot backup](#hot-backup)); `snapshot` waits up to 90 s for the socket and exits 1 on any failure, `remove` exits 0 also when the daemon does not answer |
-| `--backup-socket` | — | the hot backup's Unix socket: the daemon serves the stores' snapshots on it (its directory created 0700, the socket 0600, a socket a former run left replaced, any other file there refused), `--backup` asks it; empty serves none ([Hot backup](#hot-backup)) |
+| `--backup-socket` | — | the hot backup's Unix socket: the daemon serves the stores' snapshots on it (its directory created 0700, the socket 0600, a socket a former run left replaced; a running daemon's socket, any other file there and a directory group or others may write are refused: the daemon then runs without a hot backup and logs `fabricserver.backup.listen_failed`), `--backup` asks it; empty serves none ([Hot backup](#hot-backup)) |
 | `--snapshot-on-stop` | `false` | copy every store to its snapshot (`<store>.snapshot`) once the controller and the device nodes stopped, for a host that backs up a stopped daemon's directory without the live stores; the next start removes them ([Hot backup](#hot-backup)) |
 
 ### Regulatory location and country code
@@ -438,15 +443,23 @@ Under `--storage-path`: a new directory is created with mode 0700, an
 existing one of the daemon's user is tightened to 0700 at start
 (`fabricserver.storage.tightened`); one of another user is refused when
 group or others may write it, else kept with a warning
-(`fabricserver.storage.foreign_owner`). `nodes.json` and
-`bridge-credentials.json` are written through a new temporary file,
-synced, renamed into place and the directory synced.
+(`fabricserver.storage.foreign_owner`). One daemon at a time uses the
+directory: it holds a lock on `storage.lock` from its start to its end, and a
+second one, whichever halves it runs, stops before it touches a file there.
+
+`server.json`, `nodes.json` and `bridge-credentials.json` are written through a
+new temporary file (`<name>.tmp-…`), synced, renamed into place and the
+directory synced; one a crash left is removed at the next start
+(`fabricserver.storage.leftover_removed`). One of the three that group or
+others may read, a restored copy for example, is tightened to 0600 at start
+(`fabricserver.storage.tightened`).
 
 | File | Content |
 | --- | --- |
+| `storage.lock` | the directory's instance lock, an empty file (`flock`; not on Windows, where the stores' own locks refuse a second daemon); it stays after a stop |
 | `fabric-server.db` (+ `-wal`, `-shm`) | the controller's SQLite database: our fabric and its CA, the paired nodes and their attribute images, the groups of `set_group` with their keys (go-fabric's stores) |
 | `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
-| `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs and the endpoint numbers of the declared keys; an erase in the pages empties it and keeps the file |
+| `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs, the endpoint numbers of the declared keys and the users, codes and schedules of the declared locks; an erase in the pages empties it and keeps the file |
 | `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
 | `<store>.lock`, `<store>.pid` | beside every store (`fabric-server.db`, `bridge.db`, `bridge-<key>.db`): go-fabric's instance lock (`flock`) and the pid of its holder; a second process on the same store fails at start (go-fabric v0.40.0). They stay after a stop; deleting a node removes them with its store |
@@ -543,7 +556,10 @@ go-fabric `controller/controller.go:159-168` at v0.32.0):
   the ICD Check-In keys; certificates, fabric and node ids and the nodes'
   attribute values stay readable (`controller/controller.go:162-168` at go-fabric v0.32.0);
 - in `bridge.db` and every `bridge-<key>.db`: the node's credential store
-  (`node/config.go:803-817` at go-fabric v0.32.0).
+  (`node/config.go:803-817` at go-fabric v0.32.0), with the codes of the declared
+  locks and the key they are encrypted with. Without a sealing key that key lies
+  beside the codes in the same file, so whoever reads the file, or its backup,
+  can read them; the names and schedules of a lock's users are never sealed.
 
 `server.json` (the Wi-Fi credentials and Thread datasets), `nodes.json`
 (the registry nodes' passcodes) and `bridge-credentials.json` (the first
@@ -558,7 +574,12 @@ logs `fabricserver.seal.sealed`; a passcode drawn on the first start is
 held in memory and written once that store opened, sealed under the key
 (in clear only without one), so a start that fails before writes none; a
 rotation seals each file under the new key the same
-way. A sealed file under another key, or without the key, stops the start
+way. What belongs to a half that is off, or to a node that did not start, is
+not sealed by that start and stays as it was, in clear if it was written before
+the key was set: every start with a key names such stores and files
+(`fabricserver.seal.incomplete`; a store a half that is off left sealed is
+named too, since only opening it tells). Run once with that half on to seal
+them. A sealed file under another key, or without the key, stops the start
 with the messages below, naming the file.
 
 The key file holds 32 bytes as 64 hex digits (white space around them is
@@ -765,12 +786,22 @@ paired device.
   host networking, a host service). Prefer a Unix socket in a directory of
   the daemon's own (mode 0700; the socket itself is 0660, so the daemon
   user's group may connect) or a token.
+  A start without a token on TCP says so (`fabricserver.api.no_token`).
 - A TCP listener beyond loopback requires `--token` or `--token-file`; the
   daemon refuses to start without one, and refuses a tokenless listener
   whose bound address is not loopback (a `localhost` the resolver maps
   elsewhere). Clients send `Authorization: Bearer <token>` (the scheme in
   any case) or the query parameter `?token=<token>`. Every route (`/ws`,
   `/health`, `/metrics`, `/schema`, `/bridge`) is behind it.
+- Wrong tokens are throttled per address: after 5 within a minute it is
+  answered 429 with `Retry-After` until the minute ends, with the right token
+  too; no other address is affected. Loopback and a Unix socket are shared by
+  every program of the host, so there the right token always passes and a
+  wrong one beyond the limit gets its 429 a second late. A request without a
+  token is a plain 401 and not counted. The first wrong token of an address
+  and the one that reaches the limit are logged
+  (`fabricserver.api.token_refused`: the address and the count, never the
+  token).
 - `--bridge` on a TCP listener needs a token, loopback included: `/bridge`
   hands its client every node's pairing codes and the bridged devices'
   writes. A Unix socket needs none.
@@ -788,6 +819,15 @@ paired device.
   to `?token=`, which lands in URLs and whatever logs them. A TCP
   listener beyond loopback with a token is accepted with a start warning
   (`fabricserver.api.plain_ws`).
+- **Bounds of the listeners.** The API's and the pages' listener each hold a
+  limited number of connections, before a request is read: 256 in all and 64
+  from one address, the API's plus `--max-connections`. Loopback, a Unix
+  socket and the address of `--web-admin-source` or `--web-proxy-source` stand
+  for many clients and have no share of their own. One more is closed at once
+  (`fabricserver.http.connection_refused`, at most one line a minute). A
+  request's headers may have 32 KiB (431 beyond), and must arrive within 10 s;
+  a client that takes no 64 KiB of its answer within 30 s loses the connection.
+  Event streams and WebSockets stay open.
 - `--token` does not cover the pages, except as their admin secret in
   `--web-admin`: `--web` is a server of its own with its own admin modes
   ([The pages](#the-pages)).
@@ -1027,8 +1067,9 @@ controller and log streams) follows the rule a node page's write follows:
   `--web-admin-unauthenticated` accepts it, with a start warning
   (`fabricserver.web.admin_unauthenticated`);
 - `--web-admin-source IP` — only requests from that address are answered,
-  each as an admin: the Ingress proxy of a Home Assistant add-on
-  authenticates the user ([addon.md](addon.md)). A source address is a
+  each as an admin, for a proxy that lets only administrators through. Behind
+  Home Assistant's Ingress `--web-admin-homeassistant` narrows it to the users
+  Home Assistant calls administrators ([addon.md](addon.md)). A source address is a
   credential only where the proxy alone can produce it: a loopback,
   unspecified or host address (one of the host's own interfaces, as read at
   start) is the
@@ -1361,6 +1402,9 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
   `controller/softwareupdate/manager.go:1742-1747` at v0.34.0); test images are removed while
   `--enable-test-net-dcl` is off; uploaded images are never removed
   automatically — delete their files under `ota/` with the daemon stopped.
+  They may take 1 GiB in all: an upload beyond is
+  refused with the size and that advice (`OtaUploadError`), so uploads do not
+  take the disk the databases need. Images stored before stay.
 - **Consent.** Only `update_node` starts an update (Home Assistant's
   install); the server never consents on its own. The consent is kept in
   `fabric-server.db` (the settings key `controller.ota.consents`) and

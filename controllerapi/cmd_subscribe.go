@@ -35,7 +35,7 @@ type ownedSub struct {
 	mu        sync.Mutex
 	sub       *client.Subscription
 	key       subKey
-	opened    bool // Subscribe returned
+	opened    bool // Subscribe returned, the subscription open
 	responded bool // the subscribe response was sent
 	priming   []*client.Report
 	pending   []*client.Report
@@ -50,6 +50,7 @@ func (o *ownedSub) onReport(_ context.Context, rep *client.Report) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	switch {
+	case o.ended:
 	case !o.opened:
 		o.priming = append(o.priming, rep)
 	case !o.responded:
@@ -63,9 +64,6 @@ func (o *ownedSub) onReport(_ context.Context, rep *client.Report) error {
 // sendReportLocked sends subscription_report, droppable under
 // backpressure (docs/websockets_api.md:2243-2247).
 func (o *ownedSub) sendReportLocked(rep *client.Report) {
-	if o.ended {
-		return
-	}
 	d := newReportData()
 	d.add(o.nodeID, rep)
 	data := struct {
@@ -73,11 +71,11 @@ func (o *ownedSub) sendReportLocked(rep *client.Report) {
 		SubscriptionID uint32 `json:"subscription_id"`
 		reportData
 	}{uint64(o.nodeID), o.key.id, d}
-	o.conn.send.SendOrdered(protocol.MustEncode(protocol.Event{Event: "subscription_report", Data: data}), true)
+	o.conn.send.SendOrdered(o.conn.s.eventFrame("subscription_report", data), true)
 }
 
-// responded flushes the reports that arrived between Subscribe and its
-// response.
+// respondedNow flushes the reports that arrived between Subscribe and its
+// response, and the end if that came too: the client knows the id by now.
 func (o *ownedSub) respondedNow() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -86,11 +84,15 @@ func (o *ownedSub) respondedNow() {
 		o.sendReportLocked(rep)
 	}
 	o.pending = nil
+	if o.ended && !o.byUs {
+		o.sendEnded()
+	}
 }
 
 // onClosed is the subscription's end: unless the connection itself ended it, it
 // is announced with subscription_ended, never dropped
-// (docs/websockets_api.md:2245, :2249-2258).
+// (docs/websockets_api.md:2245, :2249-2258), after the subscribe response. An
+// end before Subscribe returned is that command's to report.
 func (o *ownedSub) onClosed() {
 	o.mu.Lock()
 	if o.ended {
@@ -98,7 +100,7 @@ func (o *ownedSub) onClosed() {
 		return
 	}
 	o.ended = true
-	byUs, opened := o.byUs, o.opened
+	byUs, opened, responded := o.byUs, o.opened, o.responded
 	o.mu.Unlock()
 	if !opened {
 		return
@@ -108,11 +110,15 @@ func (o *ownedSub) onClosed() {
 		delete(o.conn.subs, o.key)
 	}
 	o.conn.mu.Unlock()
-	if byUs {
+	if byUs || !responded {
 		return
 	}
+	o.sendEnded()
+}
+
+func (o *ownedSub) sendEnded() {
 	data := map[string]any{"node_id": o.nodeID, "subscription_id": o.key.id}
-	o.conn.send.SendOrdered(protocol.MustEncode(protocol.Event{Event: "subscription_ended", Data: data}), false)
+	o.conn.send.SendOrdered(o.conn.s.eventFrame("subscription_ended", data), false)
 }
 
 // close ends the subscription; announce sends subscription_ended (a node
@@ -145,6 +151,14 @@ func (s *Server) endNodeSubscriptions(nodeID datatype.NodeID) {
 		}
 	}
 }
+
+// subscribeNode is a node's subscribe, and subscribed runs once the
+// subscription is registered; variables for the tests, whose devices do not
+// end one in between.
+var (
+	subscribeNode = (*client.Node).Subscribe
+	subscribed    = func(*client.Subscription) {}
+)
 
 // cmdSubscribe opens a subscription owned by the connection
 // (docs/websockets_api.md:821-884); only with --disable-auto-subscription.
@@ -190,19 +204,27 @@ func cmdSubscribe(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 		Updated:              o.onReport,
 		Closed:               func(context.Context) { o.onClosed() },
 	}
-	sub, err := n.Subscribe(ctx, req)
+	sub, err := subscribeNode(n, ctx, req)
 	if err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
 	o.mu.Lock()
+	if o.ended {
+		// Over already: the device lost it, or gave its id to another
+		// subscription, which may be stored under that id.
+		o.mu.Unlock()
+		return nil, protocol.Errorf(protocol.UnknownError, "%s: the subscription ended while it was set up", c.req.Command)
+	}
 	o.sub, o.opened, o.key = sub, true, subKey{node: nodeID, id: sub.ID()}
 	priming := o.priming
 	o.priming = nil
-	o.mu.Unlock()
+	// Stored under o.mu, so an end from here on finds the entry.
 	c.conn.mu.Lock()
 	c.conn.subs[o.key] = o
 	c.conn.mu.Unlock()
+	o.mu.Unlock()
 	c.after = o.respondedNow
+	subscribed(sub)
 	d := newReportData()
 	for _, rep := range priming {
 		d.add(nodeID, rep)

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -249,5 +250,70 @@ func TestNormalizeLabel(t *testing.T) {
 		if got := normalizeLabel(in); got != want {
 			t.Errorf("normalizeLabel(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestCredentialBounds: a value longer than a node could take, a long id and
+// an entry beyond the count are refused as invalid; what is stored already
+// loads, and can be replaced and removed.
+func TestCredentialBounds(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("x", 100)
+	doc := `{"wifi":[{"id":"` + long + `","ssid":"` + long + `","credentials":"` + long + `"}]}`
+	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := openSettings(dir, slog.New(slog.DiscardHandler), sealfile.Keys{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.setWifi(long, "home", "password"); err != nil {
+		t.Errorf("a stored long id: %v", err)
+	}
+	x := func(n int) string { return strings.Repeat("x", n) }
+	dataset := func(n int) string { return strings.Repeat("ab", n) }
+	for name, c := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"an SSID of 32 bytes":     {cfg.setWifi("a", x(32), "p"), true},
+		"an SSID of 33 bytes":     {cfg.setWifi("b", x(33), "p"), false},
+		"no SSID":                 {cfg.setWifi("b", "", "p"), false},
+		"a password of 64 bytes":  {cfg.setWifi("a", "s", x(64)), true},
+		"a password of 65 bytes":  {cfg.setWifi("b", "s", x(65)), false},
+		"an id of 64 bytes":       {cfg.setWifi(x(64), "s", "p"), true},
+		"an id of 65 bytes":       {cfg.setWifi(x(65), "s", "p"), false},
+		"a dataset of 254 bytes":  {cfg.setThread("a", dataset(254)), true},
+		"a dataset of 255 bytes":  {cfg.setThread("b", dataset(255)), false},
+		"a Thread id of 65 bytes": {cfg.setThread(x(65), dataset(9)), false},
+	} {
+		if (c.err == nil) != c.want || (c.err != nil && !isInvalidSetting(c.err)) {
+			t.Errorf("%s: %v", name, c.err)
+		}
+	}
+	for i := len(cfg.data.Wifi); i < maxCredentials; i++ {
+		if err := cfg.setWifi("w"+strconv.Itoa(i), "s", "p"); err != nil {
+			t.Fatalf("Wi-Fi entry %d: %v", i+1, err)
+		}
+	}
+	for i := len(cfg.data.Thread); i < maxCredentials; i++ {
+		if err := cfg.setThread("t"+strconv.Itoa(i), dataset(9)); err != nil {
+			t.Fatalf("Thread entry %d: %v", i+1, err)
+		}
+	}
+	if err := cfg.setWifi("one-more", "s", "p"); !isInvalidSetting(err) {
+		t.Errorf("Wi-Fi entry %d: %v", maxCredentials+1, err)
+	}
+	if err := cfg.setThread("one-more", dataset(9)); !isInvalidSetting(err) {
+		t.Errorf("Thread entry %d: %v", maxCredentials+1, err)
+	}
+	if err := cfg.setWifi("a", "changed", "p"); err != nil {
+		t.Errorf("a stored entry of a full list: %v", err)
+	}
+	if err := cfg.removeWifi(long); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.setWifi("one-more", "s", "p"); err != nil {
+		t.Errorf("after a removal: %v", err)
 	}
 }

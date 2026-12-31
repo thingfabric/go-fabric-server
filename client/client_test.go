@@ -86,8 +86,8 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, e := range f.events {
 			_ = ws.Write(ctx, websocket.MessageText, []byte(e))
 		}
-		// A frame the reader skips: not JSON.
-		_ = ws.Write(ctx, websocket.MessageText, []byte("not json"))
+		// A frame the reader skips: neither an event nor an answer.
+		_ = ws.Write(ctx, websocket.MessageText, []byte(`{"note":1}`))
 		f.mu.Lock()
 		answer := `{"message_id":` + string(req.ID) + `,"result":` + or(f.answers[req.Command], "null") + `}`
 		if d, ok := f.fails[req.Command]; ok {
@@ -488,7 +488,7 @@ func TestDialRefusals(t *testing.T) {
 // the device dump; each host command sends its arguments.
 func TestBridgeCommands(t *testing.T) {
 	f := &fake{
-		first: `{"bridge_schema_version":3,"sdk_version":"v-test","capabilities":["c"],"node":"n1"}`,
+		first: `{"bridge_schema_version":4,"sdk_version":"v-test","capabilities":["c"],"node":"n1"}`,
 		answers: map[string]string{
 			"start_listening": `{"devices":[{"key":"a","type":"OnOffLight","endpoint":3,"reachable":true}]}`,
 			"declare":         `{"devices":[{"key":"a","action":"added","endpoint":3}],"removed":["b"]}`,
@@ -502,7 +502,7 @@ func TestBridgeCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = b.Close() }()
-	if path, _ := f.dialled(); path != "/bridge/n1" || b.Info().Node != "n1" || b.Info().BridgeSchemaVersion != 3 {
+	if path, _ := f.dialled(); path != "/bridge/n1" || b.Info().Node != "n1" || b.Info().BridgeSchemaVersion != 4 {
 		t.Fatalf("dialled %s, info %+v", path, b.Info())
 	}
 	if d := b.Devices(); len(d) != 1 || d[0].Key != "a" || d[0].Endpoint == nil || *d[0].Endpoint != 3 {

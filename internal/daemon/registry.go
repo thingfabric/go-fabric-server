@@ -397,8 +397,11 @@ func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabr
 	if len(r.entries) >= r.limit {
 		return fabricui.NodeEntry{}, fmt.Errorf("%w: %d nodes beside the default node (--node-limit)", fabricui.ErrNodeLimit, r.limit)
 	}
-	e := registryEntry{Key: r.allocKey(spec.Label), Label: strings.TrimSpace(spec.Label), CreatedAt: time.Now().UTC().Truncate(time.Second)}
-	var err error
+	key, err := r.allocKey(spec.Label)
+	if err != nil {
+		return fabricui.NodeEntry{}, err
+	}
+	e := registryEntry{Key: key, Label: strings.TrimSpace(spec.Label), CreatedAt: time.Now().UTC().Truncate(time.Second)}
 	if e.Listen, err = r.allocListen(ctx); err != nil {
 		return fabricui.NodeEntry{}, err
 	}
@@ -739,15 +742,17 @@ func (r *nodeRegistry) removeStore(key string, closed bool) error {
 // before the slug drops what is not ASCII.
 var keyFold = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss", "å", "aa", "æ", "ae", "ø", "oe")
 
-// slugMax leaves room for a "-NN" suffix within nodeKey's 28 bytes.
+// slugMax leaves room for a "-NNN" suffix within nodeKey's 28 bytes.
 const slugMax = 24
 
 // allocKey is a key from label: lower-case ASCII letters and digits,
 // every other run one "-", at most slugMax bytes ("node" when nothing
 // remains); a key the registry, the default node or a page name holds,
 // or whose store file is on disk (a store this registry does not own:
-// it is never adopted), takes the first free suffix "-2", "-3", ….
-func (r *nodeRegistry) allocKey(label string) string {
+// it is never adopted), takes the first free suffix "-2", "-3", …, "-999"
+// (what slugMax leaves room for). A storage directory that does not say
+// whether a store is there is an error.
+func (r *nodeRegistry) allocKey(label string) (string, error) {
 	var b strings.Builder
 	dash := false
 	for _, c := range keyFold.Replace(strings.ToLower(label)) {
@@ -767,19 +772,29 @@ func (r *nodeRegistry) allocKey(label string) string {
 	if slug == "" {
 		slug = "node"
 	}
-	taken := func(k string) bool {
+	taken := func(k string) (bool, error) {
 		if k == fabricui.DefaultNodeKey || slices.Contains(pageNames, k) || r.index(k) >= 0 ||
 			r.stranded[k] != nil || r.unreset[k] != nil || removalKeyed(r.removing, k) {
-			return true
+			return true, nil
 		}
 		_, err := os.Stat(filepath.Join(r.dir, registryStore(k)))
-		return !errors.Is(err, os.ErrNotExist)
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return true, err
 	}
 	key := slug
-	for n := 2; taken(key); n++ {
+	for n := 2; n <= 1000; n++ {
+		held, err := taken(key)
+		if err != nil {
+			return "", fmt.Errorf("node registry: a key for %q: %w", label, err)
+		}
+		if !held {
+			return key, nil
+		}
 		key = slug + "-" + strconv.Itoa(n)
 	}
-	return key
+	return "", fmt.Errorf("node registry: every key for %q is taken: use another label", label)
 }
 
 // allocListen is the next free UDP port after the default node's, on its

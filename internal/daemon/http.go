@@ -10,6 +10,7 @@ package daemon
 import (
 	"encoding/json"
 	"expvar"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -36,7 +37,7 @@ func Mux(api *controllerapi.Server, br *bridgeapi.Server, token string) http.Han
 	if br != nil {
 		routes = newBridgeRoutes(routeHalf{Key: fabricui.DefaultNodeKey, Server: br})
 	}
-	h, err := apiHandler(Config{Token: token}, protocol.Listen{Network: "tcp", Address: "127.0.0.1:0"}, api, routes)
+	h, err := apiHandler(Config{Token: token}, protocol.Listen{Network: "tcp", Address: "127.0.0.1:0"}, api, routes, nil)
 	if err != nil {
 		panic(err) // the loopback list without --listen-allowed-hosts parses
 	}
@@ -45,12 +46,12 @@ func Mux(api *controllerapi.Server, br *bridgeapi.Server, token string) http.Han
 
 // muxRoutes is the server's HTTP surface: the routes of [apiRoutes],
 // every one behind the token when one is set.
-func muxRoutes(api *controllerapi.Server, bridges *bridgeRoutes, token, version string) http.Handler {
+func muxRoutes(api *controllerapi.Server, bridges *bridgeRoutes, token, version string, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	for _, r := range apiRoutes(api, bridges, version) {
 		mux.Handle(r.pattern, r.handler)
 	}
-	return protocol.RequireToken(token, mux)
+	return protocol.RequireToken(token, mux, log)
 }
 
 // route is one pattern of the API surface and its handler.

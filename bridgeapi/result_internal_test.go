@@ -79,6 +79,32 @@ func result(s *Server, args string) *protocol.Error {
 	return err
 }
 
+// TestResultSaysWhatItAnswers: a result without ok, error or a command's
+// response approves nothing: it is refused and the event stays pending. A
+// response alone answers its command.
+func TestResultSaysWhatItAnswers(t *testing.T) {
+	s := New(Options{})
+	status := kits[doorlockdef.ClusterID].responseDecoder(doorlockdef.CmdLockDoor)
+	for what, decode := range map[string]func(json.RawMessage) (any, error){"write": nil, "command": status} {
+		p := &pending{correlation: 6, what: what, done: make(chan outcome, 1), decode: decode}
+		s.pending[6] = p
+		says := []string{`{"correlation":6}`, `{"correlation":6,"status":126}`, `{"correlation":6,"ok":null}`, `{"correlation":6,"ok":null,"error":null,"response":null}`}
+		if what == "write" {
+			says = append(says, `{"correlation":6,"response":{}}`)
+		}
+		for _, args := range says {
+			if err := result(s, args); err == nil || err.ErrorCode != protocol.InvalidArguments || s.pending[6] != p {
+				t.Fatalf("%s, %s: %+v", what, args, err)
+			}
+		}
+	}
+	p := s.pending[6]
+	p.decode, p.done = kits[accountlogindef.ClusterID].responseDecoder(accountlogindef.CmdGetSetupPin), make(chan outcome, 1)
+	if err := result(s, `{"correlation":6,"response":{"setupPin":"20202021"}}`); err != nil {
+		t.Fatalf("a response alone: %+v", err)
+	}
+}
+
 // TestResultResponseFreshPerAttempt: a refused response leaves nothing behind:
 // the accepted one carries only its own members. Before, every attempt decoded
 // into the invocation's one value, so a DaysMask of the refused first answer

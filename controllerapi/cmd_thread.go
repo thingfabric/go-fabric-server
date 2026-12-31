@@ -225,7 +225,7 @@ func (s *Server) threadBatchChanged(svc *controller.ThreadDiagnostics, b control
 	for c := range s.conns {
 		if c.thread.Load() {
 			c.send.SendCoalescable("thread:"+b.ExtPANID, func() []byte {
-				return protocol.MustEncode(protocol.Event{Event: "thread_diagnostics_updated", Data: wireThreadBatch(svc, b)})
+				return s.eventFrame("thread_diagnostics_updated", wireThreadBatch(svc, b))
 			})
 		}
 	}

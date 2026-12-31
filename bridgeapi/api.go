@@ -25,8 +25,10 @@ import (
 // the controller half's. It moves on a change a client must follow: 2 since
 // 0.14.0, whose declaration takes device_key in place of device_address and
 // channel_address (go-fabric v0.37.0); 3 since 0.25.0, whose node opens its
-// window on request and whose pairing_codes are null while none is open.
-const BridgeSchemaVersion = 3
+// window on request and whose pairing_codes are null while none is open; 4
+// since a result without ok, error or response is refused and the server checks
+// a lock's PIN codes itself (hostLock).
+const BridgeSchemaVersion = 4
 
 // StatusBusy is the WebSocket close status of a second bridge client: the
 // daemon's node has one author.
@@ -111,9 +113,12 @@ type Server struct {
 	// count is len(devices), kept by recountLocked: the connection's cap
 	// reads it under its own lock, which a sender takes while it holds mu
 	// (protocol.ConnOptions.Nodes).
-	count   atomic.Int64
-	closing bool
-	subs    int
+	count atomic.Int64
+	// stateBytes is the counted size of the devices' state
+	// (MaxNodeStateBytes).
+	stateBytes int
+	closing    bool
+	subs       int
 
 	seq     atomic.Uint64
 	connSeq atomic.Uint64
@@ -254,11 +259,17 @@ func (s *Server) Health() (healthy bool, devices int) {
 	return s.started.Load() && !s.closing, len(s.devices)
 }
 
-// Shutdown sends server_shutdown to the client, waits until it is written
-// (or ctx ends) and closes it; pending results are answered. The node is
-// the caller's to stop. It is a barrier: no client is admitted after it
-// began, and the client's calls in flight have ended when it returns
-// (within ctx).
+// shutdownFlush is how long Shutdown waits for a client to take what was sent
+// to it, this module's judgement: one that reads takes server_shutdown at once,
+// and one that does not must leave the caller's time to the node's own stop. A
+// variable so a test can shorten it.
+var shutdownFlush = 2 * time.Second
+
+// Shutdown sends server_shutdown to the client, waits until it is written (at
+// most shutdownFlush, or until ctx ends) and closes it; pending results are
+// answered. The node is the caller's to stop. It is a barrier: no client is
+// admitted after it began, and the client's calls in flight have ended when it
+// returns (within ctx).
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
 	if s.closing {
@@ -278,7 +289,9 @@ func (s *Server) Shutdown(ctx context.Context) {
 		unreport()
 	}
 	if c != nil {
-		_ = c.send.Flush(ctx)
+		flush, cancel := context.WithTimeout(ctx, shutdownFlush)
+		_ = c.send.Flush(flush)
+		cancel()
 		c.close(websocket.StatusGoingAway, "server shutting down")
 		select {
 		case <-c.done:

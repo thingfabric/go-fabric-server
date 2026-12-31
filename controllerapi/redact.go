@@ -109,6 +109,20 @@ func loggedArgs(command string, raw json.RawMessage) (args any, ok bool) {
 	return out, true
 }
 
+// loggedArgsBytes bounds the argument log of one request: the payload of an
+// ordinary command whole, the start of a long one. The number is this server's
+// judgement.
+const loggedArgsBytes = 4 << 10
+
+// argsText is args, judged (loggedArgs), as the log holds them: JSON, cut.
+func argsText(args any) string {
+	b, err := protocol.Encode(args)
+	if err != nil {
+		return unjudged
+	}
+	return protocol.Clip(string(b), loggedArgsBytes)
+}
+
 // commandTarget is the command a device_command's args name, nil when
 // they name none the model knows.
 func commandTarget(raw json.RawMessage) *schema.Command {
@@ -198,65 +212,4 @@ func judgeValue(t schema.Type, secret bool, v any) any {
 		return sdpCredential.ReplaceAllString(x, "${1}"+redacted)
 	}
 	return v
-}
-
-// holdsSecret reports whether a value typed t may carry a secret: t, or
-// a member or entry of it, is marked.
-func holdsSecret(t schema.Type, secret bool, seen map[*schema.Struct]bool) bool {
-	if secret {
-		return true
-	}
-	switch {
-	case t.Meta == schema.MetaStruct && t.Struct == nil:
-		return true // a struct the tables do not resolve: fail closed
-	case t.Struct != nil:
-		if seen[t.Struct] {
-			return false
-		}
-		seen[t.Struct] = true
-		for i := range t.Struct.Fields {
-			if holdsSecret(t.Struct.Fields[i].Type, t.Struct.Fields[i].Secret, seen) {
-				return true
-			}
-		}
-	case t.Entry != nil:
-		return holdsSecret(*t.Entry, false, seen)
-	}
-	return false
-}
-
-// loggedDetails is an error's details as fabricserver.ws.error logs them.
-// For device_command and write_attribute they are the encoder's text,
-// which quotes the value it refused, so a target whose model holds a
-// secret — or an attribute the model does not know, whose value is
-// encoded untyped, or a target outside the Matter model — logs "[redacted]".
-// The wire answer is unchanged.
-func loggedDetails(command string, raw json.RawMessage, details string) string {
-	var t *schema.Type
-	switch command {
-	case "device_command":
-		cmd := commandTarget(raw)
-		if cmd == nil {
-			return details // refused before any value is read
-		}
-		if cmd.Custom {
-			return redacted
-		}
-		t = structOf(cmd.Fields)
-	case "write_attribute", "write_atomic_attribute":
-		if writePathOf(raw) == nil {
-			return details // refused before any value is read
-		}
-		a := writeTarget(raw)
-		if a == nil || a.Secret || a.Custom {
-			return redacted
-		}
-		t = &a.Type
-	default:
-		return details
-	}
-	if holdsSecret(*t, false, map[*schema.Struct]bool{}) {
-		return redacted
-	}
-	return details
 }

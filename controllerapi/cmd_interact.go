@@ -473,7 +473,7 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 			cluster: a.ClusterID, name: a.CommandName, payload: a.Payload,
 		})
 	}
-	n, _, perr := s.node(c.req.Command, a.NodeID)
+	n, nodeID, perr := s.node(c.req.Command, a.NodeID)
 	if perr != nil {
 		return nil, perr
 	}
@@ -520,10 +520,27 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 			return nil, nil
 		}
 	}
+	// A session this opens ends with the connection, as one of
+	// send_webrtc_provider_command does (docs/by_design.md B41).
+	svc, ictx := s.cameraService(), ctx
+	opens := svc != nil && clusterID == wpdef.ClusterID && opensSession(payload)
+	if opens {
+		var cancel context.CancelFunc
+		ictx, cancel = s.openingContext(ctx)
+		defer cancel()
+	}
 	opts := client.InvokeOptions{Timed: timed > 0 || cmd.Timed, TimedTimeout: timed, ExpectedProcessingTime: processing}
-	res, err := n.Invoke(ctx, endpoint, payload, opts)
+	res, err := n.Invoke(ictx, endpoint, payload, opts)
 	if err != nil {
 		return nil, nodeError(c.req.Command, err)
+	}
+	if id, ok := openedSession(res); ok && opens {
+		s.rawOpened(ctx, svc, c.conn, sessionAt{nodeID, endpoint, id})
+	}
+	if clusterID == wpdef.ClusterID && payload.Command == wpdef.CmdEndSession {
+		if id, err := sessionIDOf(payload); err == nil && !id.Null {
+			s.rawEnded(sessionAt{nodeID, endpoint, id.Value})
+		}
 	}
 	if !res.HasFields {
 		return nil, nil

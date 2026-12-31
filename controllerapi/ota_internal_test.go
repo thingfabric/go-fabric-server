@@ -31,7 +31,7 @@ func testOTAService(t *testing.T) (*otaService, *time.Time) {
 	t.Helper()
 	now := time.Unix(1_000_000, 0)
 	o := &otaService{
-		cfg: OTA{UploadDir: t.TempDir(), MaxUploadsInFlight: 2, MaxUploadSize: 1 << 20}, log: slog.New(slog.DiscardHandler),
+		cfg: OTA{UploadDir: t.TempDir(), MaxUploadsInFlight: 2, MaxUploadSize: 1 << 20, MaxStoredUploads: DefaultOTAStoredUploads}, log: slog.New(slog.DiscardHandler),
 		available: map[datatype.NodeID]softwareupdate.SoftwareUpdateInfo{}, uploads: map[string]*otaReservation{},
 	}
 	o.now = func() time.Time { return now }
@@ -218,4 +218,49 @@ func (repeatReader) Read(b []byte) (int, error) {
 		b[i] = 0x5A
 	}
 	return len(b), nil
+}
+
+// TestStoredUploadsAreBounded: an upload that takes the uploaded images
+// together beyond the bound is refused; one that replaces its own version is
+// not, and neither is one after an image was removed.
+func TestStoredUploadsAreBounded(t *testing.T) {
+	store, err := otastore.Open(filepath.Join(t.TempDir(), "ota"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, _ := testOTAService(t)
+	o.cfg.Images = softwareupdate.NewImages(softwareupdate.ImagesConfig{Blobs: store, Logger: o.log})
+	upload := func(version uint32) error {
+		t.Helper()
+		img, err := otaimage.Create(otaimage.CreateOptions{
+			VendorID: 0xFFF1, ProductID: 0x8001, SoftwareVersion: version, SoftwareVersionString: "v", Payload: make([]byte, 1000),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.cfg.MaxStoredUploads = int64(2*len(img)) + 10
+		staged := filepath.Join(store.UploadDir(), "staged")
+		if err := os.WriteFile(staged, img, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = o.store(t.Context(), staged)
+		return err
+	}
+	for _, v := range []uint32{1, 2, 2} {
+		if err := upload(v); err != nil {
+			t.Fatalf("version %d: %v", v, err)
+		}
+	}
+	if err := upload(3); err == nil || !strings.Contains(err.Error(), "together") {
+		t.Fatalf("beyond the bound: %v", err)
+	}
+	if n := len(o.cfg.Images.Find(t.Context(), softwareupdate.FindOptions{})); n != 2 {
+		t.Fatalf("%d images stored", n)
+	}
+	if _, err := o.cfg.Images.Delete(t.Context(), softwareupdate.DeleteOptions{Filename: "fff1.8001.local.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := upload(3); err != nil {
+		t.Fatalf("after a removal: %v", err)
+	}
 }

@@ -4,6 +4,7 @@
 package bridgeapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -243,11 +244,17 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	defer s.declMu.Unlock()
 	devs, err := s.decodeDeclaration(ctx, c.req.Args)
 	if err != nil {
-		return nil, invalidArgs(c.req.Command, "%v", err)
+		return nil, c.refuse(err)
 	}
 	s.mu.Lock()
 	old := maps.Clone(s.devices)
 	s.mu.Unlock()
+	if err := s.handOver(ctx, devs, old); err != nil {
+		for _, b := range devs {
+			b.release()
+		}
+		return nil, protocol.Errorf(protocol.UnknownError, "declare: %v", err)
+	}
 	results := make([]declared, len(devs))
 	named := map[string]bool{}
 	var removed []string
@@ -337,7 +344,9 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		switch {
 		case r.Error != "":
 			b.release()
+			b.records.serve(false)
 			if prev, ok := old[b.key]; ok && r.Action == "replaced" {
+				prev.records.serve(true)
 				order = append(order, prev.key)
 			}
 			continue
@@ -375,11 +384,13 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	for key := range old {
 		if _, ok := s.devices[key]; ok && !named[key] {
 			kept = append(kept, key)
+			old[key].records.serve(true)
 		}
 	}
 	sort.Strings(kept)
 	order = append(order, kept...)
 	s.order = order
+	s.sumStateLocked()
 	var withheld []withheldDevice
 	for _, key := range order {
 		if w := s.devices[key].withheld; w != nil {
@@ -388,7 +399,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	}
 	s.mu.Unlock()
 	if batchErr == nil && len(forgetErrs) == 0 {
-		forgot, err := forgetRetained(ctx, n, named)
+		forgot, err := s.forgetRetained(ctx, n, named)
 		removed = append(removed, forgot...)
 		if err != nil {
 			other = append(other, err)
@@ -424,7 +435,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 // declarations kept for keys the document has dropped and the numbers remove
 // kept for keys the document does not name, so the keys held by remove never
 // outnumber the last document's devices.
-func forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([]string, error) {
+func (s *Server) forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([]string, error) {
 	retained, err := aggregatorRetained(ctx, n.Aggregator())
 	if err != nil {
 		return nil, fmt.Errorf("the node's retained endpoint numbers: %w", err)
@@ -434,6 +445,10 @@ func forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([
 	for _, r := range retained {
 		key := r.Key.String()
 		if named[key] {
+			continue
+		}
+		if err := s.wipeLock(ctx, key); err != nil {
+			errs = append(errs, err)
 			continue
 		}
 		if err := aggregatorForget(ctx, n.Aggregator(), r.Key); err != nil {
@@ -460,7 +475,8 @@ func (s *Server) device(command, key string) (*bridged, *protocol.Error) {
 }
 
 // cmdSet applies a patch through the cluster's typed Set: every value is
-// checked by the kit, and all are stored or none.
+// checked by the kit, and all are stored or none. A patch that grows the state
+// past a cap (limits.go) is refused before it is applied.
 func cmdSet(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Device  string          `json:"device"`
@@ -489,11 +505,20 @@ func cmdSet(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	}
 	p, err := k.decodePatch(a.Patch, "patch")
 	if err != nil {
-		return nil, invalidArgs(c.req.Command, "%v", err)
+		return nil, c.refuse(err)
+	}
+	cluster, sizes := datatype.ClusterID(k.cluster().ID), patchSizes(k, a.Patch)
+	b.setMu.Lock()
+	defer b.setMu.Unlock()
+	growth := b.sizes.growth(cluster, sizes)
+	if err := s.reserve(b, growth); err != nil {
+		return nil, c.refuse(err)
 	}
 	if err := k.set(ctx, b.dev, p); err != nil {
-		return nil, invalidArgs(c.req.Command, "%s: %v", k.cluster().Name, err)
+		s.unreserve(b, growth)
+		return nil, c.refuse(fmt.Errorf("%s: %w", k.cluster().Name, &valueError{err.Error()}))
 	}
+	b.sizes.store(cluster, sizes)
 	return struct{}{}, nil
 }
 
@@ -523,6 +548,13 @@ func cmdHost(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	}
 	if a.DeviceAddress != nil || a.ChannelAddress != nil {
 		return nil, invalidArgs(c.req.Command, "device_address and channel_address are retired: a device's grouping is the declaration's device_key")
+	}
+	for member, text := range map[string]*string{"name": a.Name, "label": a.Label} {
+		if text != nil {
+			if err := nameTooLong(member, *text); err != nil {
+				return nil, c.refuse(err)
+			}
+		}
 	}
 	s.declMu.RLock()
 	defer s.declMu.RUnlock()
@@ -575,8 +607,11 @@ func cmdRemove(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if perr != nil {
 		return nil, perr
 	}
+	// The records stay for the key's return, as its endpoint number does.
+	b.records.serve(false)
 	err := s.node.Load().Aggregator().Remove(ctx, device.StringKey(a.Device))
 	if err != nil && !errors.Is(err, node.ErrUnknownKey) {
+		b.records.serve(true)
 		return nil, protocol.Errorf(protocol.UnknownError, "remove: %v", err)
 	}
 	s.mu.Lock()
@@ -611,7 +646,18 @@ func cmdForget(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	s.mu.Lock()
 	b := s.devices[a.Device]
 	s.mu.Unlock()
+	served := func(bool) {}
+	if b != nil {
+		served = b.records.serve
+	}
+	served(false)
+	// Before the key is free (handOver).
+	if err := s.wipeLock(ctx, a.Device); err != nil {
+		served(true)
+		return nil, protocol.Errorf(protocol.UnknownError, "forget: %v", err)
+	}
 	if err := s.node.Load().Aggregator().Forget(ctx, device.StringKey(a.Device)); err != nil {
+		served(true)
 		return nil, protocol.Errorf(protocol.UnknownError, "forget: %v", err)
 	}
 	s.mu.Lock()
@@ -628,6 +674,7 @@ func cmdForget(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 func (s *Server) drop(key string) {
 	delete(s.devices, key)
 	s.recountLocked()
+	s.sumStateLocked()
 	for i, k := range s.order {
 		if k == key {
 			s.order = append(s.order[:i:i], s.order[i+1:]...)
@@ -636,7 +683,10 @@ func (s *Server) drop(key string) {
 	}
 }
 
-// cmdResult answers a write or command event before its deadline.
+// cmdResult answers a write or command event before its deadline. The result
+// says what it answers: ok, error, or a command's response. One that says none
+// of them is refused and leaves the event pending, since an approval stores a
+// write and tells a controller Success.
 func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Correlation *protocol.Uint64 `json:"correlation"`
@@ -666,12 +716,18 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	}
 	s.mu.Lock()
 	p, ok := s.pending[id]
+	if s.conn != nil {
+		s.conn.silence.spoke()
+	}
 	s.mu.Unlock()
 	if !ok {
 		return nil, notPending()
 	}
 	var o outcome
+	answered := a.OK != nil || a.Error != nil || p.decode != nil && hasValue(a.Response)
 	switch {
+	case !answered:
+		return nil, invalidArgs(c.req.Command, "correlation %d: say ok or error", id)
 	case a.Error != nil:
 		o.err = &hostError{status: a.Error.Status, clusterStatus: a.Error.ClusterStatus}
 	case a.OK != nil && !*a.OK:
@@ -682,7 +738,7 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 		// answer again.
 		v, err := decodeResult(p, a.Response)
 		if err != nil {
-			return nil, invalidArgs(c.req.Command, "%v", err)
+			return nil, c.refuse(err)
 		}
 		o.response = v
 	}
@@ -694,9 +750,18 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 		return nil, notPending()
 	}
 	delete(s.pending, id)
+	if s.conn != nil {
+		s.conn.silence.answered(p.device)
+	}
 	s.mu.Unlock()
 	p.done <- o
 	return struct{}{}, nil
+}
+
+// hasValue reports whether a member was given with a value other than null.
+func hasValue(raw json.RawMessage) bool {
+	t := bytes.TrimSpace(raw)
+	return len(t) > 0 && string(t) != "null"
 }
 
 // decodeResult decodes a result's response for p (a seam: a test checks

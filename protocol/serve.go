@@ -9,7 +9,8 @@ import (
 )
 
 // DefaultRequestBudget is ConnOptions.RequestBudget's default: the bytes
-// of request frames one connection's calls hold at once. A call holds its
+// one connection's calls hold at once, each frame counted as what decoding
+// makes of it ([DecodedBytes]). A call holds its
 // frame, or the copy of its args the decode makes, until its handler returns —
 // also while it waits for a lock or a device — so without a budget a
 // connection holds MaxInFlight frames of up to the read limit (64 × 16 MiB). A
@@ -24,7 +25,9 @@ const DefaultRequestBudget = 32 << 20
 // connection's share. The lane is keyed on the size alone; the reader knows no
 // command, so short requests that wait fill the lane as well, and past
 // SmallFrameSlots of them a short request waits too. It holds at most
-// SmallFrameSlots × SmallFrameLimit bytes (1 MiB) past the budget.
+// SmallFrameSlots × SmallFrameLimit bytes of frames (1 MiB) past the budget,
+// which is about 33 MiB when they are nothing but small elements
+// ([DecodedBytes]).
 const (
 	SmallFrameLimit = 64 << 10
 	SmallFrameSlots = 16
@@ -32,9 +35,9 @@ const (
 
 // Serve reads request frames with read until it fails or ctx ends, and
 // answers each with handle on its own goroutine, as matterjs-server answers
-// requests concurrently: at most maxInFlight calls at once, and while the
-// calls running hold more than RequestBudget bytes of frames a frame waits
-// until one returns. A frame of at most SmallFrameLimit bytes that does
+// requests concurrently: at most maxInFlight calls at once, and a frame that
+// would take the calls running past RequestBudget bytes, counted decoded
+// ([DecodedBytes]), waits until one returns. A frame of at most SmallFrameLimit bytes that does
 // not fit goes into the small-frame lane instead, while one of its
 // SmallFrameSlots is free; only when that is full too does the reader
 // stop reading (it is parked; a frame behind one the reader holds
@@ -48,8 +51,8 @@ const (
 // returns): what a frame registers before it runs is in arrival order.
 // Serve ends when the send path does; it returns once every call
 // returned. With the reply ceiling (ConnOptions.ReplyCeiling) a connection
-// holds at most about RequestBudget + the lane's 1 MiB + ReplyCeiling
-// bytes, plus the one frame the reader holds while it waits.
+// holds at most about RequestBudget + the lane + ReplyCeiling +
+// SignalCeiling bytes, plus the one frame the reader holds while it waits.
 func (c *Conn) Serve(ctx context.Context, read func(context.Context) ([]byte, error), maxInFlight int, handle func(ctx context.Context, frame []byte, ready func())) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -75,11 +78,12 @@ func (c *Conn) Serve(ctx context.Context, read func(context.Context) ([]byte, er
 			break
 		}
 		c.Received()
-		n := len(data)
-		small, ok := a.try(n)
+		n := DecodedBytes(data)
+		fits := len(data) <= SmallFrameLimit
+		small, ok := a.try(n, fits)
 		if !ok {
 			c.setParked(true)
-			small, ok = a.wait(ctx, n)
+			small, ok = a.wait(ctx, n, fits)
 			c.setParked(false)
 		}
 		if !ok || ctx.Err() != nil {
@@ -119,8 +123,9 @@ type admission struct {
 	freed      chan struct{}
 }
 
-// try admits a frame of n bytes if it fits now; small reports the lane.
-func (a *admission) try(n int) (small, ok bool) {
+// try admits a frame counted as n bytes if it fits now, one that fits the lane
+// there when the budget is taken; small reports the lane.
+func (a *admission) try(n int, fits bool) (small, ok bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {
@@ -128,20 +133,20 @@ func (a *admission) try(n int) (small, ok bool) {
 		a.running++
 		a.held += n
 		return false, true
-	case n <= SmallFrameLimit && a.small < a.smallSlots:
+	case fits && a.small < a.smallSlots:
 		a.small++
 		return true, true
 	}
 	return false, false
 }
 
-// wait admits a frame of n bytes once it fits; false when ctx ended first.
-func (a *admission) wait(ctx context.Context, n int) (small, ok bool) {
+// wait is try once the frame fits; ok is false when ctx ended first.
+func (a *admission) wait(ctx context.Context, n int, fits bool) (small, ok bool) {
 	for {
 		a.mu.Lock()
 		freed := a.freed
 		a.mu.Unlock()
-		if small, ok := a.try(n); ok {
+		if small, ok := a.try(n, fits); ok {
 			return small, true
 		}
 		select {

@@ -326,6 +326,61 @@ and, with `--enable-time-sync`, gives it the time; a node without the server's
 subscription gets neither. go-fabric asks the node's own setting for both, and
 the setting outlives a restart (B14).
 
+**B41 — a session opened with `send_webrtc_provider_command` or
+`device_command` ends with the connection that opened it.** matterjs-server
+ends the sessions of `camera_start_stream` when their connection closes
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:805-807` at
+`8ceddf9a`); one opened on the raw route registers nothing with its camera
+subsystem (`docs/websockets_api.md:2362-2364`), so it runs on in the camera and
+holds its stream there after the client that opened it left. Here the server
+remembers which connection sent the `ProvideOffer` (without a session id) or
+the `SolicitOffer`, on either command, and sends the camera an `EndSession`
+when that connection closes. An offer still unanswered then is waited for up to
+ten seconds, since only the answer names the session to end. Everything else
+about such a session stays as there: it has no owner, its signals go to every
+connection opted in, any client can answer, signal for and stop it, and its end
+is a `camera_session_ended` to the connections that hear those. A new offer in
+an open session does not move it to another connection. A client that hands a
+session over to another one keeps its own connection open for as long as the
+session is to last.
+
+**B42 — `remove_matter_fabric` fails when the node refuses the removal.** A
+node answers `RemoveFabric` with a `NOCResponse`, whose status says whether the
+fabric is gone; the command itself succeeds either way. matterjs-server does not
+look at it and answers `{}`
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:2475-2482`,
+`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2904-2906` at
+`8ceddf9a`), so a client that takes an access away from another controller is
+told that it is gone while it stands. Here a status other than `Ok` is
+`UnknownError` (0), the details naming it and the node's own text; an answer
+that is no `NOCResponse` is one too. The status is in the details only: the
+`status` member of an error is an interaction status, and this is none.
+
+**B43 — for a client that is far behind, a node's `attribute_updated` frames
+become one `node_updated`.** matterjs-server keeps one waiting frame per
+attribute path and bounds only the others, since the paths are those of a finite
+data model (`packages/ws-controller/src/server/WebSocketConnection.ts:229-232`
+at `8ceddf9a`). A device states its own paths, though, in its attribute lists,
+and can state new ones for as long as it runs. Here an outbox above its cap
+turns the waiting frames of a node that has more than its share of the cap (20)
+into one `node_updated` with the node's newest data, before any event of another
+node is dropped for them; if that is not enough, those of the other nodes
+follow. A client that keeps the node data, as the Home Assistant integration
+does, ends with the same values. Frames under other keys a device or the network
+chooses, one per Thread network, end the connection above the cap, as node and
+endpoint changes do.
+
+**B44 — the search of a commissioning ends with the client that asked for
+it.** matterjs-server does not tie a commissioning to its connection: on a
+close it releases the connection's subscriptions and camera sessions
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:795-813` at
+`8ceddf9a`), and the search goes on until its time is up, which
+`discovery_timeout_s` sets as high as 48 hours. A device that shows up then is
+commissioned with nobody waiting for it. Here the search and the attempts on the
+passcode end with the connection. Once a device took the passcode the
+commissioning goes on, since one ended half-way leaves the device to wait for
+its fail-safe.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to
@@ -339,7 +394,36 @@ do not exclude each other.
 `handle_writes`/`handle_commands` the kit applies a write and answers a
 command from its state, and the host sees `changed`: a host that only mirrors
 state would otherwise have to answer every controller request in time, and
-a host that is slow or away would make every command fail.
+a host that is slow or away would make every command fail. A host that
+opted in and misses a deadline is not asked for a while (protocol.md, *Writes
+and commands the host answers*): a command handed on after its controller gave
+up would move a device nobody expects to move.
+
+**B45 — a lock's PIN codes are the server's to check.** A command in
+`handle_commands` is the host's whole, go-fabric's checks for it included
+(go-fabric `cluster/specserver/typed.go`, `CommandRegistrar`). The four DoorLock
+commands that move the bolt are not handed over so: a lock that tells its
+controllers it requires a PIN code would otherwise open without one whenever a
+host forgot the check. The host is the lock's actuator instead
+(`doorlockdef.StateSource`), asked after the server's authorization, and does not
+get the code. A host that checked codes itself lets the controllers store them in
+the server, or declares a lock that requires none (protocol.md, *A lock*).
+The server keeps them in the node's store (`doorlockdef.AuthStore`), for as long
+as the declaration keeps the key: a lock that forgot its codes at each restart
+would refuse its users. Where go-fabric refuses a lock whose stored records do
+not decrypt (`cluster/lock/doorlock_server.go`, `takeRecords`), the lock here is
+served without any, since a declaration is applied whole and one damaged record
+would take every other device off the network.
+
+**B46 — what a client stores with the server is bounded.** matterjs-server keeps
+every Wi-Fi and Thread credential it is given, of any length and number
+(`packages/ws-controller/src/server/ConfigStorage.ts:266-307` at `8ceddf9a`).
+Here a value no node could take, an SSID over 32 bytes, a password over 64 or a
+dataset over 254, is `InvalidArguments` when it is stored and not when a device
+is commissioned with it, and there are at most 100 entries of a kind with an id
+of at most 64 bytes, for every change writes the settings file whole. Uploaded
+OTA images may take 1 GiB in all: nothing removes them by itself, and they lie
+on the disk of the databases. What was stored before stays usable.
 
 **B13 — a declaration is the whole topology.** `declare` replaces the
 topology: a key the document no longer names is removed and its endpoint

@@ -62,7 +62,7 @@ func TestServerReportConnections(t *testing.T) {
 		t.Fatal("the cut report is not kept")
 	}
 	full := doc.Markdown(fabricui.ReportFull)
-	for _, want := range []string{"ws1 /ws since", "Python/3.13 aiohttp/3.12", "bridge1 /bridge dropped after 1h0m0s", "schema_version 15", "bridge_schema_version 3"} {
+	for _, want := range []string{"ws1 /ws since", "Python/3.13 aiohttp/3.12", "bridge1 /bridge dropped after 1h0m0s", "schema_version 15", "bridge_schema_version 4"} {
 		if !strings.Contains(full, want) {
 			t.Errorf("full variant lacks %q:\n%s", want, full)
 		}
@@ -93,7 +93,10 @@ func TestServerReportConnections(t *testing.T) {
 func TestServerReportNodeKey(t *testing.T) {
 	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	s := testServerReports(&now)
-	key := testRegistry(t, 8, nodeSpec{Discriminator: 3840}).allocKey("Wohnzimmer Licht")
+	key, err := testRegistry(t, 8, nodeSpec{Discriminator: 3840}).allocKey("Wohnzimmer Licht")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if key != "wohnzimmer-licht" {
 		t.Fatalf("key %q", key)
 	}

@@ -143,47 +143,11 @@ func TestLoggedArgs(t *testing.T) {
 	}
 }
 
-// TestLoggedDetails: the error details of a command whose target holds a
-// secret, or of a write to an attribute the model does not know, are
-// "[redacted]" in the log; others keep their text.
-func TestLoggedDetails(t *testing.T) {
-	dl := schema.ClusterByName("DoorLock")
-	onoff := schema.ClusterByName("OnOff")
-	args := func(v any) json.RawMessage {
-		b, err := json.Marshal(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}
-	for name, c := range map[string]struct {
-		command string
-		args    json.RawMessage
-		want    string
-	}{
-		"LockDoor":        {"device_command", args(map[string]any{"cluster_id": dl.ID, "command_name": "LockDoor"}), redacted},
-		"On":              {"device_command", args(map[string]any{"cluster_id": onoff.ID, "command_name": "On"}), "x"},
-		"unknown cmd":     {"device_command", args(map[string]any{"cluster_id": dl.ID, "command_name": "Nope"}), "x"},
-		"secret attr":     {"write_attribute", args(map[string]any{"attribute_path": fmt.Sprintf("1/%d/%d", dl.ID, dl.AttributeByName("AliroGroupResolvingKey").ID)}), redacted},
-		"unknown attr":    {"write_attribute", args(map[string]any{"attribute_path": fmt.Sprintf("1/%d/65000", dl.ID)}), redacted},
-		"vendor cmd":      {"device_command", args(map[string]any{"cluster_id": uint32(0x120BFE93), "command_name": "startSiren"}), redacted},
-		"added attr":      {"write_attribute", args(map[string]any{"attribute_path": "1/258/355729409"}), redacted},
-		"plain attr":      {"write_attribute", args(map[string]any{"attribute_path": fmt.Sprintf("1/%d/%d", onoff.ID, onoff.AttributeByName("OnTime").ID)}), "x"},
-		"no path":         {"write_attribute", args(map[string]any{}), "x"},
-		"another command": {"server_info", nil, "x"},
-	} {
-		if got := loggedDetails(c.command, c.args, "x"); got != c.want {
-			t.Errorf("%s: %q, want %q", name, got, c.want)
-		}
-	}
-}
-
 // TestLoggedArgsFailClosed: a top-level member no handler reads is
 // "[unjudged]", one it reads is logged as given by every spelling the
 // args decoder accepts; the SDP's ice-ufrag and ice-pwd lines are masked
 // as matterjs-server masks them; the ICE server's credential (a mark
-// under the snapshot's definitions) is "[redacted]"; a struct the tables
-// do not resolve holds a secret for the error details.
+// under the snapshot's definitions) is "[redacted]".
 func TestLoggedArgsFailClosed(t *testing.T) {
 	const pin = "OTE3MzU="
 	dl := schema.ClusterByName("DoorLock")
@@ -214,9 +178,6 @@ func TestLoggedArgsFailClosed(t *testing.T) {
 		t.Errorf("WebRTC: %s", got)
 	}
 
-	if !holdsSecret(schema.Type{Meta: schema.MetaStruct}, false, map[*schema.Struct]bool{}) {
-		t.Error("an unresolved struct holds no secret")
-	}
 	if got := judgeValue(schema.Type{Meta: schema.MetaStruct}, false, map[string]any{"x": 1}); got != unjudged {
 		t.Errorf("an unresolved struct: %v", got)
 	}

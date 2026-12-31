@@ -140,7 +140,8 @@ func (h *hooks) command(ctx context.Context, cmdID datatype.CommandID, fields an
 }
 
 // await registers p, sends the event to the listening client and waits
-// for its result, the deadline or the end of ctx.
+// for its result, the deadline or the end of ctx. While the client is silent
+// ([silence]) it answers as for a missed deadline, at once.
 func (s *Server) await(ctx context.Context, p *pending, event string, data map[string]any) (outcome, error) {
 	timeout := s.opts.ResultTimeout
 	deadline := time.Now().Add(timeout)
@@ -150,6 +151,11 @@ func (s *Server) await(ctx context.Context, p *pending, event string, data map[s
 		s.mu.Unlock()
 		s.log.Info("fabricserver.bridge.no_host", slog.String("event", event), slog.String("device", p.device), slog.String("cluster", p.cluster), slog.String("element", p.element))
 		return outcome{}, errNoHost
+	}
+	if c.silence.holds(p.device, time.Now()) {
+		s.mu.Unlock()
+		s.log.Info("fabricserver.bridge.silent_host", slog.String("event", event), slog.String("device", p.device), slog.String("cluster", p.cluster), slog.String("element", p.element))
+		return outcome{}, errTimeout
 	}
 	p.correlation = s.seq.Add(1)
 	s.pending[p.correlation] = p
@@ -161,6 +167,7 @@ func (s *Server) await(ctx context.Context, p *pending, event string, data map[s
 
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
+	late := false
 	select {
 	case o := <-p.done:
 		if o.err != nil {
@@ -168,12 +175,16 @@ func (s *Server) await(ctx context.Context, p *pending, event string, data map[s
 		}
 		return o, nil
 	case <-timer.C:
+		late = true
 	case <-ctx.Done():
 	}
 	s.mu.Lock()
 	_, still := s.pending[p.correlation]
 	delete(s.pending, p.correlation)
 	if still {
+		if late {
+			c.silence.missed(p.device, time.Now(), timeout)
+		}
 		s.emitLocked("result_timeout", map[string]any{
 			"correlation": p.correlation, "device": p.device, "cluster": p.cluster, p.attributeOrCommand(): p.element,
 		})

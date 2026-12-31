@@ -299,9 +299,27 @@ func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64,
 	)
 	switch r := req.(type) {
 	case wpdef.ProvideOfferRequest:
-		result, notices, err = p.ProvideOffer(ctx, r)
+		var resp wpdef.ProvideOfferResponse
+		// With an id it is a new offer in a session that is open.
+		opens := r.WebRtcSessionId.Null
+		octx := ctx
+		if opens {
+			var cancel context.CancelFunc
+			octx, cancel = s.openingContext(ctx)
+			defer cancel()
+		}
+		resp, notices, err = p.ProvideOffer(octx, r)
+		if result = resp; err == nil && opens {
+			s.rawOpened(ctx, svc, c.conn, sessionAt{datatype.NodeID(*id), ep, resp.WebRtcSessionId})
+		}
 	case wpdef.SolicitOfferRequest:
-		result, err = p.SolicitOffer(ctx, r)
+		var resp wpdef.SolicitOfferResponse
+		octx, cancel := s.openingContext(ctx)
+		defer cancel()
+		resp, err = p.SolicitOffer(octx, r)
+		if result = resp; err == nil {
+			s.rawOpened(ctx, svc, c.conn, sessionAt{datatype.NodeID(*id), ep, resp.WebRtcSessionId})
+		}
 	case wpdef.ProvideAnswerRequest:
 		err = p.ProvideAnswer(ctx, r)
 	case wpdef.ProvideIceCandidatesRequest:
@@ -348,6 +366,7 @@ func cmdCameraStartStream(ctx context.Context, s *Server, c *call) (any, *protoc
 	if err != nil {
 		return nil, cameraError(c.req.Command, err)
 	}
+	s.rawEnded(sessionAt{datatype.NodeID(*id), ep, sess.ID})
 	c.conn.startReturned(st, sess.ID)
 	return wireStartResult(sess), nil
 }

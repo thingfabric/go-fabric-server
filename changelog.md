@@ -6,6 +6,102 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `make workflow-lint` and the CI job "workflow lint": actionlint and zizmor over the workflows. `make action-pins` also holds the images the Dockerfiles build on to a digest.
+- Add-on: a new API token on request, by a file `api_token.new` in the add-on's config folder.
+- The start logs `FABRIC_SERVER_` variables no flag reads (`fabricserver.env.unknown`), a TCP listener without a token (`fabricserver.api.no_token`), a token file of another user (`fabricserver.token.foreign_owner`), and with a seal key the stores and files it did not seal (`fabricserver.seal.incomplete`).
+- `/bridge`: the users, codes and schedules of a declared lock are kept in the
+  node's store, for every declared lock. They survive a restart and a declaration
+  that replaces the device; `forget`, a declaration without the key or its lock,
+  and an erase of the node delete them. They are sealed with the store
+  (`--seal-key-file`) and are part of its backup. Records that do not load leave
+  the lock without codes (`fabricserver.bridge.lock_records` in the log).
+- `protocol`: `Conn.SendSignal`, `Conn.TrySendSignal`, `SignalCeiling`,
+  `Conn.SendPart`, `Elements`, `DecodedBytes`, `ElementBytes`.
+
+### Changed
+
+- A release is built only from a commit on `main` that passed every required check, and the add-on images are pushed only after the GitHub release exists. Archives and images are built without write rights and without shared caches, then published as built.
+- The add-on's daemon runs under an AppArmor profile of its own: it starts no other program and writes only under `/data`, `/config`, its folder in `/run` and `/tmp`.
+- Dependabot's updates of GitHub Actions and base images wait for a person; minor and patch updates of Go modules outside the family merge as before. An update whose type or ecosystem is unknown waits too.
+- The images' build context leaves out local stores and environment files.
+- **Break (`/bridge`):** `bridge_schema_version` is 4.
+  - The server authorizes a DoorLock's `LockDoor`, `UnlockDoor`,
+    `UnlockWithTimeout` and `UnboltDoor` (accessing fabric, operating mode,
+    lockout, PIN code, user, schedule) before it asks the host. A host that names
+    any of them in `handle_commands` gets every admitted operation of that lock
+    as `LockDoor`, `UnlockDoor` or `UnboltDoor` with empty `fields`, a relock
+    included. Migration: a host that checked PIN codes itself lets the
+    controllers store them in the server (leave `SetCredential`, `SetUser` and
+    the schedule commands out of `handle_commands`), or declares the lock without
+    `requirePinForRemoteOperation`. The server keeps users, codes and schedules
+    in the node's store, for every declared lock: they survive a restart and a
+    declaration that replaces the device, and are deleted by `forget`, by a
+    declaration without the key or its lock, and by an erase of the node.
+  - A `result` that says none of `ok`, `error` and a command's `response` is
+    `InvalidArguments`; the event stays pending.
+- `/bridge`: a host that missed a deadline is not asked again at once: for one
+  deadline further events of the device, and after two devices in a row those of
+  every device, are answered TIMEOUT without an event.
+- `/bridge`: the state of a device is at most 256 KiB and that of a node 16 MiB,
+  counted as the JSON given; a `name` or `label` is at most 4096 bytes.
+- `/bridge`: the log line of a refused request leaves out the value.
+- `client`: events that wait are bounded by `MaxEventBytes` (new) besides their
+  number; a redirect is not followed (unless `Options.HTTPClient` has a
+  `CheckRedirect` of its own); a dial's error names scheme, host and path only;
+  a malformed frame or a server silent for 90 s ends the connection. A call's
+  error then wraps `ErrClosed` with the reason: test it with `errors.Is`.
+- **Breaking (add-on): the web UI's administrator is a Home Assistant administrator, and needs Supervisor 2026.10.4 or later.** On an older Supervisor the web UI shows the status only and says so (`supervisor_too_old`, log `fabricserver.supervisor`); it follows within ten minutes of the update. Pairing through the integration and the bridge go on; the API token is in `app_configs/<slug>/api_token`. Outside the add-on: the new flag `--web-admin-homeassistant` beside `--web-admin-source`; without it nothing changes.
+- **Breaking: an empty `--token`, `--token-file`, `FABRIC_SERVER_TOKEN` or `FABRIC_SERVER_TOKEN_FILE` stops the start.** Leave it out for an API without a token.
+- **Breaking: one daemon per storage directory** (`storage.lock`). Two daemons that shared one with different halves need a directory each.
+- **Breaking (Go): `protocol.RequireToken` takes a `*slog.Logger`** as its last argument (nil is `slog.Default()`).
+- Wrong API tokens are throttled per address: after 5 in a minute it is answered 429 until the minute ends. On loopback and a Unix socket the right token always passes. Refused tokens are logged (`fabricserver.api.token_refused`).
+- The API and the pages bound their connections (256 in all, 64 per address, the API plus `--max-connections`), request headers (32 KiB) and a stalled answer (30 s per 64 KiB). WebSockets and event streams stay open.
+- Add-on: the web UI listens on the Supervisor's network only. A host without the address 172.30.32.1 gets no web UI and a warning, where it was on every interface before.
+- `set_wifi_credentials` and `set_thread_dataset` refuse an SSID over 32 bytes, a password over 64, a dataset over 254, an id over 64 and more than 100 entries of a kind (`InvalidArguments`). Stored entries stay usable.
+- Uploaded OTA images may take 1 GiB in all; an upload beyond is refused (`OtaUploadError`). Go: `controllerapi.OTA.MaxStoredUploads`.
+- `--backup-socket`: a running daemon's socket is refused, and so is a directory group or others may write; the daemon then runs without a hot backup and logs it. Go: `protocol.Listen.Mode`.
+- `bridge-credentials.json` readable by group or others is tightened to 0600 at the start, like `server.json` and `nodes.json`, and no longer refused.
+- `/ws`: `remove_matter_fabric` fails (`UnknownError`, with the node's status and
+  text) when the node refuses the removal; it answered success before.
+- `/ws`: a camera session opened with `send_webrtc_provider_command` ends with
+  the connection that opened it.
+- `/ws`: the search of `commission_with_code` and `commission_on_network` ends
+  when the client that asked disconnects; once a device took the passcode, its
+  commissioning goes on.
+- `/ws`: an attribute value nested deeper than 64 levels is `null`, and
+  `import_test_node` refuses a dump nested deeper than 66.
+- `/ws`: a request whose `args` hold more than 65,536 JSON elements is refused,
+  and at most 1000 test nodes and 128 MiB of them are kept.
+- `/ws`: for a client that is far behind, the waiting `attribute_updated` frames
+  of one node become one `node_updated`; more waiting
+  `thread_diagnostics_updated` of different networks than the outbox's cap end
+  the connection.
+- The request budget of a connection counts a frame as decoding makes it.
+- An error about an argument names its kind and place, not its value; the
+  argument log is cut after 4 KiB.
+- `/ws`: a camera session opened with `device_command` (`ProvideOffer`, `SolicitOffer`) ends with the connection that opened it, as one opened with `send_webrtc_provider_command` does; both also when the camera answers after the connection closed.
+
+### Fixed
+
+- `bridgeapi`: `Shutdown` waits at most 2 s for a client that does not read, so
+  erasing or deleting a node is not held up by it.
+- `--health-check` sends the token to its URL only: no redirect is followed and no proxy used.
+- Temporary files a crash left of `server.json`, `nodes.json` and `bridge-credentials.json` are removed at the start and left out of the add-on's backup.
+- A second start on a storage directory in use ends before it touches a running backup's snapshots.
+- Erase and Delete of a bridge node succeed while its client reads nothing.
+- Creating a bridge node ends with an error, and no longer hangs, when the storage directory cannot be read.
+- The public test passcode in a sealed `bridge-credentials.json` meets the same checks as `--bridge-passcode`.
+- A value a device reports that cannot be written as JSON no longer ends the
+  server or makes `start_listening` fail; an event that cannot be written costs
+  that event.
+- A camera that sends many signals no longer ends a client's connection: signals
+  have a ceiling of their own (1 MiB) and are dropped above it.
+- A subscription that ends while `subscribe` is still being answered is reported
+  to the client.
+- A read of a test node ends with its client.
+
 ## [0.27.0] - 2026-12-29
 
 go-fabric-ui v0.36.0. The web UI sends commands to a commissioned node. The

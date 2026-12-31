@@ -6,7 +6,8 @@
 # per-package floors), fuzz-smoke (the JSON decoders and paths), build (the
 # daemon, the image, the release matrix), compat-python (matterjs-server's
 # python client at Home Assistant's pin against the running daemon and a
-# commissioned reference bridge; required for merge from v0.3.0 on).
+# commissioned reference bridge; required for merge from v0.3.0 on),
+# workflow lint (actionlint and zizmor over the workflows themselves).
 name: ci
 
 on:
@@ -33,6 +34,14 @@ env:
   GOLICENSES_VERSION: "v1.6.0"
   SHELLCHECK_VERSION: "v0.11.0"
   SHELLCHECK_SHA256: "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
+  # The workflow linters (job workflow-lint), pinned the same way and to
+  # the Makefile's versions.
+  ACTIONLINT_VERSION: "v1.7.12"
+  ZIZMOR_VERSION: "1.33.1"
+  # The SHA-256 of zizmor's manylinux_2_28_x86_64 wheel at ZIZMOR_VERSION
+  # (PyPI's digest); zizmor has no dependencies, so pip --require-hashes
+  # installs exactly this file. A bump of ZIZMOR_VERSION bumps this with it.
+  ZIZMOR_SHA256: "49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151"
 
 jobs:
   lint:
@@ -40,6 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -77,6 +88,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -111,6 +123,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -130,6 +144,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -142,6 +158,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -154,6 +172,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -166,6 +186,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -182,6 +204,8 @@ jobs:
         run: make clusters-check
       - name: release matrix (dry run)
         run: make release
+      - name: the images' build context leaves out local stores
+        run: script/docker-context_test.sh
       - name: image
         run: docker build -f deploy/Dockerfile -t go-fabric-server:ci .
       - name: version check (internal/version, addon/config.yaml, changelog.md)
@@ -254,6 +278,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -269,3 +295,28 @@ jobs:
         env:
           COMPAT_BRIDGE: "1"
         run: PYTHON="$RUNNER_TEMP/compat/bin/python" test/compat/run.sh
+
+  # The workflows are code that runs with a token: actionlint (syntax,
+  # expressions, shellcheck over every run script) and zizmor (template
+  # injection, persisted credentials, caches in a release, dangerous
+  # triggers), as in go-fabric.
+  workflow-lint:
+    name: workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: install actionlint and zizmor
+        run: |
+          set -euo pipefail
+          go install "github.com/rhysd/actionlint/cmd/actionlint@$ACTIONLINT_VERSION"
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          printf 'zizmor==%s --hash=sha256:%s\n' "$ZIZMOR_VERSION" "$ZIZMOR_SHA256" >"$RUNNER_TEMP/zizmor-requirements.txt"
+          "$RUNNER_TEMP/zizmor/bin/pip" install --quiet --require-hashes --only-binary :all: -r "$RUNNER_TEMP/zizmor-requirements.txt"
+      - name: workflow lint
+        run: make workflow-lint ZIZMOR="$RUNNER_TEMP/zizmor/bin/zizmor"

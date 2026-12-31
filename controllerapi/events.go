@@ -6,6 +6,7 @@ package controllerapi
 import (
 	"encoding/binary"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
@@ -67,6 +68,19 @@ func eventData(nodeID datatype.NodeID, e *client.EventData) nodeEventData {
 	return d
 }
 
+// eventFrame is the frame of an event; nil, which the send path skips, when
+// data does not encode. That is logged and costs the one event: the callers
+// are callbacks and goroutines of the server's own, where nobody above would
+// take a panic.
+func (s *Server) eventFrame(event string, data any) []byte {
+	b, err := protocol.Encode(protocol.Event{Event: event, Data: data})
+	if err != nil {
+		s.log.Error("fabricserver.ws.encode", slog.String("event", event), slog.Any("err", err))
+		return nil
+	}
+	return b
+}
+
 // nodeEvent forwards an event the default subscription reported as
 // node_event (droppable under backpressure) and keeps it for diagnostics.
 func (s *Server) nodeEvent(local string, e client.EventData) {
@@ -77,11 +91,14 @@ func (s *Server) nodeEvent(local string, e client.EventData) {
 		return
 	}
 	d := eventData(st.nodeID, &e)
+	if e.HasValue && !renderable(e.Value) {
+		s.warnNested(st, slog.String("event", fmt.Sprintf("%d/%d/%d", e.Path.Endpoint, e.Path.Cluster, e.Path.Event)))
+	}
 	s.history = append(s.history, d)
 	if len(s.history) > eventHistorySize {
 		s.history = s.history[len(s.history)-eventHistorySize:]
 	}
-	frame := protocol.MustEncode(protocol.Event{Event: "node_event", Data: d})
+	frame := s.eventFrame("node_event", d)
 	s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, true) })
 }
 
@@ -149,7 +166,7 @@ func (s *Server) serverInfo() serverInfoData {
 // (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1189-1216;
 // reliable, not only to the listening ones).
 func (s *Server) broadcastServerInfo() {
-	frame := protocol.MustEncode(protocol.Event{Event: "server_info_updated", Data: s.serverInfo()})
+	frame := s.eventFrame("server_info_updated", s.serverInfo())
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for c := range s.conns {

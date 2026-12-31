@@ -29,12 +29,23 @@
 #   pages on the hassio gateway over TCP; the CSA ledger, firmware
 #   downloads and ESPHome Bluetooth proxies over TCP; the hot backup's
 #   Unix socket /run/fabric-server/backup.sock; netlink to enumerate the
-#   host's interfaces (run.sh's `ip` and the daemon). It uses no Supervisor
-#   API and no socket under /run/supervisor.
+#   host's interfaces (run.sh's `ip` and the daemon); the Supervisor's
+#   version, over its API's socket or TCP.
 # - It reads the image, and writes its stores, the API token, the OTA
 #   store and the snapshots under /data, and the token's copy and the seal
 #   key under the add-on config folder /config only; s6-overlay and bashio
 #   write under /run and /tmp.
+#
+# Two profiles, the shape of Home Assistant's example: the outer one for
+# s6-overlay, run.sh and bashio, and a child the daemon enters when run.sh
+# execs it. The child starts no program: the daemon runs none in the add-on.
+# It has the outer one's network rules and reads, writes where the daemon
+# keeps something and nowhere else, and of the capabilities only the one to
+# read and replace a file in /config that the user put there under another
+# owner.
+# The Supervisor counts and renames the lines that begin with `profile`; the
+# child's is indented. The hooks backup_pre and backup_post start in the
+# outer profile, the container's.
 
 #include <tunables/global>
 
@@ -63,7 +74,7 @@ profile go-fabric-server flags=(attach_disconnected,mediate_deleted) {
   / r,
   /** r,
 
-  # s6-overlay, run.sh, bashio and the daemon.
+  # s6-overlay, run.sh and bashio.
   /init ix,
   /bin/** ix,
   /sbin/** ix,
@@ -74,11 +85,14 @@ profile go-fabric-server flags=(attach_disconnected,mediate_deleted) {
   /command/** ix,
   /etc/s6-overlay/** ix,
   /run.sh ix,
-  /usr/bin/fabric-server ix,
+  # The daemon, in its own profile below; the exact path wins over
+  # /usr/bin/** above.
+  /usr/bin/fabric-server cx -> fabric-server,
 
-  # s6-overlay's state, its scripts under /run included, and the hot
-  # backup's socket.
-  /run/** rwkix,
+  # s6-overlay's state and the hot backup's socket. Of /run only s6-overlay's
+  # own directories hold programs.
+  /run/** rwk,
+  /run/{s6,s6-rc*,service}/** ix,
   /tmp/** rwk,
   /dev/tty rw,
 
@@ -88,4 +102,42 @@ profile go-fabric-server flags=(attach_disconnected,mediate_deleted) {
   /data/** rwk,
   /config/ r,
   /config/** rwk,
+
+  profile fabric-server flags=(attach_disconnected,mediate_deleted) {
+    #include <abstractions/base>
+
+    # /config is the user's folder: a certificate, a revocation set or a seal
+    # key there may belong to another user than root.
+    capability dac_override,
+
+    # The TERM of a stop comes from s6-overlay's forwarder; the Go runtime
+    # signals its own threads.
+    signal (receive),
+    signal (send) peer=@{profile_name},
+
+    network inet dgram,
+    network inet6 dgram,
+    network inet stream,
+    network inet6 stream,
+    network unix stream,
+    network unix dgram,
+    network netlink raw,
+
+    # Read of the image, /proc and /sys, as above; no `x` anywhere.
+    / r,
+    /** r,
+    /usr/bin/fabric-server mr,
+    /dev/tty rw,
+
+    # The hot backup's socket, and the Supervisor's API socket.
+    /run/fabric-server/ rw,
+    /run/fabric-server/** rwk,
+    /run/supervisor/api/supervisor.sock rw,
+    /tmp/** rwk,
+
+    /data/ r,
+    /data/** rwk,
+    /config/ r,
+    /config/** rwk,
+  }
 }
