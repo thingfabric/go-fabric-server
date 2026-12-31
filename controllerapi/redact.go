@@ -109,6 +109,20 @@ func loggedArgs(command string, raw json.RawMessage) (args any, ok bool) {
 	return out, true
 }
 
+// loggedArgsBytes bounds the argument log of one request: the payload of an
+// ordinary command whole, the start of a long one. The number is this server's
+// judgement.
+const loggedArgsBytes = 4 << 10
+
+// argsText is args, judged (loggedArgs), as the log holds them: JSON, cut.
+func argsText(args any) string {
+	b, err := protocol.Encode(args)
+	if err != nil {
+		return unjudged
+	}
+	return protocol.Clip(string(b), loggedArgsBytes)
+}
+
 // commandTarget is the command a device_command's args name, nil when
 // they name none the model knows.
 func commandTarget(raw json.RawMessage) *schema.Command {

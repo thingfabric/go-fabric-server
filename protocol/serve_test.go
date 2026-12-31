@@ -71,6 +71,38 @@ func TestServeRequestBudget(t *testing.T) {
 	<-done
 }
 
+// TestServeCountsElements: a frame of small elements counts as what decoding
+// makes of it, so few of them fill a budget that holds many of their bytes.
+func TestServeCountsElements(t *testing.T) {
+	frame := []byte("[" + strings.Repeat("0,", protocol.SmallFrameLimit) + "0]")
+	c := protocol.NewConn(t.Context(), newSlowSocket(), protocol.ConnOptions{RequestBudget: 2 * protocol.DecodedBytes(frame)})
+	defer c.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	var running, read atomic.Int64
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.Serve(ctx, func(ctx context.Context) ([]byte, error) {
+			if read.Add(1) > 8 {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return frame, nil
+		}, 64, func(ctx context.Context, _ []byte, ready func()) {
+			running.Add(1)
+			ready()
+			<-ctx.Done()
+		})
+	}()
+	waitFor(t, "a frame waiting in the reader", func() bool { return read.Load() >= 3 && running.Load() >= 2 })
+	time.Sleep(50 * time.Millisecond)
+	if r, n := running.Load(), read.Load(); r != 2 || n != 3 {
+		t.Errorf("%d calls running, %d frames read; want 2 and 3", r, n)
+	}
+	cancel()
+	<-done
+}
+
 // TestServeAdmitsOneLargeFrame: a frame above the budget runs alone, it is
 // never refused.
 func TestServeAdmitsOneLargeFrame(t *testing.T) {

@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,7 +52,19 @@ type testNode struct {
 	Attributes             map[string]json.RawMessage `json:"attributes"`
 	AttributeSubscriptions []any                      `json:"attribute_subscriptions"`
 	EndpointParents        json.RawMessage            `json:"endpoint_parents,omitempty"`
+
+	// size is what the node counts for maxTestNodeBytes.
+	size int
 }
+
+// The bounds of what import_test_node keeps, which nothing but remove_node
+// and a restart gives back: this server's judgement, well above the nodes of
+// a home. The bytes are counted as the dump's text decoded
+// (protocol.DecodedBytes).
+const (
+	maxTestNodes     = 1000
+	maxTestNodeBytes = 128 << 20
+)
 
 // testNodeAddresses are the addresses matterjs-server answers for a test node
 // (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:238-248).
@@ -105,6 +119,13 @@ func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Er
 			Nodes json.RawMessage `json:"nodes"`
 		} `json:"data"`
 	}
+	// Before the dump is decoded: what is refused is not built either.
+	s.mu.Lock()
+	perr := s.testNodeRoomLocked(c.req.Command, 0, protocol.DecodedBytes([]byte(*a.Dump)))
+	s.mu.Unlock()
+	if perr != nil {
+		return nil, perr
+	}
 	dec := json.NewDecoder(strings.NewReader(*a.Dump))
 	dec.UseNumber()
 	if err := dec.Decode(&dump); err != nil {
@@ -122,7 +143,11 @@ func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Er
 	if raws == nil {
 		return nil, protocol.Errorf(protocol.InvalidArguments, "Invalid dump format: cannot find node data")
 	}
+	if len(raws) > maxTestNodes {
+		return nil, tooManyTestNodes(c.req.Command)
+	}
 	nodes := make([]*testNode, 0, len(raws))
+	size := 0
 	for i, r := range raws {
 		if !jsonNestsAtMost(r, maxDumpDepth) {
 			return nil, invalidArgs(c.req.Command, "Invalid dump format: node %d nests deeper than %d levels", i, maxDumpDepth)
@@ -140,9 +165,15 @@ func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Er
 		if string(n.EndpointParents) == "null" {
 			n.EndpointParents = nil
 		}
+		n.size = protocol.DecodedBytes(r)
+		size += n.size
 		nodes = append(nodes, &n)
 	}
 	s.mu.Lock()
+	if perr := s.testNodeRoomLocked(c.req.Command, len(nodes), size); perr != nil {
+		s.mu.Unlock()
+		return nil, perr
+	}
 	defer s.topologyNodesChanged() // after the unlock below
 	defer s.mu.Unlock()
 	next := testNodeStart
@@ -161,6 +192,25 @@ func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Er
 		s.log.Info("fabricserver.test_node.imported", "node_id", n.NodeID, "attributes", len(n.Attributes))
 	}
 	return nil, nil
+}
+
+// testNodeRoomLocked refuses nodes more test nodes of size bytes where there
+// is no room for all of them; the caller holds s.mu.
+func (s *Server) testNodeRoomLocked(command string, nodes, size int) *protocol.Error {
+	if len(s.testNodes)+nodes > maxTestNodes {
+		return tooManyTestNodes(command)
+	}
+	for _, n := range s.testNodes {
+		size += n.size
+	}
+	if size > maxTestNodeBytes {
+		return invalidArgs(command, "the test nodes would hold more than %d MiB; remove_node makes room", maxTestNodeBytes>>20)
+	}
+	return nil
+}
+
+func tooManyTestNodes(command string) *protocol.Error {
+	return invalidArgs(command, "the server keeps at most %d test nodes; remove_node makes room", maxTestNodes)
 }
 
 // testNodeSource is the imported test nodes as a source of the topology
@@ -202,24 +252,37 @@ func present(raw json.RawMessage) bool {
 }
 
 // nodesOf reads a dump's nodes: an object of nodes (Object.values) or an
-// array.
+// array; nil when raw is neither. It reads no more than one past maxTestNodes,
+// which the caller refuses.
 func nodesOf(raw json.RawMessage) []json.RawMessage {
-	var arr []json.RawMessage
-	if json.Unmarshal(raw, &arr) == nil {
-		return arr
-	}
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(raw, &obj) != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	open, err := dec.Token()
+	if err != nil || open != json.Delim('[') && open != json.Delim('{') {
 		return nil
 	}
-	keys := make([]string, 0, len(obj))
-	for k := range obj {
-		keys = append(keys, k)
+	named := map[string]json.RawMessage{}
+	out := []json.RawMessage{}
+	for dec.More() && len(out)+len(named) <= maxTestNodes {
+		key := ""
+		if open == json.Delim('{') {
+			t, err := dec.Token()
+			if err != nil {
+				return nil
+			}
+			key, _ = t.(string)
+		}
+		var n json.RawMessage
+		if dec.Decode(&n) != nil {
+			return nil
+		}
+		if open == json.Delim('{') {
+			named[key] = n
+		} else {
+			out = append(out, n)
+		}
 	}
-	sort.Strings(keys)
-	out := make([]json.RawMessage, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, obj[k])
+	for _, k := range slices.Sorted(maps.Keys(named)) {
+		out = append(out, named[k])
 	}
 	return out
 }
@@ -239,9 +302,9 @@ func (s *Server) testNodeListLocked() []*testNode {
 // (packages/ws-controller/src/server/WebSocketControllerHandler.ts:326-328
 // #handlerFor and its callers); every other node command takes the registry's
 // route, where the node does not exist.
-var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *protocol.Error){
-	"get_node": func(_ *Server, _ *call, n *testNode) (any, *protocol.Error) { return n, nil },
-	"read_attribute": func(_ *Server, c *call, n *testNode) (any, *protocol.Error) {
+var testCommands = map[string]func(ctx context.Context, s *Server, c *call, n *testNode) (any, *protocol.Error){
+	"get_node": func(_ context.Context, _ *Server, _ *call, n *testNode) (any, *protocol.Error) { return n, nil },
+	"read_attribute": func(ctx context.Context, _ *Server, c *call, n *testNode) (any, *protocol.Error) {
 		var a struct {
 			AttributePath json.RawMessage `json:"attribute_path"`
 		}
@@ -254,6 +317,11 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		}
 		out := map[string]json.RawMessage{}
 		for _, p := range paths {
+			// A wildcard path goes over every attribute; the paths are as
+			// many as the client likes, so it is held to its presence.
+			if err := ctx.Err(); err != nil {
+				return nil, nodeError(c.req.Command, err)
+			}
 			if !strings.Contains(p, "*") {
 				out[p] = n.Attributes[p]
 				continue
@@ -272,7 +340,7 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 	},
 	"read":      refuseTestRead,
 	"subscribe": refuseTestRead,
-	"write_attribute": func(_ *Server, c *call, _ *testNode) (any, *protocol.Error) {
+	"write_attribute": func(_ context.Context, _ *Server, c *call, _ *testNode) (any, *protocol.Error) {
 		var a struct {
 			AttributePath *string `json:"attribute_path"`
 		}
@@ -298,15 +366,15 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 	// Checked as for a node, then not written: matterjs-server answers success
 	// (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:205-211
 	// at 8ceddf9a).
-	"write_atomic_attribute": func(_ *Server, c *call, _ *testNode) (any, *protocol.Error) {
+	"write_atomic_attribute": func(_ context.Context, _ *Server, c *call, _ *testNode) (any, *protocol.Error) {
 		_, w, perr := atomicWriteOf(c)
 		if perr != nil {
 			return nil, perr
 		}
 		return []writeResult{w.result(contract.StatusSuccess, nil)}, nil
 	},
-	"device_command": func(*Server, *call, *testNode) (any, *protocol.Error) { return nil, nil },
-	"batched_device_commands": func(_ *Server, c *call, _ *testNode) (any, *protocol.Error) {
+	"device_command": func(context.Context, *Server, *call, *testNode) (any, *protocol.Error) { return nil, nil },
+	"batched_device_commands": func(_ context.Context, _ *Server, c *call, _ *testNode) (any, *protocol.Error) {
 		var a struct {
 			Commands []json.RawMessage `json:"commands"`
 		}
@@ -319,8 +387,8 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		out := make([]batchedResult, len(a.Commands))
 		return out, nil
 	},
-	"get_node_ip_addresses": func(*Server, *call, *testNode) (any, *protocol.Error) { return testNodeAddresses, nil },
-	"ping_node": func(_ *Server, c *call, _ *testNode) (any, *protocol.Error) {
+	"get_node_ip_addresses": func(context.Context, *Server, *call, *testNode) (any, *protocol.Error) { return testNodeAddresses, nil },
+	"ping_node": func(_ context.Context, _ *Server, c *call, _ *testNode) (any, *protocol.Error) {
 		var a pingArgs
 		if err := c.args(&a); err != nil {
 			return nil, err
@@ -334,7 +402,7 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		}
 		return pingMap(res), nil
 	},
-	"remove_node": func(s *Server, _ *call, n *testNode) (any, *protocol.Error) {
+	"remove_node": func(_ context.Context, s *Server, _ *call, n *testNode) (any, *protocol.Error) {
 		s.mu.Lock()
 		// The node is looked up again under the lock: a concurrent
 		// remove_node took it meanwhile, and one node_removed is all a
@@ -352,7 +420,7 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, false) })
 		return nil, nil
 	},
-	"interview_node": func(s *Server, _ *call, n *testNode) (any, *protocol.Error) {
+	"interview_node": func(_ context.Context, s *Server, _ *call, n *testNode) (any, *protocol.Error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		// A stored test node is never written: answers encode it after
@@ -376,7 +444,7 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 	},
 }
 
-func refuseTestRead(*Server, *call, *testNode) (any, *protocol.Error) {
+func refuseTestRead(context.Context, *Server, *call, *testNode) (any, *protocol.Error) {
 	return nil, protocol.Errorf(protocol.InvalidArguments, "read and subscribe are not supported for test nodes")
 }
 

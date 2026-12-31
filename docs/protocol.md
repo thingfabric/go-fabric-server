@@ -522,7 +522,10 @@ addresses), `interview_node` (`node_updated`) and `remove_node`
 auto-subscription commands 8, every other node command 5. Test nodes are
 lost on a restart, as in matterjs-server. A node whose JSON nests deeper than
 66 levels is refused (8): a value of 64 levels, as in the node data below,
-inside `attributes`.
+inside `attributes`. The server keeps at most 1000 test nodes and 128 MiB of
+them (their JSON, and 64 bytes more for each of its elements), which
+matterjs-server does not bound; an import past either is refused (8) and adds
+none of its nodes, and `remove_node` makes room.
 
 ### Thread datasets
 
@@ -884,8 +887,11 @@ At most `--max-connections` clients (32 by default,
 HTTP 503 before the upgrade, a limit matterjs-server does not have.
 
 Requests are answered concurrently, at most 64 at once per connection, and
-within a budget of 32 MiB of request frames per connection: a request holds
-its bytes until it is answered. A request of at most 64 KiB that finds the
+within a budget of 32 MiB of requests per connection: a request holds
+its bytes until it is answered, and 64 bytes more for each element of its JSON,
+which is what decoding makes of a list of small ones. On `/ws` a request whose
+`args` hold more than 65,536 elements is refused (8); no message to a device
+has room for as many. A request of at most 64 KiB that finds the
 64 slots or the budget taken runs in a lane of its own, at most 16 such
 requests at once, so a short request (a bridge host's `result`) is answered
 while long ones wait — as long as fewer than 16 short requests wait in
@@ -900,8 +906,10 @@ behind the request that waits waits as well; one request always runs,
 however large). Nothing is closed: while the server is not reading, the
 pings it sends do not count (it reads no pong then); a client that died
 meanwhile is found once it reads again. With the response bound above,
-the lane's 1 MiB and the one frame of up to 16 MiB the reader holds while
-it waits, a connection holds at most about 65 MiB. Both halves, `/ws` and
+the camera signals' 1 MiB, the lane's 1 MiB of frames (about 33 MiB decoded,
+when they are nothing but small elements) and the one frame of up to 16 MiB
+the reader holds while it waits, a `/ws` connection holds at most about 98
+MiB, and one of ordinary requests far less. Both halves, `/ws` and
 `/bridge`, read this way.
 
 ## Extensions
@@ -1005,7 +1013,7 @@ payload decoder in `packages/ws-controller/src` and
   responses without a bound until its 5-minute watchdog
   (`WebSocketConnection.ts:155-158` `sendReliable` → `#directSend`,
   watchdog `:68`, at `8ceddf9a`).
-- The requests of one connection hold at most 32 MiB of request frames
+- The requests of one connection hold at most 32 MiB, counted as decoded,
   while they are answered; beyond it the server stops reading from the
   connection until one is answered. matterjs-server has no
   such budget.
@@ -1098,7 +1106,7 @@ payload decoder in `packages/ws-controller/src` and
   value of another shape, a struct the tables do not resolve, a member the
   model does not define, a top-level member no handler reads) is
   `"[unjudged]"`; the `ice-ufrag`/`ice-pwd` lines of an SDP string are
-  masked as matterjs-server masks them. The ICE server's `Credential`
+  masked as matterjs-server masks them, and the text is cut after 4 KiB. The ICE server's `Credential`
   carries the snapshot's mark and is `"[redacted]"`; its `Username` has no
   mark and is logged. Every other command logs no argument; the raw frame
   is never logged. `fabricserver.ws.error` logs an error's details as the

@@ -137,8 +137,8 @@ type ConnOptions struct {
 	// the largest reply sent) closes the connection. A single reply always
 	// goes.
 	ReplyCeiling int
-	// RequestBudget bounds the bytes of request frames the calls of the
-	// connection hold at once ([Conn.Serve]); 0 is DefaultRequestBudget.
+	// RequestBudget bounds the bytes the calls of the connection hold at
+	// once, their frames counted decoded ([Conn.Serve]); 0 is DefaultRequestBudget.
 	RequestBudget int
 	// Nodes is the node count the cap scales with, a counter the half
 	// keeps current; nil counts none. It is a counter, not a callback: the

@@ -93,3 +93,6 @@ func SetSubscribed(f func(*client.Subscription)) (restore func()) {
 	subscribed = f
 	return func() { subscribed = prev }
 }
+
+// ActiveConnections is the number of connections being served.
+func (s *Server) ActiveConnections() int { return int(s.active.Load()) }
