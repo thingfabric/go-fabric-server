@@ -344,6 +344,16 @@ opted in and misses a deadline is not asked for a while (protocol.md, *Writes
 and commands the host answers*): a command handed on after its controller gave
 up would move a device nobody expects to move.
 
+**B42 — a lock's PIN codes are the server's to check.** A command in
+`handle_commands` is the host's whole, go-fabric's checks for it included
+(go-fabric `cluster/specserver/typed.go`, `CommandRegistrar`). The four DoorLock
+commands that move the bolt are not handed over so: a lock that tells its
+controllers it requires a PIN code would otherwise open without one whenever a
+host forgot the check. The host is the lock's actuator instead
+(`doorlockdef.StateSource`), asked after the server's authorization, and does not
+get the code. A host that checked codes itself lets the controllers store them in
+the server, or declares a lock that requires none (protocol.md, *A lock*).
+
 **B13 — a declaration is the whole topology.** `declare` replaces the
 topology: a key the document no longer names is removed and its endpoint
 number forgotten (go-fabric `node/reserve.go`, `Batch.Forget`): a host

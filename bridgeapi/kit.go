@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"thingfabric.dev/go-fabric/cluster/spec"
+	doorlockdef "thingfabric.dev/go-fabric/cluster/spec/doorlock"
 	"thingfabric.dev/go-fabric/cluster/spec/specjson"
 	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/datatype"
@@ -368,7 +369,14 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 		}
 		dv.Field(k.onWriteField).Set(reflect.ValueOf(veto))
 	}
+	lock, isLock := any(&d).(*doorlockdef.Declare)
+	if isLock {
+		h.operate(lock)
+	}
 	for _, cmd := range h.commands {
+		if isLock && slices.Contains(lockOperations, cmd) {
+			continue
+		}
 		idx, ok := k.handlers[cmd]
 		if !ok {
 			return nil, fmt.Errorf("the %s cluster has no host handler for command 0x%02X", k.cl.Name, cmd)

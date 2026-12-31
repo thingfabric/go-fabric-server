@@ -297,6 +297,11 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 			return nil, fmt.Errorf("%s (%s).reachable: %w", path, d.Key, err)
 		}
 	}
+	if b.withheld == nil {
+		if err := bindLock(ctx, dev, decls); err != nil {
+			return nil, fmt.Errorf("%s (%s): %w", path, d.Key, err)
+		}
+	}
 	b.dev = dev
 	text, err := json.Marshal(canon)
 	if err != nil {

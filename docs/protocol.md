@@ -1237,7 +1237,8 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   client must follow: 2 since 0.14.0 (`device_key` in place of
   `device_address` and `channel_address`), 3 since 0.25.0 (a node opens its
   pairing window on request, and `pairing_codes` is `null` while none is open),
-  4 since a `result` has to say what it answers (below).
+  4 since a `result` has to say what it answers and the server checks a
+  lock's PIN codes before it asks the host (below).
 - **One bridge client at a time, per node.** A node has one author. A second
   connection gets one error frame, `{"error_code": 200, "details": "the
   bridge half has a client; one bridge client at a time"}`, and the close
@@ -1490,7 +1491,7 @@ go-fabric to 32 UTF-8 bytes on a rune boundary
 | --- | --- |
 | `changed` | `{device, endpoint, cluster, state, attributes, origin}` after every change the host did not make with `set`: `origin` is `controller_write`, `command` (a command the kit answered from state, and what the kit does after it, such as a transition, or the OnOff switch of a LevelControl "with On/Off" command — MoveToLevelWithOnOff, MoveWithOnOff, StepWithOnOff: one `changed` of `OnOff` beside the `LevelControl` ones, from go-fabric v0.32.0 on; before, go-fabric reported that switch as the host's own `set` and the host never saw it) or `unknown` |
 | `write` | `{correlation, device, cluster, attribute, value, deadline, timeout_ms}` — only for a cluster declared with `handle_writes: true` |
-| `command` | `{correlation, device, cluster, command, fields, deadline, timeout_ms}` — only for a command named in `handle_commands` |
+| `command` | `{correlation, device, cluster, command, fields, deadline, timeout_ms}` — only for a command named in `handle_commands`, and for every operation of a lock whose host named one (below) |
 | `result_timeout` | `{correlation, device, cluster, attribute \| command}`: the deadline passed without a result |
 | `fabric_added`, `fabric_removed` | `{fabric_index, fabric_id, node_id, vendor_id, label, compressed_fabric_id}` |
 | `commissioning_window` | `{open, own, commissioning_mode, discriminator, window_status, qr_code, manual_code, window, generation}`, the last four as `pairing_codes` answers them for this window (the generation per run, as there) |
@@ -1520,6 +1521,38 @@ would be. Each `result` is read on its own: a refused one leaves nothing
 behind for the next. A command the host
 answers changes no state by itself: the host `set`s what the command
 changed.
+
+A command the host answers is the host's whole: beyond the request gate, the
+ACL and the timed interaction, which run for every command, go-fabric's own
+checks for it do not. So a host that names ClosureControl's `MoveTo` decides
+itself whether `latchControlModes` lets a controller latch or unlatch, and one
+that names WindowCovering's commands whether the covering is in maintenance.
+
+**A lock.** DoorLock's `LockDoor`, `UnlockDoor`, `UnlockWithTimeout` and
+`UnboltDoor` are the exception: the server authorizes them first — accessing
+fabric, operating mode, wrong-code lockout, PIN code, the user's status and
+schedule — and only then asks the host. A refused one sends no event.
+
+- Naming any of the four makes the host the lock's actuator, so every admitted
+  operation reaches it: as `LockDoor`, `UnlockDoor` or `UnboltDoor`, with empty
+  `fields`. An `UnlockWithTimeout` is an `UnlockDoor`; the server runs the
+  timeout, and its relock (as `autoRelockTime`'s) is a `LockDoor`, sent while
+  the host's `lockState` is not `Locked`.
+- `result` decides whether the lock moved; `lockState` reads what the host last
+  stated, so it `set`s the new one, before or after the `result`. The `changed`
+  that follows an operation shows that `lockState`: it is no request to move the
+  lock. `Unlatched` reads as `Unlocked`.
+- A host that checked PIN codes itself no longer gets them. Either the codes
+  are the server's: the controllers store them with `SetCredential`, `SetUser`
+  and the schedule commands, which then must not be in `handle_commands`, and
+  the declaration states `requirePinForRemoteOperation` and the capacities
+  (`numberOfTotalUsersSupported`, `numberOfPinUsersSupported`,
+  `numberOfCredentialsSupportedPerUser`, the PIN lengths). Or the lock requires
+  none: without `requirePinForRemoteOperation` an operation without a code is
+  admitted; one with a code the server does not know is refused either way.
+- The server keeps users, codes and schedules in memory: a restart, or a
+  declaration that replaces the device, forgets them, and a lock that requires a
+  code refuses every operation until they are stored again.
 
 Correlation and deadline are mandatory: the host answers before
 `deadline` (`--bridge-result-timeout`, 5 s by default). A result past the

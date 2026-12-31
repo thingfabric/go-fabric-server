@@ -26,7 +26,8 @@ import (
 // 0.14.0, whose declaration takes device_key in place of device_address and
 // channel_address (go-fabric v0.37.0); 3 since 0.25.0, whose node opens its
 // window on request and whose pairing_codes are null while none is open; 4
-// since a result without ok, error or response is refused.
+// since a result without ok, error or response is refused and the server checks
+// a lock's PIN codes itself (hostLock).
 const BridgeSchemaVersion = 4
 
 // StatusBusy is the WebSocket close status of a second bridge client: the
