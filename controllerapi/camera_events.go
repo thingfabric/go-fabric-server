@@ -12,9 +12,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"thingfabric.dev/go-fabric/cluster/spec"
 	wpdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportprovider"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/camera"
+	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -183,7 +185,8 @@ func (s *Server) cameraReleased(ctx context.Context, conn *wsConn) {
 		}
 	}
 	s.camMu.Unlock()
-	if svc := s.cameraService(); svc != nil && opted {
+	// device_command opts a connection in for nothing.
+	if svc := s.cameraService(); svc != nil && (opted || len(raw) > 0) {
 		ctx, cancel := context.WithTimeout(ctx, releaseTimeout)
 		defer cancel()
 		var ends sync.WaitGroup
@@ -202,8 +205,54 @@ func (s *Server) cameraReleased(ctx context.Context, conn *wsConn) {
 	}
 }
 
-// rawOpened records a session conn opened with send_webrtc_provider_command:
-// it ends with the connection, at once when that is gone already.
+// openingContext is the context of a command that opens a session on the raw
+// route. The camera may have opened it when its client goes, and only the
+// response tells the id to end it by: so the command goes on for at most
+// releaseTimeout after ctx, the client's, and no longer than the server.
+func (s *Server) openingContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	octx, cancel := s.commissionContext(ctx)
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(releaseTimeout, cancel) })
+	return octx, func() { stop(); cancel() }
+}
+
+// opensSession tells whether a WebRtcTransportProvider command opens a session:
+// SolicitOffer does, and ProvideOffer without a session id; with one it is a
+// new offer in a session that is open.
+func opensSession(req client.CustomRequest) bool {
+	switch req.Command {
+	case wpdef.CmdSolicitOffer:
+		return true
+	case wpdef.CmdProvideOffer:
+		id, err := sessionIDOf(req)
+		return err == nil && id.Null
+	}
+	return false
+}
+
+// sessionIDOf is the WebRTCSessionID of a WebRtcTransportProvider command that
+// has one, its field 0 in each of them; the rest is the camera's to judge.
+func sessionIDOf(req client.CustomRequest) (id spec.Nullable[uint16], err error) {
+	v, err := client.ValueOf(req.Fields)
+	if err != nil {
+		return id, err
+	}
+	err = spec.DecodeFields(v, "WebRtcTransportProvider", spec.Bind(0, "WebRtcSessionId", true, &id, spec.DecodeNullable(spec.DecodeUint[uint16](16))))
+	return id, err
+}
+
+// openedSession is the id of the session a camera's response names, false when
+// it names none.
+func openedSession(res client.Result) (id uint16, ok bool) {
+	if !res.HasFields || res.Command != wpdef.CmdProvideOfferResponse && res.Command != wpdef.CmdSolicitOfferResponse {
+		return 0, false
+	}
+	err := spec.DecodeFields(res.Fields, "WebRtcTransportProvider", spec.Bind(0, "WebRtcSessionId", true, &id, spec.DecodeUint[uint16](16)))
+	return id, err == nil
+}
+
+// rawOpened records a session conn opened with send_webrtc_provider_command or
+// device_command: it ends with the connection, at once when that is gone
+// already.
 func (s *Server) rawOpened(ctx context.Context, svc *camera.Service, conn *wsConn, k sessionAt) {
 	s.camMu.Lock()
 	gone := conn.cam.released

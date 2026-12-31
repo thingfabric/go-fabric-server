@@ -207,8 +207,8 @@ type Server struct {
 	// id (camera_events.go); camMu guards them, never under mu.
 	camMu    sync.Mutex
 	camConns map[string]*wsConn
-	// rawSessions are the open sessions send_webrtc_provider_command
-	// opened, by the connection each ends with (rawOpened); camMu guards
+	// rawSessions are the open sessions send_webrtc_provider_command and
+	// device_command opened, by the connection each ends with (rawOpened); camMu guards
 	// them.
 	rawSessions map[sessionAt]*wsConn
 }

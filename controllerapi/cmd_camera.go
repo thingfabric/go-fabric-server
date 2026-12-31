@@ -300,14 +300,23 @@ func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64,
 	switch r := req.(type) {
 	case wpdef.ProvideOfferRequest:
 		var resp wpdef.ProvideOfferResponse
-		resp, notices, err = p.ProvideOffer(ctx, r)
 		// With an id it is a new offer in a session that is open.
-		if result = resp; err == nil && r.WebRtcSessionId.Null {
+		opens := r.WebRtcSessionId.Null
+		octx := ctx
+		if opens {
+			var cancel context.CancelFunc
+			octx, cancel = s.openingContext(ctx)
+			defer cancel()
+		}
+		resp, notices, err = p.ProvideOffer(octx, r)
+		if result = resp; err == nil && opens {
 			s.rawOpened(ctx, svc, c.conn, sessionAt{datatype.NodeID(*id), ep, resp.WebRtcSessionId})
 		}
 	case wpdef.SolicitOfferRequest:
 		var resp wpdef.SolicitOfferResponse
-		resp, err = p.SolicitOffer(ctx, r)
+		octx, cancel := s.openingContext(ctx)
+		defer cancel()
+		resp, err = p.SolicitOffer(octx, r)
 		if result = resp; err == nil {
 			s.rawOpened(ctx, svc, c.conn, sessionAt{datatype.NodeID(*id), ep, resp.WebRtcSessionId})
 		}

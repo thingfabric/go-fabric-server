@@ -326,21 +326,23 @@ and, with `--enable-time-sync`, gives it the time; a node without the server's
 subscription gets neither. go-fabric asks the node's own setting for both, and
 the setting outlives a restart (B14).
 
-**B41 — a session opened with `send_webrtc_provider_command` ends with the
-connection that opened it.** matterjs-server ends the sessions of
-`camera_start_stream` when their connection closes
+**B41 — a session opened with `send_webrtc_provider_command` or
+`device_command` ends with the connection that opened it.** matterjs-server
+ends the sessions of `camera_start_stream` when their connection closes
 (`packages/ws-controller/src/server/WebSocketControllerHandler.ts:805-807` at
 `8ceddf9a`); one opened on the raw route registers nothing with its camera
 subsystem (`docs/websockets_api.md:2362-2364`), so it runs on in the camera and
 holds its stream there after the client that opened it left. Here the server
-remembers which connection sent the `ProvideOffer` (without a session id) or the
-`SolicitOffer`, and sends the camera an `EndSession` when that connection
-closes. Everything else about such a session stays as there: it has no owner,
-its signals go to every connection opted in, any client can answer, signal for
-and stop it, and its end is a `camera_session_ended` to the connections that
-hear those. A new offer in an open session does not move it to another
-connection. A client that hands a session over to another one keeps its own
-connection open for as long as the session is to last.
+remembers which connection sent the `ProvideOffer` (without a session id) or
+the `SolicitOffer`, on either command, and sends the camera an `EndSession`
+when that connection closes. An offer still unanswered then is waited for up to
+ten seconds, since only the answer names the session to end. Everything else
+about such a session stays as there: it has no owner, its signals go to every
+connection opted in, any client can answer, signal for and stop it, and its end
+is a `camera_session_ended` to the connections that hear those. A new offer in
+an open session does not move it to another connection. A client that hands a
+session over to another one keeps its own connection open for as long as the
+session is to last.
 
 **B42 — `remove_matter_fabric` fails when the node refuses the removal.** A
 node answers `RemoveFabric` with a `NOCResponse`, whose status says whether the
