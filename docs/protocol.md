@@ -859,11 +859,14 @@ The send path works as matterjs-server's
 (`packages/ws-controller/src/server/WebSocketConnection.ts` at `8ceddf9a`): frames go to the socket at once until the
 bytes in flight pass 1 MiB; then events wait in an ordered outbox drained
 with a window. `node_updated` and `attribute_updated` coalesce (the latest
-per node, per path); past the cap (1000, or 20 per node) the oldest
+per node, per path); past the cap (1000, or 20 per node) the waiting
+`attribute_updated` of a node that has more than 20 of them become one
+`node_updated`, which holds their values; then the oldest
 `node_event` and `subscription_report` frames are dropped; `node_added`,
 `node_removed`, `endpoint_added`, `endpoint_removed` and
 `subscription_ended` are never dropped, and more of them than the cap close
-the connection, as does a write without progress for 5 minutes. Responses
+the connection, as do more waiting `thread_diagnostics_updated` of different
+networks, and a write without progress for 5 minutes. Responses
 are never queued, but they are bounded: a client that leaves more than 16
 MiB of responses unread (twice its largest response, when that is
 larger) is disconnected (`ws.closed_overflow`); one response always goes.

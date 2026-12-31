@@ -5,6 +5,7 @@ package protocol_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -469,5 +470,80 @@ func TestConnCapScalesWithNodes(t *testing.T) {
 	}
 	if c.OutboxLen() != 6 {
 		t.Fatalf("outbox %d, want the cap of 3 nodes × 2", c.OutboxLen())
+	}
+}
+
+// partOf sends part i of the group whole: a value of its own, and the whole at
+// the time it was sent.
+func partOf(c *protocol.Conn, whole string, i int) {
+	c.SendPart(fmt.Sprintf("%s/%d", whole, i), func() []byte { return fmt.Appendf(nil, "%s/%d", whole, i) },
+		whole, func() []byte { return fmt.Appendf(nil, "%s@%d", whole, i) })
+}
+
+// TestConnCollapsesParts: parts past a whole's share of a full outbox give way
+// to one frame of the whole, as it was with the last of them, where the first
+// stood; a small group and the droppable events stay.
+func TestConnCollapsesParts(t *testing.T) {
+	sock := newSlowSocket()
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{HighWater: 4, HighWaterCeiling: 8, CapBase: 10, CapPerNode: 3})
+	defer c.Close()
+	congest(t, c)
+	c.SendOrdered([]byte("added"), false)
+	partOf(c, "B", 1)
+	c.SendOrdered([]byte("event"), true)
+	partOf(c, "B", 2)
+	for i := range 100 {
+		partOf(c, "A", i)
+		if n := c.OutboxLen(); n > 10 {
+			t.Fatalf("outbox %d after %d parts, the cap is 10", n, i+1)
+		}
+	}
+	c.SendOrdered([]byte("removed"), false)
+	sock.release()
+	waitFor(t, "the drain", func() bool { return !c.Queued() })
+	got := strings.Join(sock.frames()[1:], " ")
+	if !strings.HasPrefix(got, "added B/1 event B/2 A@") || !strings.HasSuffix(got, " removed") {
+		t.Fatalf("frames %q", got)
+	}
+	// What the client knows last of A is its newest state.
+	if !strings.Contains(got, "A@99 ") && !strings.Contains(got, "A/99 ") {
+		t.Fatalf("the newest value is missing: %q", got)
+	}
+}
+
+// TestConnCollapseKeepsTheNewerWhole: a whole that waits already, newer than
+// the parts, is not replaced by what they knew.
+func TestConnCollapseKeepsTheNewerWhole(t *testing.T) {
+	sock := newSlowSocket()
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{HighWater: 4, HighWaterCeiling: 8, CapBase: 5, CapPerNode: 2})
+	defer c.Close()
+	congest(t, c)
+	for i := range 4 {
+		partOf(c, "A", i)
+	}
+	c.SendCoalescable("A", func() []byte { return []byte("A@new") })
+	c.SendOrdered([]byte("e"), true)
+	sock.release()
+	waitFor(t, "the drain", func() bool { return !c.Queued() })
+	if got := strings.Join(sock.frames()[1:], " "); got != "A@new e" {
+		t.Fatalf("frames %q", got)
+	}
+}
+
+// TestConnKeyedOverflow: keyed entries with no whole to stand for them end the
+// connection above the cap, as pinned ones do.
+func TestConnKeyedOverflow(t *testing.T) {
+	sock := newSlowSocket()
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{HighWater: 4, HighWaterCeiling: 8, CapBase: 5})
+	defer c.Close()
+	congest(t, c)
+	for i := range 6 {
+		if c.Terminated() != "" {
+			t.Fatalf("ended with %d entries: %s", i, c.Terminated())
+		}
+		c.SendCoalescable(fmt.Sprintf("thread:%d", i), func() []byte { return []byte("x") })
+	}
+	if c.Terminated() == "" {
+		t.Fatal("six keyed entries under a cap of five")
 	}
 }

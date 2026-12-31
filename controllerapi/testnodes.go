@@ -18,6 +18,7 @@ import (
 
 	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller/topology"
+	"thingfabric.dev/go-fabric/datatype"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -438,7 +439,7 @@ var testCommands = map[string]func(ctx context.Context, s *Server, c *call, n *t
 		s.testNodes[n.NodeID] = n
 		frame := s.eventFrame("node_updated", n)
 		s.emitLocked(func(c *wsConn) {
-			c.send.SendCoalescable("node:"+strconv.FormatUint(n.NodeID, 10), func() []byte { return frame })
+			c.send.SendCoalescable(nodeKey(datatype.NodeID(n.NodeID)), func() []byte { return frame })
 		})
 		return nil, nil
 	},

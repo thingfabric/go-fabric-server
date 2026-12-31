@@ -191,6 +191,18 @@ type outEntry struct {
 	key    string
 	build  func() []byte
 	policy policy
+	// part is the key of the whole a coalescable entry is a part of
+	// (SendPart), "" for none; stamp orders the values of keyed entries.
+	part  string
+	stamp uint64
+}
+
+// partGroup is the parts of one whole that wait, and the whole as the newest
+// of them knows it.
+type partGroup struct {
+	n     int
+	whole func() []byte
+	stamp uint64
 }
 
 // Conn is the send path of one connection, a port of matterjs-server's
@@ -205,7 +217,9 @@ type outEntry struct {
 // oldest first, when the outbox is above its cap. A pinned one never is; if
 // they alone exceed the cap, the connection ends. Of a coalescable one there
 // is a single entry per key, holding the newest value, which is built when its
-// turn comes.
+// turn comes; those that are parts of a whole (SendPart) give way to one entry
+// of the whole when they are many, and more of the others than the cap end the
+// connection too, since a device can choose their keys.
 //
 // Replies (SendReliable: responses, server_info, server_shutdown) do not wait
 // in either mode; this server bounds them by a ceiling of its own
@@ -234,6 +248,7 @@ type Conn struct {
 	signalsWarned bool
 	outbox        []*outEntry
 	byKey         map[string]*outEntry
+	parts         map[string]*partGroup
 	pinned        int
 	seq           uint64
 	disposed      bool
@@ -286,6 +301,7 @@ func NewConn(ctx context.Context, sock Socket, opts ConnOptions) *Conn {
 		sock: sock, opts: opts, log: log.With(slog.String("conn", opts.ID)),
 		highWater: min(opts.HighWater, opts.HighWaterCeiling),
 		byKey:     map[string]*outEntry{},
+		parts:     map[string]*partGroup{},
 		wake:      make(chan struct{}, 1),
 		room:      make(chan struct{}),
 		done:      make(chan struct{}),
@@ -440,6 +456,19 @@ func (c *Conn) SendOrdered(frame []byte, isDroppable bool) {
 // send nothing. It runs with the connection's lock held: it must not call back
 // into the connection.
 func (c *Conn) SendCoalescable(key string, build func() []byte) {
+	c.sendKeyed(key, build, "", nil)
+}
+
+// SendPart is SendCoalescable for a value that is a part of something that has
+// a frame of its own: wholeKey is that frame's key and whole builds it, as it
+// is now. When the outbox is above its cap and holds many parts of one whole,
+// one entry of the whole takes their place, so nothing is lost and their
+// number is bounded, whatever keys there are.
+func (c *Conn) SendPart(key string, build func() []byte, wholeKey string, whole func() []byte) {
+	c.sendKeyed(key, build, wholeKey, whole)
+}
+
+func (c *Conn) sendKeyed(key string, build func() []byte, part string, whole func() []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.disposed {
@@ -451,11 +480,25 @@ func (c *Conn) SendCoalescable(key string, build func() []byte) {
 		}
 		return
 	}
-	if e, ok := c.byKey[key]; ok {
-		e.build = build
-		return
+	c.seq++
+	e, waiting := c.byKey[key]
+	if waiting {
+		e.build, e.stamp = build, c.seq
 	}
-	c.enqueueLocked(&outEntry{key: key, build: build, policy: coalescable})
+	if part != "" {
+		g := c.parts[part]
+		if g == nil {
+			g = &partGroup{}
+			c.parts[part] = g
+		}
+		g.whole, g.stamp = whole, c.seq
+		if !waiting {
+			g.n++
+		}
+	}
+	if !waiting {
+		c.enqueueLocked(&outEntry{key: key, build: build, policy: coalescable, part: part, stamp: c.seq})
+	}
 }
 
 // Flush waits until every frame sent so far is written, or ctx ends.
@@ -530,8 +573,12 @@ func (c *Conn) enqueueLocked(e *outEntry) {
 
 // enforceCapLocked holds the outbox to its cap, as WebSocketConnection.ts
 // #enforceCap does: it gives up droppable entries, the oldest first, and
-// ends the connection when the pinned ones alone are too many. Coalescable
-// entries need no bound, a key having one.
+// ends the connection when the pinned ones alone are too many. There the
+// coalescable ones have no bound, a key having one entry; a device chooses the
+// keys, though, by the attributes it says it has. So parts of a whole beyond a
+// node's share of the cap (CapPerNode) give way to the whole before any event
+// is dropped, the remaining parts after, and keyed entries that alone are
+// still too many end the connection.
 func (c *Conn) enforceCapLocked() {
 	if c.disposed {
 		return
@@ -548,6 +595,7 @@ func (c *Conn) enforceCapLocked() {
 		c.terminateLocked("more than " + strconv.Itoa(limit) + " node and endpoint changes waiting")
 		return
 	}
+	c.collapseLocked(limit, c.opts.CapPerNode)
 	dropped := 0
 	kept := c.outbox[:0]
 	for _, e := range c.outbox {
@@ -565,6 +613,52 @@ func (c *Conn) enforceCapLocked() {
 			c.capWarned = true
 			c.log.Warn("fabricserver.ws.dropping", slog.Int("cap", limit))
 		}
+	}
+	c.collapseLocked(limit, 1)
+	if len(c.byKey) > limit {
+		c.terminateLocked("more than " + strconv.Itoa(limit) + " changed values waiting")
+	}
+}
+
+// collapseLocked puts one entry of the whole in the place of the first of its
+// parts and takes the others out, the largest group first, while the outbox is
+// above limit and a group has more than share entries.
+func (c *Conn) collapseLocked(limit, share int) {
+	for len(c.outbox) > limit {
+		key, largest := "", share
+		for k, g := range c.parts {
+			if g.n > largest || g.n == largest && key != "" && k < key {
+				key, largest = k, g.n
+			}
+		}
+		if key == "" {
+			return
+		}
+		g := c.parts[key]
+		delete(c.parts, key)
+		if e := c.byKey[key]; e != nil {
+			// It waits already: the parts add what is newer.
+			if e.stamp < g.stamp {
+				e.build, e.stamp = g.whole, g.stamp
+			}
+			g = nil
+		}
+		kept := c.outbox[:0]
+		for _, e := range c.outbox {
+			if e.part != key {
+				kept = append(kept, e)
+				continue
+			}
+			delete(c.byKey, e.key)
+			if g != nil {
+				w := &outEntry{key: key, build: g.whole, policy: coalescable, stamp: g.stamp}
+				c.byKey[key] = w
+				kept = append(kept, w)
+				g = nil
+			}
+		}
+		clear(c.outbox[len(kept):])
+		c.outbox = kept
 	}
 }
 
@@ -584,6 +678,12 @@ func (c *Conn) drainLocked() {
 			c.pinned--
 		case coalescable:
 			delete(c.byKey, e.key)
+			if g := c.parts[e.part]; g != nil {
+				g.n--
+				if g.n == 0 {
+					delete(c.parts, e.part)
+				}
+			}
 		case droppable:
 		}
 		frame := e.build()
@@ -687,7 +787,7 @@ func (c *Conn) disposeLocked() {
 	if c.watchdog != nil {
 		c.watchdog.Stop()
 	}
-	c.outbox, c.byKey, c.pinned = nil, map[string]*outEntry{}, 0
+	c.outbox, c.byKey, c.parts, c.pinned = nil, map[string]*outEntry{}, map[string]*partGroup{}, 0
 	c.cancel()
 }
 

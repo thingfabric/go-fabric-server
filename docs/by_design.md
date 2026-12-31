@@ -354,6 +354,20 @@ told that it is gone while it stands. Here a status other than `Ok` is
 that is no `NOCResponse` is one too. The status is in the details only: the
 `status` member of an error is an interaction status, and this is none.
 
+**B43 — for a client that is far behind, a node's `attribute_updated` frames
+become one `node_updated`.** matterjs-server keeps one waiting frame per
+attribute path and bounds only the others, since the paths are those of a finite
+data model (`packages/ws-controller/src/server/WebSocketConnection.ts:229-232`
+at `8ceddf9a`). A device states its own paths, though, in its attribute lists,
+and can state new ones for as long as it runs. Here an outbox above its cap
+turns the waiting frames of a node that has more than its share of the cap (20)
+into one `node_updated` with the node's newest data, before any event of another
+node is dropped for them; if that is not enough, those of the other nodes
+follow. A client that keeps the node data, as the Home Assistant integration
+does, ends with the same values. Frames under other keys a device or the network
+chooses, one per Thread network, end the connection above the cap, as node and
+endpoint changes do.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

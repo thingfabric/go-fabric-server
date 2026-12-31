@@ -468,7 +468,7 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 	if old.primed {
 		for k, v := range st.attrs {
 			if ov, ok := old.attrs[k]; ok && !bytes.Equal(ov, v) {
-				s.attributeUpdatedLocked(st.nodeID, k, v)
+				s.attributeUpdatedLocked(st, k, v)
 			}
 		}
 		for k := range old.attrs {
@@ -480,7 +480,7 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 			if ep, err := strconv.ParseUint(k[:strings.IndexByte(k, '/')], 10, 16); err == nil && !st.endpoints[datatype.EndpointNumber(ep)] {
 				continue
 			}
-			s.attributeUpdatedLocked(st.nodeID, k, nil)
+			s.attributeUpdatedLocked(st, k, nil)
 		}
 	}
 	if !structural && old.primed == st.primed {
@@ -523,19 +523,28 @@ func (s *Server) emitLocked(send func(c *wsConn)) {
 
 // attributeUpdatedLocked is attribute_updated, coalesced per node and path
 // under backpressure
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:536-564).
-func (s *Server) attributeUpdatedLocked(nodeID datatype.NodeID, key string, value any) {
-	frame := s.eventFrame("attribute_updated", []any{nodeID, key, value})
-	coalesce := "attr:" + strconv.FormatUint(uint64(nodeID), 10) + "/" + key
-	s.emitLocked(func(c *wsConn) { c.send.SendCoalescable(coalesce, func() []byte { return frame }) })
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:536-564). For
+// a client that is far behind many of them give way to one node_updated, which
+// holds their values (protocol.Conn.SendPart; docs/by_design.md B43).
+func (s *Server) attributeUpdatedLocked(st *nodeState, key string, value any) {
+	frame := s.eventFrame("attribute_updated", []any{st.nodeID, key, value})
+	coalesce := "attr:" + strconv.FormatUint(uint64(st.nodeID), 10) + "/" + key
+	// A copy: the entry's own last interview is written under the server's
+	// lock, and whole runs without it. What the maps hold never changes.
+	now := *st
+	whole := func() []byte { return s.eventFrame("node_updated", now.data()) }
+	s.emitLocked(func(c *wsConn) { c.send.SendPart(coalesce, func() []byte { return frame }, nodeKey(st.nodeID), whole) })
 }
+
+// nodeKey is the key a node's node_updated coalesces under.
+func nodeKey(id datatype.NodeID) string { return "node:" + strconv.FormatUint(uint64(id), 10) }
 
 // nodeUpdatedLocked is node_updated, coalesced per node under backpressure
 // (packages/ws-controller/src/server/WebSocketControllerHandler.ts:467-471): a
 // later node_updated of the node replaces a queued one, so the frame sent
 // holds the state of the latest change.
 func (s *Server) nodeUpdatedLocked(st *nodeState) {
-	key := "node:" + strconv.FormatUint(uint64(st.nodeID), 10)
+	key := nodeKey(st.nodeID)
 	frame := s.eventFrame("node_updated", st.data())
 	s.emitLocked(func(c *wsConn) { c.send.SendCoalescable(key, func() []byte { return frame }) })
 }
