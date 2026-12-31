@@ -111,6 +111,7 @@ file go-fabric@v0.41.1:controller/client/opcreds.go 194
 file go-fabric@v0.41.1:controller/controller.go 1621
 file go-fabric@v0.41.1:diagreport/error.go 57
 file go-fabric@v0.50.0:controller/ca/ca.go 693
+file go-fabric@v0.51.0:cluster/spec/json.go 715
 file matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts 484
 file matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
 file matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts 453
@@ -417,6 +418,8 @@ cite go-fabric@v0.41.1:controller/client/opcreds.go:79-96 798db8feb05999d8
 cite go-fabric@v0.41.1:controller/controller.go:1483-1494 a65f84b433edaa59
 cite go-fabric@v0.41.1:diagreport/error.go:26-34 e5040a7e06a34616
 cite go-fabric@v0.50.0:controller/ca/ca.go:42-43 4e1e907813832300
+cite go-fabric@v0.51.0:cluster/spec/json.go:146-470 9da4d5c51a8e40b3
+cite go-fabric@v0.51.0:cluster/spec/json.go:70-79 7a5dd1c5ad87810c
 cite matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts:304-305 0b77b064567d94c5
 cite matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50
 cite matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts:39-40 da448ed084f082d9
@@ -485,6 +488,7 @@ cite matterjs-server@8ceddf9a:docs/websockets_api.md:2249-2258 7f017882b4f01935
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:2355-2359 a7adf9eea91070ad
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:2355-2369 b77cc6bd4699a805
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:2361-2369 9b0d5bed8f39caaf
+cite matterjs-server@8ceddf9a:docs/websockets_api.md:2362-2364 eabbc80d48782bed
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:2390-2405 1b13b52df623eb16
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:2394-2394 7bfd860b09de4812
 cite matterjs-server@8ceddf9a:docs/websockets_api.md:2396-2405 3a85ecf825fcb281

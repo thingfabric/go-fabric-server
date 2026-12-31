@@ -207,6 +207,10 @@ type Server struct {
 	// id (camera_events.go); camMu guards them, never under mu.
 	camMu    sync.Mutex
 	camConns map[string]*wsConn
+	// rawSessions are the open sessions send_webrtc_provider_command
+	// opened, by the connection each ends with (rawOpened); camMu guards
+	// them.
+	rawSessions map[sessionAt]*wsConn
 }
 
 type backendRef struct {
@@ -291,7 +295,7 @@ func New(opts Options) (*Server, error) {
 	return &Server{
 		life: life, endOfLife: endOfLife,
 		opts: opts, log: log, meter: protocol.NewMeter(opts.Metrics), cfg: cfg,
-		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{},
+		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{}, rawSessions: map[sessionAt]*wsConn{},
 		dirty: map[string]bool{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}),
 	}, nil
 }

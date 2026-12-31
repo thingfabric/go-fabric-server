@@ -299,9 +299,18 @@ func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64,
 	)
 	switch r := req.(type) {
 	case wpdef.ProvideOfferRequest:
-		result, notices, err = p.ProvideOffer(ctx, r)
+		var resp wpdef.ProvideOfferResponse
+		resp, notices, err = p.ProvideOffer(ctx, r)
+		// With an id it is a new offer in a session that is open.
+		if result = resp; err == nil && r.WebRtcSessionId.Null {
+			s.rawOpened(ctx, svc, c.conn, sessionAt{datatype.NodeID(*id), ep, resp.WebRtcSessionId})
+		}
 	case wpdef.SolicitOfferRequest:
-		result, err = p.SolicitOffer(ctx, r)
+		var resp wpdef.SolicitOfferResponse
+		resp, err = p.SolicitOffer(ctx, r)
+		if result = resp; err == nil {
+			s.rawOpened(ctx, svc, c.conn, sessionAt{datatype.NodeID(*id), ep, resp.WebRtcSessionId})
+		}
 	case wpdef.ProvideAnswerRequest:
 		err = p.ProvideAnswer(ctx, r)
 	case wpdef.ProvideIceCandidatesRequest:
@@ -348,6 +357,7 @@ func cmdCameraStartStream(ctx context.Context, s *Server, c *call) (any, *protoc
 	if err != nil {
 		return nil, cameraError(c.req.Command, err)
 	}
+	s.rawEnded(sessionAt{datatype.NodeID(*id), ep, sess.ID})
 	c.conn.startReturned(st, sess.ID)
 	return wireStartResult(sess), nil
 }

@@ -69,3 +69,11 @@ func SetWriteToNode(f func(*client.Node, context.Context, []client.WriteRequest,
 	writeToNode = f
 	return func() { writeToNode = prev }
 }
+
+// RawSessions is the number of sessions of send_webrtc_provider_command that
+// end with their connection.
+func (s *Server) RawSessions() int {
+	s.camMu.Lock()
+	defer s.camMu.Unlock()
+	return len(s.rawSessions)
+}

@@ -460,6 +460,78 @@ func TestCameraRawRoute(t *testing.T) {
 	}
 }
 
+// TestCameraRawSessionsEndWithTheirConnection: a session opened with
+// send_webrtc_provider_command ends on the camera when the connection that
+// opened it closes. The sessions of other connections stay, one it offered
+// anew included, and one that ended before is not ended again.
+func TestCameraRawSessionsEndWithTheirConnection(t *testing.T) {
+	t.Parallel()
+	e, at := cameraSite(t)
+	a, b, watcher := e.raw(), e.raw(), e.raw()
+	watcher.call("camera_get_capabilities", at(nil))
+
+	open := func(c *rawConn, command string, payload map[string]any) uint16 {
+		t.Helper()
+		f := c.call("send_webrtc_provider_command", at(map[string]any{"command_name": command, "payload": payload}))
+		var resp struct {
+			WebRTCSessionID *uint16 `json:"webRtcSessionId"`
+		}
+		if f.ErrorCode != nil || json.Unmarshal(f.Result, &resp) != nil || resp.WebRTCSessionID == nil {
+			t.Fatalf("%s %s %s", command, f.Result, f.Details)
+		}
+		return *resp.WebRTCSessionID
+	}
+	offer := map[string]any{"webRtcSessionId": nil, "sdp": testOffer, "streamUsage": 3, "videoStreams": []int{1}}
+	provided := open(a, "ProvideOffer", offer)
+	solicited := open(a, "SolicitOffer", map[string]any{"streamUsage": 3, "videoStreams": []int{1}})
+	stopped := open(a, "ProvideOffer", offer)
+	invoked := open(a, "ProvideOffer", offer)
+	byCamera := open(a, "ProvideOffer", offer)
+	others := open(b, "ProvideOffer", offer)
+	// A new offer in b's session does not make it a's.
+	open(a, "ProvideOffer", map[string]any{"webRtcSessionId": others, "sdp": testOffer, "videoStreams": []int{1}})
+
+	// Three of a's end before it leaves.
+	if f := a.call("camera_stop_stream", at(map[string]any{"webrtc_session_id": stopped})); string(f.Result) != `{"ended":true}` {
+		t.Fatalf("stop %s %s", f.Result, f.Details)
+	}
+	if f := a.call("device_command", at(map[string]any{
+		"cluster_id": wpdef.ClusterID, "command_name": "EndSession", "payload": map[string]any{"webRtcSessionId": invoked, "reason": 2},
+	})); f.ErrorCode != nil {
+		t.Fatalf("EndSession: %s", f.Details)
+	}
+	e.requestorHolds(byCamera)
+	if err := e.signaller().End(e.ctx, byCamera, 3); err != nil {
+		t.Fatal(err)
+	}
+	a.next(func(f rawFrame) bool {
+		return f.Event == "webrtc_callback" && strings.Contains(string(f.Data), `"event_type":"end"`)
+	})
+
+	// Left to end are a's two open ones and b's.
+	waitFor(t, func() bool { return e.api.RawSessions() == 3 })
+
+	_ = a.ws.Close(websocket.StatusNormalClosure, "")
+	ended := func(id uint16) bool { _, ok := e.port.Ended(id); return ok }
+	waitFor(t, func() bool { return ended(provided) && ended(solicited) })
+	// The end is told as any end of a session nobody owns.
+	for _, id := range []uint16{provided, solicited} {
+		watcher.next(func(f rawFrame) bool {
+			var d endedData
+			return f.Event == "camera_session_ended" && json.Unmarshal(f.Data, &d) == nil && d.WebRTCSessionID == id
+		})
+	}
+	// b is served on, and its session closes with it.
+	if f := b.call("camera_provide_answer", at(map[string]any{"webrtc_session_id": others, "sdp": "v=0"})); f.ErrorCode != nil {
+		t.Fatalf("b's session: %s", f.Details)
+	}
+	if ended(others) || ended(byCamera) || e.api.RawSessions() != 1 {
+		t.Errorf("b's session ended %v, the camera's own end answered %v, %d sessions left to end, want 1", ended(others), ended(byCamera), e.api.RawSessions())
+	}
+	_ = b.ws.Close(websocket.StatusNormalClosure, "")
+	waitFor(t, func() bool { return ended(others) })
+}
+
 // TestCameraStartRefusals: the start's argument checks and go-fabric's
 // typed refusals.
 func TestCameraStartRefusals(t *testing.T) {

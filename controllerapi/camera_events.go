@@ -70,6 +70,10 @@ type connCamera struct {
 	mu       sync.Mutex
 	starts   []*pendingStart
 	sessions map[sessionAt]*ownedSession
+
+	// released is set once cameraReleased took the connection's raw
+	// sessions; the server's camMu guards it.
+	released bool
 }
 
 // sessionAt names a session: the camera's node and endpoint, its id.
@@ -163,22 +167,82 @@ func (s *Server) cameraConns(want func(*wsConn) bool) []*wsConn {
 // cameraReleased drops a closing connection from the camera's events and ends
 // the sessions it owns
 // (packages/ws-controller/src/server/WebSocketControllerHandler.ts:805-807;
-// go-fabric controller/camera/service.go:481-490 at v0.32.0), within ctx and
-// at most releaseTimeout: no event reaches it.
+// go-fabric controller/camera/service.go:481-490 at v0.32.0) and those it
+// opened on the raw route (docs/by_design.md B41), within ctx and at most
+// releaseTimeout: no event reaches it.
 func (s *Server) cameraReleased(ctx context.Context, conn *wsConn) {
 	s.camMu.Lock()
 	_, opted := s.camConns[conn.id]
 	delete(s.camConns, conn.id)
+	conn.cam.released = true
+	var raw []sessionAt
+	for k, c := range s.rawSessions {
+		if c == conn {
+			raw = append(raw, k)
+			delete(s.rawSessions, k)
+		}
+	}
 	s.camMu.Unlock()
 	if svc := s.cameraService(); svc != nil && opted {
 		ctx, cancel := context.WithTimeout(ctx, releaseTimeout)
 		defer cancel()
+		var ends sync.WaitGroup
+		defer ends.Wait()
+		for _, k := range raw {
+			ends.Go(func() { s.endRawSession(ctx, svc, conn, k) })
+		}
 		// go-fabric v0.36.0 returns the EndSessions that failed
 		// (controller/camera/service.go:476-484 at v0.36.0): the sessions
 		// are released either way, so the failure is logged only.
 		if err := svc.Release(ctx, camera.OwnerOf(conn.id)); err != nil {
 			s.log.Warn("fabricserver.camera.release_failed", slog.String("connection", conn.id), slog.Any("error", err))
 		}
+	}
+}
+
+// rawOpened records a session conn opened with send_webrtc_provider_command:
+// it ends with the connection, at once when that is gone already.
+func (s *Server) rawOpened(ctx context.Context, svc *camera.Service, conn *wsConn, k sessionAt) {
+	s.camMu.Lock()
+	gone := conn.cam.released
+	if !gone {
+		// The camera gives an id out anew only once its session is over.
+		s.rawSessions[k] = conn
+	}
+	s.camMu.Unlock()
+	if gone {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+		defer cancel()
+		s.endRawSession(ctx, svc, conn, k)
+	}
+}
+
+// rawEnded forgets a session of the raw route: it ended, or its id names
+// another session now.
+func (s *Server) rawEnded(k sessionAt) {
+	s.camMu.Lock()
+	delete(s.rawSessions, k)
+	s.camMu.Unlock()
+}
+
+// endRawSession ends a session conn opened on the raw route. The end is
+// announced as any other of a session nobody owns, but not when the server
+// shuts down.
+func (s *Server) endRawSession(ctx context.Context, svc *camera.Service, conn *wsConn, k sessionAt) {
+	if s.b() == nil {
+		return
+	}
+	id := protocol.Uint64(k.node)
+	n, _, perr := s.node("send_webrtc_provider_command", &id)
+	if perr != nil {
+		return // the node left, its sessions with it
+	}
+	by := camera.OwnerOf(conn.id)
+	if s.life.Err() != nil {
+		by = camera.Owner{}
+	}
+	if _, err := svc.StopSession(ctx, n, k.endpoint, k.id, by); err != nil {
+		s.log.Warn("fabricserver.camera.release_failed", slog.String("connection", conn.id), slog.Any("error", err))
 	}
 }
 
@@ -194,6 +258,9 @@ func (s *Server) cameraReleased(ctx context.Context, conn *wsConn) {
 func (s *Server) cameraSignal(_ context.Context, sig controller.CameraSignal) {
 	if sig.Kind == controller.CameraSignalRefused {
 		return
+	}
+	if sig.Kind == controller.CameraSignalEnd {
+		s.rawEnded(sessionAt{sig.Session.PeerNodeId, sig.Session.PeerEndpointId, sig.Session.Id})
 	}
 	frame := s.eventFrame("webrtc_callback", wireSignal(sig, ""))
 	for _, c := range s.cameraConns(func(c *wsConn) bool { return c.cam.webrtc.Load() }) {
@@ -217,6 +284,9 @@ func (s *Server) cameraStreamEvicted(_ context.Context, e camera.StreamEvicted) 
 // the requester, whom its response tells; an owned session to its owner only,
 // an ownerless one to every opted-in connection.
 func (s *Server) cameraSessionEnded(_ context.Context, e camera.SessionEnd) {
+	if e.Owner.IsZero() {
+		s.rawEnded(sessionAt{e.NodeID, e.Endpoint, e.SessionID})
+	}
 	if e.Cause == camera.EndReleased {
 		return
 	}
