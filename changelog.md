@@ -16,6 +16,34 @@ All notable changes to this project are documented here. The format follows
 - The add-on's daemon runs under an AppArmor profile of its own: it starts no other program and writes only under `/data`, `/config`, its folder in `/run` and `/tmp`.
 - Dependabot's updates of GitHub Actions and base images wait for a person; minor and patch updates of Go modules outside the family merge as before. An update whose type or ecosystem is unknown waits too.
 - The images' build context leaves out local stores and environment files.
+- **Break (`/bridge`):** `bridge_schema_version` is 4.
+  - The server authorizes a DoorLock's `LockDoor`, `UnlockDoor`,
+    `UnlockWithTimeout` and `UnboltDoor` (accessing fabric, operating mode,
+    lockout, PIN code, user, schedule) before it asks the host. A host that names
+    any of them in `handle_commands` gets every admitted operation of that lock
+    as `LockDoor`, `UnlockDoor` or `UnboltDoor` with empty `fields`, a relock
+    included. Migration: a host that checked PIN codes itself lets the
+    controllers store them in the server (leave `SetCredential`, `SetUser` and
+    the schedule commands out of `handle_commands`), or declares the lock without
+    `requirePinForRemoteOperation`. The server keeps codes in memory only.
+  - A `result` that says none of `ok`, `error` and a command's `response` is
+    `InvalidArguments`; the event stays pending.
+- `/bridge`: a host that missed a deadline is not asked again at once: for one
+  deadline further events of the device, and after two devices in a row those of
+  every device, are answered TIMEOUT without an event.
+- `/bridge`: the state of a device is at most 256 KiB and that of a node 16 MiB,
+  counted as the JSON given; a `name` or `label` is at most 4096 bytes.
+- `/bridge`: the log line of a refused request leaves out the value.
+- `client`: events that wait are bounded by `MaxEventBytes` (new) besides their
+  number; a redirect is not followed (unless `Options.HTTPClient` has a
+  `CheckRedirect` of its own); a dial's error names scheme, host and path only;
+  a malformed frame or a server silent for 90 s ends the connection. A call's
+  error then wraps `ErrClosed` with the reason: test it with `errors.Is`.
+
+### Fixed
+
+- `bridgeapi`: `Shutdown` waits at most 2 s for a client that does not read, so
+  erasing or deleting a node is not held up by it.
 
 ## [0.27.0] - 2026-12-29
 
