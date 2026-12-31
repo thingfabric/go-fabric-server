@@ -169,7 +169,11 @@ func TestRefreshReadsWhatIsNotReported(t *testing.T) {
 	p.eve.watt.Store(20)
 	fake.Advance(first.Sub(fake.Now()))
 	p.eventually(t, "the value of the first round", func() bool { return p.watt() == 20 })
-	p.eventually(t, "the next round scheduled", func() bool { _, ok := fake.Next(); return ok })
+	// While a round runs the clock holds its time limit, not the next round.
+	p.eventually(t, "the next round scheduled", func() bool {
+		next, ok := fake.Next()
+		return ok && next.Sub(fake.Now()) == defaultPollInterval*time.Second
+	})
 	p.eve.watt.Store(30)
 	fake.Advance(defaultPollInterval*time.Second - time.Millisecond)
 	time.Sleep(100 * time.Millisecond)
