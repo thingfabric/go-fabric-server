@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - `make workflow-lint` and the CI job "workflow lint": actionlint and zizmor over the workflows. `make action-pins` also holds the images the Dockerfiles build on to a digest.
+- Add-on: a new API token on request, by a file `api_token.new` in the add-on's config folder.
+- The start logs `FABRIC_SERVER_` variables no flag reads (`fabricserver.env.unknown`), a TCP listener without a token (`fabricserver.api.no_token`), a token file of another user (`fabricserver.token.foreign_owner`), and with a seal key the stores and files it did not seal (`fabricserver.seal.incomplete`).
 
 ### Changed
 
@@ -39,11 +41,28 @@ All notable changes to this project are documented here. The format follows
   `CheckRedirect` of its own); a dial's error names scheme, host and path only;
   a malformed frame or a server silent for 90 s ends the connection. A call's
   error then wraps `ErrClosed` with the reason: test it with `errors.Is`.
+- **Breaking (add-on): the web UI's administrator is a Home Assistant administrator, and needs Supervisor 2026.10.4 or later.** On an older Supervisor the web UI shows the status only and says so (`supervisor_too_old`, log `fabricserver.supervisor`); it follows within ten minutes of the update. Pairing through the integration and the bridge go on; the API token is in `app_configs/<slug>/api_token`. Outside the add-on: the new flag `--web-admin-homeassistant` beside `--web-admin-source`; without it nothing changes.
+- **Breaking: an empty `--token`, `--token-file`, `FABRIC_SERVER_TOKEN` or `FABRIC_SERVER_TOKEN_FILE` stops the start.** Leave it out for an API without a token.
+- **Breaking: one daemon per storage directory** (`storage.lock`). Two daemons that shared one with different halves need a directory each.
+- **Breaking (Go): `protocol.RequireToken` takes a `*slog.Logger`** as its last argument (nil is `slog.Default()`).
+- Wrong API tokens are throttled per address: after 5 in a minute it is answered 429 until the minute ends. On loopback and a Unix socket the right token always passes. Refused tokens are logged (`fabricserver.api.token_refused`).
+- The API and the pages bound their connections (256 in all, 64 per address, the API plus `--max-connections`), request headers (32 KiB) and a stalled answer (30 s per 64 KiB). WebSockets and event streams stay open.
+- Add-on: the web UI listens on the Supervisor's network only. A host without the address 172.30.32.1 gets no web UI and a warning, where it was on every interface before.
+- `set_wifi_credentials` and `set_thread_dataset` refuse an SSID over 32 bytes, a password over 64, a dataset over 254, an id over 64 and more than 100 entries of a kind (`InvalidArguments`). Stored entries stay usable.
+- Uploaded OTA images may take 1 GiB in all; an upload beyond is refused (`OtaUploadError`). Go: `controllerapi.OTA.MaxStoredUploads`.
+- `--backup-socket`: a running daemon's socket is refused, and so is a directory group or others may write; the daemon then runs without a hot backup and logs it. Go: `protocol.Listen.Mode`.
+- `bridge-credentials.json` readable by group or others is tightened to 0600 at the start, like `server.json` and `nodes.json`, and no longer refused.
 
 ### Fixed
 
 - `bridgeapi`: `Shutdown` waits at most 2 s for a client that does not read, so
   erasing or deleting a node is not held up by it.
+- `--health-check` sends the token to its URL only: no redirect is followed and no proxy used.
+- Temporary files a crash left of `server.json`, `nodes.json` and `bridge-credentials.json` are removed at the start and left out of the add-on's backup.
+- A second start on a storage directory in use ends before it touches a running backup's snapshots.
+- Erase and Delete of a bridge node succeed while its client reads nothing.
+- Creating a bridge node ends with an error, and no longer hangs, when the storage directory cannot be read.
+- The public test passcode in a sealed `bridge-credentials.json` meets the same checks as `--bridge-passcode`.
 
 ## [0.27.0] - 2026-12-29
 

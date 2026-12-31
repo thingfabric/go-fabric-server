@@ -121,7 +121,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
 | `get_node_ip_addresses` | implemented | from the node's record |
 | `open_commissioning_window` | implemented | an enhanced window (`client.Node.OpenCommissioningWindow`), `timeout` in seconds; `iteration`, `option`, `discriminator` accepted and not used, as matterjs-server; with `basic: true` a basic window ([Basic commissioning window](#basic-commissioning-window)) |
-| `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only; an SSID of 1 to 32 bytes, a password of at most 64, an id of at most 64 and 100 entries, else `InvalidArguments` ([B44](by_design.md)) |
+| `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only; an SSID of 1 to 32 bytes, a password of at most 64, an id of at most 64 and 100 entries, else `InvalidArguments` ([B46](by_design.md)) |
 | `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs of at most 254 bytes, with the bounds of the Wi-Fi entries' id and count; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
 | `set_group`, `remove_group`, `get_groups` | our extension | the groups the controller sends to; keys are write-only ([Groups](#groups)) |
 | `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background |
@@ -465,7 +465,7 @@ store (operations, *OTA*), as matterjs-server's handlers
   header's applicable range), 400 `{error_code: 101, message}` for an id
   that is unknown, spent, expired or another client's and for an image that
   does not store or would take the uploaded images beyond 1 GiB in all
-  ([B44](by_design.md)), 404 without an id, 405 for another method, 413 over
+  ([B46](by_design.md)), 404 without an id, 405 for another method, 413 over
   `--ota-upload-max-size-mb` (by `Content-Length` or as the body streams;
   the connection is closed), 500 when writing the staging file fails,
   503 once the server shuts down (`OtaUploadHandler.ts:47-239`). Not served

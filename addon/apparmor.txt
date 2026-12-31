@@ -29,8 +29,8 @@
 #   pages on the hassio gateway over TCP; the CSA ledger, firmware
 #   downloads and ESPHome Bluetooth proxies over TCP; the hot backup's
 #   Unix socket /run/fabric-server/backup.sock; netlink to enumerate the
-#   host's interfaces (run.sh's `ip` and the daemon). It uses no Supervisor
-#   API and no socket under /run/supervisor.
+#   host's interfaces (run.sh's `ip` and the daemon); the Supervisor's
+#   version, over its API's socket or TCP.
 # - It reads the image, and writes its stores, the API token, the OTA
 #   store and the snapshots under /data, and the token's copy and the seal
 #   key under the add-on config folder /config only; s6-overlay and bashio
@@ -129,9 +129,10 @@ profile go-fabric-server flags=(attach_disconnected,mediate_deleted) {
     /usr/bin/fabric-server mr,
     /dev/tty rw,
 
-    # The hot backup's socket.
+    # The hot backup's socket, and the Supervisor's API socket.
     /run/fabric-server/ rw,
     /run/fabric-server/** rwk,
+    /run/supervisor/api/supervisor.sock rw,
     /tmp/** rwk,
 
     /data/ r,
