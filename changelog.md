@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows
   and an erase of the node delete them. They are sealed with the store
   (`--seal-key-file`) and are part of its backup. Records that do not load leave
   the lock without codes (`fabricserver.bridge.lock_records` in the log).
+- `protocol`: `Conn.SendSignal`, `Conn.TrySendSignal`, `SignalCeiling`,
+  `Conn.SendPart`, `Elements`, `DecodedBytes`, `ElementBytes`.
 
 ### Changed
 
@@ -61,6 +63,24 @@ All notable changes to this project are documented here. The format follows
 - Uploaded OTA images may take 1 GiB in all; an upload beyond is refused (`OtaUploadError`). Go: `controllerapi.OTA.MaxStoredUploads`.
 - `--backup-socket`: a running daemon's socket is refused, and so is a directory group or others may write; the daemon then runs without a hot backup and logs it. Go: `protocol.Listen.Mode`.
 - `bridge-credentials.json` readable by group or others is tightened to 0600 at the start, like `server.json` and `nodes.json`, and no longer refused.
+- `/ws`: `remove_matter_fabric` fails (`UnknownError`, with the node's status and
+  text) when the node refuses the removal; it answered success before.
+- `/ws`: a camera session opened with `send_webrtc_provider_command` ends with
+  the connection that opened it.
+- `/ws`: the search of `commission_with_code` and `commission_on_network` ends
+  when the client that asked disconnects; once a device took the passcode, its
+  commissioning goes on.
+- `/ws`: an attribute value nested deeper than 64 levels is `null`, and
+  `import_test_node` refuses a dump nested deeper than 66.
+- `/ws`: a request whose `args` hold more than 65,536 JSON elements is refused,
+  and at most 1000 test nodes and 128 MiB of them are kept.
+- `/ws`: for a client that is far behind, the waiting `attribute_updated` frames
+  of one node become one `node_updated`; more waiting
+  `thread_diagnostics_updated` of different networks than the outbox's cap end
+  the connection.
+- The request budget of a connection counts a frame as decoding makes it.
+- An error about an argument names its kind and place, not its value; the
+  argument log is cut after 4 KiB.
 
 ### Fixed
 
@@ -72,6 +92,14 @@ All notable changes to this project are documented here. The format follows
 - Erase and Delete of a bridge node succeed while its client reads nothing.
 - Creating a bridge node ends with an error, and no longer hangs, when the storage directory cannot be read.
 - The public test passcode in a sealed `bridge-credentials.json` meets the same checks as `--bridge-passcode`.
+- A value a device reports that cannot be written as JSON no longer ends the
+  server or makes `start_listening` fail; an event that cannot be written costs
+  that event.
+- A camera that sends many signals no longer ends a client's connection: signals
+  have a ceiling of their own (1 MiB) and are dropped above it.
+- A subscription that ends while `subscribe` is still being answered is reported
+  to the client.
+- A read of a test node ends with its client.
 
 ## [0.27.0] - 2026-12-29
 
