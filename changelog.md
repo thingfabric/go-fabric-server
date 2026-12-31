@@ -11,6 +11,12 @@ All notable changes to this project are documented here. The format follows
 - `make workflow-lint` and the CI job "workflow lint": actionlint and zizmor over the workflows. `make action-pins` also holds the images the Dockerfiles build on to a digest.
 - Add-on: a new API token on request, by a file `api_token.new` in the add-on's config folder.
 - The start logs `FABRIC_SERVER_` variables no flag reads (`fabricserver.env.unknown`), a TCP listener without a token (`fabricserver.api.no_token`), a token file of another user (`fabricserver.token.foreign_owner`), and with a seal key the stores and files it did not seal (`fabricserver.seal.incomplete`).
+- `/bridge`: the users, codes and schedules of a declared lock are kept in the
+  node's store, for every declared lock. They survive a restart and a declaration
+  that replaces the device; `forget`, a declaration without the key or its lock,
+  and an erase of the node delete them. They are sealed with the store
+  (`--seal-key-file`) and are part of its backup. Records that do not load leave
+  the lock without codes (`fabricserver.bridge.lock_records` in the log).
 
 ### Changed
 
