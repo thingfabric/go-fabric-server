@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `make workflow-lint` and the CI job "workflow lint": actionlint and zizmor over the workflows. `make action-pins` also holds the images the Dockerfiles build on to a digest.
+
+### Changed
+
+- A release is built only from a commit on `main` that passed every required check, and the add-on images are pushed only after the GitHub release exists. Archives and images are built without write rights and without shared caches, then published as built.
+- The add-on's daemon runs under an AppArmor profile of its own: it starts no other program and writes only under `/data`, `/config`, its folder in `/run` and `/tmp`.
+- Dependabot's updates of GitHub Actions and base images wait for a person; minor and patch updates of Go modules outside the family merge as before. An update whose type or ecosystem is unknown waits too.
+- The images' build context leaves out local stores and environment files.
+
 ## [0.27.0] - 2026-12-29
 
 go-fabric-ui v0.36.0. The web UI sends commands to a commissioned node. The

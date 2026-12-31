@@ -162,18 +162,18 @@ boundary, small enough to be read completely in one pass.
 
 | # | Slice | Files | Topics | Last audit |
 |---|---|---|---|---|
-| 1 | Listeners, credential, start rules | `cmd/`, `protocol/transport.go`, `internal/daemon/{run,guard,http,owner_unix,owner_other}.go` | A, C, D, I | |
-| 2 | Pages and their admin modes | `internal/daemon/{web,controllerui,operation,reports,serverreport}.go` | A, B, C, D, I | |
-| 3 | Connections and dispatch | `protocol/` without `transport.go` and `schema/`, `controllerapi/{api,conn,dispatch,events,cache,errors,reports}.go` | E, I, J | |
-| 4 | Commissioning, trust and fabric commands | `controllerapi/{cmd_commission,cmd_acl,cmd_group,cmd_node,cmd_icd,cmd_certificate,fabriclist,attestation,backend}.go`, `internal/daemon/trustfiles.go` | A, B, E, I, M | |
-| 5 | Device interaction | `controllerapi/{cmd_interact,cmd_atomic,cmd_subscribe,cmd_autosubscribe,cmd_topology,cmd_thread,paths,values,testnodes,clusters}.go`, `internal/daemon/{refresh,timesync,threaddiag}.go`, `cluster/custom/` | E, H, J, M | |
-| 6 | Camera and WebRTC | `controllerapi/{cmd_camera,camera_errors,camera_events,camera_wire,provider_payload}.go` | E, I, J | |
-| 7 | Secrets at rest, backup, logs | `controllerapi/{settings,host,datasetidentity,redact,cmd_server}.go`, `internal/sealfile/`, `internal/daemon/{sealkey,backup}.go` | F, G, I, J | |
-| 8 | Firmware updates and the ledger | `controllerapi/{ota,ota_http,ota_upload,cmd_ota}.go`, `internal/otastore/`, `internal/daemon/ota.go` | E, G, H, J | |
-| 9 | Bridge half | `bridgeapi/` | A, B, E, J, M | |
-| 10 | Device nodes, registry, radio | `internal/daemon/{registry,nodes,noderadio,surface,teardown}.go` | A, D, G, I, J, M | |
-| 11 | Go client and example host | `client/`, `examples/` | E, H, I | |
-| 12 | Delivery | `.github/`, `Makefile`, `deploy/`, `addon/`, `script/`, `internal/gen/`, `internal/version/`, `test/` | D, I, K | |
+| 1 | Listeners, credential, start rules | `cmd/`, `protocol/transport.go`, `internal/daemon/{run,guard,http,owner_unix,owner_other}.go` | A, C, D, I | 2026-12-31, `0e7bdc6` |
+| 2 | Pages and their admin modes | `internal/daemon/{web,controllerui,operation,reports,serverreport}.go` | A, B, C, D, I | 2026-12-31, `0e7bdc6` |
+| 3 | Connections and dispatch | `protocol/` without `transport.go` and `schema/`, `controllerapi/{api,conn,dispatch,events,cache,errors,reports}.go` | E, I, J | 2026-12-31, `0e7bdc6` |
+| 4 | Commissioning, trust and fabric commands | `controllerapi/{cmd_commission,cmd_acl,cmd_group,cmd_node,cmd_icd,cmd_certificate,fabriclist,attestation,backend}.go`, `internal/daemon/trustfiles.go` | A, B, E, I, M | 2026-12-31, `0e7bdc6` |
+| 5 | Device interaction | `controllerapi/{cmd_interact,cmd_atomic,cmd_subscribe,cmd_autosubscribe,cmd_topology,cmd_thread,paths,values,testnodes,clusters}.go`, `internal/daemon/{refresh,timesync,threaddiag}.go`, `cluster/custom/` | E, H, J, M | 2026-12-31, `0e7bdc6` |
+| 6 | Camera and WebRTC | `controllerapi/{cmd_camera,camera_errors,camera_events,camera_wire,provider_payload}.go` | E, I, J | 2026-12-31, `0e7bdc6` |
+| 7 | Secrets at rest, backup, logs | `controllerapi/{settings,host,datasetidentity,redact,cmd_server}.go`, `internal/sealfile/`, `internal/daemon/{sealkey,backup}.go` | F, G, I, J | 2026-12-31, `0e7bdc6` |
+| 8 | Firmware updates and the ledger | `controllerapi/{ota,ota_http,ota_upload,cmd_ota}.go`, `internal/otastore/`, `internal/daemon/ota.go` | E, G, H, J | 2026-12-31, `0e7bdc6` |
+| 9 | Bridge half | `bridgeapi/` | A, B, E, J, M | 2026-12-31, `0e7bdc6` |
+| 10 | Device nodes, registry, radio | `internal/daemon/{registry,nodes,noderadio,surface,teardown}.go` | A, D, G, I, J, M | 2026-12-31, `0e7bdc6` |
+| 11 | Go client and example host | `client/`, `examples/` | E, H, I | 2026-12-31, `0e7bdc6` |
+| 12 | Delivery | `.github/`, `Makefile`, `deploy/`, `addon/`, `script/`, `internal/gen/`, `internal/version/`, `test/` | D, I, K | 2026-12-31, `0e7bdc6` |
 
 The Matter protocol is audited in go-fabric and the pages' handlers in
 go-fabric-ui; here only how they are used. `protocol/schema/`,
