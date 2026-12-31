@@ -276,14 +276,20 @@ export FABRIC_SERVER_ISSUE_URL
 # environment).
 #
 # The Supervisor's Ingress proxy dials the add-on on the hassio network's
-# gateway, 172.30.32.1: bind there when the host has that address, so the
-# pages are not on the LAN at all; else every interface, where the daemon
-# still answers the proxy only.
-if ip -4 addr show 2>/dev/null | grep -q 'inet 172\.30\.32\.1/'; then
-    export FABRIC_SERVER_WEB="172.30.32.1:8099"
-else
-    bashio::log.info "No hassio gateway address 172.30.32.1: the pages listen on every interface and answer the Ingress proxy only."
-    export FABRIC_SERVER_WEB="0.0.0.0:8099"
+# gateway, 172.30.32.1, and nowhere else: the pages listen there. The address
+# may come a little after the add-on at the host's start, so it is waited for;
+# without it the proxy has no way to the pages, and they are not served rather
+# than put on the LAN.
+gateway_there() { ip -4 addr show 2>/dev/null | grep -q 'inet 172\.30\.32\.1/'; }
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if gateway_there; then
+        export FABRIC_SERVER_WEB="172.30.32.1:8099"
+        break
+    fi
+    sleep 1
+done
+if [ -z "${FABRIC_SERVER_WEB:-}" ]; then
+    bashio::log.warning "The host has no address 172.30.32.1, the Supervisor's network where Home Assistant's Ingress reaches this add-on: the web UI is not served in this run, and the add-on's Watchdog, if it is on, restarts the add-on. The API and Matter work. Restart the add-on once 'ip addr' on the host shows the address."
 fi
 export FABRIC_SERVER_WEB_ADMIN_SOURCE="172.30.32.2"
 export FABRIC_SERVER_WEB_ADMIN_HOMEASSISTANT=true
