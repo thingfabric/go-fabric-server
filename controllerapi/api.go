@@ -453,7 +453,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 	s.endOfLife()
 	stops := s.topoStop
 	s.topoStop = nil
-	frame := protocol.MustEncode(protocol.Event{Event: "server_shutdown", Data: struct{}{}})
+	frame := s.eventFrame("server_shutdown", struct{}{})
 	conns := make([]*wsConn, 0, len(s.conns))
 	for c := range s.conns {
 		c.send.SendReliable(frame)

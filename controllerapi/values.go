@@ -47,6 +47,31 @@ var featureMapID, _ = schema.GlobalAttributeID("FeatureMap")
 
 var jsonNull = json.RawMessage("null")
 
+// maxValueDepth is how deep a value may nest to be rendered: containers in
+// containers, the outermost counted. The number is this server's judgement:
+// the types of the model nest less deep by far (TestModelDepth), and
+// encoding/json refuses to write past 10,000, for the whole frame a value is
+// in.
+const maxValueDepth = 64
+
+// renderable reports whether v nests at most maxValueDepth deep.
+func renderable(v client.Value) bool { return nestsAtMost(v, maxValueDepth) }
+
+func nestsAtMost(v client.Value, limit int) bool {
+	if !v.El.IsContainer {
+		return true
+	}
+	if limit == 0 {
+		return false
+	}
+	for i := range v.Children {
+		if !nestsAtMost(v.Children[i], limit-1) {
+			return false
+		}
+	}
+	return true
+}
+
 // attributeJSON renders an attribute value of the node data (tag-based).
 func attributeJSON(cluster datatype.ClusterID, attribute datatype.AttributeID, v client.Value) json.RawMessage {
 	c := schema.ClusterByID(uint32(cluster))
@@ -84,8 +109,12 @@ func structOf(fields []schema.Field) *schema.Type {
 }
 
 // renderJSON renders v by f; an untyped f the snapshot types as t is
-// reshaped.
+// reshaped. A value that does not render, one nested deeper than
+// maxValueDepth included, is null.
 func renderJSON(f client.Field, t *schema.Type, v client.Value, form client.Form) json.RawMessage {
+	if !renderable(v) {
+		return jsonNull
+	}
 	b, err := client.DecodeJSON(f, v, form)
 	if err != nil {
 		return jsonNull

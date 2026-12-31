@@ -246,7 +246,7 @@ func (s *Server) topologyChanged(_ context.Context, t topology.Topology) {
 	if !want {
 		return
 	}
-	frame := protocol.MustEncode(protocol.Event{Event: "network_topology_updated", Data: wireTopology(t)})
+	frame := s.eventFrame("network_topology_updated", wireTopology(t))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for c := range s.conns {

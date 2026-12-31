@@ -73,7 +73,7 @@ func (o *ownedSub) sendReportLocked(rep *client.Report) {
 		SubscriptionID uint32 `json:"subscription_id"`
 		reportData
 	}{uint64(o.nodeID), o.key.id, d}
-	o.conn.send.SendOrdered(protocol.MustEncode(protocol.Event{Event: "subscription_report", Data: data}), true)
+	o.conn.send.SendOrdered(o.conn.s.eventFrame("subscription_report", data), true)
 }
 
 // responded flushes the reports that arrived between Subscribe and its
@@ -112,7 +112,7 @@ func (o *ownedSub) onClosed() {
 		return
 	}
 	data := map[string]any{"node_id": o.nodeID, "subscription_id": o.key.id}
-	o.conn.send.SendOrdered(protocol.MustEncode(protocol.Event{Event: "subscription_ended", Data: data}), false)
+	o.conn.send.SendOrdered(o.conn.s.eventFrame("subscription_ended", data), false)
 }
 
 // close ends the subscription; announce sends subscription_ended (a node

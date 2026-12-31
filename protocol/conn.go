@@ -319,11 +319,12 @@ func (c *Conn) setParked(p bool) {
 // server_info, server_shutdown. A response may overtake the events that wait,
 // since a client finds it by its id (WebSocketConnection.ts sendReliable). A
 // peer that leaves more replies unread than the reply ceiling is terminated
-// instead: it sends requests and reads no answer.
+// instead: it sends requests and reads no answer. A nil frame is nothing to
+// send, here and in SendOrdered.
 func (c *Conn) SendReliable(frame []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.disposed {
+	if c.disposed || frame == nil {
 		return
 	}
 	c.largestReply = max(c.largestReply, len(frame))
@@ -342,7 +343,7 @@ func (c *Conn) SendReliable(frame []byte) {
 func (c *Conn) SendOrdered(frame []byte, isDroppable bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.disposed {
+	if c.disposed || frame == nil {
 		return
 	}
 	if !c.queued {

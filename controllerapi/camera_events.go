@@ -195,7 +195,7 @@ func (s *Server) cameraSignal(_ context.Context, sig controller.CameraSignal) {
 	if sig.Kind == controller.CameraSignalRefused {
 		return
 	}
-	frame := protocol.MustEncode(protocol.Event{Event: "webrtc_callback", Data: wireSignal(sig, "")})
+	frame := s.eventFrame("webrtc_callback", wireSignal(sig, ""))
 	for _, c := range s.cameraConns(func(c *wsConn) bool { return c.cam.webrtc.Load() }) {
 		c.send.SendReliable(frame)
 	}
@@ -205,7 +205,7 @@ func (s *Server) cameraSignal(_ context.Context, sig controller.CameraSignal) {
 // the requester included (docs/websockets_api.md:2426;
 // packages/ws-controller/src/server/WebSocketControllerHandler.ts:738-755).
 func (s *Server) cameraStreamEvicted(_ context.Context, e camera.StreamEvicted) {
-	frame := protocol.MustEncode(protocol.Event{Event: "camera_stream_evicted", Data: wireStreamEvicted(e)})
+	frame := s.eventFrame("camera_stream_evicted", wireStreamEvicted(e))
 	for _, c := range s.cameraConns(func(c *wsConn) bool { return c.cam.camera.Load() }) {
 		c.send.SendReliable(frame)
 	}
@@ -221,7 +221,7 @@ func (s *Server) cameraSessionEnded(_ context.Context, e camera.SessionEnd) {
 		return
 	}
 	if e.Owner.IsZero() {
-		frame := protocol.MustEncode(protocol.Event{Event: "camera_session_ended", Data: wireSessionEnded(e)})
+		frame := s.eventFrame("camera_session_ended", wireSessionEnded(e))
 		for _, c := range s.cameraConns(func(c *wsConn) bool { return c.cam.camera.Load() && c.id != e.RequestedBy.Name() }) {
 			c.send.SendReliable(frame)
 		}
@@ -286,7 +286,7 @@ func (c *wsConn) sendSessionEnded(e camera.SessionEnd) {
 	if e.RequestedBy.Name() == c.id {
 		return
 	}
-	c.send.SendReliable(protocol.MustEncode(protocol.Event{Event: "camera_session_ended", Data: wireSessionEnded(e)}))
+	c.send.SendReliable(c.s.eventFrame("camera_session_ended", wireSessionEnded(e)))
 }
 
 // beginStart records a camera_start_stream before it is dispatched to
@@ -376,7 +376,7 @@ func (c *wsConn) removeStartLocked(st *pendingStart) {
 // then the session's end if it arrived meanwhile.
 func (c *wsConn) drain(k sessionAt, o *ownedSession) {
 	for sig := range o.sess.Signals() {
-		c.send.SendReliable(protocol.MustEncode(protocol.Event{Event: "webrtc_callback", Data: wireSignal(sig, o.sess.Key)}))
+		c.send.SendReliable(c.s.eventFrame("webrtc_callback", wireSignal(sig, o.sess.Key)))
 	}
 	c.cam.mu.Lock()
 	o.drained = true

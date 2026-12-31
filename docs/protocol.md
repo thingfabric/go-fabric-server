@@ -520,7 +520,9 @@ nothing written), `device_command` (`null`), `batched_device_commands` (status 0
 addresses), `interview_node` (`node_updated`) and `remove_node`
 (`node_removed`); `read` and `subscribe` are 8, the ICD and
 auto-subscription commands 8, every other node command 5. Test nodes are
-lost on a restart, as in matterjs-server.
+lost on a restart, as in matterjs-server. A node whose JSON nests deeper than
+66 levels is refused (8): a value of 64 levels, as in the node data below,
+inside `attributes`.
 
 ### Thread datasets
 
@@ -729,7 +731,10 @@ Values follow matterjs-server's conversion:
 - bytes are base64, enums and bitmaps numbers, epoch times the raw value;
 - what go-fabric's model does not know, cluster or attribute, keeps the form
   its TLV decodes to (structs keyed by tag); the FeatureMap of such a cluster
-  is `{}`.
+  is `{}`;
+- a value nested deeper than 64 levels, which no type of the model comes near,
+  is `null`, in node data, answers and events; the log names the first one of
+  a node (`fabricserver.node.value_too_nested`).
 
 The conversion is go-fabric's (`client.EncodeJSON`/`DecodeJSON`, typed by
 its generated cluster definitions). For the 16 clusters go-fabric has no

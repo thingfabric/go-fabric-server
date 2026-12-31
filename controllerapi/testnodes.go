@@ -56,6 +56,32 @@ type testNode struct {
 // (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:238-248).
 var testNodeAddresses = []string{"0.0.0.0", "0000:1111:2222:3333:4444"}
 
+// maxDumpDepth is how deep the JSON of a dump's node may nest: a value of the
+// depth the server renders itself, inside attributes, inside the node.
+const maxDumpDepth = maxValueDepth + 2
+
+// jsonNestsAtMost reports whether raw, valid JSON, nests at most limit deep.
+func jsonNestsAtMost(raw []byte, limit int) bool {
+	depth, inString := 0, false
+	for i := 0; i < len(raw); i++ {
+		switch b := raw[i]; {
+		case inString && b == '\\':
+			i++
+		case b == '"':
+			inString = !inString
+		case inString:
+		case b == '{' || b == '[':
+			depth++
+			if depth > limit {
+				return false
+			}
+		case b == '}' || b == ']':
+			depth--
+		}
+	}
+	return true
+}
+
 // cmdImportTestNode imports the nodes of a diagnostics dump: data.node (one
 // node), data.server.nodes or data.nodes
 // (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:119-185),
@@ -98,6 +124,9 @@ func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Er
 	}
 	nodes := make([]*testNode, 0, len(raws))
 	for i, r := range raws {
+		if !jsonNestsAtMost(r, maxDumpDepth) {
+			return nil, invalidArgs(c.req.Command, "Invalid dump format: node %d nests deeper than %d levels", i, maxDumpDepth)
+		}
 		var n testNode
 		d := json.NewDecoder(bytes.NewReader(r))
 		d.UseNumber()
@@ -127,7 +156,7 @@ func cmdImportTestNode(_ context.Context, s *Server, c *call) (any, *protocol.Er
 		next++
 		s.testNodes[n.NodeID] = n
 		s.recountLocked()
-		frame := protocol.MustEncode(protocol.Event{Event: "node_added", Data: n})
+		frame := s.eventFrame("node_added", n)
 		s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, false) })
 		s.log.Info("fabricserver.test_node.imported", "node_id", n.NodeID, "attributes", len(n.Attributes))
 	}
@@ -319,7 +348,7 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		defer s.mu.Unlock()
 		delete(s.testNodes, n.NodeID)
 		s.recountLocked()
-		frame := protocol.MustEncode(protocol.Event{Event: "node_removed", Data: n.NodeID})
+		frame := s.eventFrame("node_removed", n.NodeID)
 		s.emitLocked(func(c *wsConn) { c.send.SendOrdered(frame, false) })
 		return nil, nil
 	},
@@ -339,7 +368,7 @@ var testCommands = map[string]func(s *Server, c *call, n *testNode) (any, *proto
 		cp.LastInterview, _ = json.Marshal(strings.Replace(time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), "Z", "000", 1))
 		n = &cp
 		s.testNodes[n.NodeID] = n
-		frame := protocol.MustEncode(protocol.Event{Event: "node_updated", Data: n})
+		frame := s.eventFrame("node_updated", n)
 		s.emitLocked(func(c *wsConn) {
 			c.send.SendCoalescable("node:"+strconv.FormatUint(n.NodeID, 10), func() []byte { return frame })
 		})
