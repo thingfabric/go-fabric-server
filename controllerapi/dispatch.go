@@ -182,9 +182,11 @@ func (s *Server) handle(ctx context.Context, conn *wsConn, frame []byte, release
 	result, err := s.dispatch(ctx, c)
 	if err != nil {
 		err.MessageID = req.MessageID
-		// The command and the details quote the client's input: cut, as
-		// on /bridge.
-		s.log.Info("fabricserver.ws.error", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.Int("code", int(err.ErrorCode)), slog.String("details", protocol.Clip(loggedDetails(req.Command, req.Args, err.Details), protocol.LoggedInputBytes)))
+		// The command and the details can name the client's input — a
+		// path, a member's name —: cut, as on /bridge. The details carry
+		// no value a client sent as one: no refusal of an argument quotes
+		// it (protocol.DecodeArgs, valueRefusal).
+		s.log.Info("fabricserver.ws.error", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.Int("code", int(err.ErrorCode)), slog.String("details", protocol.Clip(err.Details, protocol.LoggedInputBytes)))
 		conn.reply(req.MessageID, err)
 	} else {
 		conn.reply(req.MessageID, protocol.Result{MessageID: req.MessageID, Result: result})

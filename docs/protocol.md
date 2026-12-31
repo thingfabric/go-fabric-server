@@ -1093,9 +1093,11 @@ payload decoder in `packages/ws-controller/src` and
   masked as matterjs-server masks them. The ICE server's `Credential`
   carries the snapshot's mark and is `"[redacted]"`; its `Username` has no
   mark and is logged. Every other command logs no argument; the raw frame
-  is never logged. `fabricserver.ws.error` logs the details of these two
-  commands `"[redacted]"` when their target holds a secret (the encoder's
-  text quotes the refused value); the answer on the wire is unchanged.
+  is never logged. `fabricserver.ws.error` logs an error's details as the
+  client gets them: no refusal of an argument quotes the value, in the answer
+  or in the log, whichever command it is; it names the place and what was
+  expected (`pinCode: want bytes as base64`, `argument setup_pin_code: number
+  is not a valid uint32`).
 - A controller's image of a node is bounded: go-fabric's
   `client.DefaultMaxImageBytesPerNode`, 32 MiB (`controller.Config.MaxImageBytesPerNode`
   0, `controller/controller.go:292-305`, `controller/client/image_bounds.go:28`

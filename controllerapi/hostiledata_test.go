@@ -59,7 +59,7 @@ func TestHostileLabelReachesWsAsValidJSON(t *testing.T) {
 // TestRefusedCodeNotEchoed: a pairing code
 // with a wrong check digit, and a QR code cut short, are refused without
 // the code or its passcode in the answer (the details go to the log at
-// Info unchanged, loggedDetails' default).
+// Info as they are).
 func TestRefusedCodeNotEchoed(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	sp, err := e.dev.Node().SetupPayload()

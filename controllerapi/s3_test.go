@@ -365,8 +365,8 @@ func TestSecretsNotLogged(t *testing.T) {
 	_ = e.client.Call(e.ctx, "commission_on_network", map[string]any{"setup_pin_code": 99999999, "filter_type": 9, "filter": 1}, nil)
 	// A device_command with a secret payload logs its args with the
 	// secret redacted; one of the wrong JSON type, which the encoder
-	// refuses, logs the value nowhere — fabricserver.ws.error's details,
-	// the encoder's text, quote it, so they are "[redacted]" there.
+	// refuses, is quoted nowhere, neither in the answer nor in the log —
+	// nor is any other argument of the wrong type, whatever the command.
 	dl := schema.ClusterByName("DoorLock")
 	_ = e.client.Call(e.ctx, "device_command", map[string]any{
 		"node_id": n.NodeID, "endpoint_id": 1, "cluster_id": dl.ID, "command_name": "LockDoor",
@@ -376,12 +376,39 @@ func TestSecretsNotLogged(t *testing.T) {
 		"node_id": n.NodeID, "endpoint_id": 1, "cluster_id": dl.ID, "command_name": "LockDoor",
 		"payload": map[string]any{"pinCode": 73519246},
 	}, nil)
+	lockDoor := func(pin any) map[string]any {
+		return map[string]any{"node_id": n.NodeID, "endpoint_id": 1, "cluster_id": dl.ID, "command_name": "LockDoor", "payload": map[string]any{"pinCode": pin}}
+	}
+	const wrong = "8264193"
+	for _, c := range []struct {
+		command string
+		args    map[string]any
+	}{
+		{"device_command", lockDoor(json.Number(wrong))},
+		{"device_command", lockDoor(map[string]any{"x": wrong})},
+		{"batched_device_commands", map[string]any{"node_id": n.NodeID, "commands": []any{lockDoor(json.Number(wrong))}}},
+		{"commission_on_network", map[string]any{"setup_pin_code": json.Number(wrong + ".0"), "filter_type": 0}},
+		{"commission_on_network", map[string]any{"setup_pin_code": wrong, "filter_type": 0}},
+		{"commission_with_code", map[string]any{"code": json.Number(wrong)}},
+		{"set_wifi_credentials", map[string]any{"ssid": "home", "credentials": json.Number(wrong)}},
+		{"set_thread_dataset", map[string]any{"dataset": json.Number(wrong)}},
+		{"set_thread_dataset", map[string]any{"dataset": wrong + "0"}},
+		{"set_group", map[string]any{"group_id": 1, "epoch_key0": wrong}},
+		{"get_node", map[string]any{"node_id": wrong}},
+	} {
+		err := e.client.Call(e.ctx, c.command, c.args, nil)
+		if err == nil {
+			t.Errorf("%s %v succeeded", c.command, c.args)
+		} else if strings.Contains(err.Error(), wrong) {
+			t.Errorf("%s: the answer quotes the argument: %v", c.command, err)
+		}
+	}
 	out := logs.String()
 	if !strings.Contains(out, "args=") || !strings.Contains(out, "[redacted]") {
 		t.Error("the device_command's args are not logged redacted")
 	}
 	for _, secret := range []string{
-		"cGluLTUyODE5Mw==", "73519246",
+		"cGluLTUyODE5Mw==", "73519246", wrong,
 		"wifi-pass-9137", dataset, "99999999", strconv.FormatUint(uint64(e.dev.Passcode()), 10),
 		fmt.Sprint(w["setup_pin_code"]), fmt.Sprint(w["setup_manual_code"]), fmt.Sprint(w["setup_qr_code"]),
 	} {

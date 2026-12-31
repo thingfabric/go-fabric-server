@@ -237,8 +237,17 @@ func memberField(s *schema.Struct, key string) *schema.Field {
 }
 
 // encodeBy encodes raw by f, or, when f is untyped and the snapshot types
-// the value as t, through the untyped encoder in t's shape.
+// the value as t, through the untyped encoder in t's shape. Its error never
+// quotes the value (valueRefusal).
 func encodeBy(f client.Field, t *schema.Type, raw json.RawMessage) (client.Encodable, error) {
+	v, err := encodeRaw(f, t, raw)
+	if err != nil {
+		return nil, valueRefusal(err)
+	}
+	return v, nil
+}
+
+func encodeRaw(f client.Field, t *schema.Type, raw json.RawMessage) (client.Encodable, error) {
 	if f.Typed() || t == nil {
 		return client.EncodeJSON(f, raw)
 	}
