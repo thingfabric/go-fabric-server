@@ -789,6 +789,15 @@ paired device.
   to `?token=`, which lands in URLs and whatever logs them. A TCP
   listener beyond loopback with a token is accepted with a start warning
   (`fabricserver.api.plain_ws`).
+- **Bounds of the listeners.** The API's and the pages' listener each hold a
+  limited number of connections, before a request is read: 256 in all and 64
+  from one address, the API's plus `--max-connections`. Loopback, a Unix
+  socket and the address of `--web-admin-source` or `--web-proxy-source` stand
+  for many clients and have no share of their own. One more is closed at once
+  (`fabricserver.http.connection_refused`, at most one line a minute). A
+  request's headers may have 32 KiB (431 beyond), and must arrive within 10 s;
+  a client that takes no 64 KiB of its answer within 30 s loses the connection.
+  Event streams and WebSockets stay open.
 - `--token` does not cover the pages, except as their admin secret in
   `--web-admin`: `--web` is a server of its own with its own admin modes
   ([The pages](#the-pages)).

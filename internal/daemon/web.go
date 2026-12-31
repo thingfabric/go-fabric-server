@@ -281,8 +281,9 @@ func serveWeb(ctx context.Context, c Config, life *nodeLifecycle, def *bridgeHal
 		return nil, fmt.Errorf("--web: %w", err)
 	}
 	srv := newHTTPServer(h)
+	limited := limitConns(ln, webLimits(c), log)
 	go func() {
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(limited); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("fabricserver.web.serve", slog.Any("error", err))
 		}
 	}()

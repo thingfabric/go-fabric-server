@@ -891,7 +891,8 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	srv := newHTTPServer(handler)
 	served := make(chan error, 1)
-	go func() { served <- serveAPI(srv, ln) }()
+	limited := limitConns(ln, apiLimits(c), log)
+	go func() { served <- serveAPI(srv, limited) }()
 	log.Info("fabricserver.listening", slog.String("listen", protocol.Listen{Network: listen.Network, Address: ln.Addr().String()}.String()))
 	serving = true
 	if c.Ready != nil {

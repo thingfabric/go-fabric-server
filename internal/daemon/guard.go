@@ -547,12 +547,14 @@ var serverTimeouts = timeouts{header: 10 * time.Second, read: 30 * time.Second, 
 // and body) must arrive within the read timeout, and a keep-alive
 // connection idle for the idle timeout is closed. A WebSocket upgrade
 // hijacks the connection, which clears its deadlines (net/http's
-// hijackLocked), so /ws and /bridge are not cut; no write timeout, as the
-// pages' event streams write for as long as they are open.
+// hijackLocked), so /ws and /bridge are not cut. No WriteTimeout, as the
+// pages' event streams write for as long as they are open: the listener
+// (limitConns) bounds each write instead, and the number of connections.
 func newHTTPServer(h http.Handler) *http.Server {
 	return &http.Server{
 		Handler: h, ReadHeaderTimeout: serverTimeouts.header,
 		ReadTimeout: serverTimeouts.read, IdleTimeout: serverTimeouts.idle,
+		MaxHeaderBytes: maxHeaderBytes, ConnState: connState,
 	}
 }
 
