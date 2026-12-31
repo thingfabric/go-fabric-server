@@ -901,7 +901,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			defer func() { bcancel(); <-backupDone }()
 		}
 	}
-	handler, err := apiHandler(c, listen, api, routes)
+	handler, err := apiHandler(c, listen, api, routes, log)
 	if err != nil {
 		return err
 	}

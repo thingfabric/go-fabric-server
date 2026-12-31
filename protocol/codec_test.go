@@ -129,7 +129,7 @@ func TestListenAndToken(t *testing.T) {
 	if _, err := protocol.ParseListen("unix:"); err == nil {
 		t.Fatal("unix: needs a path")
 	}
-	h := protocol.RequireToken("tok", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	h := protocol.RequireToken("tok", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }), nil)
 	for _, c := range []struct {
 		header, query string
 		code          int
@@ -146,7 +146,7 @@ func TestListenAndToken(t *testing.T) {
 			t.Fatalf("%+v: %d", c, w.Code)
 		}
 	}
-	open := protocol.RequireToken("", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	open := protocol.RequireToken("", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }), nil)
 	w := httptest.NewRecorder()
 	open.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/ws", http.NoBody))
 	if w.Code != 204 {

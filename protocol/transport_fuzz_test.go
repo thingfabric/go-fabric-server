@@ -4,6 +4,7 @@
 package protocol_test
 
 import (
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -38,7 +39,7 @@ func FuzzRequireToken(f *testing.F) {
 		h := protocol.RequireToken(token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			reached = true
 			w.WriteHeader(http.StatusNoContent)
-		}))
+		}), slog.New(slog.DiscardHandler))
 		r := httptest.NewRequest(http.MethodGet, "/ws", http.NoBody)
 		r.URL.RawQuery = "token=" + url.QueryEscape(query)
 		if auth != "" {

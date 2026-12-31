@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -219,7 +220,7 @@ func TestIngressSpoofedHeaders(t *testing.T) {
 // against rebinding forms — case, trailing dots, ports, IPv6 literals,
 // look-alike names, an empty Host — on /ws, /bridge and /health.
 func TestAPIHostRules(t *testing.T) {
-	h, err := apiHandler(Config{}, mustListen(t, "127.0.0.1:5580"), nil, newBridgeRoutes())
+	h, err := apiHandler(Config{}, mustListen(t, "127.0.0.1:5580"), nil, newBridgeRoutes(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,10 +258,11 @@ func TestAPIHostRules(t *testing.T) {
 // ?token= is not read, and every route (the status route too) needs it.
 func TestTokenForms(t *testing.T) {
 	const tok = "right"
-	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), nil, newBridgeRoutes())
+	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), nil, newBridgeRoutes(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	clients := 0
 	for _, c := range []struct {
 		query, auth string
 		want        int
@@ -282,6 +284,10 @@ func TestTokenForms(t *testing.T) {
 			if c.auth != "" {
 				r.Header.Set("Authorization", c.auth)
 			}
+			// A client of its own each time: wrong tokens are throttled per
+			// address.
+			clients++
+			r.RemoteAddr = fmt.Sprintf("198.51.100.%d:1", clients)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 			got := w.Code
@@ -310,11 +316,11 @@ func TestEveryRouteBehindTheToken(t *testing.T) {
 	}
 	srv := bridgeapi.New(bridgeapi.Options{})
 	routes := newBridgeRoutes(routeHalf{Key: fabricui.DefaultNodeKey, Server: srv}, routeHalf{Key: "second", Server: srv})
-	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), api, routes)
+	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), api, routes, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	patterns := map[string]bool{}
+	patterns, clients := map[string]bool{}, 0
 	for _, r := range apiRoutes(api, routes, "test") {
 		method, path, ok := strings.Cut(r.pattern, " ")
 		if !ok {
@@ -340,6 +346,10 @@ func TestEveryRouteBehindTheToken(t *testing.T) {
 				{"", "Bearer " + tok, true},
 			} {
 				r := httptest.NewRequest(method, "http://127.0.0.1:5580"+p+c.query, http.NoBody)
+				// A client of its own each time: wrong tokens are throttled per
+				// address.
+				clients++
+				r.RemoteAddr = fmt.Sprintf("198.51.100.%d:1", clients)
 				if c.auth != "" {
 					r.Header.Set("Authorization", c.auth)
 				}

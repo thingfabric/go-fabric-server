@@ -8,11 +8,13 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -248,8 +250,8 @@ func validHostName(n string) bool {
 
 // MinTokenLength is the shortest token the server accepts, in bytes: 16
 // characters of even a hex alphabet are 64 bits, out of reach of an online
-// guess against the constant-time compare of [RequireToken]; the token
-// --token-file creates is 64 hex digits.
+// guess against the constant-time compare of [RequireToken], which throttles
+// as well; the token --token-file creates is 64 hex digits.
 const MinTokenLength = 16
 
 // CheckToken is the rule of a given token, from --token as from
@@ -284,24 +286,50 @@ func CheckListen(l Listen, token string) error {
 
 // RequireToken wraps h: with a token, a request must carry it as
 // "Authorization: Bearer <token>" (the scheme in any case, RFC 9110
-// §11.1) or as the query parameter token, else it is answered 401. An empty token lets every request through (a loopback
-// or Unix-socket listener).
-func RequireToken(token string, h http.Handler) http.Handler {
+// §11.1) or as the query parameter token, else it is answered 401. An empty
+// token lets every request through (a loopback or Unix-socket listener).
+//
+// Wrong tokens are throttled per source address and logged to log (nil:
+// slog.Default()), the token never: after 5 within a minute the source is
+// answered 429 with Retry-After until the minute ends, with the right token
+// too. Loopback and a Unix socket are shared by every program of the host:
+// there the right token always passes, and a wrong one beyond the limit is
+// answered 429 a second late. A request without a token is not counted.
+func RequireToken(token string, h http.Handler, log *slog.Logger) http.Handler {
 	const bearer = "Bearer "
 	if token == "" {
 		return h
 	}
+	if log == nil {
+		log = slog.Default()
+	}
 	want := []byte(token)
+	attempts := newAttemptLimiter(log)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := r.URL.Query().Get("token")
 		if a := r.Header.Get("Authorization"); len(a) >= len(bearer) && strings.EqualFold(a[:len(bearer)], bearer) {
 			got = a[len(bearer):]
 		}
-		if subtle.ConstantTimeCompare([]byte(got), want) != 1 {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="fabric-server"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
+		if got != "" {
+			source, shared := attemptSource(r.RemoteAddr)
+			ok, wait := attempts.attempt(source, shared, subtle.ConstantTimeCompare([]byte(got), want) == 1)
+			if ok {
+				h.ServeHTTP(w, r)
+				return
+			}
+			if wait > 0 {
+				if shared {
+					select {
+					case <-time.After(attemptHold):
+					case <-r.Context().Done():
+					}
+				}
+				w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
+				http.Error(w, "too many wrong tokens from this address; try again later", http.StatusTooManyRequests)
+				return
+			}
 		}
-		h.ServeHTTP(w, r)
+		w.Header().Set("WWW-Authenticate", `Bearer realm="fabric-server"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 	})
 }

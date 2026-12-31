@@ -168,7 +168,7 @@ func TestCheckBound(t *testing.T) {
 // TestBearerSchemeCaseInsensitive: the Authorization scheme is matched
 // without regard to case (RFC 9110 §11.1).
 func TestBearerSchemeCaseInsensitive(t *testing.T) {
-	h := protocol.RequireToken("tok", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	h := protocol.RequireToken("tok", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }), nil)
 	for _, a := range []string{"Bearer tok", "bearer tok", "BEARER tok"} {
 		r := httptest.NewRequest(http.MethodGet, "/ws", http.NoBody)
 		r.Header.Set("Authorization", a)

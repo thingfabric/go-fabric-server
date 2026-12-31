@@ -773,6 +773,15 @@ paired device.
   elsewhere). Clients send `Authorization: Bearer <token>` (the scheme in
   any case) or the query parameter `?token=<token>`. Every route (`/ws`,
   `/health`, `/metrics`, `/schema`, `/bridge`) is behind it.
+- Wrong tokens are throttled per address: after 5 within a minute it is
+  answered 429 with `Retry-After` until the minute ends, with the right token
+  too; no other address is affected. Loopback and a Unix socket are shared by
+  every program of the host, so there the right token always passes and a
+  wrong one beyond the limit gets its 429 a second late. A request without a
+  token is a plain 401 and not counted. The first wrong token of an address
+  and the one that reaches the limit are logged
+  (`fabricserver.api.token_refused`: the address and the count, never the
+  token).
 - `--bridge` on a TCP listener needs a token, loopback included: `/bridge`
   hands its client every node's pairing codes and the bridged devices'
   writes. A Unix socket needs none.

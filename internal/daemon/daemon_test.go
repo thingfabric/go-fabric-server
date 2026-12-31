@@ -233,7 +233,7 @@ func TestRegulatorySettings(t *testing.T) {
 }
 
 func TestMuxRoutes(t *testing.T) {
-	srv := httptest.NewServer(muxRoutes(nil, newBridgeRoutes(), "", "v-test"))
+	srv := httptest.NewServer(muxRoutes(nil, newBridgeRoutes(), "", "v-test", nil))
 	defer srv.Close()
 	get := func(path string) (int, http.Header, []byte) {
 		t.Helper()
@@ -283,7 +283,7 @@ func TestMuxRoutes(t *testing.T) {
 	if err := Run(context.Background(), Config{HealthCheck: srv.URL + "/metrics"}, io.Discard); err != nil {
 		t.Fatalf("a 200 passes the probe: %v", err)
 	}
-	guarded := httptest.NewServer(muxRoutes(nil, newBridgeRoutes(), "t", "v-test"))
+	guarded := httptest.NewServer(muxRoutes(nil, newBridgeRoutes(), "t", "v-test", nil))
 	defer guarded.Close()
 	r, err := http.Get(guarded.URL + "/health") //nolint:noctx // a test
 	if err != nil {
