@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2026 The go-fabric-server Authors.
+#
+# The checks a tagged commit must have passed before a release is built from
+# it (script/release-provenance.sh): every job of ci.yml and CodeQL, one per
+# line as GitHub names the check. script/release-provenance_test.sh holds the
+# list to ci.yml.
+
+lint
+security (vuln + licenses + secrets)
+test (ubuntu-latest)
+test (windows-latest)
+test (386)
+coverage
+fuzz-smoke
+build
+compat-python
+codeql (go)

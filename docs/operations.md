@@ -13,7 +13,8 @@ Home Assistant's Matter integration then connects to
 
 From 0.11.0 on, every release archive, `SHA256SUMS`, the container image
 and each add-on image carry a build provenance attestation (Sigstore,
-signed by the release workflow on a tag whose commit is on `main`).
+signed by the release workflow on a tag whose commit is on `main` and
+passed every required check there).
 Verify one with the GitHub CLI before installing it:
 
 ```sh
