@@ -1,6 +1,6 @@
 # A bridge host in Python
 
-`bridge.py` is a host of go-fabric-server's bridge half (`/bridge`) in 71
+`bridge.py` is a host of go-fabric-server's bridge half (`/bridge`) in 82
 lines of Python: it declares one lamp (an OnOffLight whose Toggle it
 answers itself), prints the pairing codes, answers each `command` event
 before its deadline, `set`s the lamp's new state and prints what a

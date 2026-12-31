@@ -30,6 +30,7 @@ async def main():
     async with websockets.connect(URL, additional_headers=headers) as ws:
         print("server:", json.loads(await ws.recv()))  # the bare server_info
         waiting = {}
+        tasks = set()  # the event loop itself keeps no strong reference
 
         async def call(command, args=None):
             mid = str(next(ids))
@@ -52,7 +53,9 @@ async def main():
             async for raw in ws:
                 msg = json.loads(raw)
                 if "event" in msg:
-                    asyncio.create_task(on_event(msg["event"], msg["data"]))
+                    task = asyncio.create_task(on_event(msg["event"], msg["data"]))
+                    tasks.add(task)
+                    task.add_done_callback(tasks.discard)
                 elif msg.get("message_id") in waiting:
                     fut = waiting.pop(msg["message_id"])
                     if "error_code" in msg:
@@ -60,7 +63,13 @@ async def main():
                     else:
                         fut.set_result(msg.get("result"))
 
+        def ended(_):
+            for fut in waiting.values():
+                if not fut.done():
+                    fut.set_exception(ConnectionError("the connection ended"))
+
         read = asyncio.create_task(reader())
+        read.add_done_callback(ended)  # no call waits for an answer that cannot come
         print("declared:", await call("declare", DECLARATION))
         # Opens the pairing window for 15 minutes; a product does it when its
         # user asks to pair.
