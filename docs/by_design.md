@@ -326,6 +326,16 @@ and, with `--enable-time-sync`, gives it the time; a node without the server's
 subscription gets neither. go-fabric asks the node's own setting for both, and
 the setting outlives a restart (B14).
 
+**B44 — what a client stores with the server is bounded.** matterjs-server keeps
+every Wi-Fi and Thread credential it is given, of any length and number
+(`packages/ws-controller/src/server/ConfigStorage.ts:266-307` at `8ceddf9a`).
+Here a value no node could take, an SSID over 32 bytes, a password over 64 or a
+dataset over 254, is `InvalidArguments` when it is stored and not when a device
+is commissioned with it, and there are at most 100 entries of a kind with an id
+of at most 64 bytes, for every change writes the settings file whole. Uploaded
+OTA images may take 1 GiB in all: nothing removes them by itself, and they lie
+on the disk of the databases. What was stored before stays usable.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

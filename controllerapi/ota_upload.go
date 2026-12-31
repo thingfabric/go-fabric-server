@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -158,7 +159,9 @@ func (o *otaService) complete(ctx context.Context, id string) (softwareVersion, 
 // image store's BlobStreamer as it reads and checks it, never holding it
 // in memory (go-fabric controller/softwareupdate/images.go:595-613 at
 // v0.35.0). The upload's size is bounded before
-// (MaxUploadSize), as StoreFrom leaves to its caller (:605-606).
+// (MaxUploadSize), as StoreFrom leaves to its caller (:605-606). An image that
+// takes the uploads together beyond MaxStoredUploads is refused; one it
+// replaces does not count.
 func (o *otaService) store(ctx context.Context, path string) (softwareupdate.UpdateInfo, error) {
 	f, err := os.Open(path) //nolint:gosec // the staging file this server named after the id
 	if err != nil {
@@ -168,6 +171,21 @@ func (o *otaService) store(ctx context.Context, path string) (softwareupdate.Upd
 	info, err := softwareupdate.UpdateInfoFromImage(f, softwareupdate.LocalImageOptions{})
 	if err != nil {
 		return softwareupdate.UpdateInfo{}, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return softwareupdate.UpdateInfo{}, err
+	}
+	o.storing.Lock()
+	defer o.storing.Unlock()
+	total := fi.Size()
+	for _, img := range o.cfg.Images.Find(ctx, softwareupdate.FindOptions{Modes: softwareupdate.ModesOf(softwareupdate.ModeLocal)}) {
+		if img.VendorID != info.VendorID || img.ProductID != info.ProductID || img.SoftwareVersion != info.SoftwareVersion {
+			total += int64(img.Size)
+		}
+	}
+	if total > o.cfg.MaxStoredUploads {
+		return softwareupdate.UpdateInfo{}, fmt.Errorf("the uploaded images would take %d bytes together, at most %d: remove ones no longer needed from the server's image store", total, o.cfg.MaxStoredUploads)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return softwareupdate.UpdateInfo{}, err

@@ -1399,6 +1399,9 @@ endpoint 2), on by default; `--disable-ota` turns it off. The wire is
   `controller/softwareupdate/manager.go:1742-1747` at v0.34.0); test images are removed while
   `--enable-test-net-dcl` is off; uploaded images are never removed
   automatically — delete their files under `ota/` with the daemon stopped.
+  They may take 1 GiB in all: an upload beyond is
+  refused with the size and that advice (`OtaUploadError`), so uploads do not
+  take the disk the databases need. Images stored before stay.
 - **Consent.** Only `update_node` starts an update (Home Assistant's
   install); the server never consents on its own. The consent is kept in
   `fabric-server.db` (the settings key `controller.ota.consents`) and
