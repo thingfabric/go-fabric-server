@@ -26,6 +26,7 @@ package controllerapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -43,6 +44,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/topology"
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/node"
+	model "thingfabric.dev/go-fabric/schema"
 
 	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -54,6 +56,11 @@ type Options struct {
 	Version string
 	// GoFabricVersion is the go-fabric module version, for sdk_version.
 	GoFabricVersion string
+	// MatterVersion is the Matter version of the controller Start gets, the
+	// value of its controller.Config.Version (required): what is sent to a
+	// group, whose members may differ, is written by it. A node's data and
+	// what is sent to it go by the node's own version (client.Node.Version).
+	MatterVersion controller.Version
 	// StoragePath is the directory of the server's own settings
 	// (server.json: credentials, the fabric label); "" keeps them in
 	// memory.
@@ -124,10 +131,12 @@ type Options struct {
 
 // Server is the controller half. Its methods are safe for concurrent use.
 type Server struct {
-	opts  Options
-	log   *slog.Logger
-	meter *protocol.Meter
-	cfg   *settingsStore
+	opts Options
+	// matter is Options.MatterVersion's profile.
+	matter *model.VersionProfile
+	log    *slog.Logger
+	meter  *protocol.Meter
+	cfg    *settingsStore
 
 	backend atomic.Pointer[backendRef]
 
@@ -266,6 +275,10 @@ const DefaultMaxConnections = 32
 
 // New returns a server; it loads the settings under opts.StoragePath.
 func New(opts Options) (*Server, error) {
+	matter, err := opts.MatterVersion.Profile()
+	if err != nil {
+		return nil, fmt.Errorf("controllerapi: Options.MatterVersion: %w", err)
+	}
 	if opts.PairTimeout <= 0 {
 		opts.PairTimeout = controller.DefaultPairTimeout
 	}
@@ -296,7 +309,7 @@ func New(opts Options) (*Server, error) {
 	life, endOfLife := context.WithCancel(context.Background())
 	return &Server{
 		life: life, endOfLife: endOfLife,
-		opts: opts, log: log, meter: protocol.NewMeter(opts.Metrics), cfg: cfg,
+		opts: opts, matter: matter, log: log, meter: protocol.NewMeter(opts.Metrics), cfg: cfg,
 		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{}, rawSessions: map[sessionAt]*wsConn{},
 		dirty: map[string]bool{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}),
 	}, nil
@@ -322,7 +335,9 @@ func (s *Server) Observe(reg *client.Registry) (stop func()) {
 		reg.OnNodeDecommissioned(func(_ context.Context, n *client.Node) { s.decommissioned(n.ID()) }),
 		// A node forgotten on the web UI's pages is deleted, not decommissioned.
 		reg.OnNodeDeleted(mark),
-		reg.OnNodeEvent(func(_ context.Context, n *client.Node, e client.RecordedEvent) { s.nodeEvent(n.ID(), e.EventData) }),
+		reg.OnNodeEvent(func(_ context.Context, n *client.Node, e client.RecordedEvent) {
+			s.nodeEvent(n.Version(), n.ID(), e.EventData)
+		}),
 	}
 	return func() {
 		for _, f := range stops {

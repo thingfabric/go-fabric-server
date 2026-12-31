@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"thingfabric.dev/go-fabric/controller"
+	"thingfabric.dev/go-fabric/surface"
 
 	"thingfabric.dev/go-fabric-server/controllerapi"
 	"thingfabric.dev/go-fabric-server/internal/sealfile"
@@ -23,7 +24,7 @@ import (
 // database opened under the same key.
 func TestStartSealsSettings(t *testing.T) {
 	dir := t.TempDir()
-	plain, err := controllerapi.New(controllerapi.Options{StoragePath: dir})
+	plain, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, StoragePath: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestStartAgainAfterAFailedStart(t *testing.T) {
 		t.Skip("a read-only directory: not on windows, not as root")
 	}
 	dir := t.TempDir()
-	plain, err := controllerapi.New(controllerapi.Options{StoragePath: dir})
+	plain, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, StoragePath: dir})
 	if err != nil {
 		t.Fatal(err)
 	}

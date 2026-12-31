@@ -67,7 +67,7 @@ func newEvePlug(t *testing.T, vendor datatype.VendorID, more ...device.Declarati
 	}
 	served := &silentWatt{Server: srv}
 	served.watt.Store(1)
-	plug, err := device.NewOnOffPlugInUnit(ctx, device.Options{StableKey: device.StringKey("plug"), Name: "Plug"},
+	plug, err := device.NewOnOffPlugInUnit(ctx, device.Options{Surface: matter16, StableKey: device.StringKey("plug"), Name: "Plug"},
 		append([]device.Declaration{device.HostServer(served)}, more...)...)
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func (evePlug) eventually(t *testing.T, what string, ok func() bool) {
 // at 8ceddf9a).
 func TestEveRule(t *testing.T) {
 	t.Parallel()
-	power, err := specserver.New(electricalpowermeasurement.Definition, specserver.Selection{Features: uint32(electricalpowermeasurement.FeatureAlternatingCurrent)}, specserver.Config{Unimplemented: true})
+	power, err := specserver.New(electricalpowermeasurement.Definition(matterProfile()), specserver.Selection{Features: uint32(electricalpowermeasurement.FeatureAlternatingCurrent)}, specserver.Config{Unimplemented: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,11 @@ func TestRefreshReadsWhatIsNotReported(t *testing.T) {
 	p.eve.watt.Store(20)
 	fake.Advance(first.Sub(fake.Now()))
 	p.eventually(t, "the value of the first round", func() bool { return p.watt() == 20 })
-	p.eventually(t, "the next round scheduled", func() bool { _, ok := fake.Next(); return ok })
+	// While a round runs the clock holds its time limit, not the next round.
+	p.eventually(t, "the next round scheduled", func() bool {
+		next, ok := fake.Next()
+		return ok && next.Sub(fake.Now()) == defaultPollInterval*time.Second
+	})
 	p.eve.watt.Store(30)
 	fake.Advance(defaultPollInterval*time.Second - time.Millisecond)
 	time.Sleep(100 * time.Millisecond)

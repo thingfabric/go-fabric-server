@@ -104,7 +104,7 @@ type pending struct {
 // write is the veto of a controller's write: the write event, and the
 // client's result decides.
 func (h *hooks) write(ctx context.Context, attrID datatype.AttributeID, value any) error {
-	cl, err := kitByName(h.cluster)
+	cl, err := h.s.kits.byName(h.cluster)
 	if err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func (h *hooks) write(ctx context.Context, attrID datatype.AttributeID, value an
 // command is a command handler: the command event, and the client's
 // result is the answer — the response decode made of it.
 func (h *hooks) command(ctx context.Context, cmdID datatype.CommandID, fields any, decode func(json.RawMessage) (any, error)) (any, error) {
-	cl, err := kitByName(h.cluster)
+	cl, err := h.s.kits.byName(h.cluster)
 	if err != nil {
 		return nil, err
 	}

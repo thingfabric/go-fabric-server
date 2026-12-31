@@ -18,6 +18,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
 	"thingfabric.dev/go-fabric/datatype"
+	"thingfabric.dev/go-fabric/surface"
 
 	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -102,7 +103,7 @@ func FuzzLoggedArgs(f *testing.F) {
 		if cmd == nil {
 			return
 		}
-		enc, err := encodeCommand(datatype.ClusterID(*a.ClusterID), datatype.CommandID(cmd.ID), a.Payload)
+		enc, err := encodeCommand(matter16, datatype.ClusterID(*a.ClusterID), datatype.CommandID(cmd.ID), a.Payload)
 		if err != nil {
 			return
 		}
@@ -110,7 +111,7 @@ func FuzzLoggedArgs(f *testing.F) {
 		if err != nil {
 			return
 		}
-		rendered, err := client.DecodeJSON(client.CommandField(datatype.ClusterID(*a.ClusterID), datatype.CommandID(cmd.ID)), v, client.NameBased)
+		rendered, err := client.DecodeJSON(client.CommandField(matter16, datatype.ClusterID(*a.ClusterID), datatype.CommandID(cmd.ID)), v, client.NameBased)
 		if err != nil {
 			return
 		}
@@ -206,10 +207,10 @@ func FuzzCameraArgs(f *testing.F) {
 			return
 		}
 		_, _, _ = a.target()
-		_, _ = a.startRequest()
+		_, _ = a.startRequest(matter16)
 		_, _ = a.sessionRef()
 		_, _ = a.clientSessionKey()
-		_, _ = a.iceCandidates()
+		_, _ = a.iceCandidates(matter16)
 		for _, k := range []string{"endpoint_id", "stream_id", "webrtc_session_id", "stream_usage"} {
 			for _, bound := range []uint64{0xFF, 0xFFFE, 0xFFFF, 0xFFFF_FFFF} {
 				v, ok := uintOfJSON(a.raw(k), bound)
@@ -235,7 +236,7 @@ func FuzzImportTestNode(f *testing.F) {
 	}
 	// One server for every input (a New per input ran at about 25
 	// inputs a second); each input starts without test nodes.
-	s, err := New(Options{})
+	s, err := New(Options{MatterVersion: surface.Matter16})
 	if err != nil {
 		f.Fatal(err)
 	}

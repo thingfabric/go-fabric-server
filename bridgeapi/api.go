@@ -6,6 +6,7 @@ package bridgeapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 
 	"thingfabric.dev/go-fabric/node"
+	model "thingfabric.dev/go-fabric/schema"
 	"thingfabric.dev/go-fabric/surface"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -58,7 +60,9 @@ type Options struct {
 	// the node's node.Config.Surface, the same value. Every declared
 	// device is built under them (device.Options.Surface), since the
 	// node's Aggregator refuses a device composed under other policies
-	// (go-fabric node.ErrPolicyMismatch). The zero value is no policy.
+	// (go-fabric node.ErrPolicyMismatch). Its Version, the node's Matter
+	// version, is required: Start refuses a server without one, and the
+	// declarations, patches and states go by that version's definitions.
 	Surface surface.Policies
 	// Node is the key of the device node the server binds to, as the
 	// daemon names it (its registry key, "default" for the --bridge-*
@@ -94,7 +98,13 @@ type Server struct {
 	opts  Options
 	log   *slog.Logger
 	meter *protocol.Meter
-	node  atomic.Pointer[node.Node]
+	// matter is the profile of Options.Surface.Version and kits its clusters;
+	// noVersion is why there are none, and what Start answers then.
+	matter    *model.VersionProfile
+	kits      kitSet
+	noVersion error
+
+	node atomic.Pointer[node.Node]
 
 	// declMu serialises declare, remove and forget (write-locked): the
 	// topology has one author, and a batch reassembles while it holds the
@@ -157,11 +167,15 @@ func New(opts Options) *Server {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Server{
+	s := &Server{
 		opts: opts, log: log, meter: protocol.NewMeter(opts.Metrics),
 		devices: map[string]*bridged{}, pending: map[uint64]*pending{},
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
+	if s.matter, s.noVersion = opts.Surface.Version.Profile(); s.noVersion == nil {
+		s.kits = kitsAt(opts.Surface.Version, s.matter)
+	}
+	return s
 }
 
 // Observers are the node observers the server needs for its
@@ -181,6 +195,9 @@ func (s *Server) Observers() node.Observers {
 func (s *Server) Start(_ context.Context, n *node.Node) error {
 	if n == nil || n.Aggregator() == nil {
 		return errors.New("bridgeapi: Start needs a node with an Aggregator")
+	}
+	if s.noVersion != nil {
+		return fmt.Errorf("bridgeapi: Options.Surface: %w", s.noVersion)
 	}
 	// The node before the flag: ServeHTTP admits a client on started,
 	// and its commands use the node.

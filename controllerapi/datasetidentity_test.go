@@ -19,6 +19,7 @@ import (
 
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/ble"
+	"thingfabric.dev/go-fabric/surface"
 	"thingfabric.dev/go-fabric/thread"
 
 	"thingfabric.dev/go-fabric-server/controllerapi"
@@ -271,7 +272,7 @@ func TestUnreadableDatasetNamed(t *testing.T) {
 // starts logs it with the warning.
 func TestCredentialDataset(t *testing.T) {
 	var logs logBuffer
-	s, err := controllerapi.New(controllerapi.Options{Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
+	s, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

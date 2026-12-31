@@ -116,6 +116,7 @@ func TestRefusedRequestLogBounded(t *testing.T) {
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: logger()})
 	var sink sizeLog
 	br := bridgeapi.New(bridgeapi.Options{
+		Surface: matter16,
 		Version: "test", GoFabricVersion: "v-test",
 		Logger: slog.New(slog.NewTextHandler(&sink, &slog.HandlerOptions{Level: slog.LevelInfo})),
 	})

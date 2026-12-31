@@ -33,7 +33,7 @@ func (e *env) restartHalf(t *testing.T) *fsclient.Bridge {
 	if err := e.dev.Restart(e.ctx); err != nil {
 		t.Fatal(err)
 	}
-	br := bridgeapi.New(bridgeapi.Options{Version: "test", GoFabricVersion: "v-test", Logger: logger(), SubscriptionPoll: 50 * time.Millisecond})
+	br := bridgeapi.New(bridgeapi.Options{Surface: matter16, Version: "test", GoFabricVersion: "v-test", Logger: logger(), SubscriptionPoll: 50 * time.Millisecond})
 	if err := br.Start(e.ctx, e.dev.Node()); err != nil {
 		t.Fatal(err)
 	}

@@ -20,6 +20,8 @@ import (
 	_ "thingfabric.dev/go-fabric/cluster/spec/windowcovering"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
+	"thingfabric.dev/go-fabric/schema"
+	"thingfabric.dev/go-fabric/surface"
 
 	"thingfabric.dev/go-fabric-server/cluster/custom"
 	"thingfabric.dev/go-fabric-server/cluster/custom/aqaraambientsensingconfiguration"
@@ -34,6 +36,10 @@ import (
 	"thingfabric.dev/go-fabric-server/cluster/custom/yeelightcubecontrol"
 )
 
+// matter16 is the Matter version the tests read the model at; a vendor's
+// definition is one for every version (TestRegisteredByTheHost).
+var matter16, _ = surface.Matter16.Profile()
+
 // registeredByImport are the definitions that importing the packages alone put
 // into the process's registry, read before a test registers any.
 var registeredByImport []string
@@ -44,7 +50,7 @@ var untypedBefore bool
 
 func TestMain(m *testing.M) {
 	for _, def := range custom.Definitions() {
-		if spec.Lookup(def.ID) != nil {
+		if spec.DefinitionsOf(matter16).Cluster(def.ID) != nil {
 			registeredByImport = append(registeredByImport, def.Name)
 		}
 	}
@@ -53,7 +59,7 @@ func TestMain(m *testing.M) {
 			registeredByImport = append(registeredByImport, "the extension of "+x.Name)
 		}
 	}
-	untypedBefore = !client.AttributeField(thermostatextension.ClusterID, thermostatextension.AttrAppleAdaptiveTemperatureEnabled).Typed()
+	untypedBefore = !client.AttributeField(matter16, thermostatextension.ClusterID, thermostatextension.AttrAppleAdaptiveTemperatureEnabled).Typed()
 	spec.Register(custom.Definitions()...)
 	spec.RegisterExtension(custom.Extensions()...)
 	os.Exit(m.Run())
@@ -71,8 +77,10 @@ func TestRegisteredByTheHost(t *testing.T) {
 		t.Error("the definitions are not in the order of their ids")
 	}
 	for _, def := range defs {
-		if spec.Lookup(def.ID) != def {
-			t.Errorf("%s is not registered", def.Name)
+		for _, p := range schema.VersionProfiles() {
+			if spec.DefinitionsOf(p).Cluster(def.ID) != def {
+				t.Errorf("%s is not registered at Matter %s", def.Name, p.Line())
+			}
 		}
 	}
 	defs[0] = nil
@@ -97,13 +105,13 @@ func TestExtensions(t *testing.T) {
 		if !slices.Contains(spec.ExtensionsOf(x.Cluster), x) {
 			t.Errorf("the extension of %s is not registered", x.Name)
 		}
-		def := spec.Lookup(x.Cluster)
+		def := spec.DefinitionsOf(matter16).Cluster(x.Cluster)
 		if def == nil {
 			t.Fatalf("%s: the standard definition is not linked", x.Name)
 		}
 		for i := range x.Attributes {
 			a := &x.Attributes[i]
-			if !client.AttributeField(x.Cluster, a.ID).Typed() {
+			if !client.AttributeField(matter16, x.Cluster, a.ID).Typed() {
 				t.Errorf("%s is untyped", a.Name)
 			}
 			if def.Attribute(a.ID) != nil {
@@ -175,7 +183,7 @@ func TestValuesThroughJSON(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := client.AttributeField(tc.cluster, tc.attr)
+			f := client.AttributeField(matter16, tc.cluster, tc.attr)
 			if !f.Typed() {
 				t.Fatal("the attribute is untyped")
 			}
@@ -191,7 +199,7 @@ func TestValuesThroughJSON(t *testing.T) {
 			if err != nil || string(got) != tc.value {
 				t.Errorf("%s, %v; want %s", got, err, tc.value)
 			}
-			if _, err := spec.DecodeAttribute(spec.Lookup(tc.cluster), tc.attr, v); err != nil {
+			if _, err := spec.DecodeAttribute(spec.DefinitionsOf(matter16).Cluster(tc.cluster), tc.attr, v); err != nil {
 				t.Errorf("the definition does not decode it: %v", err)
 			}
 		})

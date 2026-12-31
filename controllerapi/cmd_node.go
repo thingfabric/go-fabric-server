@@ -20,6 +20,7 @@ import (
 	opcreds "thingfabric.dev/go-fabric/cluster/spec/operationalcredentials"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
+	model "thingfabric.dev/go-fabric/schema"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
@@ -422,19 +423,19 @@ func cmdGetMatterFabrics(ctx context.Context, s *Server, c *call) (any, *protoco
 	if err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
-	return fabricList(rep.Attributes)
+	return fabricList(n.Version(), rep.Attributes)
 }
 
 // fabricList answers the first Fabrics list of the read; a read that brought none
 // is matterjs-server's SDKStackError (ControllerCommandHandler.ts:2888-2901), not
 // an empty list.
-func fabricList(attrs []client.AttributeData) (any, *protocol.Error) {
+func fabricList(version *model.VersionProfile, attrs []client.AttributeData) (any, *protocol.Error) {
 	for i := range attrs {
 		d := &attrs[i]
 		if d.Path.Cluster != datatype.ClusterID(opCreds.ID) || d.Path.Attribute != datatype.AttributeID(attrFabrics.ID) {
 			continue
 		}
-		list, ok := decodeAny(renderJSON(client.AttributeField(datatype.ClusterID(opCreds.ID), datatype.AttributeID(attrFabrics.ID)), &attrFabrics.Type, d.Value, client.NameBased)).([]any)
+		list, ok := decodeAny(renderJSON(client.AttributeField(version, datatype.ClusterID(opCreds.ID), datatype.AttributeID(attrFabrics.ID)), &attrFabrics.Type, d.Value, client.NameBased)).([]any)
 		if !ok {
 			continue
 		}
@@ -472,7 +473,7 @@ func cmdRemoveMatterFabric(ctx context.Context, s *Server, c *call) (any, *proto
 	if a.FabricIndex == nil {
 		return nil, invalidArgs(c.req.Command, "fabric_index is required")
 	}
-	payload, err := encodeCommand(datatype.ClusterID(opCreds.ID), datatype.CommandID(cmdRemoveFabricC.ID), []byte(`{"fabricIndex":`+strconv.Itoa(int(*a.FabricIndex))+`}`))
+	payload, err := encodeCommand(n.Version(), datatype.ClusterID(opCreds.ID), datatype.CommandID(cmdRemoveFabricC.ID), []byte(`{"fabricIndex":`+strconv.Itoa(int(*a.FabricIndex))+`}`))
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
@@ -480,7 +481,7 @@ func cmdRemoveMatterFabric(ctx context.Context, s *Server, c *call) (any, *proto
 	if err != nil {
 		return nil, nodeError(c.req.Command, err)
 	}
-	if refusal := nocRefusal(res); refusal != "" {
+	if refusal := nocRefusal(n.Version(), res); refusal != "" {
 		return nil, protocol.Errorf(protocol.UnknownError, "%s: %s", c.req.Command, refusal)
 	}
 	return struct{}{}, nil
@@ -489,7 +490,7 @@ func cmdRemoveMatterFabric(ctx context.Context, s *Server, c *call) (any, *proto
 // nocRefusal is why a node did not carry out a command it answers with a
 // NOCResponse: the status and the node's text, both the node's own; "" when it
 // did. The command itself succeeds either way (docs/by_design.md B42).
-func nocRefusal(res client.Result) string {
+func nocRefusal(version *model.VersionProfile, res client.Result) string {
 	if !res.HasFields || res.Command != opcreds.CmdNocResponse {
 		return "the node answered without a NOCResponse"
 	}
@@ -501,8 +502,9 @@ func nocRefusal(res client.Result) string {
 		return ""
 	}
 	name := "status " + strconv.Itoa(int(r.StatusCode))
-	for i := range opcreds.NodeOperationalCertStatusEnumDef.Values {
-		if v := &opcreds.NodeOperationalCertStatusEnumDef.Values[i]; v.Value == uint64(r.StatusCode) {
+	statuses := opcreds.NodeOperationalCertStatusEnumDef(version).Values
+	for i := range statuses {
+		if v := &statuses[i]; v.Value == uint64(r.StatusCode) {
 			name = v.Name + " (" + strconv.Itoa(int(r.StatusCode)) + ")"
 		}
 	}

@@ -60,7 +60,7 @@ func freshWindow(t *testing.T, order []string, discoverFirst bool) {
 	log := freshWindowLogger()
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: log})
 	start := func(ctx context.Context, s nodeSpec, _ func()) (liveNode, error) {
-		br := bridgeapi.New(bridgeapi.Options{Version: "test", GoFabricVersion: "v-test", Logger: log, SubscriptionPoll: 50 * time.Millisecond, Node: s.Key})
+		br := bridgeapi.New(bridgeapi.Options{Surface: matter16, Version: "test", GoFabricVersion: "v-test", Logger: log, SubscriptionPoll: 50 * time.Millisecond, Node: s.Key})
 		dev := site.AddDevice(fabrictest.Topology{Configure: func(cfg *node.Config) {
 			cfg.Observers = br.Observers()
 			cfg.Commissioning.Discriminator = uint16(s.Discriminator) //nolint:gosec // a 12-bit value
@@ -83,7 +83,8 @@ func freshWindow(t *testing.T, order []string, discoverFirst bool) {
 		t.Fatal(err)
 	}
 	api, err := controllerapi.New(controllerapi.Options{
-		Version: "test", GoFabricVersion: "v-test", Logger: log, StoragePath: t.TempDir(),
+		MatterVersion: matterVersion,
+		Version:       "test", GoFabricVersion: "v-test", Logger: log, StoragePath: t.TempDir(),
 		Attestation: attestation.Policy{On: attestation.Accept},
 	})
 	if err != nil {

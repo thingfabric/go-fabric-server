@@ -34,7 +34,7 @@ const lockPIN = "482913"
 // newLock declares a lock that requires a PIN code, whose host named commands.
 func newLock(t *testing.T, commands string) *lockEnv {
 	t.Helper()
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	e := &lockEnv{t: t, s: s, k: listening(t, s)}
 	declareLocal(t, s, `{"devices":[{"key":"l","type":"DoorLock","clusters":{"DoorLock":{
 		"features":["PinCredential","CredentialOverTheAirAccess","User","Unbolting","WeekDayAccessSchedules"],

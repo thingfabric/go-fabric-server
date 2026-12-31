@@ -593,7 +593,7 @@ func TestCameraRawSessionOfAGoneConnection(t *testing.T) {
 				t.Fatal(err)
 			}
 			p := &gatedProvider{ClusterServer: cam.Device().Server(wpdef.ClusterID), taken: make(chan struct{}, 1), gate: make(chan struct{})}
-			d, err := device.NewOnOffPlugInUnit(t.Context(), device.Options{StableKey: device.StringKey("gated:1"), Name: "gated"},
+			d, err := device.NewOnOffPlugInUnit(t.Context(), device.Options{Surface: matter16, StableKey: device.StringKey("gated:1"), Name: "gated"},
 				onoffdef.Declare{}, device.HostServer(p))
 			if err != nil {
 				t.Fatal(err)

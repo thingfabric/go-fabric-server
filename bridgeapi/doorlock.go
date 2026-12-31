@@ -90,7 +90,7 @@ func bindLock(ctx context.Context, dev *device.Device, decls []device.Declaratio
 }
 
 func (l *hostLock) operation(ctx context.Context, cmd datatype.CommandID) error {
-	_, err := l.h.command(ctx, cmd, json.RawMessage(`{}`), kits[doorlockdef.ClusterID].responseDecoder(cmd))
+	_, err := l.h.command(ctx, cmd, json.RawMessage(`{}`), l.h.s.kits[doorlockdef.ClusterID].responseDecoder(cmd))
 	return err
 }
 

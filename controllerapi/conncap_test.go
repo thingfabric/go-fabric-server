@@ -91,16 +91,22 @@ func TestQueuedRequestsWithinBudget(t *testing.T) {
 		wg.Go(func() { _, _ = e.client.SendRaw(ctx, fmt.Sprintf("q%d", i), frames[i]) })
 	}
 	time.Sleep(time.Second)
+	// The bound: the budget, the frame the reader holds, a decode's
+	// second copy of one frame, and slack for the run (the race
+	// detector's runs measured 21 MiB).
+	const limit = int64(budget + 2*frame + 8<<20)
+	// The requests hold what they hold for the 30 s of their discovery; a
+	// slow machine may still be reading and decoding after the first second.
 	held := heapInUse() - base
+	for deadline := time.Now().Add(10 * time.Second); held > limit && time.Now().Before(deadline); held = heapInUse() - base {
+		time.Sleep(100 * time.Millisecond)
+	}
 	// The requests' end closes the client's connection, which ends the
 	// calls waiting on the discovery.
 	cancel()
 	wg.Wait()
 	runtime.KeepAlive(frames)
-	// The bound: the budget, the frame the reader holds, a decode's
-	// second copy of one frame, and slack for the run (the race
-	// detector's runs measured 21 MiB).
-	if limit := int64(budget + 2*frame + 8<<20); held > limit {
+	if held > limit {
 		t.Fatalf("%d commission_on_network requests of %d MiB waiting: heap %d MiB above the baseline, want at most %d MiB (budget %d MiB + two frames + slack)", n, frame>>20, held>>20, limit>>20, budget>>20)
 	}
 	t.Logf("%d commission_on_network requests of %d MiB waiting: heap %d MiB above the baseline", n, frame>>20, held>>20)

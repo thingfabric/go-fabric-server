@@ -54,9 +54,10 @@ func (e *storeEnv) open() {
 	n, err := node.New(e.t.Context(), node.Config{
 		Network:            node.Network{Listen: "[::1]:0"},
 		Commissioning:      node.Commissioning{Passcode: 20202021, Discriminator: 3840, PBKDFIterations: 1000, Salt: bytes.Repeat([]byte{7}, 32), WindowOnDemand: true},
-		ProductDescription: node.ProductDescription{VendorID: 0xFFF1, ProductID: 0x8001, DeviceType: device.AggregatorType().ID},
+		ProductDescription: node.ProductDescription{VendorID: 0xFFF1, ProductID: 0x8001, DeviceType: device.AggregatorType(kitsProfile).ID},
 		Store:              node.StorePath{Path: e.path, Sealer: e.sealer},
 		Logger:             log,
+		Surface:            matter16,
 	})
 	if err != nil {
 		e.t.Fatal(err)
@@ -66,7 +67,7 @@ func (e *storeEnv) open() {
 
 // bind puts a new half on n.
 func (e *storeEnv) bind(n *node.Node) {
-	e.n, e.s = n, New(Options{Logger: slog.New(slog.NewTextHandler(&e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))})
+	e.n, e.s = n, New(Options{Surface: matter16, Logger: slog.New(slog.NewTextHandler(&e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))})
 	e.s.node.Store(n)
 }
 
@@ -329,9 +330,12 @@ func TestDamagedLockRecords(t *testing.T) {
 		}
 	}
 	for name, damage := range map[string]func(e *storeEnv){
-		"credential data": edit(func(a *store.DoorLockAuth) { a.Credentials[0].Data = []byte("no ciphertext of the key's at all") }),
-		"user status":     edit(func(a *store.DoorLockAuth) { a.Users[0].UserStatus = 9 }),
-		"user type":       edit(func(a *store.DoorLockAuth) { a.Users[0].UserType = 77 }),
+		"credential data":        edit(func(a *store.DoorLockAuth) { a.Credentials[0].Data = []byte("no ciphertext of the key's at all") }),
+		"user status":            edit(func(a *store.DoorLockAuth) { a.Users[0].UserStatus = 9 }),
+		"user type":              edit(func(a *store.DoorLockAuth) { a.Users[0].UserType = 77 }),
+		"credential rule":        edit(func(a *store.DoorLockAuth) { a.Users[0].CredentialRule = 9 }),
+		"credential type":        edit(func(a *store.DoorLockAuth) { a.Credentials[0].Type = 77 }),
+		"user's credential type": edit(func(a *store.DoorLockAuth) { a.Users[0].Credentials[0].Type = 77 }),
 		"credential key": func(e *storeEnv) {
 			if err := e.n.Store().SetSetting(e.t.Context(), store.SettingDoorLockCredentialKey, "zz"); err != nil {
 				e.t.Fatal(err)

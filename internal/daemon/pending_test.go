@@ -43,7 +43,7 @@ func newPendingFixture(t *testing.T, startErr error) *pendingFixture {
 	f.life = newNodeLifecycle(ctx, nil, newBridgeRoutes(), log)
 	t.Cleanup(f.life.stopping)
 	f.h = &bridgeHalf{spec: nodeSpec{Key: "second"}}
-	br := bridgeapi.New(bridgeapi.Options{Logger: log, Primed: func() { f.life.primed(ctx, f.h) }})
+	br := bridgeapi.New(bridgeapi.Options{Surface: matter16, Logger: log, Primed: func() { f.life.primed(ctx, f.h) }})
 	n := site.AddDevice(fabrictest.Topology{}).Node()
 	if err := br.Start(ctx, n); err != nil {
 		t.Fatal(err)

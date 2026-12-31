@@ -14,6 +14,8 @@ import (
 
 	"github.com/coder/websocket"
 
+	"thingfabric.dev/go-fabric/surface"
+
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
@@ -32,7 +34,7 @@ type shutdownSite struct {
 
 func newShutdownSite(t *testing.T) *shutdownSite {
 	t.Helper()
-	s, err := New(Options{StoragePath: t.TempDir()})
+	s, err := New(Options{MatterVersion: surface.Matter16, StoragePath: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +144,7 @@ func TestShutdownClosesALateSubscription(t *testing.T) {
 // TestShutdownRefusesALateRegistration: a connection past ServeHTTP's
 // check when Shutdown begins is not registered after it.
 func TestShutdownRefusesALateRegistration(t *testing.T) {
-	s, err := New(Options{StoragePath: t.TempDir()})
+	s, err := New(Options{MatterVersion: surface.Matter16, StoragePath: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +228,7 @@ func TestShutdownEndsDetachedWork(t *testing.T) {
 // server marked started whose loop never ran, the state a Start that
 // failed past its once-only check left before the fix.
 func TestShutdownHonoursContext(t *testing.T) {
-	s, err := New(Options{StoragePath: t.TempDir()})
+	s, err := New(Options{MatterVersion: surface.Matter16, StoragePath: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

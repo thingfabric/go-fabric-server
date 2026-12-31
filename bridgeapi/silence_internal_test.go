@@ -75,7 +75,7 @@ func commandEvents(t *testing.T, k sink) []string {
 // after they arrived. A result, or the end of the pause, asks again.
 func TestSilentClientIsNotAskedAgainAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := New(Options{})
+		s := New(Options{Surface: matter16})
 		k := listening(t, s)
 		deadline := s.opts.ResultTimeout
 		start := time.Now()
@@ -116,7 +116,7 @@ func TestSilentClientIsNotAskedAgainAtOnce(t *testing.T) {
 // pauses alone while the client answers for others, or has not been asked.
 func TestOneSilentDeviceLeavesTheOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := New(Options{})
+		s := New(Options{Surface: matter16})
 		k := listening(t, s)
 		for round := range 3 {
 			if took, _ := ask(t, s, "dead"); took != s.opts.ResultTimeout {

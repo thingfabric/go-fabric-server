@@ -161,13 +161,21 @@ func isMandatory(c schema.Conformance) bool {
 	return false
 }
 
+// providerModel is the provider commands' JSON form at one Matter version:
+// the contract of each command and the bounds of an ICE server's members.
+type providerModel struct {
+	version   *schema.VersionProfile
+	ice       iceServerLimits
+	contracts map[string]*fieldsContract
+}
+
 // contractFor builds the contract of fields decoded into typ. It panics
 // when one canonical key would name two of them, or when typ lacks a Go
 // field of a model field's name: a regenerated model this API cannot describe stops the
 // program at start. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:237-269 at
 // 8ceddf9a.
-func contractFor(fields []spec.Field, typ reflect.Type, skip string) *fieldsContract {
+func (m *providerModel) contractFor(fields []spec.Field, typ reflect.Type, skip string) *fieldsContract {
 	c := &fieldsContract{typ: typ, byKey: map[string]*fieldContract{}}
 	for i := range fields {
 		f := &fields[i]
@@ -195,7 +203,7 @@ func contractFor(fields []spec.Field, typ reflect.Type, skip string) *fieldsCont
 			property:  property,
 			key:       key,
 			goField:   sf.Index[0],
-			convert:   converterFor(f),
+			convert:   m.converterFor(f),
 			mandatory: isMandatory(f.Conformance),
 			nullable:  f.Quality.Nullable,
 		}
@@ -209,20 +217,26 @@ func contractFor(fields []spec.Field, typ reflect.Type, skip string) *fieldsCont
 	return c
 }
 
-// providerContracts are built when the package loads.
-var providerContracts = func() map[string]*fieldsContract {
-	out := make(map[string]*fieldsContract, len(providerRequestTypes))
-	for _, r := range providerRequestTypes {
-		out[r.name] = contractFor(requestFields(r.name), r.typ, originatingEndpointID)
+// providerModels are the forms by Matter version, built when the package loads.
+var providerModels = func() map[*schema.VersionProfile]*providerModel {
+	out := map[*schema.VersionProfile]*providerModel{}
+	for _, p := range schema.VersionProfiles() {
+		m := &providerModel{version: p, contracts: make(map[string]*fieldsContract, len(providerRequestTypes))}
+		m.ice = m.iceServerLimits()
+		for _, r := range providerRequestTypes {
+			m.contracts[r.name] = m.contractFor(m.requestFields(r.name), r.typ, originatingEndpointID)
+		}
+		out[p] = m
 	}
 	return out
 }()
 
 // requestFields are a provider command's request fields from the
 // generated model.
-func requestFields(name string) []spec.Field {
-	for i := range wpdef.Definition.Commands {
-		if c := &wpdef.Definition.Commands[i]; c.Name == name && c.Direction == spec.Request {
+func (m *providerModel) requestFields(name string) []spec.Field {
+	commands := wpdef.Definition(m.version).Commands
+	for i := range commands {
+		if c := &commands[i]; c.Name == name && c.Direction == spec.Request {
 			return c.Fields
 		}
 	}
@@ -231,8 +245,8 @@ func requestFields(name string) []spec.Field {
 
 // iceServerField is the field name of ICEServerStruct; it panics when the
 // model has none.
-func iceServerField(name string) *spec.Field {
-	fields := wpdef.ICEServerStructDef.Fields
+func (m *providerModel) iceServerField(name string) *spec.Field {
+	fields := wpdef.ICEServerStructDef(m.version).Fields
 	for i := range fields {
 		if fields[i].Name == name {
 			return &fields[i]
@@ -312,25 +326,25 @@ func stringExpected(f *spec.Field) string {
 // describe panics. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:162-186 at
 // 8ceddf9a.
-func converterFor(f *spec.Field) fieldConverter {
+func (m *providerModel) converterFor(f *spec.Field) fieldConverter {
 	switch f.Type.Kind {
 	case spec.KindStruct:
 		switch f.Type.Name {
 		case iceServerStruct:
 			return func(value json.RawMessage, name string, dst reflect.Value) *protocol.Error {
-				s, perr := toIceServer(value, name)
+				s, perr := toIceServer(m, value, name)
 				if perr == nil {
 					dst.Set(reflect.ValueOf(s))
 				}
 				return perr
 			}
 		case iceCandidateStruct:
-			return structConverter(f)
+			return m.structConverter(f)
 		default:
 			panic(fmt.Sprintf("controllerapi: %s carries the struct %s; name a converter for it", f.Name, f.Type.Name))
 		}
 	case spec.KindList:
-		return listConverter(f)
+		return m.listConverter(f)
 	case spec.KindString:
 		expected := stringExpected(f)
 		return func(value json.RawMessage, name string, dst reflect.Value) *protocol.Error {
@@ -358,11 +372,11 @@ func converterFor(f *spec.Field) fieldConverter {
 // refusal of a value that is no array. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:139-160 at
 // 8ceddf9a.
-func listConverter(f *spec.Field) fieldConverter {
+func (m *providerModel) listConverter(f *spec.Field) fieldConverter {
 	if f.Type.Entry == nil {
 		panic("controllerapi: the Matter model states no entry type for " + f.Name)
 	}
-	convertEntry := converterFor(f.Type.Entry)
+	convertEntry := m.converterFor(f.Type.Entry)
 	minLength, maxLength := int64(0), int64(-1)
 	if b := f.Constraint.Min; b.IsInt() {
 		minLength = b.Int
@@ -394,11 +408,11 @@ func listConverter(f *spec.Field) fieldConverter {
 // event. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:271-278 at
 // 8ceddf9a.
-func structConverter(f *spec.Field) fieldConverter {
+func (m *providerModel) structConverter(f *spec.Field) fieldConverter {
 	var contract *fieldsContract
 	switch f.Type.Name {
 	case iceCandidateStruct:
-		contract = contractFor(wpdef.ICECandidateStructDef.Fields, reflect.TypeFor[wpdef.ICECandidateStruct](), "")
+		contract = m.contractFor(wpdef.ICECandidateStructDef(m.version).Fields, reflect.TypeFor[wpdef.ICECandidateStruct](), "")
 	default:
 		panic("controllerapi: no Go type for the struct " + f.Type.Name)
 	}
@@ -495,31 +509,30 @@ func assign(dst reflect.Value, value json.RawMessage, name string, f *fieldContr
 
 // iceServerLimits word the refusals of an ICE server's members: the
 // bounds of wpdef.ICEServerStruct's fields.
-var iceServerLimits = func() struct {
+type iceServerLimits struct {
 	url, username, credential string
 	caid                      fieldRange
-} {
-	urls := iceServerField("Urls")
+}
+
+func (m *providerModel) iceServerLimits() iceServerLimits {
+	urls := m.iceServerField("Urls")
 	if urls.Constraint.Entry == nil || !urls.Constraint.Entry.Max.IsInt() {
 		panic("controllerapi: the Matter model states no bounds for ICEServerStruct.Urls")
 	}
-	return struct {
-		url, username, credential string
-		caid                      fieldRange
-	}{
+	return iceServerLimits{
 		url:        fmt.Sprintf("a string of 1 to %d characters", urls.Constraint.Entry.Max.Int),
-		username:   stringExpected(iceServerField("Username")),
-		credential: stringExpected(iceServerField("Credential")),
-		caid:       fieldRangeOf(iceServerField("Caid")),
+		username:   stringExpected(m.iceServerField("Username")),
+		credential: stringExpected(m.iceServerField("Credential")),
+		caid:       fieldRangeOf(m.iceServerField("Caid")),
 	}
-}()
+}
 
 // toIceServer converts a wire ICE server (W3C RTCIceServer: urls is one URL
 // or a list) into the ICEServerStruct (urls always a list). Its bounds are
 // the module's to hold it to (validateICEServer). Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:72-100 at
 // 8ceddf9a.
-func toIceServer(value json.RawMessage, field string) (wpdef.ICEServerStruct, *protocol.Error) {
+func toIceServer(m *providerModel, value json.RawMessage, field string) (wpdef.ICEServerStruct, *protocol.Error) {
 	var out wpdef.ICEServerStruct
 	members, ok := jsonObject(value)
 	if !ok {
@@ -536,7 +549,7 @@ func toIceServer(value json.RawMessage, field string) (wpdef.ICEServerStruct, *p
 	if len(unknown) > 0 {
 		return out, payloadError("unknown %s key: %s. Accepted: %s", field, strings.Join(unknown, ", "), strings.Join(iceServerKeys, ", "))
 	}
-	l := iceServerLimits
+	l := m.ice
 	if raw, ok := got["urls"]; ok {
 		urls := []json.RawMessage{raw}
 		if list, isList := jsonArray(raw); isList {
@@ -574,11 +587,11 @@ func toIceServer(value json.RawMessage, field string) (wpdef.ICEServerStruct, *p
 // providerRequest converts a client's payload of the provider command name (a
 // JSON object, its keys matched by canonicalKey) into its generated request,
 // as *wpdef.<Command>Request's value. subject names the payload in a refusal
-// ("" for "<command> payload"). Mirrors matterjs-server
+// ("" for "<command> payload"), version the camera's Matter version. Mirrors matterjs-server
 // packages/ws-controller/src/camera/webRtcProviderArguments.ts:331-344 at
 // 8ceddf9a.
-func providerRequest(name string, payload json.RawMessage, subject string) (any, *protocol.Error) {
-	contract, ok := providerContracts[name]
+func providerRequest(version *schema.VersionProfile, name string, payload json.RawMessage, subject string) (any, *protocol.Error) {
+	contract, ok := providerModels[version].contracts[name]
 	if !ok {
 		return nil, payloadError("command_name must be one of %s", providerCommandNames)
 	}
@@ -602,8 +615,8 @@ func providerRequest(name string, payload json.RawMessage, subject string) (any,
 // ProvideIceCandidates' iceCandidates field has, so a refusal is worded as
 // there ("ice_candidates[0] requires sdpMid"). Mirrors matterjs-server
 // packages/ws-controller/src/camera/cameraCommands.ts:342-366 at 8ceddf9a.
-func iceCandidatesOf(value json.RawMessage) ([]wpdef.ICECandidateStruct, *protocol.Error) {
-	f := providerContracts[cmdProvideIceCandidates].byKey[canonicalKey("iceCandidates")]
+func iceCandidatesOf(version *schema.VersionProfile, value json.RawMessage) ([]wpdef.ICECandidateStruct, *protocol.Error) {
+	f := providerModels[version].contracts[cmdProvideIceCandidates].byKey[canonicalKey("iceCandidates")]
 	var list []wpdef.ICECandidateStruct
 	if perr := assign(reflect.ValueOf(&list).Elem(), value, "ice_candidates", f); perr != nil {
 		return nil, perr

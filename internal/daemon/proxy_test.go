@@ -59,7 +59,7 @@ func TestBluetoothProxyFlag(t *testing.T) {
 	if got := (*proxyList)(&c.BluetoothProxies).String(); got != "proxy-office.local 10.0.0.42:6053" || strings.Contains(got, testKey) {
 		t.Fatalf("String %q", got)
 	}
-	if _, err := ParseFlags([]string{"--bluetooth-proxy", ",key"}, io.Discard); err == nil || !strings.Contains(err.Error(), "empty proxy address") {
+	if _, err := ParseFlags([]string{"--bluetooth-proxy", ",key"}, io.Discard); err == nil || !strings.Contains(err.Error(), "no address") {
 		t.Fatalf("bad spec: %v", err)
 	}
 	// The environment supplies one proxy when the flag is not given.

@@ -70,13 +70,13 @@ func TestRenderableDepth(t *testing.T) {
 		}
 		return v
 	}
-	if got := string(attributeJSON(0xFFF1FC99, 0, deep(maxValueDepth))); got != strings.Repeat("[", maxValueDepth)+strings.Repeat("]", maxValueDepth) {
+	if got := string(attributeJSON(matter16, 0xFFF1FC99, 0, deep(maxValueDepth))); got != strings.Repeat("[", maxValueDepth)+strings.Repeat("]", maxValueDepth) {
 		t.Errorf("%d levels: %.80s", maxValueDepth, got)
 	}
 	for what, got := range map[string]string{
-		"attribute": string(attributeJSON(0xFFF1FC99, 0, deep(maxValueDepth+1))),
-		"event":     string(eventJSON(0xFFF1FC99, 0, deep(maxValueDepth+1))),
-		"response":  string(responseJSON(0xFFF1FC99, 0, deep(maxValueDepth+1))),
+		"attribute": string(attributeJSON(matter16, 0xFFF1FC99, 0, deep(maxValueDepth+1))),
+		"event":     string(eventJSON(matter16, 0xFFF1FC99, 0, deep(maxValueDepth+1))),
+		"response":  string(responseJSON(matter16, 0xFFF1FC99, 0, deep(maxValueDepth+1))),
 	} {
 		if got != "null" {
 			t.Errorf("%s of %d levels: %.80s, want null", what, maxValueDepth+1, got)

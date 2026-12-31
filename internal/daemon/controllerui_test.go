@@ -87,7 +87,7 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 	out := &lockedBuffer{}
 	log, ring := newLogger(out, lvl)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: slog.New(slog.DiscardHandler)})
-	plug, err := device.NewOnOffPlugInUnit(ctx, device.Options{StableKey: device.StringKey("plug:1"), Name: "Plug"})
+	plug, err := device.NewOnOffPlugInUnit(ctx, device.Options{Surface: matter16, StableKey: device.StringKey("plug:1"), Name: "Plug"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,8 @@ func newPagesEnvWith(t *testing.T, c Config, configure func(*node.Config), centr
 		bleCentral = central(dev)
 	}
 	api, err := controllerapi.New(controllerapi.Options{
-		Version: "test", GoFabricVersion: "v-test", StoragePath: t.TempDir(), Logger: log, LogLevel: lvl,
+		MatterVersion: matterVersion,
+		Version:       "test", GoFabricVersion: "v-test", StoragePath: t.TempDir(), Logger: log, LogLevel: lvl,
 		DefaultFabricLabel: c.DefaultFabricLabel,
 		BLE:                bleCentral,
 	})

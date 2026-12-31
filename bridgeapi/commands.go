@@ -67,7 +67,7 @@ func originName(o contract.Origin) string {
 func (s *Server) follow(b *bridged) {
 	for _, srv := range b.dev.Servers() {
 		id := srv.MatterDescribe().ID
-		k, ok := kits[id]
+		k, ok := s.kits[id]
 		if !ok || k.err() != nil {
 			continue
 		}
@@ -492,7 +492,7 @@ func cmdSet(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if perr != nil {
 		return nil, perr
 	}
-	k, err := kitByName(a.Cluster)
+	k, err := s.kits.byName(a.Cluster)
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "cluster: %v", err)
 	}
@@ -892,7 +892,7 @@ func (s *Server) dumpLocked(ctx context.Context) []map[string]any {
 		}
 		clusters := map[string]any{}
 		for _, srv := range b.dev.Servers() {
-			if k, ok := kits[srv.MatterDescribe().ID]; ok && k.err() == nil {
+			if k, ok := s.kits[srv.MatterDescribe().ID]; ok && k.err() == nil {
 				st, err := k.state(ctx, b.dev)
 				if err != nil {
 					s.encodeFailed(b.key, k.cluster().Name, err)

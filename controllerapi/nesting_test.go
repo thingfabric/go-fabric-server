@@ -64,7 +64,7 @@ func TestDeeplyNestedAttribute(t *testing.T) {
 	srv := &nestingServer{ClusterServer: unit}
 	set := func(depth int) { v := nested(t, depth); srv.value.Store(&v) }
 	set(1)
-	d, err := device.NewOnOffPlugInUnit(t.Context(), device.Options{StableKey: device.StringKey("nested:1"), Name: "nested"},
+	d, err := device.NewOnOffPlugInUnit(t.Context(), device.Options{Surface: matter16, StableKey: device.StringKey("nested:1"), Name: "nested"},
 		onoffdef.Declare{}, device.HostServer(srv))
 	if err != nil {
 		t.Fatal(err)

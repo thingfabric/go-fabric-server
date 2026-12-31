@@ -200,7 +200,7 @@ func (h *bridgeHalf) rename(ctx context.Context, label string) error {
 	defer h.mu.Unlock()
 	h.spec.Label = label
 	if run := h.live(); run != nil && !h.ended {
-		return run.node.SetNodeLabel(ctx, device.ComposeNodeLabel(label, ""))
+		return run.node.SetNodeLabel(ctx, device.ComposeNodeLabel(matterProfile(), label, ""))
 	}
 	return nil
 }

@@ -26,7 +26,7 @@ import (
 
 func defOf(t *testing.T, id datatype.ClusterID, revision uint16) *spec.Cluster {
 	t.Helper()
-	def := spec.Lookup(id)
+	def := spec.DefinitionsOf(matter16).Cluster(id)
 	if def == nil {
 		t.Fatalf("cluster 0x%08X is not registered", id)
 	}
@@ -157,7 +157,7 @@ func tlvOf(t *testing.T, f client.Field, value string) []byte {
 // request is a request's fields, given by their names, as they go out.
 func request(t *testing.T, def *spec.Cluster, name, value string) []byte {
 	t.Helper()
-	return tlvOf(t, client.CommandField(def.ID, command(t, def, name).ID), value)
+	return tlvOf(t, client.CommandField(matter16, def.ID, command(t, def, name).ID), value)
 }
 
 func encodes(t *testing.T, def *spec.Cluster, name, value, want string) {
@@ -485,7 +485,7 @@ func TestHeimanClustersParityMatterjsServer(t *testing.T) {
 		}
 		same(t, "attributes", attributeLines(smoke), "0000 smokeRawValue octstr? -", "0001 smokeParticleType SmokeParticleTypeEnum? -")
 		constraints(t, smoke, map[string]string{"smokeRawValue": "max 512"})
-		f := client.AttributeField(smoke.ID, 0)
+		f := client.AttributeField(matter16, smoke.ID, 0)
 		if got := hex.EncodeToString(tlvOf(t, f, `"Af8="`)) + " " + hex.EncodeToString(tlvOf(t, f, `null`)); got != "100201ff 14" {
 			t.Errorf("0x01ff and null: %s", got)
 		}
@@ -536,7 +536,7 @@ func TestHeimanClustersParityMatterjsServer(t *testing.T) {
 	schedule := attribute(t, system, "doNotDisturbSchedule")
 	t.Run("declares the minutes of a day as range of the Do Not Disturb schedule", func(t *testing.T) {
 		t.Parallel()
-		f := client.AttributeField(system.ID, schedule.ID)
+		f := client.AttributeField(matter16, system.ID, schedule.ID)
 		if got := hex.EncodeToString(tlvOf(t, f, `{"startMinute":1200,"endMinute":480}`)); got != "152500b0042501e00118" {
 			t.Errorf("encoded %s", got)
 		}
@@ -572,7 +572,7 @@ func TestHeimanClustersParityMatterjsServer(t *testing.T) {
 		t.Parallel()
 		judge(t, sound, "startSiren", `{"sound":4,"duration":4294967295}`, "")
 		judge(t, sound, "mute", `{"muted":true,"duration":65535}`, "")
-		if _, err := client.EncodeJSON(client.CommandField(sound.ID, 2), json.RawMessage(`{"muted":true,"duration":65536}`)); err == nil {
+		if _, err := client.EncodeJSON(client.CommandField(matter16, sound.ID, 2), json.RawMessage(`{"muted":true,"duration":65536}`)); err == nil {
 			t.Error("a duration of 65536 was encoded")
 		}
 	})
@@ -686,7 +686,7 @@ func TestYeelightClustersParityMatterjsServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		reply := command(t, effects, "getCurrentEffectResponse")
-		got, err := client.DecodeJSON(client.ResponseField(effects.ID, reply.ID), n, client.NameBased)
+		got, err := client.DecodeJSON(client.ResponseField(matter16, effects.ID, reply.ID), n, client.NameBased)
 		if want := `{"effect":{"effectId":42,"effectParams":[{"color":[1,2],"mode":42}]}}`; err != nil || string(got) != want {
 			t.Errorf("%s, %v; want %s", got, err, want)
 		}
@@ -784,7 +784,7 @@ func TestClusterExtensionParityMatterjsServer(t *testing.T) {
 			0x13490010: `[{"enabled":true,"presetHandle":"AQ==","systemMode":4}]`,
 			0x13490011: `{"field0":true,"field1":3}`,
 		} {
-			f := client.AttributeField(0x0201, id)
+			f := client.AttributeField(matter16, 0x0201, id)
 			n, err := spec.ReadElement(tlv.NewDecoder(tlvOf(t, f, value)))
 			if err != nil {
 				t.Fatal(err)

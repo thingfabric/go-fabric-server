@@ -231,7 +231,7 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	if dt == nil {
 		return nil, fmt.Errorf("%s.type: no device type %q", path, d.Type)
 	}
-	typ, ok := device.Lookup(datatype.DeviceTypeID(dt.ID))
+	typ, ok := device.Lookup(s.matter, datatype.DeviceTypeID(dt.ID))
 	if !ok {
 		return nil, fmt.Errorf("%s.type: go-fabric's device kit does not build %s devices", path, dt.Name)
 	}
@@ -248,7 +248,7 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 	var decls []device.Declaration
 	for _, name := range names {
 		at := path + ".clusters." + name
-		k, err := kitByName(name)
+		k, err := s.kits.byName(name)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", at, err)
 		}

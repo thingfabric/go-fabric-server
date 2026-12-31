@@ -25,11 +25,11 @@ import (
 // with the link's removal.
 func TestControllerPagesLinks(t *testing.T) {
 	e := newPagesEnv(t, Config{WebAdmin: true})
-	dimmer, err := device.NewDimmerSwitch(e.ctx, device.Options{StableKey: device.StringKey("dimmer"), Name: "Dimmer"})
+	dimmer, err := device.NewDimmerSwitch(e.ctx, device.Options{Surface: matter16, StableKey: device.StringKey("dimmer"), Name: "Dimmer"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	light, err := device.NewDimmableLight(e.ctx, device.Options{StableKey: device.StringKey("light"), Name: "Light"})
+	light, err := device.NewDimmableLight(e.ctx, device.Options{Surface: matter16, StableKey: device.StringKey("light"), Name: "Light"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ func TestRefusedValuesNotLogged(t *testing.T) {
 	const secret = "73519246"
 	synctest.Test(t, func(t *testing.T) {
 		var logs bytes.Buffer
-		s := New(Options{Logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))})
+		s := New(Options{Surface: matter16, Logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))})
 		k := listening(t, s)
 		declareLocal(t, s, `{"devices":[{"key":"a","type":"OnOffLight","clusters":{"FixedLabel":{}}}]}`)
 		pend := func(id uint64, cluster datatype.ClusterID, cmd datatype.CommandID) {

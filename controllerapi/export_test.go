@@ -5,9 +5,11 @@ package controllerapi
 
 import (
 	"context"
+	"encoding/json"
 
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
+	"thingfabric.dev/go-fabric/surface"
 )
 
 // OpenAtomicWrite takes the server's atomic write lock of the endpoint's
@@ -96,3 +98,38 @@ func SetSubscribed(f func(*client.Subscription)) (restore func()) {
 
 // ActiveConnections is the number of connections being served.
 func (s *Server) ActiveConnections() int { return int(s.active.Load()) }
+
+// matter16 is the Matter version of the nodes the tests render for.
+var matter16, _ = surface.Matter16.Profile()
+
+// RenderedVersion is the Matter version the node's cache entry was rendered
+// by, "" without an entry.
+func (s *Server) RenderedVersion(nodeID datatype.NodeID) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.stateByNodeID(nodeID)
+	if st == nil {
+		return ""
+	}
+	return st.matter.Line()
+}
+
+// KeepsRendering reports whether the cache takes over the values of n it
+// rendered while the node was at version, its data versions unchanged.
+func (s *Server) KeepsRendering(n *client.Node, version surface.Version) bool {
+	p, err := version.Profile()
+	if err != nil {
+		panic(err)
+	}
+	prev := s.snapshot(n, nil)
+	prev.matter = p
+	const stale = `"stale"`
+	for k := range prev.attrs {
+		prev.attrs[k] = json.RawMessage(stale)
+	}
+	kept := false
+	for _, v := range s.snapshot(n, prev).attrs {
+		kept = kept || string(v) == stale
+	}
+	return kept
+}

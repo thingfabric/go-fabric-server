@@ -26,6 +26,7 @@ func TestDefinitionMatchesSnapshot(t *testing.T) {
 func TestConstantsMatchTheDefinition(t *testing.T) {
 	t.Parallel()
 	spectest.CheckFeatures[uint32](t, Definition)
+	spectest.CheckStruct[HeimanDoNotDisturbScheduleStruct](t, HeimanDoNotDisturbScheduleStructDef)
 }
 
 // TestCodecsRoundTrip encodes a populated value of every generated

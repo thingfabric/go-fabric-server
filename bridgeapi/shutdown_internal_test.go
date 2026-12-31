@@ -19,7 +19,7 @@ import (
 // TestShutdownWaitsForCallsInFlight: Shutdown is a barrier — a call of
 // the client in flight when it begins has ended when it returns.
 func TestShutdownWaitsForCallsInFlight(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	s.started.Store(true)
 	go s.poll()
 	entered, release := make(chan struct{}), make(chan struct{})
@@ -67,7 +67,7 @@ func TestShutdownWaitsForCallsInFlight(t *testing.T) {
 // TestShutdownRefusesALateClient: a client past ServeHTTP's check when
 // Shutdown begins is not admitted after it.
 func TestShutdownRefusesALateClient(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	s.Shutdown(context.Background())
 	if _, ok := s.admit(t.Context(), &bconn{s: s, done: make(chan struct{})}, protocol.ConnOptions{}); ok {
 		t.Fatal("a client was admitted after Shutdown")
@@ -86,7 +86,7 @@ func TestShutdownLeavesAStalledClient(t *testing.T) {
 	prev := shutdownFlush
 	shutdownFlush = 50 * time.Millisecond
 	t.Cleanup(func() { shutdownFlush = prev })
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	s.started.Store(true)
 	go s.poll()
 	srv := httptest.NewServer(s)

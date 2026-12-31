@@ -71,21 +71,21 @@ func TestRefusalsQuoteNoValue(t *testing.T) {
 			for i := range cl.Commands {
 				cmd := &cl.Commands[i]
 				for _, raw := range place(structOf(cmd.Fields), form, 0) {
-					_, err := encodeCommand(datatype.ClusterID(cl.ID), datatype.CommandID(cmd.ID), json.RawMessage(raw))
+					_, err := encodeCommand(matter16, datatype.ClusterID(cl.ID), datatype.CommandID(cmd.ID), json.RawMessage(raw))
 					check(cl.Name+"."+cmd.Name, raw, err)
 				}
 			}
 			for i := range cl.Attributes {
 				a := &cl.Attributes[i]
 				for _, raw := range place(&a.Type, form, 0) {
-					_, _, err := encodeAttribute(datatype.ClusterID(cl.ID), datatype.AttributeID(a.ID), json.RawMessage(raw))
+					_, _, err := encodeAttribute(matter16, datatype.ClusterID(cl.ID), datatype.AttributeID(a.ID), json.RawMessage(raw))
 					check(cl.Name+"."+a.Name, raw, err)
 				}
 			}
 		}
-		_, _, err := encodeAttribute(0xFFF1FC99, 0, json.RawMessage(form))
+		_, _, err := encodeAttribute(matter16, 0xFFF1FC99, 0, json.RawMessage(form))
 		check("an unknown attribute", form, err)
-		_, err = encodeCommand(0xFFF1FC99, 0, json.RawMessage(form))
+		_, err = encodeCommand(matter16, 0xFFF1FC99, 0, json.RawMessage(form))
 		check("an unknown command", form, err)
 	}
 	// Most refusals say why; a codec that words them anew shows here.
@@ -111,7 +111,7 @@ func TestValueRefusal(t *testing.T) {
 		{onoff.ID, owe.ID, `{"effectIdentifier":0,"effectVariant":0,"nope":1}`, `value: Unexpected field name: "nope"`},
 		{dl.ID, lock.ID, `{"pinCode":123456}`, "pinCode: want bytes as base64"},
 	} {
-		_, err := encodeCommand(datatype.ClusterID(c.cluster), datatype.CommandID(c.command), json.RawMessage(c.raw))
+		_, err := encodeCommand(matter16, datatype.ClusterID(c.cluster), datatype.CommandID(c.command), json.RawMessage(c.raw))
 		if err == nil || !strings.EqualFold(err.Error(), client.ErrJSONValue.Error()+": "+c.want) {
 			t.Errorf("%s: %v, want %q", c.raw, err, c.want)
 		}

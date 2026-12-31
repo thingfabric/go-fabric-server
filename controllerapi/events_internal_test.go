@@ -38,7 +38,7 @@ func TestEventDataTimestamp(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		d := eventData(1, &c.e)
+		d := eventData(matter16, 1, &c.e)
 		if d.Timestamp != c.want || d.TimestampType != c.wantType {
 			t.Errorf("%s: timestamp %d type %d, want %d type %d", c.name, d.Timestamp, d.TimestampType, c.want, c.wantType)
 		}
@@ -49,7 +49,7 @@ func TestEventDataTimestamp(t *testing.T) {
 		{DeltaSystemTimestamp: u(30), Timestamp: 30},
 	} {
 		before := uint64(time.Now().UnixMilli())
-		d := eventData(1, &e)
+		d := eventData(matter16, 1, &e)
 		after := uint64(time.Now().UnixMilli())
 		if d.TimestampType != 2 || d.Timestamp < before || d.Timestamp > after {
 			t.Errorf("unresolved %+v: timestamp %d type %d, want reception time in [%d, %d] type 2",

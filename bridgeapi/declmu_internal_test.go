@@ -16,7 +16,7 @@ import (
 // (a declare, remove or forget) holds declMu.
 func waitsForTopology(t *testing.T, command, args string) bool {
 	t.Helper()
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	s.declMu.Lock()
 	done := make(chan struct{})
 	go func() {

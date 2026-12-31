@@ -29,7 +29,7 @@ func FuzzDecodeDeclaration(f *testing.F) {
 	} {
 		f.Add([]byte(seed))
 	}
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if uniqueKeys(json.RawMessage(data), "declare") == nil {
 			if a, b, ok := foldedTwice(data); ok {
@@ -63,7 +63,7 @@ func FuzzDecodePatch(f *testing.F) {
 	} {
 		f.Add([]byte(seed))
 	}
-	k, err := kitByName("ElectricalPowerMeasurement")
+	k, err := kits.byName("ElectricalPowerMeasurement")
 	if err != nil {
 		f.Fatal(err)
 	}
