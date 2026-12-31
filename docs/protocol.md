@@ -113,7 +113,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `write_atomic_attribute` | implemented | schema 15: BeginWrite, the write, CommitWrite or RollbackWrite for one attribute with the Atomic quality ([Atomic writes](#atomic-writes)) |
 | `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; a Group Node ID as `node_id` sends to the group ([Groups](#groups)) |
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
-| `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node |
+| `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node; a subscription that ends while `subscribe` is still being set up is its error, one that ends after that is a `subscription_ended` behind the answer |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
 | `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences) |
 | `interview_node` | implemented | a full read without version filters |

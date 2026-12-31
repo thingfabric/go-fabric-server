@@ -77,3 +77,19 @@ func (s *Server) RawSessions() int {
 	defer s.camMu.Unlock()
 	return len(s.rawSessions)
 }
+
+// SetSubscribeNode replaces the subscribe of the subscribe command; the
+// returned function restores it.
+func SetSubscribeNode(f func(*client.Node, context.Context, client.SubscribeRequest) (*client.Subscription, error)) (restore func()) {
+	prev := subscribeNode
+	subscribeNode = f
+	return func() { subscribeNode = prev }
+}
+
+// SetSubscribed sets what runs between a subscription's registration and the
+// answer of subscribe; the returned function restores it.
+func SetSubscribed(f func(*client.Subscription)) (restore func()) {
+	prev := subscribed
+	subscribed = f
+	return func() { subscribed = prev }
+}
