@@ -137,6 +137,11 @@ grep -qxF 'FABRIC_SERVER_ISSUE_URL=off' "$T/daemon.env" || fail "first start: FA
 grep -qxF 'FABRIC_SERVER_BRIDGE_EXTENSIONS=BD-chip-Thermostat-Events,BD-chip-Valve-RulesInServer' "$T/daemon.env" ||
 	fail "first start: the last list entry is lost (#45): $(grep EXTENSIONS "$T/daemon.env")"
 grep -qxF 'FABRIC_SERVER_WEB=0.0.0.0:8099' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB without the hassio gateway"
+# Only a Home Assistant administrator is the pages' admin: the daemon is told
+# whose proxy it is, and the manifest says the same of the panel.
+grep -qxF 'FABRIC_SERVER_WEB_ADMIN_SOURCE=172.30.32.2' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB_ADMIN_SOURCE"
+grep -qxF 'FABRIC_SERVER_WEB_ADMIN_HOMEASSISTANT=true' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB_ADMIN_HOMEASSISTANT"
+grep -qx 'panel_admin: true' "$root/addon/config.yaml" || fail "the manifest does not state panel_admin: true"
 grep -q 'key1' "$T/out" && fail "first start: a Bluetooth proxy key is in the log"
 grep -qx 'INFO: Bluetooth proxies: 2' "$T/out" || fail "first start: the proxy count"
 grep -qE '^FABRIC_SERVER_TOKEN=' "$T/daemon.env" && fail "first start: the token is in the environment"

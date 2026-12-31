@@ -128,6 +128,10 @@ map:
 
 ingress: true
 ingress_port: 8099
+# Only Home Assistant administrators open the panel. It is the Supervisor's
+# default and stated so that the pages do not follow a change of it; the daemon
+# checks the user's groups itself as well (script/run.sh).
+panel_admin: true
 panel_icon: mdi:access-point-network
 panel_title: Fabric Controller
 

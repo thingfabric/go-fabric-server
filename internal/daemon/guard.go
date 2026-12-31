@@ -167,6 +167,9 @@ func checkWebAdmin(c Config) error {
 	if c.WebAdmin && c.WebAdminSource != "" {
 		return errors.New("--web-admin and --web-admin-source: one admin mode, not both (the token mode, or the admitted proxy)")
 	}
+	if c.WebAdminHomeAssistant && c.WebAdminSource == "" {
+		return errors.New("--web-admin-homeassistant needs --web-admin-source, the Ingress proxy's address (172.30.32.2)")
+	}
 	if c.WebAdminUnauthenticated && !c.WebAdmin && c.WebAdminSource == "" {
 		return errors.New("--web-admin-unauthenticated needs --web-admin or --web-admin-source")
 	}

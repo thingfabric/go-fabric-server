@@ -267,9 +267,13 @@ export FABRIC_SERVER_ISSUE_URL
 
 # --- The node pages through Ingress ---
 # On the host's network: listen on ingress_port and answer only the Ingress
-# proxy, which is also the pages' administrator. It forwards the browser's
-# Host unchanged and authenticates the user, so its requests pass the
-# pages' host check under any name (--web-proxy-source).
+# proxy. It forwards the browser's Host unchanged and authenticates the user,
+# so its requests pass the pages' host check under any name
+# (--web-proxy-source). Only a Home Assistant administrator is the pages'
+# administrator (--web-admin-homeassistant): the daemon reads the user's groups
+# from the proxy's header, and from the Supervisor's API whether the Supervisor
+# is recent enough to set it (SUPERVISOR_SOCKET, SUPERVISOR_TOKEN of this
+# environment).
 #
 # The Supervisor's Ingress proxy dials the add-on on the hassio network's
 # gateway, 172.30.32.1: bind there when the host has that address, so the
@@ -282,6 +286,7 @@ else
     export FABRIC_SERVER_WEB="0.0.0.0:8099"
 fi
 export FABRIC_SERVER_WEB_ADMIN_SOURCE="172.30.32.2"
+export FABRIC_SERVER_WEB_ADMIN_HOMEASSISTANT=true
 export FABRIC_SERVER_WEB_PROXY_SOURCE="172.30.32.2"
 
 # --- BLE commissioning through ESPHome Bluetooth proxies ---

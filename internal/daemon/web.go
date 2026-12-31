@@ -75,8 +75,12 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 			o.Registry = reg
 		}
 	}
-	if life != nil {
-		o.Warnings = life.warnings
+	o.Warnings = func(ctx context.Context) []fabricui.Warning {
+		out := c.supervisor.warnings()
+		if life != nil {
+			out = append(out, life.warnings(ctx)...)
+		}
+		return out
 	}
 	o.HostSecrets = apiSecrets(c.Token, c.apiAddr)
 	admin, err := webAdmin(c)
@@ -238,7 +242,9 @@ func defaultNodeConfig(s nodeSpec) *fabricui.NodeConfigView {
 }
 
 // webAdmin is Options.Admin: with --web-admin-source an admin is a request
-// from that address (the Ingress proxy vouches for its user), with
+// from that address (the proxy vouches for its user), with
+// --web-admin-homeassistant only one whose user Home Assistant calls an
+// administrator (homeAssistantAdmin), with
 // --web-admin nil (the page's token mode, with the API token as its
 // secret when there is one, webHandler), else nobody (read-only). With
 // --web-admin-source the pages answer that address only (webHandler).
@@ -248,6 +254,9 @@ func webAdmin(c Config) (func(*http.Request) bool, error) {
 		src, err := netip.ParseAddr(c.WebAdminSource)
 		if err != nil {
 			return nil, fmt.Errorf("--web-admin-source %q: %w", c.WebAdminSource, err)
+		}
+		if c.WebAdminHomeAssistant {
+			return homeAssistantAdmin(src, c.supervisor), nil
 		}
 		return func(r *http.Request) bool { return fromAddr(r, src) }, nil
 	case c.WebAdmin:
