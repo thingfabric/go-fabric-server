@@ -211,6 +211,7 @@ var layers = map[string][]string{
 	"script/coverfloor":  {},
 	"script/citecheck":   {},
 	"script/headercheck": {},
+	"script/workflows":   {},
 	// The snapshot's writer and its checks.
 	"script/customsnapshot": {},
 }
