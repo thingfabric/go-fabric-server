@@ -864,6 +864,13 @@ the connection, as does a write without progress for 5 minutes. Responses
 are never queued, but they are bounded: a client that leaves more than 16
 MiB of responses unread (twice its largest response, when that is
 larger) is disconnected (`ws.closed_overflow`); one response always goes.
+A camera's `webrtc_callback` events are not queued either, and do not count as
+responses: up to 1 MiB of them is under way to a connection. A session's owner
+that is further behind gets the next one when there is room; what the camera
+sends meanwhile waits, up to 1024 signals and 1 MiB, and past that the session
+ends with the cause `signal_overflow`, and only the session. The signals of a
+session nobody owns are dropped for a connection that is further behind
+(`ws.dropped`), its `end` never.
 A ping goes to every connection every 30 seconds, which
 keeps an idle one open through a proxy; a client that
 answers neither a ping nor sends a message for three pings in a row is

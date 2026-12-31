@@ -120,6 +120,45 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// TestConnSignals: signals of a camera have a ceiling of their own. Past it
+// SendSignal waits for room and TrySendSignal drops; the connection, its
+// replies and its events go on, and the end of the connection ends the wait.
+func TestConnSignals(t *testing.T) {
+	sock := newSlowSocket()
+	metrics := newCountMetrics()
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{ReplyCeiling: 100, Meter: protocol.NewMeter(metrics)})
+	defer c.Close()
+	frame := []byte(strings.Repeat("s", protocol.SignalCeiling/4))
+	for range 4 {
+		c.SendSignal(frame)
+	}
+	sent := make(chan struct{})
+	go func() { c.SendSignal([]byte("waited")); close(sent) }()
+	for range 100 {
+		c.TrySendSignal(frame)
+	}
+	c.SendReliable([]byte("reply"))
+	select {
+	case <-sent:
+		t.Fatal("a signal past the ceiling did not wait")
+	default:
+	}
+	if reason := c.Terminated(); reason != "" || metrics.counter(protocol.MetricDropped) != 100 {
+		t.Fatalf("terminated %q, %d dropped, want none and 100", reason, metrics.counter(protocol.MetricDropped))
+	}
+	sock.release()
+	<-sent
+	waitFor(t, "every frame", func() bool { return len(sock.frames()) == 6 })
+
+	// One signal goes whatever its size; a wait ends with the connection.
+	stuck := protocol.NewConn(t.Context(), newSlowSocket(), protocol.ConnOptions{})
+	stuck.SendSignal([]byte(strings.Repeat("s", 2*protocol.SignalCeiling)))
+	ended := make(chan struct{})
+	go func() { stuck.SendSignal([]byte("x")); close(ended) }()
+	stuck.Close()
+	<-ended
+}
+
 func TestConnDirectModeKeepsOrder(t *testing.T) {
 	sock := newSlowSocket()
 	sock.release()

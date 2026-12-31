@@ -191,9 +191,11 @@ func (s *Server) cameraReleased(ctx context.Context, conn *wsConn) {
 		for _, k := range raw {
 			ends.Go(func() { s.endRawSession(ctx, svc, conn, k) })
 		}
-		// go-fabric v0.36.0 returns the EndSessions that failed
-		// (controller/camera/service.go:476-484 at v0.36.0): the sessions
-		// are released either way, so the failure is logged only.
+		// The EndSessions that failed come back joined. A session whose
+		// EndSession failed may be open on the camera still, and in
+		// go-fabric's registry (controller/camera/service.go:534-546 at
+		// v0.51.0). Another try is the library's, which hears when the camera
+		// answers again; here the failure is logged.
 		if err := svc.Release(ctx, camera.OwnerOf(conn.id)); err != nil {
 			s.log.Warn("fabricserver.camera.release_failed", slog.String("connection", conn.id), slog.Any("error", err))
 		}
@@ -259,12 +261,16 @@ func (s *Server) cameraSignal(_ context.Context, sig controller.CameraSignal) {
 	if sig.Kind == controller.CameraSignalRefused {
 		return
 	}
+	// go-fabric keeps no such session's signals back, so a connection that
+	// is behind misses some; the end, one per session, reaches it.
+	send := (*protocol.Conn).TrySendSignal
 	if sig.Kind == controller.CameraSignalEnd {
 		s.rawEnded(sessionAt{sig.Session.PeerNodeId, sig.Session.PeerEndpointId, sig.Session.Id})
+		send = (*protocol.Conn).SendReliable
 	}
 	frame := s.eventFrame("webrtc_callback", wireSignal(sig, ""))
 	for _, c := range s.cameraConns(func(c *wsConn) bool { return c.cam.webrtc.Load() }) {
-		c.send.SendReliable(frame)
+		send(c.send, frame)
 	}
 }
 
@@ -441,12 +447,14 @@ func (c *wsConn) removeStartLocked(st *pendingStart) {
 	}
 }
 
-// drain sends the session's signals as webrtc_callback, reliably
+// drain sends the session's signals as webrtc_callback, none dropped
 // (packages/ws-controller/src/server/WebSocketControllerHandler.ts:758-765),
-// then the session's end if it arrived meanwhile.
+// then the session's end if it arrived meanwhile. While the client is behind
+// it takes no further signal, so go-fabric's bound on the unread ones applies
+// (camera.EndSignalOverflow): that ends this session and nothing else.
 func (c *wsConn) drain(k sessionAt, o *ownedSession) {
 	for sig := range o.sess.Signals() {
-		c.send.SendReliable(c.s.eventFrame("webrtc_callback", wireSignal(sig, o.sess.Key)))
+		c.send.SendSignal(c.s.eventFrame("webrtc_callback", wireSignal(sig, o.sess.Key)))
 	}
 	c.cam.mu.Lock()
 	o.drained = true

@@ -37,6 +37,13 @@ const (
 	// the bound ratchets up to twice the largest reply sent, so a large
 	// start_listening dump and the answers behind it always fit.
 	DefaultReplyCeiling = 16 << 20
+	// SignalCeiling bounds the camera signals in flight (SendSignal,
+	// TrySendSignal), apart from the replies: a camera sends them when it
+	// likes, so they are no sign of a client that asks and does not read. The
+	// number is this server's judgement: what go-fabric keeps of one
+	// session's unread signals (controller/camera/session.go:263 at
+	// v0.51.0).
+	SignalCeiling = 1 << 20
 )
 
 // Socket is the outgoing half of one WebSocket. Write blocks until the
@@ -66,7 +73,8 @@ const (
 	// MetricQueuedBytes is the gauge of bytes handed to the sockets and not
 	// yet written, over every connection.
 	MetricQueuedBytes = "ws.queued_bytes"
-	// MetricDropped counts frames dropped under backpressure.
+	// MetricDropped counts frames dropped under backpressure: droppable
+	// events above the cap, signals above SignalCeiling (TrySendSignal).
 	MetricDropped = "ws.dropped"
 	// MetricClosedOverflow counts connections closed by the send path:
 	// pinned frames above the cap, reply bytes in flight above the reply
@@ -165,9 +173,18 @@ const (
 	coalescable
 )
 
+// share is which ceiling the bytes of a frame in flight count to.
+type share uint8
+
+const (
+	eventShare share = iota
+	replyShare
+	signalShare
+)
+
 type inflightFrame struct {
 	frame []byte
-	reply bool
+	share share
 }
 
 type outEntry struct {
@@ -192,7 +209,8 @@ type outEntry struct {
 //
 // Replies (SendReliable: responses, server_info, server_shutdown) do not wait
 // in either mode; this server bounds them by a ceiling of its own
-// (DefaultReplyCeiling). Two timers end a connection that is dead: the
+// (DefaultReplyCeiling). A camera's signals (SendSignal) do not wait in the
+// outbox either and have a ceiling of theirs (SignalCeiling). Two timers end a connection that is dead: the
 // watchdog when a write stands still, the keepalive when the peer gives no
 // sign of life.
 type Conn struct {
@@ -209,19 +227,24 @@ type Conn struct {
 	// replyBytes are the bytes of inflight sent by SendReliable;
 	// largestReply ratchets the reply ceiling.
 	replyBytes, largestReply int
-	outbox                   []*outEntry
-	byKey                    map[string]*outEntry
-	pinned                   int
-	seq                      uint64
-	disposed                 bool
-	capWarned                bool
-	unanswered               int  // keepalive pings since the last pong or message
-	parked                   bool // Serve's reader is not reading (setParked)
-	watchdog                 *time.Timer
-	wake                     chan struct{}
-	done                     chan struct{}
-	cancel                   context.CancelFunc
-	ctx                      context.Context
+	// signalBytes are the bytes of inflight sent as signals; room is closed
+	// and renewed when some of them are written.
+	signalBytes   int
+	room          chan struct{}
+	signalsWarned bool
+	outbox        []*outEntry
+	byKey         map[string]*outEntry
+	pinned        int
+	seq           uint64
+	disposed      bool
+	capWarned     bool
+	unanswered    int  // keepalive pings since the last pong or message
+	parked        bool // Serve's reader is not reading (setParked)
+	watchdog      *time.Timer
+	wake          chan struct{}
+	done          chan struct{}
+	cancel        context.CancelFunc
+	ctx           context.Context
 
 	// terminated is why the server ended the connection
 	// (terminateLocked); "" while it did not.
@@ -264,6 +287,7 @@ func NewConn(ctx context.Context, sock Socket, opts ConnOptions) *Conn {
 		highWater: min(opts.HighWater, opts.HighWaterCeiling),
 		byKey:     map[string]*outEntry{},
 		wake:      make(chan struct{}, 1),
+		room:      make(chan struct{}),
 		done:      make(chan struct{}),
 		ctx:       ctx, cancel: cancel,
 	}
@@ -333,7 +357,59 @@ func (c *Conn) SendReliable(frame []byte) {
 		return
 	}
 	c.replyBytes += len(frame)
-	c.directLocked(frame, true)
+	c.directLocked(frame, replyShare)
+}
+
+// SendSignal sends a camera's signal, neither queued nor dropped, once fewer
+// than SignalCeiling bytes of signals are in flight with it — one always goes.
+// It waits until then, or until the connection ends: whoever reads the signals
+// from their source stops reading, so what bounds a session's unread signals
+// there holds, and a camera that sends without end costs its session, not the
+// connection.
+func (c *Conn) SendSignal(frame []byte) {
+	for {
+		c.mu.Lock()
+		if c.trySignalLocked(frame) {
+			c.mu.Unlock()
+			return
+		}
+		room := c.room
+		c.mu.Unlock()
+		select {
+		case <-room:
+		case <-c.ctx.Done():
+			return
+		}
+	}
+}
+
+// TrySendSignal is SendSignal for a signal with no source to hold back: where
+// SendSignal waits it is dropped.
+func (c *Conn) TrySendSignal(frame []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.trySignalLocked(frame) {
+		return
+	}
+	c.opts.Meter.count(c.ctx, MetricDropped, 1)
+	if !c.signalsWarned {
+		c.signalsWarned = true
+		c.log.Warn("fabricserver.ws.dropping_signals", slog.Int("ceiling", SignalCeiling))
+	}
+}
+
+// trySignalLocked reports whether frame is dealt with: sent, or the connection
+// is over.
+func (c *Conn) trySignalLocked(frame []byte) bool {
+	if c.disposed || frame == nil {
+		return true
+	}
+	if c.signalBytes > 0 && c.signalBytes+len(frame) > SignalCeiling {
+		return false
+	}
+	c.signalBytes += len(frame)
+	c.directLocked(frame, signalShare)
+	return true
 }
 
 // SendOrdered sends an event frame in order. Under backpressure a
@@ -347,7 +423,7 @@ func (c *Conn) SendOrdered(frame []byte, isDroppable bool) {
 		return
 	}
 	if !c.queued {
-		c.directLocked(frame, false)
+		c.directLocked(frame, eventShare)
 		return
 	}
 	p := pinned
@@ -371,7 +447,7 @@ func (c *Conn) SendCoalescable(key string, build func() []byte) {
 	}
 	if !c.queued {
 		if f := build(); f != nil {
-			c.directLocked(f, false)
+			c.directLocked(f, eventShare)
 		}
 		return
 	}
@@ -412,9 +488,9 @@ func (c *Conn) Close() {
 
 // directLocked hands a frame to the socket and enters queued mode when the
 // bytes in flight pass the mark (WebSocketConnection.ts #directSend).
-func (c *Conn) directLocked(frame []byte, reply bool) {
+func (c *Conn) directLocked(frame []byte, s share) {
 	c.raiseHighWaterLocked(frame)
-	c.handLocked(frame, reply)
+	c.handLocked(frame, s)
 	if !c.queued && c.inflightBytes > c.highWater {
 		c.queued = true
 		c.log.Warn("fabricserver.ws.backpressure", slog.Int("in_flight_bytes", c.inflightBytes), slog.Int("high_water", c.highWater))
@@ -427,11 +503,11 @@ func (c *Conn) raiseHighWaterLocked(frame []byte) {
 	}
 }
 
-func (c *Conn) handLocked(frame []byte, reply bool) {
+func (c *Conn) handLocked(frame []byte, s share) {
 	if c.inflightBytes == 0 {
 		c.armWatchdogLocked()
 	}
-	c.inflight = append(c.inflight, inflightFrame{frame: frame, reply: reply})
+	c.inflight = append(c.inflight, inflightFrame{frame: frame, share: s})
 	c.inflightBytes += len(frame)
 	c.opts.Meter.add(c.ctx, 0, int64(len(frame)))
 	select {
@@ -515,7 +591,7 @@ func (c *Conn) drainLocked() {
 			continue
 		}
 		c.raiseHighWaterLocked(frame)
-		c.handLocked(frame, false)
+		c.handLocked(frame, eventShare)
 	}
 	if len(c.outbox) == 0 && c.inflightBytes == 0 {
 		c.queued = false
@@ -622,7 +698,7 @@ func (c *Conn) writer() {
 	defer func() {
 		c.mu.Lock()
 		c.opts.Meter.add(c.ctx, -1, -int64(c.inflightBytes))
-		c.inflight, c.inflightBytes, c.replyBytes = nil, 0, 0
+		c.inflight, c.inflightBytes, c.replyBytes, c.signalBytes = nil, 0, 0, 0
 		c.mu.Unlock()
 		close(c.done)
 	}()
@@ -652,8 +728,15 @@ func (c *Conn) writer() {
 		}
 		c.mu.Lock()
 		c.inflightBytes -= len(frame)
-		if f.reply {
+		switch f.share {
+		case replyShare:
 			c.replyBytes -= len(frame)
+		case signalShare:
+			c.signalBytes -= len(frame)
+			c.signalsWarned = c.signalsWarned && c.signalBytes > 0
+			close(c.room)
+			c.room = make(chan struct{})
+		case eventShare:
 		}
 		c.opts.Meter.add(c.ctx, 0, -int64(len(frame)))
 		if err != nil || disposed {

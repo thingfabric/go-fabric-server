@@ -155,3 +155,29 @@ func TestSignalRefusedIsNoEvent(t *testing.T) {
 		t.Fatalf("the end signal: %q", f)
 	}
 }
+
+// blockedSocket writes nothing until the connection ends.
+type blockedSocket struct{ aborted chan string }
+
+func (b *blockedSocket) Write(ctx context.Context, _ []byte) error { <-ctx.Done(); return ctx.Err() }
+
+func (b *blockedSocket) Ping(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+func (b *blockedSocket) Abort(reason string)            { b.aborted <- reason }
+
+// TestUnownedSignalsDropped: the signals of a session nobody owns do not end a
+// connection that is behind, however many come; past the ceiling they are
+// dropped.
+func TestUnownedSignalsDropped(t *testing.T) {
+	sock := &blockedSocket{aborted: make(chan string, 1)}
+	send := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{})
+	defer send.Close()
+	c := &wsConn{id: "c", send: send}
+	c.cam.webrtc.Store(true)
+	s := &Server{camConns: map[string]*wsConn{"c": c}}
+	for range 500 {
+		s.cameraSignal(t.Context(), controller.CameraSignal{Kind: controller.CameraSignalAnswer, SDP: strings.Repeat("a", 60_000)})
+	}
+	if reason := send.Terminated(); reason != "" {
+		t.Fatalf("the connection ended: %s", reason)
+	}
+}

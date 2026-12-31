@@ -532,6 +532,81 @@ func TestCameraRawSessionsEndWithTheirConnection(t *testing.T) {
 	waitFor(t, func() bool { return ended(others) })
 }
 
+// TestCameraSignalFlood: a camera that signals without end to a client that is
+// behind ends its session with signal_overflow; the client's connection stays
+// and its other session with it.
+func TestCameraSignalFlood(t *testing.T) {
+	t.Parallel()
+	e, at := cameraSite(t)
+	ws, resp, err := websocket.Dial(e.ctx, e.url, nil)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	ws.SetReadLimit(16 << 20)
+	read := func(match func(rawFrame) bool) rawFrame {
+		t.Helper()
+		for {
+			_, b, err := ws.Read(e.ctx)
+			if err != nil {
+				t.Fatalf("the connection ended: %v", err)
+			}
+			var f rawFrame
+			if json.Unmarshal(b, &f) == nil && match(f) {
+				return f
+			}
+		}
+	}
+	call := func(id, command string, args map[string]any) rawFrame {
+		t.Helper()
+		if err := ws.Write(e.ctx, websocket.MessageText, protocol.MustEncode(map[string]any{"message_id": id, "command": command, "args": args})); err != nil {
+			t.Fatal(err)
+		}
+		return read(response(id))
+	}
+	start := func(key string) uint16 {
+		t.Helper()
+		f := call(key, "camera_start_stream", at(map[string]any{"stream_usage": "LiveView", "sdp": testOffer, "client_session_key": key}))
+		var res startResult
+		if f.ErrorCode != nil || json.Unmarshal(f.Result, &res) != nil {
+			t.Fatalf("start: %s %s", f.Result, f.Details)
+		}
+		e.requestorHolds(res.WebRTCSessionID)
+		return res.WebRTCSessionID
+	}
+	flooded, other := start("flooded"), start("other")
+
+	// The client does not read; 400 signals of 60,000 bytes are well past the
+	// socket's buffers, the connection's share and the session's.
+	sdp := "v=0\r\n" + strings.Repeat("a=x\r\n", 10_000)
+	sent := 0
+	for ; sent < 400; sent++ {
+		if _, ended := e.port.Ended(flooded); ended {
+			break
+		}
+		if err := e.signaller().Answer(e.ctx, flooded, sdp); err != nil {
+			break // the session is over: the requestor knows it no more
+		}
+	}
+	waitFor(t, func() bool { _, ended := e.port.Ended(flooded); return ended })
+	t.Logf("%d signals sent", sent)
+
+	f := read(eventOf("camera_session_ended"))
+	var d endedData
+	if err := json.Unmarshal(f.Data, &d); err != nil || d.WebRTCSessionID != flooded || d.Cause != "signal_overflow" {
+		t.Fatalf("ended %s", f.Data)
+	}
+	if f := call("after", "server_info", nil); f.ErrorCode != nil {
+		t.Fatalf("server_info: %s", f.Details)
+	}
+	if _, ended := e.port.Ended(other); ended {
+		t.Error("the other session ended too")
+	}
+}
+
 // TestCameraStartRefusals: the start's argument checks and go-fabric's
 // typed refusals.
 func TestCameraStartRefusals(t *testing.T) {

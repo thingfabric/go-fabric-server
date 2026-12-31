@@ -49,7 +49,7 @@ const (
 // Serve ends when the send path does; it returns once every call
 // returned. With the reply ceiling (ConnOptions.ReplyCeiling) a connection
 // holds at most about RequestBudget + the lane's 1 MiB + ReplyCeiling
-// bytes, plus the one frame the reader holds while it waits.
+// + SignalCeiling bytes, plus the one frame the reader holds while it waits.
 func (c *Conn) Serve(ctx context.Context, read func(context.Context) ([]byte, error), maxInFlight int, handle func(ctx context.Context, frame []byte, ready func())) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
