@@ -53,15 +53,15 @@ The operator's view (flags, files, authentication, sealing) is in
 
 | Entry point | Default | Protection | Code |
 |---|---|---|---|
-| API listener `--listen`, plain HTTP | binary: Unix socket `$XDG_RUNTIME_DIR/fabric-server.sock`, mode 0660, no token; image and systemd unit: `127.0.0.1:5580`, no token; add-on: `127.0.0.1:<port>`, always with a token | without a token TCP is loopback only and a Host list applies; a token is mandatory beyond loopback, and with `--bridge` on any TCP listener | `protocol/transport.go` (`CheckListen`, `CheckBound`, `RequireToken`, `AllowHosts`), `internal/daemon/guard.go` |
+| API listener `--listen`, plain HTTP | binary: Unix socket `$XDG_RUNTIME_DIR/fabric-server.sock`, mode 0660, no token; image and systemd unit: `127.0.0.1:5580`, no token; add-on: `127.0.0.1:<port>`, always with a token | without a token TCP is loopback only and a Host list applies; a token is mandatory beyond loopback, and with `--bridge` on any TCP listener; an empty one stops the start; connections are bounded in all and per source, a write that stalls ends one, wrong tokens are throttled per source | `protocol/transport.go` (`CheckListen`, `CheckBound`, `RequireToken`, `AllowHosts`), `internal/daemon/guard.go` |
 | `/ws`, controller half | on (`--controller`) | the listener's token, if set, with no roles; same-host Origin rule; limits on connections, frames, requests in flight | `controllerapi/api.go`, `conn.go`, `dispatch.go` (`handlers`) |
-| `/bridge`, `/bridge/{key}`, bridge half | off (`--bridge`) | token on TCP; one client per node; caps on devices, key length and nesting | `bridgeapi/api.go`, `conn.go`, `declare.go` |
-| `POST /ota-upload/<id>` | on, unless `--disable-ota` | token if set; single-use random id with a short life, bound to the client that asked for it; size limit | `controllerapi/ota_http.go`, `ota_upload.go`, `internal/otastore/` |
+| `/bridge`, `/bridge/{key}`, bridge half | off (`--bridge`) | token on TCP; one client per node; caps on devices, key length, nesting and the state held; a lock's codes, schedule and lockout are checked before its client is asked | `bridgeapi/api.go`, `conn.go`, `declare.go`, `doorlock.go`, `lockrecords.go` |
+| `POST /ota-upload/<id>` | on, unless `--disable-ota` | token if set; single-use random id with a short life, bound to the client that asked for it; size limit, for one and for all kept | `controllerapi/ota_http.go`, `ota_upload.go`, `internal/otastore/` |
 | `GET /health`, `/metrics`, `/schema`, `/schema/declaration` | on | the listener's token, if set; `/metrics` publishes a filtered set of variables | `internal/daemon/http.go` |
 | Pages `--web`, a plain HTTP listener of its own | off; add-on: on, port 8099, see Ingress | Host list (`--web-allowed-hosts`); status only unless an admin mode is set | `internal/daemon/web.go` (`webHandler`), go-fabric-ui |
 | Pages as admin, `--web-admin` | off | the API token is the admin secret; without a token the start needs `--web-admin-unauthenticated` | `internal/daemon/guard.go` (`checkWebAdmin`), `web.go` |
-| Pages as admin, `--web-admin-source` | off; add-on: `172.30.32.2` | only this source address is answered, and it is admin; an address local processes share needs `--web-admin-unauthenticated` | same |
-| Add-on Ingress | on | Supervisor's proxy authenticates the user; the listener is on the Supervisor network's gateway when the host has it, otherwise on every interface; the source address is the admission | `addon/config.yaml`, `script/run.sh` |
+| Pages as admin, `--web-admin-source` | off; add-on: `172.30.32.2` | only this source address is answered, and it is admin; with `--web-admin-homeassistant` only the requests whose user the Supervisor, 2026.10.4 or later, states to be an administrator; an address local processes share needs `--web-admin-unauthenticated` | same, `internal/daemon/ingress.go` |
+| Add-on Ingress | on | Supervisor's proxy authenticates the user; the listener is on the Supervisor network's gateway when the host has it, otherwise the pages do not start; admission by the source address, administration by the user's groups | `addon/config.yaml`, `script/run.sh`, `internal/daemon/ingress.go` |
 | `/livez` on the pages' listener | with `--web` | answers liveness only | `internal/daemon/web.go` (`livez`) |
 | Hot backup socket `--backup-socket` | off; add-on: on | Unix socket mode 0600 | `internal/daemon/backup.go` |
 | Controller's Matter UDP, `--matter-listen` | on with the controller half, `[::]:0` | Matter's own sessions | go-fabric `controller/` |
@@ -69,7 +69,7 @@ The operator's view (flags, files, authentication, sealing) is in
 | mDNS | on, multicast | parsing in go-fabric; `--primary-interface`, `--bridge-mdns-interfaces` narrow it | go-fabric |
 | Bluetooth peripheral and Wi-Fi of the first device node | off; not in the add-on | refused with the public test passcode; needs `--bridge` | `internal/daemon/noderadio.go` |
 | Files the operator puts in place: `--revocation-sets-dir`, `--certificates-dir` | none; add-on: two folders of its config folder, if they exist | an invalid file is logged and skipped; an unreadable revocation directory stops the start; test roots count only in development trust | `internal/daemon/trustfiles.go` |
-| Storage directory: databases, `server.json`, `nodes.json`, snapshots | directory created 0700, the JSON files written 0600 | optional sealing; an instance lock on each store | `internal/daemon/run.go`, `registry.go`, `controllerapi/settings.go`, `internal/sealfile/` |
+| Storage directory: databases, `server.json`, `nodes.json`, snapshots | directory created 0700, the JSON files written 0600 | optional sealing; an instance lock on the directory and on each store; wider modes are set back | `internal/daemon/run.go`, `registry.go`, `controllerapi/settings.go`, `internal/sealfile/` |
 | Flags, `FABRIC_SERVER_*`, token and key files | set by the operator | token and key files readable by others stop the start | `internal/daemon/run.go` (`ParseFlags`), `guard.go`, `sealkey.go` |
 | Data of paired devices: attributes, events, camera and WebRTC messages | from commissioning on | decoded by go-fabric, rendered to JSON here | `controllerapi/values.go`, `cache.go`, `camera_wire.go`, `provider_payload.go` |
 | `import_test_node` | through `/ws` | JSON dump decoded into nodes held in memory | `controllerapi/testnodes.go` |
@@ -86,7 +86,8 @@ The operator's view (flags, files, authentication, sealing) is in
 | BlueZ and wpa_supplicant on the system D-Bus | off (`--bluetooth-adapter`, `--bridge-bluetooth-adapter`, `--bridge-wifi-interface`) | `internal/daemon/run.go`, `noderadio.go`, go-fabric `ble/bluez`, `wifi/wpasupplicant` |
 | Matter devices, on UDP and TCP | the fabric's certificates; attestation at commissioning | go-fabric |
 | A daemon's `/health` (`--health-check`), a daemon's backup socket (`--backup`) | the operator's address; the probe sends the token | `internal/daemon/run.go`, `backup.go` |
-| This server, from a Go program | the program's address and token | `client/` |
+| This server, from a Go program | the program's address and token; no redirect followed | `client/` |
+| The Supervisor's `/info` | add-on only; no proxy, no redirect; its version decides whether the pages have an administrator | `internal/daemon/ingress.go` |
 
 `--issue-url` is a link the browser opens; the daemon does not connect to it.
 
@@ -121,12 +122,13 @@ The version is the one in `go.mod`.
 | `ci.yml`: golangci-lint with gosec, vet, race tests, coverage floors | all Go code | gosec leaves out tests, `cmd/`, `examples/` and G104 |
 | `ci.yml`: govulncheck, licence check, gitleaks over the history | dependencies, secrets in the repository | |
 | CodeQL | Go | shell, workflows, Python; an alert does not fail the run |
+| `ci.yml`, workflow lint: actionlint and zizmor | the workflows | the shared workflows of the organisation |
 | Fuzz targets, a short run on every pull request | request decoding, listen address, token and Host checks, settings, seal key, registry, declarations, patches, results, camera arguments, test node import, logged arguments | files of the trust directories, image upload |
 | `TestEveryRouteBehindTheToken` | every route of the API listener asks for the token | the pages' routes |
 | `TestBrowserOrigin`, `TestSecretsNotLogged`, `TestHostileLabelReachesWsAsValidJSON`, `TestNoGoroutineLeakPerClient` | Origin rule, secrets in logs, device strings on `/ws`, goroutines per client | |
 | `internal/arch` | go-fabric is used through its facades only | |
 | shellcheck, `test-addon`, `test-scripts`, action pin check | `script/`, the add-on's start script, pinned actions | AppArmor on a running Supervisor |
-| `release.yml`, `addon-image.yml` | tag on `main`, provenance attestations, digest-pinned base images | |
+| `release.yml`, `addon-image.yml` | tag on a commit of `main` whose required checks passed, builds without write rights, provenance attestations, digest-pinned base images | |
 | `nightly.yml`, `cert.yml` | race run on macOS, branch protection; matter.js's certification suite | neither is a gate for a merge |
 
 ## Accepted by decision
@@ -142,6 +144,7 @@ Not findings. An audit may question a decision, and then says so.
 | pages: a source address as admission, and an admin without a credential after an explicit flag | `docs/operations.md`, The pages |
 | kept onboarding codes are off, and are on the pages for an admin, not on `/ws` | `docs/protocol.md`, Extensions |
 | sealing is off by default, one-way, and gives confidentiality without integrity | `docs/operations.md`, Sealing at rest |
+| a bridged lock's codes are kept in the node's store; unsealed, their key is in the same file | `docs/operations.md`; `docs/by_design.md`, B45 |
 | backup snapshots hold the stores' keys | `docs/operations.md`, Hot backup |
 | the add-on's seal key and token copy are in its config folder and so in its backups | `addon/DOCS.md` |
 | the add-on uses host networking, and its daemon is root in the container under an AppArmor profile | `docs/addon.md`, `addon/DOCS.md` |
@@ -153,7 +156,7 @@ Not findings. An audit may question a decision, and then says so.
 | one bridge client per node; writes and commands reach it only where it opted in | `docs/by_design.md`, B11, B12 |
 | the node's radio is the first node's and the standalone daemon's only, never with the public test passcode | `docs/by_design.md`, B24, B25, B27 |
 | a node's certificate is renewed by command, never unasked | `docs/by_design.md`, B36 |
-| minor and patch updates by Dependabot merge on their own, except this family's modules | `.github/workflows/dependabot-auto-merge.yml` |
+| minor and patch updates of Go modules by Dependabot merge on their own, except this family's; those of actions and base images wait | `.github/workflows/dependabot-auto-merge.yml` |
 
 ## Slices
 
