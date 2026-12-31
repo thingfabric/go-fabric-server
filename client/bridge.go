@@ -53,7 +53,7 @@ func bridgeURL(url, node string) (dial, path string, err error) {
 	}
 	u, err := neturl.Parse(url)
 	if err != nil {
-		return "", "", fmt.Errorf("client: %w", err)
+		return "", "", dialError(url, err)
 	}
 	// One segment even when the key holds a "/": the escaped form goes
 	// into RawPath, which String prefers.
