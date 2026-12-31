@@ -25,6 +25,11 @@ All notable changes to this project are documented here. The format follows
 - go-fabric v0.52.0: the device nodes and the controller run at Matter 1.6 and
   state the same version and revisions as before. Matter 1.7 is not offered:
   `--bridge-spec-level` refuses its levels with the list of those of 1.6.
+- go-fabric-ui v0.37.0 (was v0.36.0). "Sign out" ends a session with the admin
+  secret; a tab that is signed in asks for the secret once more after the update.
+  The ACL and Bindings pages write only while the node still has the list that was
+  read. Forms and names follow the Matter version of the node. What only an
+  administrator may read leaves the page when the right goes.
 - `/ws`: a node's data is read by the Matter version the node states. The fields
   and events that came with 1.7 have their names in the data of a node at 1.7.
 - `/bridge`: `surface` answers with `version` and `version_state`, the node's
