@@ -567,9 +567,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			}
 			c.BridgePasscode, passcodeDrawn = passcode, drawn
 		}
-		if c.BridgePasscode == publicTestPasscode {
-			log.Warn("fabricserver.bridge.public_passcode", slog.String("reason", "--bridge-passcode is the public test passcode: anyone who reaches the node while it has no fabric can commission it"))
-		}
+		warnPublicPasscode(c, log)
 	}
 	if c.VendorID > 0xFFFF {
 		return fmt.Errorf("--vendor-id %d is above 0xFFFF", c.VendorID)
@@ -667,6 +665,11 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			return seal.explain(err)
 		}
 		c.BridgePasscode, resealCredentials = passcode, reseal
+		// The passcode's own checks, which could not run before the key.
+		warnPublicPasscode(c, log)
+		if err := checkNodeRadio(c); err != nil {
+			return err
+		}
 	case passcodeKept:
 		// In clear (kept or drawn above): sealed once a key is set.
 		resealCredentials = seal.sealer() != nil
@@ -927,8 +930,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 
 	// The stores of this start opened under the key: the previous key
 	// file goes when asked, if nothing else in the storage
-	// directory still needs it.
+	// directory still needs it; what the key does not cover is named.
 	seal.removePrevious()
+	seal.reportUnsealed()
 	if c.BackupSocket != "" {
 		// The hot backup's socket, once every store is open: a snapshot
 		// never meets a store's start; the hook waits for the socket. It
@@ -1333,6 +1337,14 @@ func controllerFlags(cfg *controller.Config, c Config, log *slog.Logger) (err er
 func controllerTelemetry(cfg *controller.Config, c Config) {
 	cfg.Diagnostics = diag.Diagnostics{Capacity: c.ControllerDiagnosticsCapacity}
 	cfg.Metrics = expvarmetrics.New(controllerMetricsPrefix)
+}
+
+// warnPublicPasscode warns when the default node's passcode is the public test
+// passcode.
+func warnPublicPasscode(c Config, log *slog.Logger) {
+	if c.BridgePasscode == publicTestPasscode {
+		log.Warn("fabricserver.bridge.public_passcode", slog.String("reason", "--bridge-passcode is the public test passcode: anyone who reaches the node while it has no fabric can commission it"))
+	}
 }
 
 // probeClient carries the token to --health-check's URL and nowhere else: no

@@ -571,7 +571,12 @@ logs `fabricserver.seal.sealed`; a passcode drawn on the first start is
 held in memory and written once that store opened, sealed under the key
 (in clear only without one), so a start that fails before writes none; a
 rotation seals each file under the new key the same
-way. A sealed file under another key, or without the key, stops the start
+way. What belongs to a half that is off, or to a node that did not start, is
+not sealed by that start and stays as it was, in clear if it was written before
+the key was set: every start with a key names such stores and files
+(`fabricserver.seal.incomplete`; a store a half that is off left sealed is
+named too, since only opening it tells). Run once with that half on to seal
+them. A sealed file under another key, or without the key, stops the start
 with the messages below, naming the file.
 
 The key file holds 32 bytes as 64 hex digits (white space around them is

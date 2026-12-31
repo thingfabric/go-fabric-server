@@ -194,7 +194,7 @@ if [ "$(bashio::config 'seal_databases')" = true ]; then
     fi
     [ -e "${seal_mark}" ] || echo "sealed with app_configs/<slug>/seal.key: seal_databases cannot be turned off" >"${seal_mark}"
     export FABRIC_SERVER_SEAL_KEY_FILE="${seal_key}"
-    bashio::log.info "The databases are sealed with app_configs/<slug>/seal.key."
+    bashio::log.info "Sealing is on: this start seals the databases it opens with app_configs/<slug>/seal.key. What it leaves as it was, the bridge's databases while bridge is off for example, is named under fabricserver.seal.incomplete."
 elif [ -e "${seal_mark}" ]; then
     bashio::exit.nok "The databases are sealed: seal_databases cannot be turned off (they would not open). Turn it back on; the way back to clear databases is a backup from before sealing or a reset of the add-on."
 fi

@@ -328,6 +328,27 @@ func (s *sealing) unproven() []string {
 	return out
 }
 
+// reportUnsealed names, on a start with a key, what in --storage-path the key
+// may not cover: the stores and settings files unproven lists, and a settings
+// file still in clear. A file is sealed when its half runs, so a half that is
+// off, or a node that did not start, keeps what it wrote before the key was
+// set. Run calls it after the opens.
+func (s *sealing) reportUnsealed() {
+	if s == nil || s.dir == "" {
+		return
+	}
+	left := s.unproven()
+	for _, name := range settingsFiles {
+		if b, err := os.ReadFile(filepath.Join(s.dir, name)); err == nil && !sealfile.IsSealed(b) { //nolint:gosec // the operator's --storage-path
+			left = append(left, name+" is in clear")
+		}
+	}
+	if len(left) > 0 {
+		s.log.Warn("fabricserver.seal.incomplete", slog.Any("files", left),
+			slog.String("reason", "this start did not seal these: a file is sealed when the half it belongs to runs; run once with that half on, or remove what is no longer needed"))
+	}
+}
+
 // removePrevious removes the --seal-key-previous-file file with
 // --seal-key-previous-remove, once everything in
 // --storage-path is under the current key: Run calls it after the opens

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -78,5 +79,53 @@ func TestProbeSendsTheTokenToItsURLOnly(t *testing.T) {
 	}
 	if tr, ok := probeClient.Transport.(*http.Transport); !ok || tr.Proxy != nil {
 		t.Fatal("the probe takes a proxy of the environment")
+	}
+}
+
+// TestSealedPublicPasscodeIsChecked: the public test passcode kept in a sealed
+// bridge-credentials.json meets the same checks as a given one: it is logged,
+// and refused beside a Bluetooth adapter.
+func TestSealedPublicPasscodeIsChecked(t *testing.T) {
+	dir, key := t.TempDir(), filepath.Join(t.TempDir(), "seal.key")
+	writeKey(t, key, 1)
+	seal, err := openSealing(Config{SealKeyFile: key, StoragePath: dir}, discard())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBridgeCredentials(dir, publicTestPasscode, seal.files()); err != nil {
+		t.Fatal(err)
+	}
+	c := bridgeRunConfig(dir, "")
+	c.SealKeyFile, c.BridgeBluetoothAdapter, c.Token = key, "hci0", "token-of-the-test"
+	logs, err := startStop(t, c)
+	if err == nil || !strings.Contains(err.Error(), "public test passcode") {
+		t.Errorf("with a Bluetooth adapter: %v", err)
+	}
+	if !strings.Contains(logs, "fabricserver.bridge.public_passcode") {
+		t.Errorf("not logged:\n%s", logs)
+	}
+}
+
+// TestStartNamesWhatTheKeyDoesNotCover: with a seal key and the bridge half
+// off, the start names the bridge's store and the settings files in clear.
+func TestStartNamesWhatTheKeyDoesNotCover(t *testing.T) {
+	dir, key := t.TempDir(), filepath.Join(t.TempDir(), "seal.key")
+	writeKey(t, key, 1)
+	for name, content := range map[string]string{"bridge.db": "", registryFile: `{"nodes":[]}`} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs, err := startStop(t, Config{StoragePath: dir, SealKeyFile: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, line, ok := strings.Cut(logs, "fabricserver.seal.incomplete")
+	line, _, _ = strings.Cut(line, "\n")
+	if !ok || !strings.Contains(line, "bridge.db") || !strings.Contains(line, "nodes.json is in clear") {
+		t.Fatalf("not named:\n%s", logs)
+	}
+	if logs, err = startStop(t, Config{StoragePath: t.TempDir(), SealKeyFile: key}); err != nil || strings.Contains(logs, "seal.incomplete") {
+		t.Fatalf("with nothing left out: %v\n%s", err, logs)
 	}
 }
