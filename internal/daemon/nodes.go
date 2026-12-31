@@ -542,6 +542,15 @@ func (l *nodeLifecycle) primed(ctx context.Context, h *bridgeHalf) {
 		slog.String("hint", "the node did not start after its pending; the daemon runs on: Erase the node, or restart the daemon"))
 }
 
+// shutdownHalf ends a node's bridge half within halfShutdownBudget of ctx: a
+// client that reads nothing holds it that long, and what follows, the reset's
+// Leave events to the controllers, keeps the rest of ctx.
+func shutdownHalf(ctx context.Context, srv *bridgeapi.Server) {
+	ctx, cancel := context.WithTimeout(ctx, halfShutdownBudget)
+	defer cancel()
+	srv.Shutdown(ctx)
+}
+
 // end ends h for good: its route is gone, its client receives
 // server_shutdown, and its node stops — with reset, after removing every
 // fabric (node.FactoryReset: each controller's Leave event) and erasing
@@ -559,7 +568,7 @@ func (l *nodeLifecycle) end(ctx context.Context, h *bridgeHalf, reset bool) erro
 	l.mu.Unlock()
 	l.routes.remove(h.spec.Key)
 	run := h.live()
-	run.srv.Shutdown(ctx)
+	shutdownHalf(ctx, run.srv)
 	var resetErr error
 	if reset {
 		resetErr = resetNode(run.node, ctx)
@@ -604,7 +613,7 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 	}
 	log := l.log.With(slog.String("node", key))
 	old := h.live()
-	old.srv.Shutdown(ctx)
+	shutdownHalf(ctx, old.srv)
 	err := resetNode(old.node, ctx)
 	if err == nil {
 		// The store's snapshot, if a backup left one, goes with the

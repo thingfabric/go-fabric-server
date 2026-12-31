@@ -54,7 +54,10 @@ func TestAllocKey(t *testing.T) {
 		strings.Repeat("a", 40):                strings.Repeat("a", slugMax),
 		"Apple Home – Ground floor, east wing": "apple-home-ground-floor",
 	} {
-		got := r.allocKey(label)
+		got, err := r.allocKey(label)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if got != want || !nodeKey.MatchString(got) {
 			t.Fatalf("allocKey(%q) = %q, want %q", label, got, want)
 		}

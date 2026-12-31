@@ -93,7 +93,10 @@ func TestServerReportConnections(t *testing.T) {
 func TestServerReportNodeKey(t *testing.T) {
 	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	s := testServerReports(&now)
-	key := testRegistry(t, 8, nodeSpec{Discriminator: 3840}).allocKey("Wohnzimmer Licht")
+	key, err := testRegistry(t, 8, nodeSpec{Discriminator: 3840}).allocKey("Wohnzimmer Licht")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if key != "wohnzimmer-licht" {
 		t.Fatalf("key %q", key)
 	}

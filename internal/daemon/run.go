@@ -1082,8 +1082,9 @@ type shutdowner interface{ Shutdown(ctx context.Context) }
 // halfShutdownBudget bounds one half's shutdown: server_shutdown
 // written, the clients closed, the calls in flight ended (the controller
 // half cancels the work its calls detached, so this is the bound of a
-// stalled client, not of a commissioning).
-const halfShutdownBudget = 5 * time.Second
+// stalled client, not of a commissioning). A variable so a test can shorten
+// it.
+var halfShutdownBudget = 5 * time.Second
 
 // shutdownHalves shuts the controller half api (nil: none) and the bridge
 // halves down at once, each within its own halfShutdownBudget: a half
