@@ -33,12 +33,12 @@ func TestRegisteredClustersMatchTables(t *testing.T) {
 			if !c.Custom {
 				added++
 			}
-			if !client.AttributeField(id, datatype.AttributeID(a.ID)).Typed() {
+			if !client.AttributeField(matter16, id, datatype.AttributeID(a.ID)).Typed() {
 				t.Errorf("%s.%s has no type", c.Name, a.Name)
 			}
 		}
 		for i := range c.Commands {
-			if x := &c.Commands[i]; x.Custom && x.Request && !client.CommandField(id, datatype.CommandID(x.ID)).Typed() {
+			if x := &c.Commands[i]; x.Custom && x.Request && !client.CommandField(matter16, id, datatype.CommandID(x.ID)).Typed() {
 				t.Errorf("%s.%s has no type", c.Name, x.Name)
 			}
 		}
@@ -61,7 +61,7 @@ func TestAddedAttributeByType(t *testing.T) {
 		"wagoManualMode":   {`true`, `1`},
 	} {
 		attr := datatype.AttributeID(wc.AttributeByName(name).ID)
-		e, _, err := encodeAttribute(cluster, attr, json.RawMessage(c.value))
+		e, _, err := encodeAttribute(matter16, cluster, attr, json.RawMessage(c.value))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -69,10 +69,10 @@ func TestAddedAttributeByType(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := string(attributeJSON(cluster, attr, v)); got != c.value {
+		if got := string(attributeJSON(matter16, cluster, attr, v)); got != c.value {
 			t.Errorf("%s: %s, want %s", name, got, c.value)
 		}
-		if _, _, err := encodeAttribute(cluster, attr, json.RawMessage(c.refused)); err == nil {
+		if _, _, err := encodeAttribute(matter16, cluster, attr, json.RawMessage(c.refused)); err == nil {
 			t.Errorf("%s: %s was encoded", name, c.refused)
 		}
 	}

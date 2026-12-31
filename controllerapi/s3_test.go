@@ -28,6 +28,7 @@ import (
 // at effbe2151 and room for two clients.
 func icdNodeConfig() node.Config {
 	return node.Config{
+		Surface: matter16,
 		Network: node.Network{Listen: "[::]:5540"},
 		Commissioning: node.Commissioning{
 			Passcode: 34567890, Discriminator: 1234, PBKDFIterations: 1000, Salt: []byte("SPAKE2P Key Salt icd node"),

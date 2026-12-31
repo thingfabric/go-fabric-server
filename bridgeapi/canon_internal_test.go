@@ -14,7 +14,7 @@ import (
 // and of handled commands and the case of names do not change it, so a
 // re-declare that states the same answers unchanged.
 func TestCanonicalDeclaration(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	canon := func(doc string) string {
 		t.Helper()
 		b, err := s.buildDevice(context.Background(), json.RawMessage(doc), "devices[0]")

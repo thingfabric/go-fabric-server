@@ -18,7 +18,7 @@ import (
 // TestDuplicateKeysRefused: a member given twice in a declaration or a
 // patch is refused with its path, not taken last-wins.
 func TestDuplicateKeysRefused(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	for in, want := range map[string]string{
 		`{"devices":[{"key":"k","type":"OnOffLight","clusters":{"OnOff":{},"OnOff":{}}}]}`:                            `devices[0].clusters`,
 		`{"devices":[{"key":"k","key":"j","type":"OnOffLight"}]}`:                                                     `devices[0]`,
@@ -34,7 +34,7 @@ func TestDuplicateKeysRefused(t *testing.T) {
 			t.Errorf("%s: %v", in, err)
 		}
 	}
-	k, err := kitByName("OnOff")
+	k, err := kits.byName("OnOff")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,14 +143,14 @@ func TestNestingCapped(t *testing.T) {
 		t.Fatalf("DecodeRequest: %v", perr)
 	}
 	var err error
-	alloc := allocated(func() { _, err = New(Options{}).decodeDeclaration(context.Background(), req.Args) })
+	alloc := allocated(func() { _, err = New(Options{Surface: matter16}).decodeDeclaration(context.Background(), req.Args) })
 	if err == nil || !strings.Contains(err.Error(), "nested deeper") {
 		t.Fatalf("a declaration of depth 9 991: %v", err)
 	}
 	if alloc > uint64(len(frame)) {
 		t.Fatalf("refusing a frame of %d bytes allocated %d bytes", len(frame), alloc)
 	}
-	k, kerr := kitByName("OnOff")
+	k, kerr := kits.byName("OnOff")
 	if kerr != nil {
 		t.Fatal(kerr)
 	}

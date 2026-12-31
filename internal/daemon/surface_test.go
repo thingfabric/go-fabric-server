@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"thingfabric.dev/go-fabric/node"
+	"thingfabric.dev/go-fabric/schema"
 	"thingfabric.dev/go-fabric/surface"
 )
 
@@ -37,7 +38,7 @@ func TestSurfacePolicies(t *testing.T) {
 	if err != nil || cfg.Surface.Digest() != p.Digest() || cfg.Network.MDNS.(node.MDNSResponder).Interfaces != nil {
 		t.Fatalf("bridgeConfig: %v %+v", err, cfg.Network)
 	}
-	if p, err := surfacePolicies(Config{}); err != nil || p.Extensions != nil || p.Level != "" || p.Profiles != nil {
+	if p, err := surfacePolicies(Config{}); err != nil || p.Version != surface.Matter16 || p.Extensions != nil || p.Level != "" || p.Profiles != nil {
 		t.Fatalf("zero flags: %+v %v", p, err)
 	}
 	_, err = surfacePolicies(Config{BridgeExtensions: "BD-chip-Thermostat-Events,BD-typo"})
@@ -54,8 +55,20 @@ func TestSurfacePolicies(t *testing.T) {
 			t.Errorf("%v does not list %s", err, id)
 		}
 	}
-	if _, err := surfacePolicies(Config{BridgeSpecLevel: "9.9"}); !errors.Is(err, surface.ErrLevelAbovePin) {
-		t.Errorf("level above the pin: %v", err)
+	if _, err := surfacePolicies(Config{BridgeSpecLevel: "9.9"}); !errors.Is(err, surface.ErrLevelAboveVersion) {
+		t.Errorf("level above the version: %v", err)
+	}
+	// go-fabric knows the levels of later Matter versions too: one is refused
+	// as a level it does not know is, and the help does not offer it.
+	for _, l := range schema.Levels() {
+		_, err := surfacePolicies(Config{BridgeSpecLevel: string(l)})
+		offered := slices.Contains(strings.Split(levelList(), ", "), string(l))
+		if of16 := strings.HasPrefix(string(l), "1.4") || strings.HasPrefix(string(l), "1.5") || strings.HasPrefix(string(l), "1.6"); (err == nil) != of16 || offered != of16 {
+			t.Errorf("level %s: %v, offered %v", l, err, offered)
+		}
+	}
+	if _, err := surfacePolicies(Config{BridgeSpecLevel: "1.7"}); !errors.Is(err, surface.ErrLevelAboveVersion) || !strings.HasPrefix(err.Error(), "--bridge-spec-level: ") || !strings.Contains(err.Error(), "1.6.1") {
+		t.Errorf("level 1.7: %v", err)
 	}
 	if _, err := surfacePolicies(Config{BridgeProfile: "nope"}); !errors.Is(err, surface.ErrUnknownProfile) || !strings.Contains(err.Error(), "apple-home") {
 		t.Errorf("unknown profile: %v", err)
@@ -123,3 +136,6 @@ func TestBridgeMDNSInterfaces(t *testing.T) {
 		t.Fatalf("an empty name dropped: %q", got)
 	}
 }
+
+// matter16 are the policies the devices of the tests are composed under.
+var matter16 = surface.Policies{Version: matterVersion}

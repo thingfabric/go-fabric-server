@@ -44,7 +44,7 @@ HA base image + bashio + the static binary).
 | `bridge_port` | `5540` | the bridge node's Matter port |
 | `bluetooth_proxies` | `[]` | ESPHome Bluetooth proxies to commission BLE devices through, each `host[:port][,key]` (the base64 API encryption key); passed as the list `FABRIC_SERVER_BLUETOOTH_PROXY`, off the command line ([operations.md](operations.md#bluetooth-through-esphome-proxies)). The add-on has no `host_dbus` and no `--bluetooth-adapter` |
 | `surface_extensions` | `[]` | the ahead-of-matter.js register IDs the bridge node enables, joined into `--bridge-extensions` ([operations.md](operations.md#surface-policies)) |
-| `surface_level` | — | the specification level of the bridge node, `--bridge-spec-level`; unset is the pin's |
+| `surface_level` | — | the specification level of the bridge node, `--bridge-spec-level`; unset is `1.6.1` |
 | `surface_profiles` | `[]` | the controller profiles of the bridge node, joined into `--bridge-profile` |
 
 The add-on has no option for the first node's own radio and Wi-Fi

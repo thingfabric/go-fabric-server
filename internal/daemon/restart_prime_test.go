@@ -64,7 +64,7 @@ func restartPrimes(t *testing.T, declare bool) {
 	// node configuration takes on every start.
 	var half atomic.Pointer[bridgeapi.Server]
 	newHalf := func(primed func()) *bridgeapi.Server {
-		br := bridgeapi.New(bridgeapi.Options{Version: "test", GoFabricVersion: "v-test", Logger: log, Primed: primed})
+		br := bridgeapi.New(bridgeapi.Options{Surface: matter16, Version: "test", GoFabricVersion: "v-test", Logger: log, Primed: primed})
 		half.Store(br)
 		return br
 	}

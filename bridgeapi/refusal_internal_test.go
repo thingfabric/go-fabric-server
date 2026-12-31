@@ -18,7 +18,7 @@ import (
 // session ends — else each such reconnect lowered MaxRefusing by one while it
 // stayed.
 func TestAdmittedClientHoldsNoRefusalSlot(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	s.started.Store(true)
 	go s.poll()
 	stale := &bconn{s: s, id: "stale", done: make(chan struct{})}

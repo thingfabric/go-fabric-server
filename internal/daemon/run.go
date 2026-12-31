@@ -120,7 +120,7 @@ type Config struct {
 	// The bridge node's surface policies (node.Config.Surface, go-fabric
 	// ADR 0030), comma-separated: the enabled "Ahead of matter.js"
 	// register IDs (--bridge-extensions), the specification level
-	// (--bridge-spec-level, "" the pin's) and the controller profiles
+	// (--bridge-spec-level, "" the Matter version's newest patch) and the controller profiles
 	// (--bridge-profile).
 	BridgeExtensions string
 	BridgeSpecLevel  string
@@ -343,7 +343,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.BridgeMDNSInterfaces, "bridge-mdns-interfaces", "", "the host interfaces the device nodes announce and answer mDNS on, name[,name...] (a dual-homed host behind an mDNS reflector names its LAN interface); empty is every multicast-capable interface")
 	fs.DurationVar(&c.BridgeResultTimeout, "bridge-result-timeout", 5*time.Second, "how long a write or command event waits for the bridge client's result")
 	fs.StringVar(&c.BridgeExtensions, "bridge-extensions", "", "the ahead-of-matter.js register IDs the bridge node enables, id[,id...] (go-fabric notes/parity/by_design.md); a declaration selecting a feature of one not enabled is refused; "+extensionHelp())
-	fs.StringVar(&c.BridgeSpecLevel, "bridge-spec-level", "", "the specification level the bridge node composes at (default the pin's): "+levelList())
+	fs.StringVar(&c.BridgeSpecLevel, "bridge-spec-level", "", "the specification level the bridge node composes at (default "+string(matterProfile().Level())+"): "+levelList())
 	fs.StringVar(&c.BridgeProfile, "bridge-profile", "", "the controller profiles the bridge node composes for, name[,name...]: "+profileList())
 	fs.StringVar(&c.BridgeBluetoothAdapter, "bridge-bluetooth-adapter", "", "the BLE adapter (0 for hci0, or an adapter name) the first device node is commissioned over while it has no fabric — a node without a network at first boot; needs --bridge and a --bridge-passcode other than the public test passcode 20202021 (anyone in Bluetooth range could commission the node), and not the --bluetooth-adapter one; the host runs bluetoothd and lets the daemon use org.bluez on the system bus (Linux, BlueZ); empty is no radio")
 	fs.StringVar(&c.BridgeWiFiInterface, "bridge-wifi-interface", "", "the Wi-Fi interface (wlan0) the first device node joins the network a commissioner provisions on, through wpa_supplicant; needs --bridge; the host runs wpa_supplicant with its D-Bus interface (fi.w1.wpa_supplicant1 on the system bus) and NetworkManager does not manage the interface; empty is no Wi-Fi driver")
@@ -742,7 +742,8 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			return seal.explain(err)
 		}
 		cfg := controller.Config{
-			DB: db, Attestation: trust, Listen: c.MatterListen,
+			Version: matterVersion,
+			DB:      db, Attestation: trust, Listen: c.MatterListen,
 			VendorID: datatype.VendorID(c.VendorID), Label: api.FabricLabel(), Logger: log, //nolint:gosec // checked above
 			// The nodes start once every observer is registered on the
 			// registry (Registry().Start below): a registration sees a
@@ -1128,7 +1129,7 @@ var bridgeSalt = []byte("go-fabric-server bridge node")
 // and an unused flag blocks no start. A registry node's label is the
 // pages' (64 characters) and is cut instead (bridgeConfig).
 func checkBridgeLabel(c Config) error {
-	if !c.Bridge || device.ComposeNodeLabel(c.BridgeLabel, "") == c.BridgeLabel {
+	if !c.Bridge || device.ComposeNodeLabel(matterProfile(), c.BridgeLabel, "") == c.BridgeLabel {
 		return nil
 	}
 	return fmt.Errorf("--bridge-label (%s) is %d bytes: the node's NodeLabel holds at most 32 bytes", env("bridge-label"), len(c.BridgeLabel))
@@ -1198,12 +1199,12 @@ func bridgeConfig(c Config, s nodeSpec, radio *nodeRadio, seal *sealing, log *sl
 		// v0.25.0 node/config.go:671-680).
 		ProductDescription: node.ProductDescription{
 			VendorID: datatype.VendorID(s.VendorID), ProductID: uint16(s.ProductID), //nolint:gosec // checked above
-			DeviceType: device.AggregatorType().ID,
+			DeviceType: device.AggregatorType(matterProfile()).ID,
 		},
 		BasicInformation: node.BasicInformation{
 			// A registry label holds 64 characters; the node serves it cut
 			// to the NodeLabel's 32 bytes on a rune boundary.
-			VendorName: bridgeVendorName, ProductName: bridgeProductName, NodeLabel: device.ComposeNodeLabel(s.Label, ""),
+			VendorName: bridgeVendorName, ProductName: bridgeProductName, NodeLabel: device.ComposeNodeLabel(matterProfile(), s.Label, ""),
 			SerialNumber: s.Serial, SoftwareVersionString: version.Version,
 		},
 		Store:   node.StorePath{Path: filepath.Join(c.StoragePath, s.Store), Sealer: seal.sealer()},
@@ -1547,7 +1548,7 @@ func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, central b
 	o := controllerapi.Options{
 		Vendors: controllerapi.DCLVendors(ledger),
 		Sealer:  seal.sealer(), PreviousSealer: seal.previousSealer(),
-		Version: version.Version, GoFabricVersion: version.GoFabric(), StoragePath: c.StoragePath,
+		Version: version.Version, GoFabricVersion: version.GoFabric(), MatterVersion: matterVersion, StoragePath: c.StoragePath,
 		DisableAutoSubscription: c.DisableAutoSubscription, DefaultFabricLabel: c.DefaultFabricLabel,
 		Logger: log, LogLevel: lvl, Metrics: expvarmetrics.New("fabricserver."), BLE: central,
 		MaxConnections: c.MaxConnections, RegulatoryCountryCode: c.CountryCode,

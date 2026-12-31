@@ -67,7 +67,7 @@ func (s *Server) writeList(ctx context.Context, command string, n *client.Node, 
 	if err != nil {
 		return nil, invalidArgs(command, "%v", err)
 	}
-	value, timed, err := encodeAttribute(datatype.ClusterID(cl.ID), datatype.AttributeID(a.ID), raw)
+	value, timed, err := encodeAttribute(n.Version(), datatype.ClusterID(cl.ID), datatype.AttributeID(a.ID), raw)
 	if err != nil {
 		return nil, invalidArgs(command, "%v", err)
 	}

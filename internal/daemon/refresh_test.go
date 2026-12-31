@@ -67,7 +67,7 @@ func newEvePlug(t *testing.T, vendor datatype.VendorID, more ...device.Declarati
 	}
 	served := &silentWatt{Server: srv}
 	served.watt.Store(1)
-	plug, err := device.NewOnOffPlugInUnit(ctx, device.Options{StableKey: device.StringKey("plug"), Name: "Plug"},
+	plug, err := device.NewOnOffPlugInUnit(ctx, device.Options{Surface: matter16, StableKey: device.StringKey("plug"), Name: "Plug"},
 		append([]device.Declaration{device.HostServer(served)}, more...)...)
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func (evePlug) eventually(t *testing.T, what string, ok func() bool) {
 // at 8ceddf9a).
 func TestEveRule(t *testing.T) {
 	t.Parallel()
-	power, err := specserver.New(electricalpowermeasurement.Definition, specserver.Selection{Features: uint32(electricalpowermeasurement.FeatureAlternatingCurrent)}, specserver.Config{Unimplemented: true})
+	power, err := specserver.New(electricalpowermeasurement.Definition(matterProfile()), specserver.Selection{Features: uint32(electricalpowermeasurement.FeatureAlternatingCurrent)}, specserver.Config{Unimplemented: true})
 	if err != nil {
 		t.Fatal(err)
 	}

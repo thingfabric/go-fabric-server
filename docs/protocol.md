@@ -735,6 +735,9 @@ deliberate differences). The controller pages show it with its load error.
 
 Values follow matterjs-server's conversion:
 
+- the types and names are those of the Matter version the node states (1.6 or
+  1.7, the newest served one that is not newer than the node), not those of the
+  controller; what is sent to a group goes by the controller's version, 1.6;
 - attribute values are tag-based: a struct is an object keyed by field id;
 - command responses and event data are keyed by the camelCase field name;
 - bytes are base64, enums and bitmaps numbers, epoch times the raw value;
@@ -1489,8 +1492,8 @@ is null (thingfabric/go-fabric#664).
 
 No arguments. The answer is the bridge node's surface report,
 `node.Node.Surface()`, encoded by go-fabric's own
-[`surface.Report`](https://pkg.go.dev/thingfabric.dev/go-fabric@v0.25.0/surface#Report) JSON (`MarshalJSON`) and passed
-through unchanged: `policies`, `level`, `level_origin`, `profiles`,
+[`surface.Report`](https://pkg.go.dev/thingfabric.dev/go-fabric@v0.52.0/surface#Report) JSON (`MarshalJSON`) and passed
+through unchanged: `version`, `version_state`, `policies`, `level`, `level_origin`, `profiles`,
 `extensions`, `effective`, `decisions`, `withheld`, `assembled`,
 `changed`. The shape and its meaning are go-fabric's; this document does
 not restate them. Before the node has assembled its topology the report
@@ -1591,7 +1594,8 @@ schedule — and only then asks the host. A refused one sends no event.
   another lock under the key starts without codes. A host that gives a key to
   another physical lock therefore forgets it first. No event and no answer
   carries a code.
-- Records that do not load (damaged, or sealed under another key) leave the lock
+- Records that do not load (damaged, sealed under another key, or with a value
+  the model does not know) leave the lock
   without users: no code opens it and none is taken, the log says
   `fabricserver.bridge.lock_records`, and the other devices are served. The
   records are kept, so they come back when the cause passes; `forget` and a new

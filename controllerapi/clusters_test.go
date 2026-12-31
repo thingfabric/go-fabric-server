@@ -54,7 +54,7 @@ func customDevice(ctx context.Context, t *testing.T) (*device.OnOffPlugInUnit, *
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := device.NewOnOffPlugInUnit(ctx, device.Options{StableKey: device.StringKey("custom:1"), Name: "custom"},
+	d, err := device.NewOnOffPlugInUnit(ctx, device.Options{Surface: matter16, StableKey: device.StringKey("custom:1"), Name: "custom"},
 		onoffdef.Declare{}, device.HostServer(unit), device.HostServer(sound))
 	if err != nil {
 		t.Fatal(err)

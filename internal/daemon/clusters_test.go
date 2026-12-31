@@ -17,7 +17,7 @@ func TestDaemonRegistersClusters(t *testing.T) {
 	for range 2 {
 		runDaemon(t, Config{Listen: "127.0.0.1:0", LogLevel: "info", StoragePath: t.TempDir(), Controller: true, Trust: "production", MatterListen: "[::1]:0"})
 	}
-	if !client.AttributeField(unittesting.ClusterID, unittesting.AttrStructAttr).Typed() {
+	if !client.AttributeField(matterProfile(), unittesting.ClusterID, unittesting.AttrStructAttr).Typed() {
 		t.Error("the UnitTesting cluster has no types")
 	}
 }

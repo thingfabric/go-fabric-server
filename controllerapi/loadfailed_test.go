@@ -26,6 +26,7 @@ import (
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
+	"thingfabric.dev/go-fabric/surface"
 
 	fsclient "thingfabric.dev/go-fabric-server/client"
 	"thingfabric.dev/go-fabric-server/controllerapi"
@@ -51,7 +52,7 @@ type lifeRig struct {
 
 func newLifeRig(t *testing.T) *lifeRig {
 	t.Helper()
-	light, err := device.NewOnOffLight(t.Context(), device.Options{StableKey: device.StringKey("light:1"), Name: "light"},
+	light, err := device.NewOnOffLight(t.Context(), device.Options{Surface: matter16, StableKey: device.StringKey("light:1"), Name: "light"},
 		onoffdef.Declare{Initial: onoffdef.Patch{OnOff: new(false)}})
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +90,7 @@ func (r *lifeRig) start() *lifeRun {
 // edited (nil edits nothing): the OTA push of TestOTAConsentSurvivesRestart.
 func (r *lifeRig) startWith(configure func(*controller.Config), serve func(*controller.Controller, *controllerapi.Services)) *lifeRun {
 	r.t.Helper()
-	api, err := controllerapi.New(controllerapi.Options{Version: "test", GoFabricVersion: "v-test", Logger: logger(), StoragePath: r.storage})
+	api, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, Version: "test", GoFabricVersion: "v-test", Logger: logger(), StoragePath: r.storage})
 	if err != nil {
 		r.t.Fatal(err)
 	}

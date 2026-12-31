@@ -69,7 +69,7 @@ func lifeRegistry(t *testing.T) (*nodeRegistry, context.Context) {
 	log := slog.New(slog.DiscardHandler)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: log})
 	start := func(_ context.Context, s nodeSpec, _ func()) (liveNode, error) {
-		return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Logger: log, Node: s.Key})}, nil
+		return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Surface: matter16, Logger: log, Node: s.Key})}, nil
 	}
 	life := newNodeLifecycle(ctx, start, newBridgeRoutes(), log)
 	r, err := openRegistry(registryOptions{dir: t.TempDir(), limit: 4, primary: nodeSpec{Listen: "[::1]:0", Discriminator: 3840}, life: life})

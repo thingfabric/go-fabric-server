@@ -26,6 +26,9 @@ func TestDefinitionMatchesSnapshot(t *testing.T) {
 func TestConstantsMatchTheDefinition(t *testing.T) {
 	t.Parallel()
 	spectest.CheckFeatures[uint32](t, Definition)
+	spectest.CheckStruct[YeelightEffectConfig](t, YeelightEffectConfigDef)
+	spectest.CheckStruct[YeelightEffectSnapshot](t, YeelightEffectSnapshotDef)
+	spectest.CheckStruct[YeelightEffectStruct](t, YeelightEffectStructDef)
 }
 
 // TestCodecsRoundTrip encodes a populated value of every generated

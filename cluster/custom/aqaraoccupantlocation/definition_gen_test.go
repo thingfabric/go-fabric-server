@@ -32,6 +32,7 @@ func TestConstantsMatchTheDefinition(t *testing.T) {
 		}
 	}
 	spectest.CheckEnum[ActivityStateEnum](t, ActivityStateEnumDef, ActivityStateUnknown, ActivityStateActive, ActivityStateStill)
+	spectest.CheckStruct[AqaraTargetLocationInfoStruct](t, AqaraTargetLocationInfoStructDef)
 	spectest.CheckEnum[TargetTypeEnum](t, TargetTypeEnumDef, TargetTypePerson, TargetTypeNotPerson, TargetTypeFan, TargetTypePet, TargetTypeCurtain, TargetTypeGreenPlants, TargetTypeSweeper, TargetTypeAirPurifier, TargetTypeChild, TargetTypeUnknown, TargetTypeInvalid)
 	spectest.CheckEnum[PostureEnum](t, PostureEnumDef, PostureWalk, PostureSit, PostureStand, PostureLie, PostureFall, PostureSuspectedFall, PostureUnknown, PostureInvalid)
 	spectest.CheckEnum[FallStateEnum](t, FallStateEnumDef, FallStateCleared, FallStateFall, FallStateSuspectedFall)

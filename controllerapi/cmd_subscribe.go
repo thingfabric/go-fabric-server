@@ -30,6 +30,7 @@ type subKey struct {
 // subscribe response was sent.
 type ownedSub struct {
 	conn   *wsConn
+	node   *client.Node
 	nodeID datatype.NodeID
 
 	mu        sync.Mutex
@@ -65,7 +66,7 @@ func (o *ownedSub) onReport(_ context.Context, rep *client.Report) error {
 // backpressure (docs/websockets_api.md:2243-2247).
 func (o *ownedSub) sendReportLocked(rep *client.Report) {
 	d := newReportData()
-	d.add(o.nodeID, rep)
+	d.add(o.node.Version(), o.nodeID, rep)
 	data := struct {
 		NodeID         uint64 `json:"node_id"`
 		SubscriptionID uint32 `json:"subscription_id"`
@@ -194,7 +195,7 @@ func cmdSubscribe(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 	if *a.MaxInterval < *a.MinInterval {
 		return nil, invalidArgs(c.req.Command, "max_interval must not be below min_interval")
 	}
-	o := &ownedSub{conn: c.conn, nodeID: nodeID}
+	o := &ownedSub{conn: c.conn, node: n, nodeID: nodeID}
 	req := client.SubscribeRequest{
 		Attributes: paths.Attributes, Events: paths.Events, EventFilters: paths.EventFilters,
 		DataVersionFilters: paths.DataVersionFilters, NoFabricFilter: paths.NoFabricFilter,
@@ -227,7 +228,7 @@ func cmdSubscribe(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 	subscribed(sub)
 	d := newReportData()
 	for _, rep := range priming {
-		d.add(nodeID, rep)
+		d.add(n.Version(), nodeID, rep)
 	}
 	return struct {
 		SubscriptionID uint32 `json:"subscription_id"`

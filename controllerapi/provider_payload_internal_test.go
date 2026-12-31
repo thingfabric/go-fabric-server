@@ -46,7 +46,7 @@ var clusterIceServers = []wpdef.ICEServerStruct{
 // convertProvider converts payload, failing the test on a refusal.
 func convertProvider(t *testing.T, name, payload string) any {
 	t.Helper()
-	req, perr := providerRequest(name, json.RawMessage(payload), "")
+	req, perr := providerRequest(matter16, name, json.RawMessage(payload), "")
 	if perr != nil {
 		t.Fatalf("%s %s: %s", name, payload, perr.Details)
 	}
@@ -57,7 +57,7 @@ func convertProvider(t *testing.T, name, payload string) any {
 // error 8.
 func providerRefusal(t *testing.T, name, payload string) string {
 	t.Helper()
-	_, perr := providerRequest(name, json.RawMessage(payload), "")
+	_, perr := providerRequest(matter16, name, json.RawMessage(payload), "")
 	if perr == nil || perr.ErrorCode != protocol.InvalidArguments {
 		t.Fatalf("%s %s: %v, want error 8", name, payload, perr)
 	}
@@ -71,7 +71,7 @@ func providerRefusal(t *testing.T, name, payload string) string {
 func TestProviderPayloadParityMatterjsServer(t *testing.T) {
 	t.Run("puts the documented ice_servers on the provider command from either route", func(t *testing.T) {
 		start := &cameraArgs{command: "camera_start_stream", fields: map[string]json.RawMessage{"ice_servers": json.RawMessage(documentedIceServers)}}
-		managed, perr := start.iceServers()
+		managed, perr := start.iceServers(matter16)
 		if perr != nil {
 			t.Fatal(perr.Details)
 		}
@@ -88,7 +88,7 @@ func TestProviderPayloadParityMatterjsServer(t *testing.T) {
 		// One converter: a malformed entry is refused alike.
 		entry := `[{"urls":"stun:a.example","turnServer":true}]`
 		start.fields["ice_servers"] = json.RawMessage(entry)
-		_, perr = start.iceServers()
+		_, perr = start.iceServers(matter16)
 		if perr == nil {
 			t.Fatal("the managed route took an unknown ICE server key")
 		}
@@ -111,8 +111,8 @@ func TestProviderPayloadParityMatterjsServer(t *testing.T) {
 			}
 			// The generated model has the same fields as the list above.
 			var model []string
-			for i := range requestFields(r.name) {
-				if p := propertyName(&requestFields(r.name)[i]); p != "originatingEndpointId" {
+			for i := range providerModels[matter16].requestFields(r.name) {
+				if p := propertyName(&providerModels[matter16].requestFields(r.name)[i]); p != "originatingEndpointId" {
 					model = append(model, p)
 				}
 			}
@@ -270,12 +270,12 @@ func TestICECandidatesParityMatterjsServer(t *testing.T) {
 	for _, tc := range accepted {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, perr := iceCandidatesOf(json.RawMessage(tc.json))
+			got, perr := iceCandidatesOf(matter16, json.RawMessage(tc.json))
 			if perr != nil {
 				t.Fatal(perr.Details)
 			}
 			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("iceCandidatesOf(%s) = %+v, want %+v", tc.json, got, tc.want)
+				t.Fatalf("iceCandidatesOf(matter16, %s) = %+v, want %+v", tc.json, got, tc.want)
 			}
 		})
 	}
@@ -292,9 +292,9 @@ func TestICECandidatesParityMatterjsServer(t *testing.T) {
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, perr := iceCandidatesOf(json.RawMessage(tc.json))
+			got, perr := iceCandidatesOf(matter16, json.RawMessage(tc.json))
 			if perr == nil {
-				t.Fatalf("iceCandidatesOf(%s) = %+v, want refused", tc.json, got)
+				t.Fatalf("iceCandidatesOf(matter16, %s) = %+v, want refused", tc.json, got)
 			}
 			if perr.ErrorCode != protocol.InvalidArguments || !regexp.MustCompile(tc.want).MatchString(perr.Details) {
 				t.Errorf("refusal %d %q, want 8 %s", perr.ErrorCode, perr.Details, tc.want)

@@ -64,7 +64,7 @@ func TestControllerPagesClusterModel(t *testing.T) {
 // with fields to a commissioned device, and give the status of one it refuses.
 func TestControllerPagesCommand(t *testing.T) {
 	e := newPagesEnv(t, Config{WebAdmin: true})
-	light, err := device.NewDimmableLight(e.ctx, device.Options{StableKey: device.StringKey("light"), Name: "Light"})
+	light, err := device.NewDimmableLight(e.ctx, device.Options{Surface: matter16, StableKey: device.StringKey("light"), Name: "Light"})
 	if err != nil {
 		t.Fatal(err)
 	}

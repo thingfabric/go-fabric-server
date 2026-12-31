@@ -60,7 +60,7 @@ func testLifecycle(t *testing.T, dir string) *nodeLifecycle {
 			return liveNode{}, err
 		}
 		t.Cleanup(func() { _ = n.Stop(context.WithoutCancel(ctx)) })
-		return liveNode{node: n, srv: bridgeapi.New(bridgeapi.Options{})}, nil
+		return liveNode{node: n, srv: bridgeapi.New(bridgeapi.Options{Surface: matter16})}, nil
 	}
 	life := newNodeLifecycle(t.Context(), start, newBridgeRoutes(), discard())
 	life.dir = dir

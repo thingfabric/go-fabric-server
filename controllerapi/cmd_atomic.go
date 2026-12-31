@@ -237,7 +237,7 @@ func cmdWriteAtomicAttribute(ctx context.Context, s *Server, c *call) (any, *pro
 		return w.result(contract.StatusConstraintError, nil), nil
 	}
 	w.value = raw
-	if _, _, err := encodeAttribute(w.cluster, w.attribute, w.value); err != nil {
+	if _, _, err := encodeAttribute(n.Version(), w.cluster, w.attribute, w.value); err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
 	if perr := clusterOnEndpoint(c.req.Command, n, w.endpoint, w.cluster, w.cl.Name); perr != nil {
@@ -479,7 +479,7 @@ type nodeDevice struct {
 // #atomicWriteFailure (ControllerCommandHandler.ts:2153-2183 at
 // 8ceddf9a).
 func (d nodeDevice) write(ctx context.Context, version *datatype.DataVersion) (*client.WriteStatus, error) {
-	value, _, err := encodeAttribute(d.w.cluster, d.w.attribute, d.w.value)
+	value, _, err := encodeAttribute(d.n.Version(), d.w.cluster, d.w.attribute, d.w.value)
 	if err != nil {
 		return nil, err
 	}
@@ -535,7 +535,7 @@ func (d nodeDevice) request(ctx context.Context, requestType string, attributes 
 	if err != nil {
 		return atomicResponse{}, err
 	}
-	payload, err := encodeCommand(d.w.cluster, datatype.CommandID(cmd.ID), raw)
+	payload, err := encodeCommand(d.n.Version(), d.w.cluster, datatype.CommandID(cmd.ID), raw)
 	if err != nil {
 		return atomicResponse{}, err
 	}
@@ -552,7 +552,7 @@ func (d nodeDevice) request(ctx context.Context, requestType string, attributes 
 	if !res.HasFields || resp == nil || res.Command != datatype.CommandID(resp.ID) {
 		return atomicResponse{}, errNoAtomicResponse
 	}
-	b, err := client.DecodeJSON(client.ResponseField(d.w.cluster, res.Command), res.Fields, client.TagBased)
+	b, err := client.DecodeJSON(client.ResponseField(d.n.Version(), d.w.cluster, res.Command), res.Fields, client.TagBased)
 	if err != nil {
 		return atomicResponse{}, fmt.Errorf("%w: %w", errNoAtomicResponse, err)
 	}

@@ -126,7 +126,7 @@ func TestStopBoundedWhileAnEraseRuns(t *testing.T) {
 			resetNode = c.reset(entered)
 			stopNode = func(_ *node.Node, ctx context.Context) error { return ctx.Err() }
 			mk := func() liveNode {
-				return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Logger: log})}
+				return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Surface: matter16, Logger: log})}
 			}
 			start := func(context.Context, nodeSpec, func()) (liveNode, error) { return mk(), nil }
 			life := newNodeLifecycle(context.Background(), start, newBridgeRoutes(), log)

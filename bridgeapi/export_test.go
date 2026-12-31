@@ -8,6 +8,7 @@ import (
 
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/node"
+	"thingfabric.dev/go-fabric/surface"
 )
 
 // HasClient reports whether a bridge client holds the half: a test that
@@ -64,3 +65,11 @@ func SetAggregatorForget(f func(ctx context.Context, a *node.Aggregator, key dev
 	aggregatorForget = f
 	return func() { aggregatorForget = prev }
 }
+
+// matter16 are the policies of the tests' nodes, kitsProfile their version's
+// profile and kits its clusters.
+var (
+	matter16       = surface.Policies{Version: surface.Matter16}
+	kitsProfile, _ = surface.Matter16.Profile()
+	kits           = kitsAt(surface.Matter16, kitsProfile)
+)

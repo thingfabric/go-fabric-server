@@ -21,7 +21,7 @@ import (
 // not a Matter status (0-255) is refused and the event stays pending,
 // so a valid result still answers it.
 func TestResultStatusOutOfRange(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	p := &pending{correlation: 1, what: "write", done: make(chan outcome, 1)}
 	s.pending[1] = p
 	res := func(args string) *protocol.Error {
@@ -52,7 +52,7 @@ func TestResultStatusOutOfRange(t *testing.T) {
 // pending; a valid one answers it with the value decoded then, which the
 // hook hands on without decoding again.
 func TestResultWithResponse(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	k := kits[accountlogindef.ClusterID]
 	p := &pending{correlation: 2, what: "command", done: make(chan outcome, 1), decode: k.responseDecoder(accountlogindef.CmdGetSetupPin)}
 	s.pending[2] = p
@@ -83,7 +83,7 @@ func result(s *Server, args string) *protocol.Error {
 // response approves nothing: it is refused and the event stays pending. A
 // response alone answers its command.
 func TestResultSaysWhatItAnswers(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	status := kits[doorlockdef.ClusterID].responseDecoder(doorlockdef.CmdLockDoor)
 	for what, decode := range map[string]func(json.RawMessage) (any, error){"write": nil, "command": status} {
 		p := &pending{correlation: 6, what: what, done: make(chan outcome, 1), decode: decode}
@@ -110,7 +110,7 @@ func TestResultSaysWhatItAnswers(t *testing.T) {
 // into the invocation's one value, so a DaysMask of the refused first answer
 // reached the controller.
 func TestResultResponseFreshPerAttempt(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	p := &pending{correlation: 4, what: "command", done: make(chan outcome, 1), decode: kits[doorlockdef.ClusterID].responseDecoder(doorlockdef.CmdGetWeekDaySchedule)}
 	s.pending[4] = p
 	if err := result(s, `{"correlation":4,"ok":true,"response":{"weekDayIndex":1,"userIndex":1,"status":0,"daysMask":1,"startHour":99}}`); err == nil || !strings.Contains(err.Details, "StartHour") {
@@ -160,7 +160,7 @@ func TestResultAbsentResponse(t *testing.T) {
 	if commands == 0 || mandatory == 0 {
 		t.Fatalf("%d handled commands, %d with a mandatory response member: the table is empty", commands, mandatory)
 	}
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	p := &pending{correlation: 7, what: "command", done: make(chan outcome, 1), decode: kits[doorlockdef.ClusterID].responseDecoder(doorlockdef.CmdGetWeekDaySchedule)}
 	s.pending[7] = p
 	if err := result(s, `{"correlation":7,"ok":true}`); err == nil || err.ErrorCode != protocol.InvalidArguments || !strings.Contains(err.Details, "weekDayIndex") {
@@ -175,7 +175,7 @@ func TestResultAbsentResponse(t *testing.T) {
 // server's lock, which every event, every hook and Health take; a 15 MiB
 // response held it for seconds.
 func TestResultDecodedOutsideTheLock(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	prev := decodeResult
 	t.Cleanup(func() { decodeResult = prev })
 	decodes, locked := 0, 0
@@ -205,7 +205,7 @@ func TestResultDecodedOutsideTheLock(t *testing.T) {
 // half shuts down (or its client goes) is answered at once, so the
 // controller waiting on it is not held to the deadline.
 func TestPendingAnsweredWhenTheClientGoes(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	p := &pending{correlation: 3, what: "write", done: make(chan outcome, 1)}
 	s.pending[3] = p
 	s.Shutdown(context.Background())
@@ -226,7 +226,7 @@ func TestPendingAnsweredWhenTheClientGoes(t *testing.T) {
 // past the first lookup before either takes the lock again — answer it once;
 // the other is refused as not pending.
 func TestResultAnsweredOnce(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	prev := decodeResult
 	t.Cleanup(func() { decodeResult = prev })
 	var arrived sync.WaitGroup

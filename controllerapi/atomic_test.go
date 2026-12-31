@@ -45,7 +45,7 @@ func presetThermostat(ctx context.Context, t *testing.T) *device.Thermostat {
 		},
 	}
 	count, room := uint8(5), int16(2150)
-	d, err := device.NewThermostat(ctx, device.Options{StableKey: device.StringKey("thermostat:1"), Name: "thermostat"}, thermostatdef.Declare{
+	d, err := device.NewThermostat(ctx, device.Options{Surface: matter16, StableKey: device.StringKey("thermostat:1"), Name: "thermostat"}, thermostatdef.Declare{
 		Features: thermostatdef.FeatureHeating | thermostatdef.FeatureCooling | thermostatdef.FeaturePresets,
 		Initial: thermostatdef.Patch{
 			NumberOfPresets: &count, PresetTypes: &presetTypes, Presets: &presets, LocalTemperature: new(spec.ValueOf(room)),

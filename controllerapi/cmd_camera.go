@@ -17,6 +17,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
+	model "thingfabric.dev/go-fabric/schema"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -278,8 +279,8 @@ func cmdCameraProvideAnswer(ctx context.Context, s *Server, c *call) (any, *prot
 // API's JSON form (providerRequest), and go-fabric's typed method holds it
 // to the cluster's model, fills the originating endpoint and registers an
 // offer's session (controller/camera/provider_route.go:40-85 at go-fabric
-// v0.37.0); an offer's notices are logged. The result is the generated
-// response, or nil.
+// v0.37.0); an offer's notices are logged. The result is the response
+// as providerResponseJSON renders it, or nil.
 func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64, ep datatype.EndpointNumber, command string, payload json.RawMessage) (any, *protocol.Error) {
 	svc, n, perr := s.cameraNode(c.req.Command, id)
 	if perr != nil {
@@ -289,7 +290,7 @@ func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64,
 	if err != nil {
 		return nil, cameraError(c.req.Command, err)
 	}
-	req, perr := providerRequest(command, payload, "")
+	req, perr := providerRequest(n.Version(), command, payload, "")
 	if perr != nil {
 		return nil, perr
 	}
@@ -333,7 +334,7 @@ func (s *Server) providerSend(ctx context.Context, c *call, id *protocol.Uint64,
 	if err != nil {
 		return nil, cameraError(c.req.Command, err)
 	}
-	return result, nil
+	return providerResponseJSON(n.Version(), result), nil
 }
 
 // cmdCameraStartStream is svc.StartStream with the connection as the
@@ -348,7 +349,7 @@ func cmdCameraStartStream(ctx context.Context, s *Server, c *call) (any, *protoc
 	if perr != nil {
 		return nil, perr
 	}
-	req, perr := a.startRequest()
+	req, perr := a.startRequest(s.matter)
 	if perr != nil {
 		return nil, perr
 	}
@@ -374,7 +375,7 @@ func cmdCameraStartStream(ctx context.Context, s *Server, c *call) (any, *protoc
 // startRequest reads camera_start_stream's arguments in matterjs-server's
 // order (parseStartStreamArgs, cameraCommands.ts:439-481 at 8ceddf9a);
 // every range is go-fabric's.
-func (a *cameraArgs) startRequest() (camera.StartRequest, *protocol.Error) {
+func (a *cameraArgs) startRequest(version *model.VersionProfile) (camera.StartRequest, *protocol.Error) {
 	var req camera.StartRequest
 	usage, _ := a.str("stream_usage", "stream_usage")
 	u, ok := csdef.StreamUsageEnum(0), false
@@ -396,7 +397,7 @@ func (a *cameraArgs) startRequest() (camera.StartRequest, *protocol.Error) {
 		return req, perr
 	}
 	if a.has("ice_servers") {
-		if req.ICEServers, perr = a.iceServers(); perr != nil {
+		if req.ICEServers, perr = a.iceServers(version); perr != nil {
 			return req, perr
 		}
 	}
@@ -524,14 +525,14 @@ func stated[T uint8 | uint16 | uint32](h *cameraArgs, key, field string) (*T, *p
 // same on either route, as matterjs-server's toIceServers serves both
 // (packages/ws-controller/src/camera/webRtcProviderArguments.ts:102-108 at
 // 8ceddf9a); the limits are go-fabric's.
-func (a *cameraArgs) iceServers() ([]wpdef.ICEServerStruct, *protocol.Error) {
+func (a *cameraArgs) iceServers(version *model.VersionProfile) ([]wpdef.ICEServerStruct, *protocol.Error) {
 	entries, ok := jsonArray(a.raw("ice_servers"))
 	if !ok {
 		return nil, protocol.Errorf(protocol.InvalidArguments, "ice_servers must be an array")
 	}
 	out := make([]wpdef.ICEServerStruct, 0, len(entries))
 	for i, raw := range entries {
-		s, perr := toIceServer(raw, fmt.Sprintf("ice_servers[%d]", i))
+		s, perr := toIceServer(providerModels[version], raw, fmt.Sprintf("ice_servers[%d]", i))
 		if perr != nil {
 			return nil, perr
 		}
@@ -547,8 +548,8 @@ func (a *cameraArgs) iceServers() ([]wpdef.ICEServerStruct, *protocol.Error) {
 // (docs/websockets_api.md:1760-1788). The model's bounds (at least one candidate,
 // a non-null sdpMid of at least one character) are go-fabric's to hold the
 // command to.
-func (a *cameraArgs) iceCandidates() ([]wpdef.ICECandidateStruct, *protocol.Error) {
-	return iceCandidatesOf(a.raw("ice_candidates"))
+func (a *cameraArgs) iceCandidates(version *model.VersionProfile) ([]wpdef.ICECandidateStruct, *protocol.Error) {
+	return iceCandidatesOf(version, a.raw("ice_candidates"))
 }
 
 // cmdCameraProvideICECandidates sends ProvideIceCandidates: by id on the
@@ -567,7 +568,7 @@ func cmdCameraProvideICECandidates(ctx context.Context, s *Server, c *call) (any
 	if perr != nil {
 		return nil, perr
 	}
-	list, perr := a.iceCandidates()
+	list, perr := a.iceCandidates(s.matter)
 	if perr != nil {
 		return nil, perr
 	}
@@ -608,7 +609,7 @@ func cmdSendWebRTCProviderCommand(ctx context.Context, s *Server, c *call) (any,
 	if perr != nil {
 		return nil, perr
 	}
-	return providerResponseJSON(result), nil
+	return result, nil
 }
 
 // providerResponseJSON renders the generated ProvideOfferResponse or
@@ -616,7 +617,7 @@ func cmdSendWebRTCProviderCommand(ctx context.Context, s *Server, c *call) (any,
 // go-fabric's client.ValueOf: by the schema's property names, an absent
 // optional field left out, a null one null. nil (ProvideAnswer,
 // ProvideIceCandidates) is null.
-func providerResponseJSON(v any) any {
+func providerResponseJSON(version *model.VersionProfile, v any) any {
 	r, ok := v.(interface {
 		client.Encodable
 		ResponseCommand() (clusterID datatype.ClusterID, commandID datatype.CommandID)
@@ -629,7 +630,7 @@ func providerResponseJSON(v any) any {
 		return nil
 	}
 	cluster, command := r.ResponseCommand()
-	return responseJSON(cluster, command, value)
+	return responseJSON(version, cluster, command, value)
 }
 
 // codecs reads a hint's codec names into go-fabric's codec enum through

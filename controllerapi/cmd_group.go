@@ -90,7 +90,7 @@ func (s *Server) groupWrite(ctx context.Context, command string, group datatype.
 	if refusal != "" {
 		return invalidArgs(command, "%s", refusal)
 	}
-	encoded, timed, err := encodeAttribute(datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element), raw)
+	encoded, timed, err := encodeAttribute(s.matter, datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element), raw)
 	if err != nil {
 		return invalidArgs(command, "%v", err)
 	}
@@ -136,7 +136,7 @@ func (s *Server) groupInvoke(ctx context.Context, command string, group datatype
 	case cmd.Timed:
 		return invalidArgs(command, "command %q must be sent as a timed request, which a group cannot carry", cmd.Name)
 	}
-	req, err := encodeCommand(datatype.ClusterID(*a.cluster), datatype.CommandID(cmd.ID), a.payload)
+	req, err := encodeCommand(s.matter, datatype.ClusterID(*a.cluster), datatype.CommandID(cmd.ID), a.payload)
 	if err != nil {
 		return invalidArgs(command, "%v", err)
 	}
@@ -278,12 +278,12 @@ func cmdSetGroup(ctx context.Context, s *Server, c *call) (any, *protocol.Error)
 	if err := epochOrder(c.req.Command, ks); err != nil {
 		return nil, err
 	}
-	security, perr := enumArg(c.req.Command, "key_security_policy", gkmdef.GroupKeySecurityPolicyEnumDef, a.KeySecurityPolicy, uint64(gkmdef.GroupKeySecurityPolicyTrustFirst))
+	security, perr := enumArg(c.req.Command, "key_security_policy", gkmdef.GroupKeySecurityPolicyEnumDef(s.matter), a.KeySecurityPolicy, uint64(gkmdef.GroupKeySecurityPolicyTrustFirst))
 	if perr != nil {
 		return nil, perr
 	}
 	setNumber(&ks.SecurityPolicy, security)
-	address, perr := enumArg(c.req.Command, "address_policy", groupcastdef.MulticastAddrPolicyEnumDef, a.AddressPolicy, uint64(groupcastdef.MulticastAddrPolicyPerGroup))
+	address, perr := enumArg(c.req.Command, "address_policy", groupcastdef.MulticastAddrPolicyEnumDef(s.matter), a.AddressPolicy, uint64(groupcastdef.MulticastAddrPolicyPerGroup))
 	if perr != nil {
 		return nil, perr
 	}
@@ -331,9 +331,9 @@ func cmdGetGroups(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 		}
 		d := groupData{
 			GroupID: uint16(g.ID), KeySetID: g.KeySet.GroupKeySetID,
-			KeySecurityPolicy: enumName(gkmdef.GroupKeySecurityPolicyEnumDef, uint64(g.KeySet.SecurityPolicy)),
+			KeySecurityPolicy: enumName(gkmdef.GroupKeySecurityPolicyEnumDef(s.matter), uint64(g.KeySet.SecurityPolicy)),
 			EpochStartTime0:   g.KeySet.EpochStart0,
-			AddressPolicy:     enumName(groupcastdef.MulticastAddrPolicyEnumDef, uint64(address)),
+			AddressPolicy:     enumName(groupcastdef.MulticastAddrPolicyEnumDef(s.matter), uint64(address)),
 		}
 		if len(g.KeySet.EpochKey1) > 0 {
 			d.EpochStartTime1 = &g.KeySet.EpochStart1

@@ -63,7 +63,7 @@ func TestTimedTimeoutBound(t *testing.T) {
 func TestReportDataVersions(t *testing.T) {
 	version := func(v datatype.DataVersion) *datatype.DataVersion { return &v }
 	d := newReportData()
-	d.add(1, &client.Report{Attributes: []client.AttributeData{
+	d.add(matter16, 1, &client.Report{Attributes: []client.AttributeData{
 		{Path: client.AttributePath{Endpoint: 1, Cluster: 6}, DataVersion: version(0)},
 		{Path: client.AttributePath{Endpoint: 1, Cluster: 8}, DataVersion: version(7)},
 		{Path: client.AttributePath{Endpoint: 1, Cluster: 29}},

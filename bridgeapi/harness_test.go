@@ -22,6 +22,8 @@ import (
 	"thingfabric.dev/go-fabric/controller/topology"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
+	model "thingfabric.dev/go-fabric/schema"
+	"thingfabric.dev/go-fabric/surface"
 
 	"thingfabric.dev/go-fabric-server/bridgeapi"
 	fsclient "thingfabric.dev/go-fabric-server/client"
@@ -103,6 +105,9 @@ func newEnvWith(t *testing.T, opts bridgeapi.Options, configure func(*node.Confi
 	if opts.SubscriptionPoll == 0 {
 		opts.SubscriptionPoll = 50 * time.Millisecond
 	}
+	if opts.Surface.Version == "" {
+		opts.Surface.Version = surface.Matter16
+	}
 	br := bridgeapi.New(opts)
 	// The node composes under the half's surface policies, the daemon's
 	// wiring (internal/daemon startBridge).
@@ -116,7 +121,8 @@ func newEnvWith(t *testing.T, opts bridgeapi.Options, configure func(*node.Confi
 		t.Fatal(err)
 	}
 	api, err := controllerapi.New(controllerapi.Options{
-		Version: "test", GoFabricVersion: "v-test", Logger: logger(), StoragePath: t.TempDir(),
+		MatterVersion: surface.Matter16,
+		Version:       "test", GoFabricVersion: "v-test", Logger: logger(), StoragePath: t.TempDir(),
 		Attestation: attestation.Policy{On: attestation.Accept}, // the site device's test certificate
 	})
 	if err != nil {
@@ -292,3 +298,16 @@ func decode(t *testing.T, raw json.RawMessage, v any) {
 }
 
 func doc(s string) json.RawMessage { return json.RawMessage(s) }
+
+// matter16 are the policies the devices of the tests are composed under.
+var matter16 = surface.Policies{Version: surface.Matter16}
+
+// matter16Profile is matter16's profile.
+func matter16Profile(t *testing.T) *model.VersionProfile {
+	t.Helper()
+	p, err := matter16.Version.Profile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}

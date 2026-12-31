@@ -17,6 +17,7 @@ import (
 
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
+	"thingfabric.dev/go-fabric/surface"
 
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
@@ -26,7 +27,7 @@ import (
 // the store persisted for the next start.
 func TestHostCredentials(t *testing.T) {
 	dir := t.TempDir()
-	s, err := controllerapi.New(controllerapi.Options{StoragePath: dir})
+	s, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, StoragePath: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func TestHostCredentials(t *testing.T) {
 	}
 
 	// The store is server.json: a second server on the directory lists it.
-	s2, err := controllerapi.New(controllerapi.Options{StoragePath: dir})
+	s2, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, StoragePath: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func TestHostCredentials(t *testing.T) {
 // TestHostFabricLabel: the host's label is the command's — normalized and
 // stored; refused while --default-fabric-label pins it.
 func TestHostFabricLabel(t *testing.T) {
-	s, err := controllerapi.New(controllerapi.Options{})
+	s, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +126,7 @@ func TestHostFabricLabel(t *testing.T) {
 	if err := s.SetFabricLabel(context.Background(), ""); err != nil || s.FabricLabel() != "HomeAssistant" {
 		t.Fatalf("empty label %q, %v", s.FabricLabel(), err)
 	}
-	p, err := controllerapi.New(controllerapi.Options{DefaultFabricLabel: "Pinned"})
+	p, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, DefaultFabricLabel: "Pinned"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +144,7 @@ func TestHostFabricLabel(t *testing.T) {
 			t.Errorf("label %q: %q, %v; want %q", c.in, s.FabricLabel(), err, c.want)
 		}
 	}
-	q, err := controllerapi.New(controllerapi.Options{DisableAutoSubscription: true})
+	q, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, DisableAutoSubscription: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ func TestHostFabricLabel(t *testing.T) {
 // refuses a fabric label beyond 32 bytes at the fabric's creation).
 func TestFabricLabelMultibyte(t *testing.T) {
 	dir := t.TempDir()
-	s, err := controllerapi.New(controllerapi.Options{StoragePath: dir})
+	s, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, StoragePath: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +198,7 @@ func TestStoredLabelCut(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer
-	s, err := controllerapi.New(controllerapi.Options{StoragePath: dir, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	s, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, StoragePath: dir, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
 	if err != nil {
 		t.Fatal(err)
 	}

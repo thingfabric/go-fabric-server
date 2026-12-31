@@ -49,7 +49,7 @@ func TestTimeSync(t *testing.T) {
 						return tsdef.TimeSourceNone, tsdef.GranularityNoTimeGranularity
 					},
 				}
-				cfg.Surface = surface.Policies{Extensions: surface.NewExtensions("BD-chip-TimeSynchronization-Features")}
+				cfg.Surface = surface.Policies{Version: matterVersion, Extensions: surface.NewExtensions("BD-chip-TimeSynchronization-Features")}
 			}})
 			cfg := site.ControllerConfig(fabrictest.ControllerOptions{})
 			if err := controllerFlags(&cfg, tc.cfg, slog.New(slog.DiscardHandler)); err != nil {

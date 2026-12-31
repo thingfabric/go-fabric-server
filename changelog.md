@@ -22,6 +22,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- go-fabric v0.52.0: the device nodes and the controller run at Matter 1.6 and
+  state the same version and revisions as before. Matter 1.7 is not offered:
+  `--bridge-spec-level` refuses its levels with the list of those of 1.6.
+- `/ws`: a node's data is read by the Matter version the node states. The fields
+  and events that came with 1.7 have their names in the data of a node at 1.7.
+- `/bridge`: `surface` answers with `version` and `version_state`, the node's
+  Matter version and whether go-fabric serves it complete or as a preview.
+- `/bridge`: a DoorLock user above `numberOfTotalUsersSupported` has no access,
+  and a disposable user is spent before the host is asked to move the lock.
+- **Breaking (Go): `controllerapi.Options.MatterVersion`** is required, the
+  `controller.Config.Version` of the controller; `controllerapi.New` refuses a
+  server without it (`surface.ErrNoVersion`).
+- **Breaking (Go): `bridgeapi.Options.Surface`** needs its `Version`, that of the
+  node's policies; `bridgeapi.Server.Start` refuses a server without it.
 - A release is built only from a commit on `main` that passed every required check, and the add-on images are pushed only after the GitHub release exists. Archives and images are built without write rights and without shared caches, then published as built.
 - The add-on's daemon runs under an AppArmor profile of its own: it starts no other program and writes only under `/data`, `/config`, its folder in `/run` and `/tmp`.
 - Dependabot's updates of GitHub Actions and base images wait for a person; minor and patch updates of Go modules outside the family merge as before. An update whose type or ecosystem is unknown waits too.

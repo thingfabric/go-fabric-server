@@ -64,9 +64,9 @@ func (r *lockRecords) CreateSetting(ctx context.Context, key store.SettingKey, v
 	return r.store.CreateSetting(ctx, key, value)
 }
 
-// LoadDoorLockAuth implements [doorlockdef.AuthStore]. A user's status and type
-// decide whether a code opens the lock, and go-fabric admits a value it does
-// not know, so one outside the model is refused here.
+// LoadDoorLockAuth implements [doorlockdef.AuthStore]. A stored user is an
+// occupied one, so a status or type of no occupied user is refused here;
+// go-fabric's lock refuses the other values no enum has (lock.ErrConfig).
 func (r *lockRecords) LoadDoorLockAuth(ctx context.Context, key string) (store.DoorLockAuth, bool, error) {
 	if r.unusable() {
 		return store.DoorLockAuth{}, true, nil

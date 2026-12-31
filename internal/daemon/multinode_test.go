@@ -56,7 +56,7 @@ func TestTwoNodes(t *testing.T) {
 	var halvesMu sync.Mutex
 	var halves []startedNode
 	start := func(ctx context.Context, s nodeSpec, _ func()) (liveNode, error) {
-		br := bridgeapi.New(bridgeapi.Options{Version: "test", GoFabricVersion: "v-test", Logger: log, SubscriptionPoll: 50 * time.Millisecond, Node: s.Key})
+		br := bridgeapi.New(bridgeapi.Options{Surface: matter16, Version: "test", GoFabricVersion: "v-test", Logger: log, SubscriptionPoll: 50 * time.Millisecond, Node: s.Key})
 		dev := site.AddDevice(fabrictest.Topology{Configure: func(cfg *node.Config) {
 			cfg.Observers = br.Observers()
 			cfg.Commissioning.Discriminator = uint16(s.Discriminator) //nolint:gosec // a 12-bit value
@@ -93,7 +93,8 @@ func TestTwoNodes(t *testing.T) {
 	}
 
 	api, err := controllerapi.New(controllerapi.Options{
-		Version: "test", GoFabricVersion: "v-test", Logger: log, StoragePath: t.TempDir(),
+		MatterVersion: matterVersion,
+		Version:       "test", GoFabricVersion: "v-test", Logger: log, StoragePath: t.TempDir(),
 		Attestation: attestation.Policy{On: attestation.Accept}, // the site devices' test certificates
 	})
 	if err != nil {

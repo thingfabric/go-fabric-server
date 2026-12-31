@@ -20,7 +20,7 @@ func TestFabricListWithoutValue(t *testing.T) {
 	var other client.AttributeData
 	other.Path.Cluster, other.Path.Attribute = datatype.ClusterID(opCreds.ID), datatype.AttributeID(attrFabrics.ID)+1
 	for _, attrs := range [][]client.AttributeData{nil, {other}} {
-		out, perr := fabricList(attrs)
+		out, perr := fabricList(matter16, attrs)
 		if perr == nil || perr.ErrorCode != protocol.SDKStackError {
 			t.Fatalf("%d values: %v %v, want SDKStackError", len(attrs), out, perr)
 		}

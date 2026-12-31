@@ -127,7 +127,7 @@ func TestRegistryLabelCut(t *testing.T) {
 		}
 		return reflect.ValueOf(v.Value).FieldByName("Value").String()
 	}
-	if got, want := nodeLabel(), device.ComposeNodeLabel(label, ""); got != want || len(want) != 32 {
+	if got, want := nodeLabel(), device.ComposeNodeLabel(matterProfile(), label, ""); got != want || len(want) != 32 {
 		t.Fatalf("NodeLabel %q, want %q (32 bytes)", got, want)
 	}
 	if e.Label != label {
@@ -138,7 +138,7 @@ func TestRegistryLabelCut(t *testing.T) {
 	if err := reg.Rename(ctx, e.Key, renamed); err != nil {
 		t.Fatal(err)
 	}
-	if got := nodeLabel(); got != device.ComposeNodeLabel(renamed, "") {
+	if got := nodeLabel(); got != device.ComposeNodeLabel(matterProfile(), renamed, "") {
 		t.Fatalf("NodeLabel after the rename %q", got)
 	}
 	i := slices.IndexFunc(reg.List(), func(x fabricui.NodeEntry) bool { return x.Key == e.Key })
@@ -146,7 +146,7 @@ func TestRegistryLabelCut(t *testing.T) {
 		t.Fatalf("registry after the rename: %+v", reg.List())
 	}
 
-	want := strconv.Itoa(int(device.AggregatorType().ID))
+	want := strconv.Itoa(int(device.AggregatorType(matterProfile()).ID))
 	if dt, ok := commissionableTXT(n, "DT"); !ok || dt != want {
 		t.Fatalf("commissionable DT %q (%v), want the Aggregator's %s; services %+v", dt, ok, want, n.MDNSServices())
 	}

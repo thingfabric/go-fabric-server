@@ -11,6 +11,7 @@ import (
 
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
+	model "thingfabric.dev/go-fabric/schema"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -45,7 +46,7 @@ type nodeEventData struct {
 // (packages/ws-controller/src/controller/eventTimestamps.ts:14-44;
 // docs/protocol.md, "Event timestamps"). The raw delta never goes out as a
 // POSIX time.
-func eventData(nodeID datatype.NodeID, e *client.EventData) nodeEventData {
+func eventData(version *model.VersionProfile, nodeID datatype.NodeID, e *client.EventData) nodeEventData {
 	d := nodeEventData{
 		NodeID: uint64(nodeID), EndpointID: uint16(e.Path.Endpoint), ClusterID: uint32(e.Path.Cluster), EventID: uint32(e.Path.Event),
 		EventNumber: uint64(e.Number), Priority: uint8(e.Priority),
@@ -63,7 +64,7 @@ func eventData(nodeID datatype.NodeID, e *client.EventData) nodeEventData {
 		d.Timestamp, d.TimestampType = uint64(time.Now().UnixMilli()), 2 //nolint:gosec // the wall clock is after 1970
 	}
 	if e.HasValue {
-		d.Data = eventJSON(e.Path.Cluster, e.Path.Event, e.Value)
+		d.Data = eventJSON(version, e.Path.Cluster, e.Path.Event, e.Value)
 	}
 	return d
 }
@@ -83,14 +84,14 @@ func (s *Server) eventFrame(event string, data any) []byte {
 
 // nodeEvent forwards an event the default subscription reported as
 // node_event (droppable under backpressure) and keeps it for diagnostics.
-func (s *Server) nodeEvent(local string, e client.EventData) {
+func (s *Server) nodeEvent(version *model.VersionProfile, local string, e client.EventData) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.nodes[local]
 	if st == nil || s.closing {
 		return
 	}
-	d := eventData(st.nodeID, &e)
+	d := eventData(version, st.nodeID, &e)
 	if e.HasValue && !renderable(e.Value) {
 		s.warnNested(st, slog.String("event", fmt.Sprintf("%d/%d/%d", e.Path.Endpoint, e.Path.Cluster, e.Path.Event)))
 	}

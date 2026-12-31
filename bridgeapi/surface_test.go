@@ -12,6 +12,7 @@ import (
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/node"
+	model "thingfabric.dev/go-fabric/schema"
 	"thingfabric.dev/go-fabric/surface"
 
 	"thingfabric.dev/go-fabric-server/bridgeapi"
@@ -53,6 +54,15 @@ func surfaceReport(t *testing.T, e *env) surface.Report {
 	return rep
 }
 
+// newestLevel is the newest patch of the tests' Matter version.
+var newestLevel = func() model.Level {
+	p, err := surface.Matter16.Profile()
+	if err != nil {
+		panic(err)
+	}
+	return p.Level()
+}()
+
 // TestSurfaceExtensionRefused: under the zero policies a declaration that
 // selects an ahead-of-matter.js feature is refused with InvalidArguments
 // naming the device, the register ID and the flag that enables it; the
@@ -70,7 +80,7 @@ func TestSurfaceExtensionRefused(t *testing.T) {
 		}
 	}
 	rep := surfaceReport(t, e)
-	if rep.Level != surface.PinLevel() || rep.LevelOrigin.Kind != surface.LevelOriginPin || len(rep.Extensions) != 0 {
+	if rep.Level != newestLevel || rep.LevelOrigin.Kind != surface.LevelOriginPin || len(rep.Extensions) != 0 {
 		t.Fatalf("report level %q (%s), extensions %v", rep.Level, rep.LevelOrigin, rep.Extensions)
 	}
 }
@@ -79,13 +89,13 @@ func TestSurfaceExtensionRefused(t *testing.T) {
 // enables the register ID is accepted, and the surface command lists the
 // ID and keeps the feature.
 func TestSurfaceExtensionEnabled(t *testing.T) {
-	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Extensions: surface.NewExtensions(eventsRow)}})
+	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Version: surface.Matter16, Extensions: surface.NewExtensions(eventsRow)}})
 	res, err := e.host.Declare(e.ctx, doc(eventsDecl))
 	if err != nil || len(res.Devices) != 1 || res.Devices[0].Error != "" {
 		t.Fatalf("declare: %+v %v", res, err)
 	}
 	rep := surfaceReport(t, e)
-	if rep.Level != surface.PinLevel() || !slices.Equal(rep.Extensions, []string{eventsRow}) {
+	if rep.Level != newestLevel || !slices.Equal(rep.Extensions, []string{eventsRow}) {
 		t.Fatalf("report level %q, extensions %v", rep.Level, rep.Extensions)
 	}
 	if !slices.ContainsFunc(rep.Decisions, func(d surface.Decision) bool {
@@ -156,7 +166,7 @@ func nodeKeys(t *testing.T, e *env) []string {
 // lists the Closure withheld. The same declaration again leaves it as it is
 // and still names it.
 func TestSurfaceWithheld(t *testing.T) {
-	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Level: "1.4.2"}})
+	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Version: surface.Matter16, Level: "1.4.2"}})
 	for _, want := range []string{"added", "unchanged"} {
 		res, err := e.host.Declare(e.ctx, doc(withheldDecl))
 		if err != nil || len(res.Devices) != 2 {
@@ -192,7 +202,7 @@ func TestSurfaceWithheld(t *testing.T) {
 // device removes it as any other key — named in removed, gone from the
 // withheld list — and the light stays.
 func TestSurfaceWithheldRemoved(t *testing.T) {
-	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Level: "1.4.2"}})
+	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Version: surface.Matter16, Level: "1.4.2"}})
 	if _, err := e.host.Declare(e.ctx, doc(withheldDecl)); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +227,7 @@ func TestSurfaceWithheldRemoved(t *testing.T) {
 // more, it gets the endpoint number it had (the removal reserved it);
 // remove and forget of the withheld key answer as for any key.
 func TestSurfaceWithheldReplaced(t *testing.T) {
-	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Level: "1.4.2"}})
+	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Version: surface.Matter16, Level: "1.4.2"}})
 	steps := []struct {
 		decl     string
 		endpoint bool
@@ -267,7 +277,7 @@ func TestSurfaceWithheldReplaced(t *testing.T) {
 // number and declared here — and the answer names the error and removes
 // nothing.
 func TestSurfaceReplaceRefusedKeepsServed(t *testing.T) {
-	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Level: "1.4.2"}})
+	e := newEnv(t, bridgeapi.Options{Surface: surface.Policies{Version: surface.Matter16, Level: "1.4.2"}})
 	res, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"c","type":"OnOffLight"},{"key":"d","type":"OnOffLight"}]}`))
 	if err != nil || res.Devices[0].Endpoint == nil {
 		t.Fatalf("declare: %+v %v", res, err)
@@ -298,11 +308,11 @@ func TestSurfaceReplaceRefusedKeepsServed(t *testing.T) {
 // directly, past the bridge half: an endpoint the half did not declare.
 func foreignLight(t *testing.T, e *env, key string) node.Endpoint {
 	t.Helper()
-	typ, ok := device.Lookup(datatype.DeviceTypeID(schema.DeviceTypeByName("OnOffLight").ID))
+	typ, ok := device.Lookup(matter16Profile(t), datatype.DeviceTypeID(schema.DeviceTypeByName("OnOffLight").ID))
 	if !ok {
 		t.Fatal("no OnOffLight in the kit")
 	}
-	dev, err := device.New(t.Context(), typ, device.Options{StableKey: device.StringKey(key)})
+	dev, err := device.New(t.Context(), typ, device.Options{Surface: matter16, StableKey: device.StringKey(key)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,8 +401,8 @@ type sliceEndpoint struct {
 // usual (the half's served set must not hash it).
 func TestDeclareBesideNonComparableEndpoint(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
-	typ, _ := device.Lookup(datatype.DeviceTypeID(schema.DeviceTypeByName("OnOffLight").ID))
-	dev, err := device.New(t.Context(), typ, device.Options{StableKey: device.StringKey("y")})
+	typ, _ := device.Lookup(matter16Profile(t), datatype.DeviceTypeID(schema.DeviceTypeByName("OnOffLight").ID))
+	dev, err := device.New(t.Context(), typ, device.Options{Surface: matter16, StableKey: device.StringKey("y")})
 	if err != nil {
 		t.Fatal(err)
 	}

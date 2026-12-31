@@ -17,6 +17,7 @@ import (
 
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
+	model "thingfabric.dev/go-fabric/schema"
 
 	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
@@ -30,6 +31,8 @@ type nodeState struct {
 	nodeID datatype.NodeID
 	local  string
 	attrs  map[string]json.RawMessage
+	// matter is the Matter version attrs were rendered by, the node's then.
+	matter *model.VersionProfile
 	// clusters are the rendered attribute keys and the data version of
 	// each "endpoint/cluster", so a report re-renders only the clusters it
 	// changed.
@@ -79,7 +82,8 @@ var (
 )
 
 // snapshot renders a node's image; prev, when not nil, lends the rendered
-// values of the clusters whose data version did not change and carries
+// values of the clusters whose data version did not change, while the node
+// stays at its Matter version, and carries
 // primed and restored (Start passes an empty entry with restored set).
 // nil for a node
 // that is not commissioned — Node.IsCommissioned, not PeerAddress, which
@@ -93,11 +97,12 @@ func (s *Server) snapshot(n *client.Node, prev *nodeState) *nodeState {
 	if !ok {
 		return nil
 	}
+	matter := n.Version()
 	st := &nodeState{
 		nodeID: addr.NodeID, local: n.ID(),
 		attrs: map[string]json.RawMessage{}, clusters: map[string]clusterState{},
 		endpoints: map[datatype.EndpointNumber]bool{}, parents: map[datatype.EndpointNumber]datatype.EndpointNumber{},
-		commissioned: n.Record().CommissionedAt,
+		commissioned: n.Record().CommissionedAt, matter: matter,
 	}
 	if prev != nil {
 		st.primed, st.restored, st.lastInterview, st.nested = prev.primed, prev.restored, prev.lastInterview, prev.nested
@@ -123,7 +128,7 @@ func (s *Server) snapshot(n *client.Node, prev *nodeState) *nodeState {
 		for _, c := range ep.Clusters() {
 			key := clusterKey(num, c.ID())
 			version, hasVersion := c.Version()
-			if prev != nil {
+			if prev != nil && prev.matter == matter {
 				if pc, ok := prev.clusters[key]; ok && hasVersion && pc.hasVersion && pc.version == version {
 					for _, k := range pc.keys {
 						if v, ok := prev.attrs[k]; ok {
@@ -141,7 +146,7 @@ func (s *Server) snapshot(n *client.Node, prev *nodeState) *nodeState {
 					continue
 				}
 				k := attrKey(num, c.ID(), id)
-				st.attrs[k] = attributeJSON(c.ID(), id, v)
+				st.attrs[k] = attributeJSON(matter, c.ID(), id, v)
 				if !renderable(v) {
 					s.warnNested(st, slog.String("attribute", k))
 				}

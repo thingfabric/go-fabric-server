@@ -186,7 +186,7 @@ func TestBridgeRoutes(t *testing.T) {
 	b.add(routeHalf{Key: "default"})
 	b.add(routeHalf{Key: "second"})
 	// An erase's new half takes its node's place: the default stays first.
-	srv := bridgeapi.New(bridgeapi.Options{})
+	srv := bridgeapi.New(bridgeapi.Options{Surface: matter16})
 	b.replace("default", srv)
 	b.replace("nope", nil)
 	if b.get("") != srv || b.all()[0].Key != "default" || len(b.all()) != 2 {
@@ -214,7 +214,7 @@ func TestEraseRestartFailed(t *testing.T) {
 		if fail {
 			return liveNode{}, errors.New("listen: address in use")
 		}
-		return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Logger: log, Node: s.Key})}, nil
+		return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Surface: matter16, Logger: log, Node: s.Key})}, nil
 	}
 	routes := newBridgeRoutes()
 	life := newNodeLifecycle(ctx, start, routes, log)
@@ -297,7 +297,7 @@ func TestDeleteResetFailed(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: log})
 	start := func(_ context.Context, s nodeSpec, _ func()) (liveNode, error) {
-		return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Logger: log, Node: s.Key})}, nil
+		return liveNode{node: site.AddDevice(fabrictest.Topology{}).Node(), srv: bridgeapi.New(bridgeapi.Options{Surface: matter16, Logger: log, Node: s.Key})}, nil
 	}
 	life := newNodeLifecycle(ctx, start, newBridgeRoutes(), log)
 	r, err := openRegistry(registryOptions{dir: t.TempDir(), limit: 4, primary: nodeSpec{Listen: "[::1]:0", Discriminator: 3840}, life: life})

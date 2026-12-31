@@ -78,7 +78,7 @@ func waitAttribute(ctx context.Context, t *testing.T, c *fsclient.Client, nodeID
 
 func lightingLight(t *testing.T) *device.OnOffLight {
 	t.Helper()
-	light, err := device.NewOnOffLight(t.Context(), device.Options{StableKey: device.StringKey("light:1"), Name: "light"},
+	light, err := device.NewOnOffLight(t.Context(), device.Options{Surface: matter16, StableKey: device.StringKey("light:1"), Name: "light"},
 		onoffdef.Declare{Initial: onoffdef.Patch{OnOff: new(false)}, Features: onoffdef.FeatureLighting})
 	if err != nil {
 		t.Fatal(err)

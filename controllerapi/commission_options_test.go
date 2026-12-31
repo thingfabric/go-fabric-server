@@ -85,7 +85,7 @@ func TestRegulatoryConfiguration(t *testing.T) {
 // right one commissions it.
 func TestTermsAndConditions(t *testing.T) {
 	deadline := uint32(4_000_000_000)
-	policies := surface.Policies{Extensions: surface.NewExtensions("BD-chip-GeneralCommissioning-TermsAndConditions")}
+	policies := surface.Policies{Version: surface.Matter16, Extensions: surface.NewExtensions("BD-chip-GeneralCommissioning-TermsAndConditions")}
 	requiring := func(cfg *node.Config) {
 		cfg.Surface = policies
 		cfg.Commissioning.TermsAndConditions = &node.TermsAndConditions{Version: 2, Acknowledgements: 0b11, UpdateDeadline: &deadline}

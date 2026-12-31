@@ -112,7 +112,8 @@ type envOptions struct {
 	// device edits the device's node configuration (an OTA requestor).
 	device func(*node.Config)
 	// surface are the surface policies the light is composed under; device
-	// sets the node's to the same.
+	// sets the node's to the same. Their version is the devices', 1.6 when
+	// empty; the controller is at 1.6.
 	surface surface.Policies
 	// reports is Services.Reports: the diagnostic report source.
 	reports protocol.ReportSource
@@ -135,7 +136,10 @@ func newEnv(t *testing.T, o envOptions) *env {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	siteLog := watchStall(t)
-	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: siteLog, Loopback: o.camera})
+	if o.surface.Version == "" {
+		o.surface.Version = surface.Matter16
+	}
+	site := fabrictest.NewSite(t, fabrictest.Options{Clock: clock.System{}, Logger: siteLog, Loopback: o.camera, Version: o.surface.Version})
 	light, err := device.NewOnOffLight(ctx, device.Options{StableKey: device.StringKey("light:1"), Name: "light", Surface: o.surface},
 		onoffdef.Declare{Initial: onoffdef.Patch{OnOff: new(false)}})
 	if err != nil {
@@ -187,6 +191,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	if o.server.StoragePath == "" {
 		o.server.StoragePath = t.TempDir()
 	}
+	o.server.MatterVersion = surface.Matter16
 	api, err := controllerapi.New(o.server)
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +202,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	// nodes start (ManualStart, Registry().Start after api.Start), the
 	// camera side with outgoing TCP.
 	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: siteLog})
-	cfg.ManualStart = true
+	cfg.ManualStart, cfg.Version = true, surface.Matter16
 	if o.configure != nil {
 		o.configure(&cfg)
 	}
@@ -431,3 +436,6 @@ func (b *lockedBuffer) writeTo(w io.Writer) {
 	defer b.mu.Unlock()
 	_, _ = b.buf.WriteTo(w)
 }
+
+// matter16 are the policies the devices of the tests are composed under.
+var matter16 = surface.Policies{Version: surface.Matter16}

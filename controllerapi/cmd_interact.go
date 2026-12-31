@@ -20,6 +20,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
+	model "thingfabric.dev/go-fabric/schema"
 
 	"thingfabric.dev/go-fabric-server/protocol"
 	"thingfabric.dev/go-fabric-server/protocol/schema"
@@ -111,7 +112,7 @@ func cmdReadAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.E
 		}
 		for i := range rep.Attributes {
 			d := &rep.Attributes[i]
-			out[attrKey(d.Path.Endpoint, d.Path.Cluster, d.Path.Attribute)] = attributeJSON(d.Path.Cluster, d.Path.Attribute, d.Value)
+			out[attrKey(d.Path.Endpoint, d.Path.Cluster, d.Path.Attribute)] = attributeJSON(n.Version(), d.Path.Cluster, d.Path.Attribute, d.Value)
 		}
 	}
 	if len(out) == 0 {
@@ -202,10 +203,10 @@ func newReportData() reportData {
 	return reportData{Attributes: map[string]json.RawMessage{}, Events: []nodeEventData{}}
 }
 
-func (r *reportData) add(nodeID datatype.NodeID, rep *client.Report) {
+func (r *reportData) add(version *model.VersionProfile, nodeID datatype.NodeID, rep *client.Report) {
 	for i := range rep.Attributes {
 		d := &rep.Attributes[i]
-		r.Attributes[attrKey(d.Path.Endpoint, d.Path.Cluster, d.Path.Attribute)] = attributeJSON(d.Path.Cluster, d.Path.Attribute, d.Value)
+		r.Attributes[attrKey(d.Path.Endpoint, d.Path.Cluster, d.Path.Attribute)] = attributeJSON(version, d.Path.Cluster, d.Path.Attribute, d.Value)
 		if d.DataVersion != nil {
 			if r.DataVersions == nil {
 				r.DataVersions = map[string]uint32{}
@@ -221,7 +222,7 @@ func (r *reportData) add(nodeID datatype.NodeID, rep *client.Report) {
 	}
 	for i := range rep.Events {
 		e := &rep.Events[i]
-		r.Events = append(r.Events, eventData(nodeID, e))
+		r.Events = append(r.Events, eventData(version, nodeID, e))
 	}
 	for _, st := range rep.EventStatuses {
 		if r.EventStatus == nil {
@@ -261,7 +262,7 @@ func cmdRead(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 		return nil, nodeError(c.req.Command, err)
 	}
 	out := newReportData()
-	out.add(nodeID, rep)
+	out.add(n.Version(), nodeID, rep)
 	return out, nil
 }
 
@@ -357,7 +358,7 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 		}
 		return constraintError(*wp.Endpoint, *wp.Cluster, *wp.Element), nil
 	}
-	value, attrTimed, err := encodeAttribute(datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element), raw)
+	value, attrTimed, err := encodeAttribute(n.Version(), datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element), raw)
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
@@ -499,7 +500,7 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 	if cmd == nil {
 		return nil, invalidArgs(c.req.Command, "cluster %d has no command %q in the server's model", *a.ClusterID, *a.CommandName)
 	}
-	payload, err := encodeCommand(clusterID, datatype.CommandID(cmd.ID), a.Payload)
+	payload, err := encodeCommand(n.Version(), clusterID, datatype.CommandID(cmd.ID), a.Payload)
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
@@ -545,7 +546,7 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 	if !res.HasFields {
 		return nil, nil
 	}
-	return responseJSON(clusterID, res.Command, res.Fields), nil
+	return responseJSON(n.Version(), clusterID, res.Command, res.Fields), nil
 }
 
 // batchedResult is BatchedCommandResult
@@ -591,7 +592,7 @@ func cmdBatchedDeviceCommands(ctx context.Context, s *Server, c *call) (any, *pr
 	if perr != nil {
 		return nil, perr
 	}
-	reqs, anyTimed, perr := batchRequests(c.req.Command, a.Commands)
+	reqs, anyTimed, perr := batchRequests(n.Version(), c.req.Command, a.Commands)
 	if perr != nil {
 		return nil, perr
 	}
@@ -612,7 +613,7 @@ func cmdBatchedDeviceCommands(ctx context.Context, s *Server, c *call) (any, *pr
 			out[i].ClusterStatus = &cs
 		}
 		if r.HasFields {
-			out[i].Response = responseJSON(reqs[i].Path().Cluster, r.Command, r.Fields)
+			out[i].Response = responseJSON(n.Version(), reqs[i].Path().Cluster, r.Command, r.Fields)
 		}
 	}
 	return out, nil
@@ -620,7 +621,7 @@ func cmdBatchedDeviceCommands(ctx context.Context, s *Server, c *call) (any, *pr
 
 // batchRequests checks and encodes the entries of batched_device_commands
 // (WebSocketControllerHandler.ts:1908-1932).
-func batchRequests(command string, raw []json.RawMessage) (reqs []client.CommandRequest, anyTimed bool, perr *protocol.Error) {
+func batchRequests(version *model.VersionProfile, command string, raw []json.RawMessage) (reqs []client.CommandRequest, anyTimed bool, perr *protocol.Error) {
 	reqs = make([]client.CommandRequest, 0, len(raw))
 	for i, r := range raw {
 		var e struct {
@@ -646,7 +647,7 @@ func batchRequests(command string, raw []json.RawMessage) (reqs []client.Command
 		if cmd == nil {
 			return nil, false, invalidArgs(command, "command %d: Command \"%s\" does not exist on cluster \"%s\"", i, *e.CommandName, cl.Name)
 		}
-		req, err := encodeCommand(datatype.ClusterID(cl.ID), datatype.CommandID(cmd.ID), e.Payload)
+		req, err := encodeCommand(version, datatype.ClusterID(cl.ID), datatype.CommandID(cmd.ID), e.Payload)
 		if err != nil {
 			return nil, false, invalidArgs(command, "command %d: Invalid command fields: %v", i, err)
 		}

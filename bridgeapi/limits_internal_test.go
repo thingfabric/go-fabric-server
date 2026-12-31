@@ -56,7 +56,7 @@ func entries(t *testing.T, s *Server, key string) int {
 // node; a refused patch stores nothing and counts nothing, and one that
 // replaces a value by another of its size always passes.
 func TestStateBytesCapped(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	const n = MaxNodeStateBytes/MaxDeviceStateBytes + 2
 	devs := make([]string, 0, n)
 	for i := range n {
@@ -116,7 +116,7 @@ func TestStateBytesCapped(t *testing.T) {
 // bounded as a set is, its name too, and a command or feature named twice is
 // kept once.
 func TestDeclarationKeepsBounded(t *testing.T) {
-	s := New(Options{})
+	s := New(Options{Surface: matter16})
 	for document, want := range map[string]string{
 		`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"FixedLabel":{"initial":` + labels(MaxDeviceStateBytes+4096) + `}}}]}`: "devices[0]: the declared state is",
 		`{"devices":[{"key":"a","type":"OnOffLight","name":"` + strings.Repeat("n", MaxNameBytes+1) + `"}]}`:                           "devices[0].name: 4097 bytes, at most 4096",
@@ -127,7 +127,7 @@ func TestDeclarationKeepsBounded(t *testing.T) {
 			t.Errorf("%.80s: %v, want %q", document, err, want)
 		}
 	}
-	k, err := kitByName("OnOff")
+	k, err := kits.byName("OnOff")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -310,11 +310,11 @@ func TestTokenForms(t *testing.T) {
 // key and for one no node has.
 func TestEveryRouteBehindTheToken(t *testing.T) {
 	const tok = "right-token-of-the-test"
-	api, err := controllerapi.New(controllerapi.Options{Version: "test", GoFabricVersion: "v-test", StoragePath: t.TempDir()})
+	api, err := controllerapi.New(controllerapi.Options{MatterVersion: matterVersion, Version: "test", GoFabricVersion: "v-test", StoragePath: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := bridgeapi.New(bridgeapi.Options{})
+	srv := bridgeapi.New(bridgeapi.Options{Surface: matter16})
 	routes := newBridgeRoutes(routeHalf{Key: fabricui.DefaultNodeKey, Server: srv}, routeHalf{Key: "second", Server: srv})
 	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), api, routes, nil)
 	if err != nil {

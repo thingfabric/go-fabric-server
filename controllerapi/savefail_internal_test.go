@@ -10,6 +10,8 @@ import (
 	"os"
 	"testing"
 
+	"thingfabric.dev/go-fabric/surface"
+
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
@@ -19,7 +21,7 @@ import (
 // ErrInvalidCredential; a refused value still is.
 func TestFailedSaveIsNoInvalidArgument(t *testing.T) {
 	dir := t.TempDir()
-	s, err := New(Options{StoragePath: dir})
+	s, err := New(Options{MatterVersion: surface.Matter16, StoragePath: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
