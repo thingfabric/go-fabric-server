@@ -254,11 +254,17 @@ func (s *Server) Health() (healthy bool, devices int) {
 	return s.started.Load() && !s.closing, len(s.devices)
 }
 
-// Shutdown sends server_shutdown to the client, waits until it is written
-// (or ctx ends) and closes it; pending results are answered. The node is
-// the caller's to stop. It is a barrier: no client is admitted after it
-// began, and the client's calls in flight have ended when it returns
-// (within ctx).
+// shutdownFlush is how long Shutdown waits for a client to take what was sent
+// to it, this module's judgement: one that reads takes server_shutdown at once,
+// and one that does not must leave the caller's time to the node's own stop. A
+// variable so a test can shorten it.
+var shutdownFlush = 2 * time.Second
+
+// Shutdown sends server_shutdown to the client, waits until it is written (at
+// most shutdownFlush, or until ctx ends) and closes it; pending results are
+// answered. The node is the caller's to stop. It is a barrier: no client is
+// admitted after it began, and the client's calls in flight have ended when it
+// returns (within ctx).
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
 	if s.closing {
@@ -278,7 +284,9 @@ func (s *Server) Shutdown(ctx context.Context) {
 		unreport()
 	}
 	if c != nil {
-		_ = c.send.Flush(ctx)
+		flush, cancel := context.WithTimeout(ctx, shutdownFlush)
+		_ = c.send.Flush(flush)
+		cancel()
 		c.close(websocket.StatusGoingAway, "server shutting down")
 		select {
 		case <-c.done:
