@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +26,8 @@ import (
 
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/node"
+
+	"thingfabric.dev/go-fabric-server/protocol"
 )
 
 // The hot backup of a running daemon (#134), go-fabric's recipe
@@ -421,35 +424,41 @@ type backupReply struct {
 }
 
 // listenBackup binds the hot backup's socket at path: its directory
-// created 0700, a socket a former run left removed (any other file there
-// is an error), the socket 0600. Only a process of the daemon's user on
-// this host — in the add-on, inside the container — reaches it.
+// created 0700, a socket a former run left removed (a live one, another
+// daemon's, and any other file there is an error), the socket 0600. Only a
+// process of the daemon's user on this host — in the add-on, inside the
+// container — reaches it, so a directory another user may write is refused.
+// The listener does not remove the path when it closes (serveBackup does).
 func listenBackup(ctx context.Context, path string) (net.Listener, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	if st, err := os.Lstat(path); err == nil {
-		if st.Mode()&fs.ModeSocket == 0 {
-			return nil, fmt.Errorf("%s is there and is not a socket", path)
-		}
-		if err := os.Remove(path); err != nil {
-			return nil, err
-		}
-	}
-	var lc net.ListenConfig
-	l, err := lc.Listen(ctx, "unix", path)
+	fi, err := os.Stat(dir)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		_ = l.Close()
+	// Windows has no group or other bits (readSecretFile).
+	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o022 != 0 {
+		return nil, fmt.Errorf("the socket's directory %s may be written by group or others (mode %v): name one of the daemon's own", dir, fi.Mode().Perm())
+	}
+	if st, err := os.Lstat(path); err == nil && st.Mode()&fs.ModeSocket == 0 {
+		return nil, fmt.Errorf("%s is there and is not a socket", path)
+	}
+	l, err := protocol.Listen{Network: "unix", Address: path, Mode: 0o600}.Open(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if ul, ok := l.(*net.UnixListener); ok {
+		ul.SetUnlinkOnClose(false)
 	}
 	return l, nil
 }
 
-// serveBackup serves b on l until ctx ends, then removes the socket.
+// serveBackup serves b on l until ctx ends, then removes the socket at path,
+// unless another daemon has put its own there meanwhile.
 func serveBackup(ctx context.Context, l net.Listener, path string, b *hotBackup) error {
+	own, statErr := os.Lstat(path)
 	srv := &http.Server{
 		Handler:           b.handler(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -462,7 +471,9 @@ func serveBackup(ctx context.Context, l net.Listener, path string, b *hotBackup)
 	})
 	defer stop()
 	err := srv.Serve(l)
-	_ = os.Remove(path)
+	if now, err := os.Lstat(path); err == nil && statErr == nil && os.SameFile(own, now) {
+		_ = os.Remove(path)
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

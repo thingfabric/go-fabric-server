@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -45,6 +46,8 @@ type Listen struct {
 	Network string
 	// Address is the TCP address or the socket path.
 	Address string
+	// Mode is a Unix socket's file mode; 0 is 0660.
+	Mode fs.FileMode
 }
 
 // DefaultListen is the listener when --listen is not given: the Unix
@@ -110,8 +113,8 @@ func (l Listen) String() string {
 
 // Open opens the listener. A Unix socket file already at the path is
 // dialled first: a live one (another instance listens) is refused, a stale
-// one (the dial is refused) is removed. The socket is then made 0660: the
-// owner and the owner's group may connect.
+// one (the dial is refused) is removed. The socket then gets Mode: with 0660
+// the owner and the owner's group may connect.
 func (l Listen) Open(ctx context.Context) (net.Listener, error) {
 	if l.Network == "unix" {
 		if err := clearStaleSocket(ctx, l.Address); err != nil {
@@ -124,7 +127,11 @@ func (l Listen) Open(ctx context.Context) (net.Listener, error) {
 		return nil, err
 	}
 	if l.Network == "unix" {
-		if err := os.Chmod(l.Address, 0o660); err != nil { //nolint:gosec // the owner's group may connect, as to any daemon socket
+		mode := l.Mode
+		if mode == 0 {
+			mode = 0o660 // the owner's group may connect, as to any daemon socket
+		}
+		if err := os.Chmod(l.Address, mode); err != nil {
 			_ = ln.Close()
 			return nil, fmt.Errorf("listen %s: %w", l, err)
 		}

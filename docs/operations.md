@@ -107,7 +107,7 @@ its value).
 | `--health-check URL` | — | probe a `/health` URL and exit 0 when healthy, instead of running |
 | `--version` | — | print the version and exit |
 | `--backup` | — | `snapshot` or `remove`: a host's pre- or post-backup hook instead of running — asks the daemon running on `--backup-socket` for the stores' snapshots, or to remove them ([Hot backup](#hot-backup)); `snapshot` waits up to 90 s for the socket and exits 1 on any failure, `remove` exits 0 also when the daemon does not answer |
-| `--backup-socket` | — | the hot backup's Unix socket: the daemon serves the stores' snapshots on it (its directory created 0700, the socket 0600, a socket a former run left replaced, any other file there refused), `--backup` asks it; empty serves none ([Hot backup](#hot-backup)) |
+| `--backup-socket` | — | the hot backup's Unix socket: the daemon serves the stores' snapshots on it (its directory created 0700, the socket 0600, a socket a former run left replaced; a running daemon's socket, any other file there and a directory group or others may write are refused: the daemon then runs without a hot backup and logs `fabricserver.backup.listen_failed`), `--backup` asks it; empty serves none ([Hot backup](#hot-backup)) |
 | `--snapshot-on-stop` | `false` | copy every store to its snapshot (`<store>.snapshot`) once the controller and the device nodes stopped, for a host that backs up a stopped daemon's directory without the live stores; the next start removes them ([Hot backup](#hot-backup)) |
 
 ### Regulatory location and country code

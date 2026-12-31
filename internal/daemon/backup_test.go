@@ -512,3 +512,49 @@ func runDaemon(t *testing.T, cfg Config) (stop func(), log *syncBuffer) {
 	t.Cleanup(stop)
 	return stop, log
 }
+
+// TestBackupSocketIsOneDaemons: a second daemon on the socket of a running one
+// is refused and the first goes on answering; a directory others may write is
+// refused; and a daemon's end leaves a socket that is not its own.
+func TestBackupSocketIsOneDaemons(t *testing.T) {
+	sock := backupSocketPath(t)
+	first, err := listenBackup(t.Context(), sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() {
+		served <- serveBackup(ctx, first, sock, &hotBackup{dir: t.TempDir(), log: slog.New(slog.DiscardHandler)})
+	}()
+	if l, err := listenBackup(t.Context(), sock); err == nil {
+		_ = l.Close()
+		t.Error("a second daemon took a live socket")
+	}
+	if err := Run(t.Context(), Config{Backup: backupSnapshot, BackupSocket: sock}, io.Discard); err != nil {
+		t.Errorf("the first daemon's hook: %v", err)
+	}
+	// Another socket at the path when the first ends.
+	if err := os.Remove(sock); err != nil {
+		t.Fatal(err)
+	}
+	other, err := listenBackup(t.Context(), sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	cancel()
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(sock); err != nil {
+		t.Errorf("the first daemon's end removed the other's socket: %v", err)
+	}
+	if err := os.Chmod(filepath.Dir(sock), 0o770); err != nil { //nolint:gosec // the test's point
+		t.Fatal(err)
+	}
+	if l, err := listenBackup(t.Context(), filepath.Join(filepath.Dir(sock), "n.sock")); err == nil {
+		_ = l.Close()
+		t.Error("a socket in a directory the group may write")
+	}
+}
