@@ -4,6 +4,7 @@
 package bridgeapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -655,7 +656,10 @@ func (s *Server) drop(key string) {
 	}
 }
 
-// cmdResult answers a write or command event before its deadline.
+// cmdResult answers a write or command event before its deadline. The result
+// says what it answers: ok, error, or a command's response. One that says none
+// of them is refused and leaves the event pending, since an approval stores a
+// write and tells a controller Success.
 func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Correlation *protocol.Uint64 `json:"correlation"`
@@ -693,7 +697,10 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 		return nil, notPending()
 	}
 	var o outcome
+	answered := a.OK != nil || a.Error != nil || p.decode != nil && hasValue(a.Response)
 	switch {
+	case !answered:
+		return nil, invalidArgs(c.req.Command, "correlation %d: say ok or error", id)
 	case a.Error != nil:
 		o.err = &hostError{status: a.Error.Status, clusterStatus: a.Error.ClusterStatus}
 	case a.OK != nil && !*a.OK:
@@ -722,6 +729,12 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	s.mu.Unlock()
 	p.done <- o
 	return struct{}{}, nil
+}
+
+// hasValue reports whether a member was given with a value other than null.
+func hasValue(raw json.RawMessage) bool {
+	t := bytes.TrimSpace(raw)
+	return len(t) > 0 && string(t) != "null"
 }
 
 // decodeResult decodes a result's response for p (a seam: a test checks

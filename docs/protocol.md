@@ -1230,13 +1230,14 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   answers again once the new node runs (uncommissioned, its endpoints
   assigned anew on the next `declare`). Which bridged device goes to which
   node is the client's decision.
-- On connect the bare `server_info`: `{bridge_schema_version: 3,
+- On connect the bare `server_info`: `{bridge_schema_version: 4,
   sdk_version, capabilities, node}`; `node` is the key of the node the
   connection feeds (additive, so it did not move the number). The bridge
   half's schema number counts on its own, from 1, and moves on a change a
   client must follow: 2 since 0.14.0 (`device_key` in place of
   `device_address` and `channel_address`), 3 since 0.25.0 (a node opens its
-  pairing window on request, and `pairing_codes` is `null` while none is open).
+  pairing window on request, and `pairing_codes` is `null` while none is open),
+  4 since a `result` has to say what it answers (below).
 - **One bridge client at a time, per node.** A node has one author. A second
   connection gets one error frame, `{"error_code": 200, "details": "the
   bridge half has a client; one bridge client at a time"}`, and the close
@@ -1268,7 +1269,7 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 | `host` | `{device, name?, reachable?, label?}` | `{}` |
 | `remove` | `{device}` | `{}` |
 | `forget` | `{device}` | `{device}` |
-| `result` | `{correlation, ok? \| error: {status?, cluster_status?}, response?}` | `{}`; `status` and `cluster_status` are 0–255, another value is refused and the event stays pending |
+| `result` | `{correlation, ok? \| error: {status?, cluster_status?}, response?}` | `{}`; `status` and `cluster_status` are 0–255, another value is refused and the event stays pending, as is a result with none of `ok`, `error` and a command's `response` |
 | `pairing_codes` | — | `{qr_code, manual_code, window, generation}`: the codes that pair now, those of the open window. `window` is go-fabric's `WindowKind` (`none`, `own`, `basic`, `enhanced` or `administrator-basic`), `generation` its `WindowSnapshot.Generation`, the last window's while none is open; it counts within one run of the node and starts again after a daemon restart, so a client compares it only within one run. The codes are the fresh window's own for a window opened with `open_pairing_window` or on the pages, the configured ones for the node's own window (`--bridge-window-while-unpaired`) and an administrator's basic window. They are `null` while no window is open, since no code pairs then, and for an administrator's enhanced window, of which the node holds only the verifier |
 | `open_pairing_window` | `{timeout?}` | as `pairing_codes`, of the window it opened: on a fresh passcode and discriminator, for `timeout` seconds (180–900, default 900). The window closes on its timeout, once a controller has paired, or with `close_pairing_window`. It replaces an open window of the node's own, one opened on the pages included; while an administrator's window is open it is refused (`UnknownError`), and `NodeNotReady` before the node has started |
 | `close_pairing_window` | — | `{}`; closes the open window, whoever opened it; without one it does nothing |
@@ -1506,7 +1507,9 @@ Without opt-in the kit applies a controller's write itself and answers a
 command from its state; the host sees `changed`. With
 `handle_writes: true` the kit asks the host before it stores a write
 (`OnWrite`): the `write` event carries the value written; `result` with
-`ok` stores it, with `error` refuses it. With `handle_commands` the host
+`ok` stores it, with `error` refuses it. A `result` that says neither is
+`InvalidArguments` and leaves the event pending: it approves nothing. For a
+command a `response` alone is an answer too. With `handle_commands` the host
 answers the named commands in place of the kit (`Handle<Command>`): the
 `command` event carries the request fields by name, `result` answers with
 a `response` (the response fields by name). The `response` may be left out
