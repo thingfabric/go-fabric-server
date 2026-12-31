@@ -81,6 +81,7 @@ All notable changes to this project are documented here. The format follows
 - The request budget of a connection counts a frame as decoding makes it.
 - An error about an argument names its kind and place, not its value; the
   argument log is cut after 4 KiB.
+- `/ws`: a camera session opened with `device_command` (`ProvideOffer`, `SolicitOffer`) ends with the connection that opened it, as one opened with `send_webrtc_provider_command` does; both also when the camera answers after the connection closed.
 
 ### Fixed
 
