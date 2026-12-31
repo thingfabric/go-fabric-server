@@ -1,2 +1,20 @@
+# The build context of both images (deploy/Dockerfile, addon/Dockerfile): the
+# sources only. Nothing here reaches a final image, but the build stage and
+# its cache would hold it. script/docker-context_test.sh holds the list.
+.git
+.github
+.claude
+notes
+dist
+bin
+# Local storage of a development run: databases, the API token, keys
+data
 # The certification run (make cert): matter.js checkout, evidence
-/.cert/
+.cert
+**/.env
+**/*.env
+**/*.db
+**/*.db-*
+**/*.db.*
+**/*.out
+coverage.*

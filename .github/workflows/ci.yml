@@ -182,6 +182,8 @@ jobs:
         run: make clusters-check
       - name: release matrix (dry run)
         run: make release
+      - name: the images' build context leaves out local stores
+        run: script/docker-context_test.sh
       - name: image
         run: docker build -f deploy/Dockerfile -t go-fabric-server:ci .
       - name: version check (internal/version, addon/config.yaml, changelog.md)
