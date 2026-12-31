@@ -368,6 +368,17 @@ does, ends with the same values. Frames under other keys a device or the network
 chooses, one per Thread network, end the connection above the cap, as node and
 endpoint changes do.
 
+**B44 — the search of a commissioning ends with the client that asked for
+it.** matterjs-server does not tie a commissioning to its connection: on a
+close it releases the connection's subscriptions and camera sessions
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:795-813` at
+`8ceddf9a`), and the search goes on until its time is up, which
+`discovery_timeout_s` sets as high as 48 hours. A device that shows up then is
+commissioned with nobody waiting for it. Here the search and the attempts on the
+passcode end with the connection. Once a device took the passcode the
+commissioning goes on, since one ended half-way leaves the device to wait for
+its fail-safe.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

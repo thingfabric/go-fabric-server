@@ -61,6 +61,32 @@ func parseCode(code string) (controller.PairingCode, *protocol.Error) {
 	return pc, nil
 }
 
+// pair is Controller.Pair for a client's command. The search for the device
+// and the attempts on its passcode end with ctx, the client's: nobody waits for
+// a device that shows up later, and the call holds its connection's slot. Once
+// a device took the passcode the commissioning outlives the client
+// ([Server.commissionContext]). matterjs-server goes on in both cases
+// (docs/by_design.md B44).
+func (s *Server) pair(ctx context.Context, target controller.PairTarget, opts controller.PairOptions) (*client.Node, error) {
+	pctx, cancel := s.commissionContext(ctx)
+	defer cancel()
+	follow := context.AfterFunc(ctx, cancel)
+	defer follow()
+	report := opts.Progress
+	opts.Progress = func(ctx context.Context, step controller.PairingStep) {
+		// go-fabric reports PASE as succeeded for the one device that took
+		// the passcode, and every step of the commissioning after it.
+		if step.Name != commissioner.StepDiscovery && (step.Name != commissioner.StepPASE || step.Phase == controller.PairingSucceeded) &&
+			step.Name != controller.PairingStepDiscoveryIP && step.Name != controller.PairingStepDiscoveryBLE {
+			follow()
+		}
+		if report != nil {
+			report(ctx, step)
+		}
+	}
+	return s.b().Pair(pctx, target, opts)
+}
+
 // commissionContext is a commissioning's context: it outlives the
 // connection that asked for it (a half-done commissioning would leave the
 // device with a fail-safe armed) and ends when Shutdown begins — given up
@@ -227,9 +253,7 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble_skipped", bleSkipped(reason)...)
 	}
 	opts.SearchTimeout = s.searchTimeout(timeout)
-	pctx, cancel := s.commissionContext(ctx)
-	defer cancel()
-	n, err := s.b().Pair(pctx, controller.ByCode(*a.Code), opts)
+	n, err := s.pair(ctx, controller.ByCode(*a.Code), opts)
 	if err != nil {
 		return nil, commissionError(err)
 	}
@@ -305,9 +329,7 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	opts := s.pairOptions()
 	opts.TermsAndConditions = terms
-	pctx, cancel := s.commissionContext(ctx)
-	defer cancel()
-	n, err := s.pairOnNetwork(pctx, controller.ByPasscode(id, *a.SetupPinCode), want, s.searchTimeout(timeout), opts)
+	n, err := s.pairOnNetwork(ctx, controller.ByPasscode(id, *a.SetupPinCode), want, s.searchTimeout(timeout), opts)
 	if err != nil {
 		return nil, commissionError(err)
 	}
@@ -365,15 +387,15 @@ const operationalPort = 5540
 // at 8ceddf9a), but also searches after a refused attestation; here that
 // refusal is the answer (docs/by_design.md B16), and so is a device there that
 // requires terms opts does not acknowledge. A closed controller, an
-// option go-fabric refuses and the server's shutdown end the command too: a
-// search would fail for the same reason.
+// option go-fabric refuses, the server's shutdown and the client's end stop the
+// command too: a search would fail for the same reason, or for nobody.
 func (s *Server) pairOnNetwork(ctx context.Context, target controller.PairTarget, addr netip.Addr, search time.Duration, opts controller.PairOptions) (*client.Node, error) {
 	if addr.IsValid() {
 		direct := opts
 		direct.Address = net.UDPAddrFromAddrPort(netip.AddrPortFrom(addr, operationalPort))
-		n, err := s.b().Pair(ctx, target, direct)
+		n, err := s.pair(ctx, target, direct)
 		var terms *commissioner.TermsRequiredError
-		if err == nil || ctx.Err() != nil || joined(n) ||
+		if err == nil || ctx.Err() != nil || s.life.Err() != nil || joined(n) ||
 			errors.Is(err, commissioner.ErrAttestationRejected) || errors.As(err, &terms) ||
 			errors.Is(err, controller.ErrConfiguration) || errors.Is(err, controller.ErrClosed) {
 			return n, err
@@ -382,7 +404,7 @@ func (s *Server) pairOnNetwork(ctx context.Context, target controller.PairTarget
 			slog.String("address", addr.String()), slog.String("error", err.Error()))
 	}
 	opts.SearchTimeout = search
-	return s.b().Pair(ctx, target, opts)
+	return s.pair(ctx, target, opts)
 }
 
 // joined reports whether the node a failed pairing returned is on our

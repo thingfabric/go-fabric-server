@@ -150,6 +150,12 @@ the credential commands ([operations.md](operations.md#the-pages)).
 
 A command the server does not answer is absent from `capabilities`.
 
+The search of `commission_with_code` and `commission_on_network`, and the
+attempts to open a session with the passcode, end when the client that asked
+disconnects; matterjs-server searches on (`docs/by_design.md` B44). From the
+moment a device took the passcode its commissioning runs to its end without the
+client, and the new node is announced to the others as ever.
+
 ### Terms and conditions
 
 Our extension. A device can require that its user accepts terms and conditions
