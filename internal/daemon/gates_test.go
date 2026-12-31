@@ -381,7 +381,7 @@ func TestStartRefusalsFromEnvironment(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		{map[string]string{"FABRIC_SERVER_LISTEN": "127.0.0.1:0", "FABRIC_SERVER_BRIDGE": "true", "FABRIC_SERVER_TOKEN": ""}, "needs --token"},
+		{map[string]string{"FABRIC_SERVER_LISTEN": "127.0.0.1:0", "FABRIC_SERVER_BRIDGE": "true"}, "needs --token"},
 		{map[string]string{"FABRIC_SERVER_LISTEN": "127.0.0.1:0", "FABRIC_SERVER_WEB": "127.0.0.1:0", "FABRIC_SERVER_WEB_ADMIN": "1"}, "without a credential"},
 		{map[string]string{"FABRIC_SERVER_LISTEN": "0.0.0.0:0"}, "needs --token"},
 		{map[string]string{"FABRIC_SERVER_LISTEN": "[::]:0"}, "needs --token"},

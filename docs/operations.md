@@ -38,11 +38,14 @@ environment does not set them (`FABRIC_SERVER_VERSION`,
 `FABRIC_SERVER_HEALTH_CHECK` and `FABRIC_SERVER_BACKUP` are ignored), so a
 variable left in a unit or a container cannot turn the daemon into a probe
 or a backup hook or make it print its version and exit.
+A `FABRIC_SERVER_` variable that belongs to no flag, a mistyped one for
+example, is named in the log at the start (`fabricserver.env.unknown`, never
+its value).
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--listen` | `unix:$XDG_RUNTIME_DIR/fabric-server.sock` | the API listener: `host:port` or `unix:/path`; without `--listen` and without `$XDG_RUNTIME_DIR` the start stops (no default in a shared directory such as `/tmp`), and so it does when `$XDG_RUNTIME_DIR` is not a directory of the daemon's user (a symlink is not followed) or others, or a group other than the daemon user's, may write it. A runtime directory the daemon user's own group may write is accepted: that group may connect to the socket (mode 0660) anyway, and it can also remove and replace the socket, so a local client then talks to whatever a member bound there; keep it 0700 (a login session's is). A socket already at the path is dialled first: a live one (another instance) stops the start, a stale one is replaced |
-| `--token` | — | the bearer token every HTTP request must carry, white space trimmed, at least 16 bytes (white space only, or a shorter token, stops the start); required on a TCP listener beyond loopback, and with `--bridge` on any TCP listener. Prefer `--token-file` or `FABRIC_SERVER_TOKEN`: a flag is on the command line every local user can read |
+| `--token` | — | the bearer token every HTTP request must carry, white space trimmed, at least 16 bytes (empty, white space only, or a shorter token, stops the start: leave the flag and its variable out for an API without a token); required on a TCP listener beyond loopback, and with `--bridge` on any TCP listener. Prefer `--token-file` or `FABRIC_SERVER_TOKEN`: a flag is on the command line every local user can read |
 | `--token-file` | — | read the token from this file instead (white space trimmed); created with a new random token (64 hex digits, mode 0600) when missing, refused when group or others may read it, when empty or when shorter than 16 bytes; not with `--token` |
 | `--max-connections` | `0` (32) | the `/ws` clients served at once (`controllerapi.Options.MaxConnections`); one more is answered 503 before the upgrade; negative stops the start |
 | `--listen-allowed-hosts` | — | the DNS names a TCP `--listen` without a token answers under, `name[,name…]` (host names only); loopback IP literals, `localhost` and names under `.localhost` always pass, any other `Host` is 403 on every route ([Authentication](#authentication)) |
@@ -767,6 +770,7 @@ paired device.
   host networking, a host service). Prefer a Unix socket in a directory of
   the daemon's own (mode 0700; the socket itself is 0660, so the daemon
   user's group may connect) or a token.
+  A start without a token on TCP says so (`fabricserver.api.no_token`).
 - A TCP listener beyond loopback requires `--token` or `--token-file`; the
   daemon refuses to start without one, and refuses a tokenless listener
   whose bound address is not loopback (a `localhost` the resolver maps

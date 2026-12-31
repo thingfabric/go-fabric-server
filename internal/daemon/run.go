@@ -255,6 +255,9 @@ type Config struct {
 	// every report go-fabric keeps. Not a flag.
 	reports *serverReports
 
+	// unknownEnv are the FABRIC_SERVER_ variables no flag reads. Not a flag.
+	unknownEnv []string
+
 	// supervisor is what WebAdminHomeAssistant relies on, set by Run. Not a
 	// flag.
 	supervisor *supervisorGate
@@ -381,7 +384,9 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	var errs []error
+	known := map[string]bool{}
 	fs.VisitAll(func(f *flag.Flag) {
+		known[env(f.Name)] = true
 		if set[f.Name] || actionFlags[f.Name] {
 			return
 		}
@@ -406,8 +411,33 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 				errs = append(errs, fmt.Errorf("%s: %w", env(f.Name), err))
 			}
 		}
+		set[f.Name] = true
 	})
+	// A credential named without a value is a mistake (a variable that did
+	// not expand, a secret that is not there), and starting without one would
+	// open the API to whom it was meant to keep out.
+	for _, f := range []struct{ name, value string }{{"token", c.Token}, {"token-file", c.TokenFile}} {
+		if set[f.name] && f.value == "" {
+			errs = append(errs, fmt.Errorf("--%s (or %s) is given without a value: give one, or leave it out for an API without a token", f.name, env(f.name)))
+		}
+	}
+	c.unknownEnv = unknownEnv(known)
 	return c, errors.Join(errs...)
+}
+
+// unknownEnv are the names of the environment's FABRIC_SERVER_ variables that
+// belong to no flag, sorted. They are named in the log and do not stop the
+// start: Kubernetes sets some of its own for a service called fabric-server
+// (FABRIC_SERVER_SERVICE_HOST).
+func unknownEnv(known map[string]bool) []string {
+	var out []string
+	for _, kv := range os.Environ() {
+		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, env("")) && !known[name] {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // defaultStorage is $STATE_DIRECTORY (systemd's StateDirectory), else
@@ -578,6 +608,14 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	log.Info("fabricserver.start", slog.String("version", version.Version), slog.String("go_fabric", version.GoFabric()), slog.String("listen", listen.String()))
 	if tokenCreated {
 		log.Info("fabricserver.token.created", slog.String("file", c.TokenFile), slog.String("reason", "a new API token: clients send it as Authorization: Bearer <token> or ?token=<token>"))
+	}
+	if len(c.unknownEnv) > 0 {
+		log.Warn("fabricserver.env.unknown", slog.Any("names", c.unknownEnv),
+			slog.String("reason", "no flag reads these variables: a mistyped name has no effect"))
+	}
+	if listen.Network == "tcp" && c.Token == "" {
+		log.Info("fabricserver.api.no_token", slog.String("listen", listen.String()),
+			slog.String("reason", "the API takes requests without a token: every user and process of this host may use it"))
 	}
 	warnTrust(c, log)
 	warnWebAdmin(c, log)
@@ -1286,6 +1324,10 @@ func controllerTelemetry(cfg *controller.Config, c Config) {
 	cfg.Metrics = expvarmetrics.New(controllerMetricsPrefix)
 }
 
+// probeClient carries the token to --health-check's URL and nowhere else: no
+// redirect is followed, and no proxy of the environment is asked.
+var probeClient = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: noRedirect}
+
 // probe is --health-check: GET url (with the token) and want 200.
 func probe(ctx context.Context, url, token string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -1297,7 +1339,7 @@ func probe(ctx context.Context, url, token string) error {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := probeClient.Do(req)
 	if err != nil {
 		return err
 	}
