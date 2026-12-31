@@ -666,6 +666,9 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 	}
 	s.mu.Lock()
 	p, ok := s.pending[id]
+	if s.conn != nil {
+		s.conn.silence.spoke()
+	}
 	s.mu.Unlock()
 	if !ok {
 		return nil, notPending()
@@ -694,6 +697,9 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 		return nil, notPending()
 	}
 	delete(s.pending, id)
+	if s.conn != nil {
+		s.conn.silence.answered(p.device)
+	}
 	s.mu.Unlock()
 	p.done <- o
 	return struct{}{}, nil

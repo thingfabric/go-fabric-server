@@ -339,7 +339,10 @@ do not exclude each other.
 `handle_writes`/`handle_commands` the kit applies a write and answers a
 command from its state, and the host sees `changed`: a host that only mirrors
 state would otherwise have to answer every controller request in time, and
-a host that is slow or away would make every command fail.
+a host that is slow or away would make every command fail. A host that
+opted in and misses a deadline is not asked for a while (protocol.md, *Writes
+and commands the host answers*): a command handed on after its controller gave
+up would move a device nobody expects to move.
 
 **B13 — a declaration is the whole topology.** `declare` replaces the
 topology: a key the document no longer names is removed and its endpoint

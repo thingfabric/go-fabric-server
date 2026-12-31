@@ -1512,7 +1512,19 @@ Correlation and deadline are mandatory: the host answers before
 `deadline` (`--bridge-result-timeout`, 5 s by default). A result past the
 deadline, a second result and an unknown correlation are refused with
 `InvalidArguments`; at the deadline the controller is answered and the host
-gets `result_timeout`; the endpoint stays. Without a listening client a
+gets `result_timeout`; the endpoint stays.
+
+A host that misses a deadline is not asked again at once. go-fabric handles
+the messages of one controller session one after the other, so commands wait
+behind one that waits for the host; were each given its own 5 s, the last
+would reach the host long after its controller gave up. After a missed
+deadline further events of the same device are therefore answered TIMEOUT
+without an event for as long as a deadline is, and after two devices in a row
+went unanswered those of every device. The first event after that asks the
+host again, and any `result` ends the pause of the others at once
+(`fabricserver.bridge.silent_host` in the log).
+
+Without a listening client a
 `write` or `command` is refused at once, and a client that disconnects
 answers its pending events.
 

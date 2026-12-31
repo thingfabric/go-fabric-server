@@ -28,6 +28,9 @@ type bconn struct {
 	// listening is set once start_listening has answered; the server's
 	// lock guards it.
 	listening bool
+	// silence is what the client left unanswered; the server's lock guards
+	// it.
+	silence silence
 
 	closed atomic.Bool
 	// done is closed once run returned: no call of the client runs any
