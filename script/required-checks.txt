@@ -15,4 +15,5 @@ coverage
 fuzz-smoke
 build
 compat-python
+workflow lint
 codeql (go)
