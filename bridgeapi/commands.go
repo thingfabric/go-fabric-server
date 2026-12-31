@@ -243,7 +243,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	defer s.declMu.Unlock()
 	devs, err := s.decodeDeclaration(ctx, c.req.Args)
 	if err != nil {
-		return nil, invalidArgs(c.req.Command, "%v", err)
+		return nil, c.refuse(err)
 	}
 	s.mu.Lock()
 	old := maps.Clone(s.devices)
@@ -380,6 +380,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	sort.Strings(kept)
 	order = append(order, kept...)
 	s.order = order
+	s.sumStateLocked()
 	var withheld []withheldDevice
 	for _, key := range order {
 		if w := s.devices[key].withheld; w != nil {
@@ -460,7 +461,8 @@ func (s *Server) device(command, key string) (*bridged, *protocol.Error) {
 }
 
 // cmdSet applies a patch through the cluster's typed Set: every value is
-// checked by the kit, and all are stored or none.
+// checked by the kit, and all are stored or none. A patch that grows the state
+// past a cap (limits.go) is refused before it is applied.
 func cmdSet(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Device  string          `json:"device"`
@@ -489,11 +491,20 @@ func cmdSet(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	}
 	p, err := k.decodePatch(a.Patch, "patch")
 	if err != nil {
-		return nil, invalidArgs(c.req.Command, "%v", err)
+		return nil, c.refuse(err)
+	}
+	cluster, sizes := datatype.ClusterID(k.cluster().ID), patchSizes(k, a.Patch)
+	b.setMu.Lock()
+	defer b.setMu.Unlock()
+	growth := b.sizes.growth(cluster, sizes)
+	if err := s.reserve(b, growth); err != nil {
+		return nil, c.refuse(err)
 	}
 	if err := k.set(ctx, b.dev, p); err != nil {
-		return nil, invalidArgs(c.req.Command, "%s: %v", k.cluster().Name, err)
+		s.unreserve(b, growth)
+		return nil, c.refuse(fmt.Errorf("%s: %w", k.cluster().Name, &valueError{err.Error()}))
 	}
+	b.sizes.store(cluster, sizes)
 	return struct{}{}, nil
 }
 
@@ -523,6 +534,13 @@ func cmdHost(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	}
 	if a.DeviceAddress != nil || a.ChannelAddress != nil {
 		return nil, invalidArgs(c.req.Command, "device_address and channel_address are retired: a device's grouping is the declaration's device_key")
+	}
+	for member, text := range map[string]*string{"name": a.Name, "label": a.Label} {
+		if text != nil {
+			if err := nameTooLong(member, *text); err != nil {
+				return nil, c.refuse(err)
+			}
+		}
 	}
 	s.declMu.RLock()
 	defer s.declMu.RUnlock()
@@ -628,6 +646,7 @@ func cmdForget(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 func (s *Server) drop(key string) {
 	delete(s.devices, key)
 	s.recountLocked()
+	s.sumStateLocked()
 	for i, k := range s.order {
 		if k == key {
 			s.order = append(s.order[:i:i], s.order[i+1:]...)
@@ -685,7 +704,7 @@ func cmdResult(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 		// answer again.
 		v, err := decodeResult(p, a.Response)
 		if err != nil {
-			return nil, invalidArgs(c.req.Command, "%v", err)
+			return nil, c.refuse(err)
 		}
 		o.response = v
 	}

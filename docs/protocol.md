@@ -1316,7 +1316,11 @@ object is refused:
   string is served as one; leave the member out for "not stated". A
   declaration holds at most 8192
   devices; beyond either cap it is refused with `InvalidArguments` naming
-  the cap. A declaration's cost grows about linearly with its device
+  the cap. The state a host states is bounded as well, counted as the JSON
+  text each attribute was last given in, by `initial` or by `set`: 256 KiB
+  per device, and 16 MiB for the devices of a node together, which only a
+  `set` that grows the state can meet. A `name` (and `host`'s `label`) is at
+  most 4096 bytes, of which 32 are served. A declaration's cost grows about linearly with its device
   count (8192 devices about 16 s on a desktop); the host's `set` and host
   calls wait for it. `type` is a device type of the snapshot that
   go-fabric's kit builds.
@@ -1432,6 +1436,12 @@ list) and is a nullable struct member's null; an attribute or struct
 member the cluster does not have is refused with its path. `set` applies a
 patch through the typed server's `Set`: every value is checked, and all of
 them are stored or none; the controllers' subscriptions report the change.
+A patch that would grow the device's or the node's state past its cap
+(`declare`, above) is `InvalidArguments` and stores nothing.
+
+A refused value is quoted in the answer's `details`, which only the host
+gets; the server's log names the command and the member and shows
+`[redacted]` in place of the reason.
 
 The same codec writes what goes to the host — a `changed` event's and
 `dump`'s `state`, a `write` event's `value`, a `command` event's `fields` —

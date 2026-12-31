@@ -115,6 +115,16 @@ func (c *bconn) close(code websocket.StatusCode, reason string) {
 type call struct {
 	conn *bconn
 	req  protocol.Request
+	// cause is the error behind the command's refusal (refuse), nil for a
+	// refusal in words of the half's own.
+	cause error
+}
+
+// refuse is the command's InvalidArguments for err, whose values the log
+// leaves out (loggedDetails).
+func (c *call) refuse(err error) *protocol.Error {
+	c.cause = err
+	return invalidArgs(c.req.Command, "%v", err)
 }
 
 func (c *call) args(dst any) *protocol.Error {
@@ -179,12 +189,14 @@ func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
 	if protocol.IsReportCommand(req.Command) {
 		conn.reports.Store(true)
 	}
-	result, err := s.dispatch(ctx, &call{conn: conn, req: req})
+	c := &call{conn: conn, req: req}
+	result, err := s.dispatch(ctx, c)
 	if err != nil {
 		err.MessageID = req.MessageID
 		// The command and the details quote the client's input: cut, so a
-		// refused frame of 16 MiB is not a log line of 128 MiB.
-		s.log.Info("fabricserver.bridge.error", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.Int("code", int(err.ErrorCode)), slog.String("details", protocol.Clip(err.Details, protocol.LoggedInputBytes)))
+		// refused frame of 16 MiB is not a log line of 128 MiB, and without
+		// the values.
+		s.log.Info("fabricserver.bridge.error", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.Int("code", int(err.ErrorCode)), slog.String("details", protocol.Clip(loggedDetails(err.Details, c.cause), protocol.LoggedInputBytes)))
 		conn.reply(req.MessageID, err)
 		return
 	}

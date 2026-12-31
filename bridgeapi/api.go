@@ -111,9 +111,12 @@ type Server struct {
 	// count is len(devices), kept by recountLocked: the connection's cap
 	// reads it under its own lock, which a sender takes while it holds mu
 	// (protocol.ConnOptions.Nodes).
-	count   atomic.Int64
-	closing bool
-	subs    int
+	count atomic.Int64
+	// stateBytes is the counted size of the devices' state
+	// (MaxNodeStateBytes).
+	stateBytes int
+	closing    bool
+	subs       int
 
 	seq     atomic.Uint64
 	connSeq atomic.Uint64
