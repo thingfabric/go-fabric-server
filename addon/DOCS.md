@@ -170,7 +170,8 @@ web UI refuses changes (`origin_not_allowed`).
 ## Security and watchdog
 
 The add-on runs under its own AppArmor profile (`apparmor.txt`), which
-lets it write under `/data` and its config folder only. Inside the
+lets it write under `/data` and its config folder only and lets the daemon
+itself start no other program. Inside the
 container the daemon runs as root, by decision: Home Assistant's
 Supervisor gives its API socket mode `0600`, so that only its own user,
 root, opens it in a container it is mounted into (supervisor

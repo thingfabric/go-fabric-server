@@ -105,7 +105,11 @@ s6-overlay's init, `run.sh` and the daemon; the host's network (UDP and
 TCP over IPv4 and IPv6, mDNS multicast on 5353, netlink); Unix sockets,
 the hot backup's `/run/fabric-server/backup.sock` among them; reads of the
 image; and writes under `/data`, the config folder `/config`, and `/run`
-and `/tmp` for s6-overlay and bashio. The Supervisor loads the file under
+and `/tmp` for s6-overlay and bashio. The daemon has a child profile of its
+own inside it: it starts no program, writes only under `/data`, `/config`,
+`/run/fabric-server` and `/tmp`, and keeps one capability
+(`dac_override`, for files a user puts into `/config` under another owner).
+The Supervisor loads the file under
 the installed slug at install, update and rebuild and refuses a file
 without exactly one `profile` line (supervisor `supervisor/utils/apparmor.py`
 lines 11-82, `supervisor/apps/app.py` lines 1506-1541 at 35a0ef4). Enforcement can
