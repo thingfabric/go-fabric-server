@@ -82,7 +82,8 @@ or Samba. The pages' status page shows the API URL with the
 token and the token itself to the pages' administrator, a Home Assistant
 administrator (below), each hidden until revealed (go-fabric-ui
 `Options.HostSecrets`, since go-fabric-ui v0.17.0); the config-folder
-copy stays. The map type `app_config` needs Supervisor 2026.06.0 or later
+copy stays. A file `api_token.new` there, empty or with 64 hex digits, gives the
+add-on a new token at its next start (`addon/DOCS.md`, *The API token*). The map type `app_config` needs Supervisor 2026.06.0 or later
 (the folder was `addon_configs` before it). The pages
 (go-fabric-ui: the controller's, and the bridge node's with **bridge** on)
 are on the Ingress port 8099, bound to the hassio gateway `172.30.32.1`, the

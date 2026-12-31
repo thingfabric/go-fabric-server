@@ -50,6 +50,17 @@ start). Anyone with the token has the whole controller: treat the URL like
 a password, and the config folder's copy like one too (it is in the
 add-on's backups and on the Samba share).
 
+**A new token**, for example after the old one was seen by somebody else:
+create the file `api_token.new` in the add-on's config folder, empty, and
+restart the add-on. It draws a new token, writes the copy and removes
+`api_token.new`; the old token is refused from then on. To choose the token
+yourself, put 64 hex digits into the file (`openssl rand -hex 32`); with
+anything else in it the log warns and the token stays. Then give the Matter
+integration the new API URL: **Add integration → Matter** as above updates the
+existing entry, so do not delete the integration first. A `/bridge` client needs
+the new token too. Backups made before still hold the old one: restoring such a
+backup brings it back.
+
 **Updating from 0.10.0 or earlier**: the integration's stored URL is
 refused (401) after the update until it carries the token. Home
 Assistant's Matter integration has no Reconfigure step; instead run

@@ -41,22 +41,53 @@ export FABRIC_SERVER_TOKEN_FILE="/data/api_token"
 # A file that is not 64 hex digits (a failed earlier draw) is drawn again; a
 # draw that does not give 64 hex digits stops the add-on instead of leaving an
 # empty token.
+#
+# A new token on request: the user puts api_token.new beside the copy, empty for
+# one the add-on draws, or with a token of their own in the same format. It
+# replaces the token at this start, and the request is removed once the copy is
+# written; the old token is refused from then on. Anything else in the file is
+# named in a warning and changes nothing, so a typo does not cut Home Assistant
+# off.
 token_valid() { grep -qxE '[0-9a-f]{64}' "$1" 2>/dev/null; }
-if ! token_valid "${FABRIC_SERVER_TOKEN_FILE}"; then
+draw_token() {
     (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"${FABRIC_SERVER_TOKEN_FILE}.new" \
         && echo >>"${FABRIC_SERVER_TOKEN_FILE}.new")
     if ! token_valid "${FABRIC_SERVER_TOKEN_FILE}.new"; then
         rm -f "${FABRIC_SERVER_TOKEN_FILE}.new"
         bashio::exit.nok "Could not draw an API token (od /dev/urandom failed)."
     fi
+}
+token_request=/config/api_token.new
+token_done=false
+if [ -e "${token_request}" ]; then
+    if [ -z "$(tr -d '[:space:]' <"${token_request}")" ]; then
+        draw_token
+        token_done=true
+    else
+        (umask 077 && { tr -d '[:space:]' <"${token_request}" && echo; } >"${FABRIC_SERVER_TOKEN_FILE}.new")
+        if token_valid "${FABRIC_SERVER_TOKEN_FILE}.new"; then
+            token_done=true
+        else
+            rm -f "${FABRIC_SERVER_TOKEN_FILE}.new"
+            bashio::log.warning "app_configs/<slug>/api_token.new is neither empty nor 64 hex digits: the API token stays as it is. Empty the file for a token the add-on draws, or put 64 hex digits (0-9, a-f) there, and restart the add-on."
+        fi
+    fi
+    if [ "${token_done}" = true ]; then
+        mv "${FABRIC_SERVER_TOKEN_FILE}.new" "${FABRIC_SERVER_TOKEN_FILE}"
+        bashio::log.info "The add-on has a new API token, as api_token.new asked: Home Assistant's Matter integration needs the new API URL (the web UI's status page shows it); add the integration again as DOCS says, which updates its entry."
+    fi
+fi
+if ! token_valid "${FABRIC_SERVER_TOKEN_FILE}"; then
+    draw_token
     mv "${FABRIC_SERVER_TOKEN_FILE}.new" "${FABRIC_SERVER_TOKEN_FILE}"
     bashio::log.info "Created a new API token in ${FABRIC_SERVER_TOKEN_FILE}."
 fi
 if [ -d /config ] && ! cmp -s "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token; then
-    (umask 077 && cp "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token.new \
-        && chmod 600 /config/api_token.new && mv /config/api_token.new /config/api_token)
+    (umask 077 && cp "${FABRIC_SERVER_TOKEN_FILE}" /config/.api_token.copy \
+        && chmod 600 /config/.api_token.copy && mv /config/.api_token.copy /config/api_token)
     bashio::log.info "Copied the API token to the add-on config folder (app_configs/<slug>/api_token)."
 fi
+[ "${token_done}" = false ] || rm -f "${token_request}"
 export FABRIC_SERVER_STORAGE_PATH="/data"
 # The hot backup (#134, addon/config.yaml backup: hot): backup_pre and
 # backup_post reach the daemon on this socket, inside the container, with

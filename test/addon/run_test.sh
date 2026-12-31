@@ -99,6 +99,7 @@ EOF
 	printf '#!/bin/sh\necho "    inet 172.30.32.1/23 brd 172.30.33.255 scope global hassio"\n' >"$T/path/ip"
 	chmod +x "$T/path/ip"
 	# The waits of run.sh pass at once and are counted.
+	# shellcheck disable=SC2016 # $1 is the stub's
 	printf '#!/bin/sh\necho "$1" >>"%s"\n' "$T/sleeps" >"$T/path/sleep"
 	chmod +x "$T/path/sleep"
 }
@@ -514,8 +515,39 @@ printf '#!/bin/sh\n[ ! -e "%s" ] || echo "    inet 172.30.32.1/23 scope global h
 run
 grep -qxF 'FABRIC_SERVER_WEB=172.30.32.1:8099' "$T/daemon.env" || fail "gatewaylate: FABRIC_SERVER_WEB: $(cat "$T/out")"
 
+# 29. A new API token on request, /config/api_token.new: empty, the add-on draws
+# one; with 64 hex digits, that one. The request is gone afterwards, the copy is
+# the new token, and neither token is in the log.
+token_case() { # <name> <content of the request>
+	new_case "$1"
+	printf '%064d\n' 0 | tr 0 a >"$T/data/api_token"
+	chmod 600 "$T/data/api_token"
+	cp "$T/data/api_token" "$T/config/api_token"
+	printf '%s' "$2" >"$T/config/api_token.new"
+	run
+	[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "$1: status $status: $(cat "$T/out")"
+	cmp -s "$T/data/api_token" "$T/config/api_token" || fail "$1: the copy is not the token"
+	[[ $(mode "$T/data/api_token")$(mode "$T/config/api_token") == 600600 ]] || fail "$1: the modes"
+	grep -qF -e "$(cat "$T/data/api_token")" -e aaaaaaaa "$T/out" && fail "$1: a token is in the log"
+	return 0
+}
+token_case tokendraw ''
+hex64 "$T/data/api_token" || fail "tokendraw: no token"
+grep -q aaaaaaaa "$T/data/api_token" && fail "tokendraw: the old token was kept"
+[[ ! -e "$T/config/api_token.new" ]] || fail "tokendraw: the request is still there"
+grep -q 'INFO: .*new API token.*Matter integration' "$T/out" || fail "tokendraw: no line on what to do next: $(cat "$T/out")"
+token_case tokengiven "$(printf '%064d' 0 | tr 0 b)"$'\r\n'
+[[ $(cat "$T/data/api_token") == "$(printf '%064d' 0 | tr 0 b)" ]] || fail "tokengiven: not the token given"
+[[ ! -e "$T/config/api_token.new" ]] || fail "tokengiven: the request is still there"
+token_case tokensame "$(printf '%064d' 0 | tr 0 a)"
+[[ ! -e "$T/config/api_token.new" ]] || fail "tokensame: the request is still there"
+# Something else is no token: the old one stays, with a warning.
+token_case tokenbad 'my new token'
+grep -q aaaaaaaa "$T/data/api_token" || fail "tokenbad: the token changed"
+grep -q '^WARN: .*api_token.new' "$T/out" || fail "tokenbad: no warning"
+
 if [[ $failures -ne 0 ]]; then
 	echo "run.sh: $failures failure(s)"
 	exit 1
 fi
-echo "run.sh: token drawn, kept, redrawn and refused; options mapped; trust folders passed; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (28 cases)"
+echo "run.sh: token drawn, kept, redrawn, replaced on request and refused; options mapped; trust folders passed; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (29 cases)"
