@@ -342,6 +342,18 @@ hear those. A new offer in an open session does not move it to another
 connection. A client that hands a session over to another one keeps its own
 connection open for as long as the session is to last.
 
+**B42 — `remove_matter_fabric` fails when the node refuses the removal.** A
+node answers `RemoveFabric` with a `NOCResponse`, whose status says whether the
+fabric is gone; the command itself succeeds either way. matterjs-server does not
+look at it and answers `{}`
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:2475-2482`,
+`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2904-2906` at
+`8ceddf9a`), so a client that takes an access away from another controller is
+told that it is gone while it stands. Here a status other than `Ok` is
+`UnknownError` (0), the details naming it and the node's own text; an answer
+that is no `NOCResponse` is one too. The status is in the details only: the
+`status` member of an error is an interaction status, and this is none.
+
 ## Bridge half
 
 **B11 — one bridge client at a time, per node.** A second connection to

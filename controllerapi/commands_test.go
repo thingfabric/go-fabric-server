@@ -160,12 +160,11 @@ func TestNodeCommands(t *testing.T) {
 		}
 	})
 	t.Run("remove_matter_fabric", func(t *testing.T) {
-		// A fabric index the node does not have: the node answers in its
-		// NOCResponse, the call itself succeeds.
-		if err := e.client.RemoveMatterFabric(ctx, id, 9); err != nil {
-			t.Fatal(err)
-		}
-		err := e.client.Call(ctx, "remove_matter_fabric", map[string]any{"node_id": id}, nil)
+		// A fabric index the node does not have: the node refuses it in
+		// its NOCResponse, and so does the command.
+		err := e.client.RemoveMatterFabric(ctx, id, 9)
+		wantCode(t, err, protocol.UnknownError, "InvalidFabricIndex")
+		err = e.client.Call(ctx, "remove_matter_fabric", map[string]any{"node_id": id}, nil)
 		wantCode(t, err, protocol.InvalidArguments, "fabric_index")
 	})
 	t.Run("open_commissioning_window", func(t *testing.T) {
