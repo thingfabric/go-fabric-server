@@ -42,7 +42,7 @@ start takes no other down:
 | `nodes` | the node registry, `nodes.json`: without it the registry's nodes do not run and the pages create none |
 | `bridge-files` | what is written once the default node's store opened: the drawn passcode, `nodes.json` sealed, a deletion finished |
 | `bluetooth` | the controller's Bluetooth (`--bluetooth-adapter`, `--bluetooth-proxy`) |
-| `ota` | the OTA image store |
+| `ota` | the OTA image store; not tried again, the controller runs without updates until the daemon is restarted |
 | `web` | the pages |
 | `backup` | the backup socket |
 

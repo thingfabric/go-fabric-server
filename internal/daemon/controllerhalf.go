@@ -204,8 +204,9 @@ func openController(ctx context.Context, c Config, seal *sealing, lvl *slog.Leve
 	// updates, not the devices.
 	h.ota, err = openOTA(c, ledger, log)
 	if err != nil {
-		c.parts.set(partOTA, partFailed, fmt.Errorf("%w: the controller runs without updates, as with --disable-ota", err))
+		c.parts.set(partOTA, partFailed, fmt.Errorf("%w: the controller runs without updates, as with --disable-ota, until the daemon is restarted", err))
 	} else if h.ota != nil {
+		c.parts.set(partOTA, partServing, nil)
 		cfg.OTA = h.ota.config
 	}
 	// The controller side of cameras, always on, as matterjs-server

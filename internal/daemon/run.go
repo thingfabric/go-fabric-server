@@ -653,7 +653,7 @@ func run(ctx context.Context, c Config, stderr io.Writer) error {
 	starts := newStarter(ctx, c.parts)
 	routes := newBridgeRoutes()
 	surface := newAPISurface(nil, routes)
-	surface.controller, surface.parts = c.Controller, c.parts
+	surface.controller, surface.bridge, surface.parts = c.Controller, c.Bridge, c.parts
 	// A start that ends below, before the daemon serves, has the same stop.
 	stop := sync.OnceFunc(func() { //nolint:contextcheck // the stop outlives ctx
 		surface.stopping.Store(true)
@@ -739,8 +739,7 @@ func run(ctx context.Context, c Config, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	c.parts.trouble = func() { c.reports.cut(context.WithoutCancel(ctx), triggerParts) }
-	c.parts.settle()
+	c.parts.settle(func() { c.reports.cut(context.WithoutCancel(ctx), triggerParts) })
 	select {
 	case <-c.parts.hopeless:
 		return c.parts.lasting()

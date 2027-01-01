@@ -125,6 +125,7 @@ file go-fabric@v0.52.0:endpoint/allocate.go 81
 file go-fabric@v0.52.0:endpoint/materialize.go 588
 file go-fabric@v0.52.0:icd/peer_wakefulness.go 541
 file go-fabric@v0.52.0:node/factory_reset.go 183
+file go-fabric@v0.52.0:node/nonvolatile.go 1049
 file go-fabric@v0.52.0:node/reserve.go 934
 file matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts 484
 file matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
@@ -438,7 +439,7 @@ cite go-fabric@v0.51.0:cluster/spec/json.go:70-79 7a5dd1c5ad87810c
 cite go-fabric@v0.51.0:controller/camera/service.go:534-546 3339b7db0a3e989e
 cite go-fabric@v0.51.0:controller/camera/session.go:263-263 2b28abdaf56d91b2
 cite go-fabric@v0.51.0:transport/tcp/frame.go:25-25 ab6d8d1c902442ff
-cite go-fabric@v0.52.0:CHANGELOG.md:1985-1985 a36cc2a090d8731d
+cite go-fabric@v0.52.0:CHANGELOG.md:1981-1981 a9936fccbb34c91b
 cite go-fabric@v0.52.0:client/peer/timing.go:103-103 4d766b4625cd7e5a
 cite go-fabric@v0.52.0:cluster/core/scenes_attributes.go:418-423 e937ad10df6baa98
 cite go-fabric@v0.52.0:controller/ca/encode.go:40-43 5558a13860e71ee9
@@ -451,6 +452,7 @@ cite go-fabric@v0.52.0:endpoint/materialize.go:213-218 2f67231b89740710
 cite go-fabric@v0.52.0:endpoint/materialize.go:88-92 6b508fcea8005296
 cite go-fabric@v0.52.0:icd/peer_wakefulness.go:219-231 d9eda1a6d5de0533
 cite go-fabric@v0.52.0:node/factory_reset.go:32-44 e4a7b32639b3a6aa
+cite go-fabric@v0.52.0:node/nonvolatile.go:309-323 d9c5f84727440cd6
 cite go-fabric@v0.52.0:node/reserve.go:270-294 dce4fb96075661dd
 cite matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts:304-305 0b77b064567d94c5
 cite matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50

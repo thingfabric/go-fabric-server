@@ -426,7 +426,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		named[key] = true
 	}
 	// With the devices this half knew go those an earlier run declared.
-	removed = s.undeclare(ctx, n, named, gone)
+	removed = s.undeclare(ctx, n, named, append(gone, s.unnamed(ctx, n, named)...))
 	// A key refusal is claimed by the devices refused at the commit; a
 	// refused Remove has no device entry to carry it.
 	if unclaimed := refusal != nil && (!refusedAtCommit || removeRefused); len(other) > 0 || unclaimed {
@@ -629,7 +629,7 @@ func cmdRemove(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	s.drop(a.Device)
 	s.mu.Unlock()
 	b.release()
-	s.undeclare(ctx, n, s.declaredKeys(), []string{a.Device})
+	s.undeclare(ctx, n, nil, []string{a.Device})
 	return struct{}{}, nil
 }
 
@@ -686,17 +686,6 @@ func cmdForget(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	}
 	s.logKeys(ctx, "fabricserver.bridge.freed", []string{a.Device}, slog.String("reason", "forget"))
 	return map[string]any{"device": a.Device}, nil
-}
-
-// declaredKeys are the keys of the declared devices.
-func (s *Server) declaredKeys() map[string]bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	keys := make(map[string]bool, len(s.devices))
-	for key := range s.devices {
-		keys[key] = true
-	}
-	return keys
 }
 
 // drop deletes key from the declared devices and their order; s.mu is
