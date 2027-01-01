@@ -46,8 +46,8 @@ func lockStorage(dir string) (release func(), err error) {
 
 // tidySettings makes the settings files of --storage-path (settingsFiles) the
 // daemon's alone, once lockStorage holds the directory: a temporary file a
-// writeFileAtomic left when the process or the host ended is removed, since it
-// may hold a clear copy of what was deleted or sealed since; and one group or
+// write left when the process or the host ended (settingsLeftover) is removed,
+// since it may hold a clear copy of what was deleted or sealed since; and one group or
 // others may read (a restored or copied file) is tightened to 0600. A file
 // that does not tighten is kept with a warning.
 func tidySettings(dir string, log *slog.Logger) error {
@@ -59,7 +59,7 @@ func tidySettings(dir string, log *slog.Logger) error {
 	for _, e := range entries {
 		name := e.Name()
 		path := filepath.Join(dir, name)
-		if e.Type().IsRegular() && slices.ContainsFunc(settingsFiles, func(f string) bool { return strings.HasPrefix(name, f+".tmp-") }) {
+		if e.Type().IsRegular() && settingsLeftover(name) {
 			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("--storage-path: %w", err)
 			}
@@ -85,6 +85,16 @@ func tidySettings(dir string, log *slog.Logger) error {
 		return syncDir(dir)
 	}
 	return nil
+}
+
+// settingsLeftover reports whether name is a settings file's temporary one:
+// <file>.tmp-<random> of writeFileAtomic, or <file>.tmp, as releases before
+// 0.11.0 named server.json's and nodes.json's.
+func settingsLeftover(name string) bool {
+	return slices.ContainsFunc(settingsFiles, func(f string) bool {
+		rest, ok := strings.CutPrefix(name, f+".tmp")
+		return ok && (rest == "" || rest[0] == '-')
+	})
 }
 
 // maxSecretFile bounds what is read of a file the operator names as a secret;

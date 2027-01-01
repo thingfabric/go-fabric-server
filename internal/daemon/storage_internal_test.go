@@ -43,11 +43,14 @@ func TestStartTidiesSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	gone := []string{"server.json.tmp-1", "nodes.json.tmp-22", "bridge-credentials.json.tmp-333"}
+	gone := []string{"server.json.tmp-1", "nodes.json.tmp-22", "bridge-credentials.json.tmp-333", "server.json.tmp", "nodes.json.tmp"}
 	for _, n := range gone {
 		write(n, "secret", 0o600)
 	}
-	write("other.json.tmp-1", "the operator's", 0o600)
+	kept := []string{"other.json.tmp-1", "other.json.tmp"}
+	for _, n := range kept {
+		write(n, "the operator's", 0o600)
+	}
 	write(controllerapi.SettingsFile, `{}`, 0o644)
 	write(registryFile, `{"nodes":[]}`, 0o644)
 	write(bridgeCredentialsFile, `{"passcode":20202022}`, 0o640)
@@ -63,8 +66,10 @@ func TestStartTidiesSettings(t *testing.T) {
 			t.Errorf("no log line on %s", n)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "other.json.tmp-1")); err != nil {
-		t.Error(err)
+	for _, n := range kept {
+		if _, err := os.Lstat(filepath.Join(dir, n)); err != nil {
+			t.Error(err)
+		}
 	}
 	if runtime.GOOS == "windows" {
 		return
