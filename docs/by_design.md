@@ -3,7 +3,7 @@
 Each entry is a difference from matterjs-server's wire behaviour (the
 controller half, `/ws`) or a design rule of the bridge half (`/bridge`)
 that a reader could take for a defect. A matterjs-server path is read from
-its repository root at `8ceddf9a` (1.6.1). A gap that is not deliberate is
+its repository root at `8e5c5ea4` (1.6.2). A gap that is not deliberate is
 no entry here.
 
 ## Controller half
@@ -25,14 +25,14 @@ rule go-fabric-ui's ping follows too.
 missing or non-numeric `node_id` answers error 8 everywhere; in
 matterjs-server the commands that hand it straight to the Matter
 conversion, `get_node` and `ping_node` among them, answer error 0
-(`docs/websockets_api.md:2629-2634`). python-matter-server's argument check
+(`docs/websockets_api.md:2634-2639`). python-matter-server's argument check
 is the contract Home Assistant was written against, and one rule for every
 command is the smaller surface.
 
 **B3 — a `node_id` that can never name a node is `NodeNotExists`.** A group,
 CAT or reserved node id answers error 5, as python-matter-server does,
 where matterjs-server answers error 8 naming the class
-(`docs/websockets_api.md:2635-2645`): the node id classes are go-fabric's
+(`docs/websockets_api.md:2640-2650`): the node id classes are go-fabric's
 to name, and the server has no table of them. `device_command` and
 `write_attribute` are the exception: they take a group, so they have to tell
 the ids apart, and answer error 8 for one that names neither a node nor a
@@ -41,7 +41,7 @@ server states itself (`groupOf`), since go-fabric exports no function for it.
 
 **B4 — path ids are checked by width.** Endpoints up to 0xFFFE, clusters
 and elements up to 0xFFFFFFFE are accepted; matterjs-server refuses a number
-outside matter.js's range for its kind (`docs/websockets_api.md:2439-2440`).
+outside matter.js's range for its kind (`docs/websockets_api.md:2444-2445`).
 The ranges are Matter knowledge the server does not keep; the node answers
 an id it does not have.
 
@@ -83,12 +83,12 @@ node's settings across a restart (go-fabric `controller/client/node.go`,
 client chose to read itself stays without the server's subscription after a
 restart with `--disable-auto-subscription`. A start without the flag switches
 every node on, as matterjs-server's does
-(`packages/ws-controller/src/controller/restoredPeers.ts:100-118`).
+(`packages/ws-controller/src/controller/restoredPeers.ts:98-116`).
 
 **B15 — `set_thread_dataset` reads the dataset.** A dataset must be hex
 and MeshCoP TLVs (go-fabric `thread.DecodeDatasetHex`); matterjs-server
 checks the hex only
-(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:2255-2274`):
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:2373-2392`):
 a dataset no device can join fails at commissioning time otherwise, far
 from its cause.
 
@@ -136,7 +136,7 @@ on the network is found over DNS-SD.
 **B21 — `open_commissioning_window`'s `timeout` is at most 65535.** Above
 it the command is `InvalidArguments`; matterjs-server sets no maximum and
 leaves the error to matter.js
-(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:2398-2413`):
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:2516-2531`):
 the command's field is 16 bits (go-fabric `client.Node.OpenCommissioningWindow`).
 
 **B22 — `--bluetooth-proxy` is ESPHome's API, and one BLE backend.** The
@@ -146,7 +146,7 @@ daemon reaches ESPHome Bluetooth proxies itself over their native API
 (`docs/ble-proxy-protocol.md`), which this server does not serve, so
 `server_info.ble_proxy_enabled` stays false while `bluetooth_enabled` is
 true with either backend, two separate members in matterjs-server as well
-(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:1180-1181`).
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:1187-1188`).
 `--bluetooth-proxy` with `--bluetooth-adapter` is a start-up error where
 matterjs-server warns and takes `--ble-proxy`
 (`packages/matter-server/src/MatterServer.ts:85-90`): the two flags name
@@ -159,7 +159,7 @@ commissioning also when the test-net DCL is on. matterjs-server accepts that
 mismatch in test-net mode, and its refusal names the option only when every
 finding that refuses is one the option accepts (`isTestNetAcceptedError` and
 `attestationRefusalOf`,
-`packages/ws-controller/src/controller/ControllerCommandHandler.ts:359-393`):
+`packages/ws-controller/src/controller/ControllerCommandHandler.ts:360-394`):
 attestation is a security path, and here the test-net option adds a second
 ledger and leaves the checks as they are. This server's refusal lists every finding that
 refuses, and names the option only when all of them are test certificates:
@@ -172,7 +172,7 @@ and a FabricIndex it cannot read as an index — besides a number, the
 decimal or `0x` hex string and the object key in any base that go-fabric's
 JSON encoder would send as tag 254. matterjs-server checks only the
 FabricIndex its converter produced (`ourFabricEntriesOf`,
-`packages/ws-controller/src/controller/ControllerCommandHandler.ts:416-440`) and leaves another
+`packages/ws-controller/src/controller/ControllerCommandHandler.ts:417-441`) and leaves another
 shape to the write, which answers its own status; and it converts the
 value first (`:1797`), so a value its converter rejects — the converter
 throws only where `BigInt()` or `Bytes.fromBase64` does
@@ -185,9 +185,9 @@ nothing.
 **B30 — a stored Thread dataset says which one it is.** The Thread entries
 of `get_all_credentials` add `channel`, `panId`, `activeTimestamp`,
 `activeTimestampSeconds`, `unreadable` and `damaged` to matterjs-server's `id`,
-`networkName` and `extPanId` (clone `WebSocketControllerHandler.ts:2332-2351`),
+`networkName` and `extPanId` (clone `WebSocketControllerHandler.ts:2450-2469`),
 and `set_thread_dataset` answers `{warning}` instead of `{}` (clone
-`WebSocketControllerHandler.ts:2255-2274`) when a dataset known until then is
+`WebSocketControllerHandler.ts:2373-2392`) when a dataset known until then is
 a newer one of the same network. A network that moved to another channel
 keeps its name and Extended PAN ID, so those two do not tell a stale dataset
 from the current one, and a device commissioned with the stale one may form
@@ -222,21 +222,18 @@ are read before the controller exists, so no commissioning runs without them;
 matterjs-server's import of certificates is not awaited
 (`packages/matter-server/src/MatterServer.ts:204-211`). For a missing
 revocation directory matterjs-server logs an error and starts
-(`packages/matter-server/src/revocation-sets.ts:34-38`); here the sets are the
+(`packages/matter-server/src/revocation-sets.ts:35-39`); here the sets are the
 only revocation source, and a mistyped path or a file
 the server may not read would switch the check off unnoticed. A missing certificates directory is a warning in both: without it
 the server trusts less.
 
-**B33 — clusters outside the Matter model are known without a flag, and more
-of them than in matterjs-server.** The controller half registers every
+**B33 — clusters outside the Matter model are known without a flag.** The controller half registers every
 definition of `cluster/custom` and go-fabric's UnitTesting
 (`controllerapi.RegisterClusters`): a controller cannot know its devices in advance, every id but the draft electrical
 measurement cluster's begins with a vendor's, so none takes the place of
 another cluster, and UnitTesting behind a flag would make the certification
 suite pass in one mode only. matterjs-server registers its own without a flag
-as well (`packages/custom-clusters/src/register.ts:13-16`). That there are
-seven clusters and one extension more than at `8ceddf9a` is kept: leaving them out
-would need a table of ids written by hand. `/bridge` declares none of them, for
+as well (`packages/custom-clusters/src/register.ts:13-16`). `/bridge` declares none of them, for
 go-fabric has no server for one.
 
 **B34 — the group keys come from commands, not from a file.** `set_group`,
@@ -253,7 +250,7 @@ way in.
 **B35 — `basic` opens a basic window, not `option`.** `open_commissioning_window`
 has an argument `option`, which matterjs-server does not read: its window is
 always an enhanced one
-(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:2398-2413`).
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:2516-2531`).
 Its values are numbered in two ways: matterjs-server's model describes 0 as
 enhanced and 1 as basic (`packages/ws-client/src/models/model.ts:1086-1090`); in
 connectedhomeip's Python controller 0 is the device's original code and 1 a
@@ -271,7 +268,7 @@ node's own code is not known here, and a kept one stays off `/ws`
 **B36 — a node's certificate is renewed by command, never unasked.**
 `update_operational_certificate` replaces the operational certificate of a node
 (go-fabric `client.Registry.UpdateOperationalCertificate`); matterjs-server at
-`8ceddf9a` has no such command. The server has no schedule for it: the
+`8e5c5ea4` has no such command. The server has no schedule for it: the
 certificates it issues are valid until ten years after their issue
 (go-fabric `controller/ca/ca.go:42-43` at v0.50.0), as matter.js's are
 (`packages/protocol/src/certificate/CertificateAuthority.ts:304-305` at
@@ -305,7 +302,7 @@ word.
 **B39 — Thread diagnostics are asked for only with `--thread-diagnostics`, and
 over REST alone.** matterjs-server collects them unless
 `--disable-thread-diagnostics` says no
-(`packages/matter-server/src/cli.ts:357-366` at `8ceddf9a`). It sends requests to
+(`packages/matter-server/src/cli.ts:357-366` at `8e5c5ea4`). It sends requests to
 every border router the network announces, devices the operator of this server
 need not own, so here the operator turns them on. Off, the answers are the ones
 matterjs-server gives with its feature off, `null` and the empty list, but the
@@ -319,7 +316,7 @@ whose border routers has the REST API is `no_source` on the wire and not
 date.** matterjs-server then polls no node and gives none the time, also not one
 whose subscription a client switched on
 (`packages/ws-controller/src/controller/ControllerCommandHandler.ts:628-634` at
-`8ceddf9a`), so that the client alone decides what is sent. Here the choice is
+`8e5c5ea4`), so that the client alone decides what is sent. Here the choice is
 the node's: `enable_auto_subscription` hands it to the server, which then reads
 what it does not report ([operations](operations.md#values-a-device-does-not-report))
 and, with `--enable-time-sync`, gives it the time; a node without the server's
@@ -329,9 +326,9 @@ the setting outlives a restart (B14).
 **B41 — a session opened with `send_webrtc_provider_command` or
 `device_command` ends with the connection that opened it.** matterjs-server
 ends the sessions of `camera_start_stream` when their connection closes
-(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:805-807` at
-`8ceddf9a`); one opened on the raw route registers nothing with its camera
-subsystem (`docs/websockets_api.md:2362-2364`), so it runs on in the camera and
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:810-812` at
+`8e5c5ea4`); one opened on the raw route registers nothing with its camera
+subsystem (`docs/websockets_api.md:2367-2369`), so it runs on in the camera and
 holds its stream there after the client that opened it left. Here the server
 remembers which connection sent the `ProvideOffer` (without a session id) or
 the `SolicitOffer`, on either command, and sends the camera an `EndSession`
@@ -348,9 +345,9 @@ session is to last.
 node answers `RemoveFabric` with a `NOCResponse`, whose status says whether the
 fabric is gone; the command itself succeeds either way. matterjs-server does not
 look at it and answers `{}`
-(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:2475-2482`,
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:2593-2600`,
 `packages/ws-controller/src/controller/ControllerCommandHandler.ts:2904-2906` at
-`8ceddf9a`), so a client that takes an access away from another controller is
+`8e5c5ea4`), so a client that takes an access away from another controller is
 told that it is gone while it stands. Here a status other than `Ok` is
 `UnknownError` (0), the details naming it and the node's own text; an answer
 that is no `NOCResponse` is one too. The status is in the details only: the
@@ -360,7 +357,7 @@ that is no `NOCResponse` is one too. The status is in the details only: the
 become one `node_updated`.** matterjs-server keeps one waiting frame per
 attribute path and bounds only the others, since the paths are those of a finite
 data model (`packages/ws-controller/src/server/WebSocketConnection.ts:229-232`
-at `8ceddf9a`). A device states its own paths, though, in its attribute lists,
+at `8e5c5ea4`). A device states its own paths, though, in its attribute lists,
 and can state new ones for as long as it runs. Here an outbox above its cap
 turns the waiting frames of a node that has more than its share of the cap (20)
 into one `node_updated` with the node's newest data, before any event of another
@@ -373,8 +370,8 @@ endpoint changes do.
 **B44 — the search of a commissioning ends with the client that asked for
 it.** matterjs-server does not tie a commissioning to its connection: on a
 close it releases the connection's subscriptions and camera sessions
-(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:795-813` at
-`8ceddf9a`), and the search goes on until its time is up, which
+(`packages/ws-controller/src/server/WebSocketControllerHandler.ts:800-818` at
+`8e5c5ea4`), and the search goes on until its time is up, which
 `discovery_timeout_s` sets as high as 48 hours. A device that shows up then is
 commissioned with nobody waiting for it. Here the search and the attempts on the
 passcode end with the connection. Once a device took the passcode the
@@ -417,7 +414,7 @@ would take every other device off the network.
 
 **B46 — what a client stores with the server is bounded.** matterjs-server keeps
 every Wi-Fi and Thread credential it is given, of any length and number
-(`packages/ws-controller/src/server/ConfigStorage.ts:266-307` at `8ceddf9a`).
+(`packages/ws-controller/src/server/ConfigStorage.ts:266-307` at `8e5c5ea4`).
 Here a value no node could take, an SSID over 32 bytes, a password over 64 or a
 dataset over 254, is `InvalidArguments` when it is stored and not when a device
 is commissioned with it, and there are at most 100 entries of a kind with an id

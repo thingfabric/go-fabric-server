@@ -24,8 +24,8 @@ import (
 // networks").
 
 // threadCommands opt the connection in to thread_diagnostics_updated, also when
-// they fail (packages/ws-controller/src/server/WebSocketControllerHandler.ts:143-145,
-// :815-818 at 8ceddf9a).
+// they fail (packages/ws-controller/src/server/WebSocketControllerHandler.ts:146-148,
+// :820-823 at 8e5c5ea4).
 var threadCommands = map[string]bool{"get_thread_border_routers": true, "get_thread_diagnostics": true}
 
 // threadBorderRouter is matter.js's BorderRouterEntry, which matterjs-server
@@ -54,7 +54,7 @@ type threadBorderRouter struct {
 }
 
 // The shapes of a batch (packages/ws-client/src/models/model.ts:25-226 at
-// 8ceddf9a). Every field of a node is optional: a node has the records it
+// 8e5c5ea4). Every field of a node is optional: a node has the records it
 // answered.
 type (
 	threadBatch struct {
@@ -167,16 +167,16 @@ type (
 )
 
 // cmdGetThreadBorderRouters lists the border routers the registry knows
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1075-1078 at
-// 8ceddf9a). Only DNS-SD is read for it.
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1080-1083 at
+// 8e5c5ea4). Only DNS-SD is read for it.
 func cmdGetThreadBorderRouters(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {
 	return wireBorderRouters(s.b().BorderRouters().List()), nil
 }
 
 // cmdGetThreadDiagnostics answers the diagnostics of one network, or without
 // ext_pan_id what is cached of all, and starts collecting those anew
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2276-2300 at
-// 8ceddf9a). Without the service — the host asks no border router — it is null
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2394-2418 at
+// 8e5c5ea4). Without the service — the host asks no border router — it is null
 // and the empty list, as there with the feature disabled. An ext_pan_id of null
 // is no id, not an absent one, as there.
 func cmdGetThreadDiagnostics(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
@@ -214,8 +214,8 @@ func cmdGetThreadDiagnostics(ctx context.Context, s *Server, c *call) (any, *pro
 // threadBatchChanged sends thread_diagnostics_updated to the connections that
 // asked for Thread data: the newest batch of a network wins on a slow one, and
 // it is encoded when its turn comes, so the time it has left is then's
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:666-682 at
-// 8ceddf9a).
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:671-687 at
+// 8e5c5ea4).
 func (s *Server) threadBatchChanged(svc *controller.ThreadDiagnostics, b controller.ThreadDiagnosticsBatch) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -269,9 +269,9 @@ func unzoned(addrs []netip.Addr) []string {
 // both. no_source is the reason of a network none of whose border routers has
 // the REST API; matterjs-server says no_credentials there
 // (packages/ws-controller/src/controller/ThreadDiagnosticsService.ts:528-540 at
-// 8ceddf9a), which a stored dataset would mend, and here none does. Its
+// 8e5c5ea4), which a stored dataset would mend, and here none does. Its
 // dashboard shows both alike
-// (packages/dashboard/src/pages/network/network-details.ts:965-967 at 8ceddf9a).
+// (packages/dashboard/src/pages/network/network-details.ts:965-967 at 8e5c5ea4).
 var wireReasons = map[netdiag.Reason]string{
 	netdiag.ReasonUnreachable:    "rest_unreachable",
 	netdiag.ReasonProtocol:       "rest_protocol",
@@ -279,7 +279,7 @@ var wireReasons = map[netdiag.Reason]string{
 }
 
 // wireThreadBatch is a batch in matterjs-server's wire shape
-// (packages/ws-controller/src/server/serializeBatch.ts:95-106 at 8ceddf9a).
+// (packages/ws-controller/src/server/serializeBatch.ts:95-106 at 8e5c5ea4).
 func wireThreadBatch(svc *controller.ThreadDiagnostics, b controller.ThreadDiagnosticsBatch) threadBatch {
 	w := threadBatch{
 		ExtPanIDHex: b.ExtPANID, NetworkName: b.NetworkName, CollectedAt: b.CollectedAt.UnixMilli(),
@@ -301,7 +301,7 @@ func wireThreadBatch(svc *controller.ThreadDiagnostics, b controller.ThreadDiagn
 }
 
 // wireThreadNode is one node's records
-// (packages/ws-controller/src/server/serializeBatch.ts:19-93 at 8ceddf9a): octets as
+// (packages/ws-controller/src/server/serializeBatch.ts:19-93 at 8e5c5ea4): octets as
 // upper-case hex, and the children's addresses and the neighbours of a router
 // left out, as there.
 func wireThreadNode(r *thread.DiagnosticResponse) threadNode {

@@ -15,8 +15,8 @@ import (
 // (FeatureMap, AttributeList, the command lists, ClusterRevision) of a primed
 // node goes out as attribute_updated, as matterjs-server's change bus forwards
 // one by the id of matter.js's Global.attributes
-// (packages/ws-controller/src/controller/PeerChangeBus.ts:27-28, :246-252 at
-// 8ceddf9a). The cache keys every attribute by its id, globals included, so
+// (packages/ws-controller/src/controller/PeerChangeBus.ts:27-28, :35-43 at
+// 8e5c5ea4). The cache keys every attribute by its id, globals included, so
 // none is passed over.
 func TestGlobalAttributeChangeIsAttributeUpdated(t *testing.T) {
 	r := newCacheRig(t, false, client.Connected)

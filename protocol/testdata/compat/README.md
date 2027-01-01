@@ -3,7 +3,7 @@
 The JSON examples of matterjs-server's `docs/websockets_api.md`
 (<https://github.com/matter-js/matterjs-server>, Copyright 2025-2026
 Open Home Foundation, Apache-2.0, commit
-`8ceddf9acb01d22256a8c4ce81176c192feccaa8`, version 1.6.1), one file per
+`8e5c5ea482efa94053919495a03b6c133452ce6d`, version 1.6.2), one file per
 fenced `json` block that parses, named `<command or event>.<kind>.json`
 after the heading above it; `kind` is `request`, `response`, `event` or
 `value` (a bare result). One example is adapted: `node_added.event.json`

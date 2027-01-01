@@ -108,7 +108,7 @@ func isNumberLiteral(b []byte) bool {
 // DecodeArgs decodes a request's args into dst with numbers kept exact
 // (json.Number for an interface field). Unknown keys are ignored, as
 // python-matter-server ignores them (parse_arguments with strict=False,
-// docs/websockets_api.md:2624-2628). A failure is InvalidArguments naming
+// docs/websockets_api.md:2629-2633). A failure is InvalidArguments naming
 // the command, the argument where the decoder knows it, and the JSON type it
 // had: never the value, which can be a passcode or a key.
 func DecodeArgs(command string, args json.RawMessage, dst any) *Error {
@@ -166,7 +166,7 @@ func kindOf(b []byte) string {
 // passes through a float. A negative, fractional or exponent form, a
 // string and an out-of-range number are refused. matterjs-server states the
 // rule for the node_id of its camera commands, where a number above 2^53 that
-// is no integer literal is error 8 (docs/websockets_api.md:1933-1967).
+// is no integer literal is error 8 (docs/websockets_api.md:1936-1970).
 type Uint64 uint64
 
 // UnmarshalJSON implements json.Unmarshaler.

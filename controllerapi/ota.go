@@ -114,7 +114,7 @@ func newOTAService(cfg OTA, log *slog.Logger) *otaService {
 // observe follows the manager: the cache as matterjs-server keeps it
 // (filled on updateAvailable, cleared on updateDone and on updateFailed,
 // packages/ws-controller/src/controller/ControllerCommandHandler.ts:834-851
-// at 8ceddf9a), so the next check_node_update or update_node asks the
+// at 8e5c5ea4), so the next check_node_update or update_node asks the
 // manager again after a failed or cancelled update;
 // and one log line per state change of an update (progress
 // reaches clients as the requestor's attributes, not as an event).

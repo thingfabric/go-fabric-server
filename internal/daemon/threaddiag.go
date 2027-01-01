@@ -12,7 +12,7 @@ import (
 )
 
 // checkProbePort refuses a --thread-rest-probe-port that is no TCP port, as
-// matterjs-server does (packages/matter-server/src/cli.ts:367-374 at 8ceddf9a);
+// matterjs-server does (packages/matter-server/src/cli.ts:367-374 at 8e5c5ea4);
 // 0 is the default here.
 func checkProbePort(c Config) error {
 	if c.ThreadRESTProbePort < 0 || c.ThreadRESTProbePort > 65535 {

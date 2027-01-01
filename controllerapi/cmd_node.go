@@ -94,7 +94,7 @@ func cmdGetNode(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 // node_removed, as no node_added announced it (#75): a deliberate difference from
 // matterjs-server, which answers NodeNotExists
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2789-2792 at
-// 8ceddf9a; docs/protocol.md). One whose earlier removal was cut short and whose
+// 8e5c5ea4; docs/protocol.md). One whose earlier removal was cut short and whose
 // device is not reached is forgotten locally too (removeNode): matterjs-server
 // does that on the first removal (:2800-2815), this server only on a repeated
 // one.
@@ -196,7 +196,7 @@ func addresses(n *client.Node, scoped bool) []string {
 
 // cmdGetNodeIPAddresses lists the node's addresses from its record.
 // matterjs-server looks the node up anew over DNS-SD without prefer_cache
-// (getNodeIpAddresses, ControllerCommandHandler.ts:2675-2707 at 8ceddf9a);
+// (getNodeIpAddresses, ControllerCommandHandler.ts:2675-2707 at 8e5c5ea4);
 // go-fabric's facade offers no route for that, so prefer_cache is accepted
 // and the record answers either way.
 func cmdGetNodeIPAddresses(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
@@ -217,8 +217,8 @@ func cmdGetNodeIPAddresses(_ context.Context, s *Server, c *call) (any, *protoco
 
 // pingArgs are ping_node's arguments: matterjs-server's node_id and attempts
 // (#handlePingNode,
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:2231-2235 at
-// 8ceddf9a), and the details extension.
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:2349-2353 at
+// 8e5c5ea4), and the details extension.
 type pingArgs struct {
 	nodeArg
 	Attempts *int `json:"attempts"`
@@ -547,7 +547,7 @@ func (s *Server) basicWindow(n *client.Node, timeout time.Duration) windowData {
 // cmdOpenCommissioningWindow opens an enhanced commissioning window on the
 // node (client.Node.OpenCommissioningWindow, go-fabric v0.12.1) for
 // timeout seconds — matterjs-server's #handleOpenCommissioningWindow
-// (WebSocketControllerHandler.ts:2398-2412, ControllerCommandHandler.ts:2851-2866):
+// (WebSocketControllerHandler.ts:2516-2530, ControllerCommandHandler.ts:2851-2866):
 // iteration, option and discriminator are accepted and not used (the
 // window takes a random discriminator and passcode), a timeout that is not
 // a positive number is InvalidArguments, and the answer carries the

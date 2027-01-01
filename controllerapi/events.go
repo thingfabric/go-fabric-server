@@ -17,7 +17,7 @@ import (
 )
 
 // eventHistorySize is matterjs-server's EVENT_HISTORY_SIZE
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:113), the
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:116), the
 // events diagnostics returns.
 const eventHistorySize = 25
 
@@ -123,7 +123,7 @@ type serverInfoData struct {
 }
 
 // serverInfo builds server_info —
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1163-1183.
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1170-1190.
 // sdk_version has matterjs-server's form, "<server>/<version>
 // (<stack>/<version>)".
 func (s *Server) serverInfo() serverInfoData {
@@ -134,7 +134,7 @@ func (s *Server) serverInfo() serverInfoData {
 		Capabilities:              s.Capabilities(),
 		// matterjs-server's commandHandler.bleEnabled: a BLE backend is
 		// configured
-		// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1180).
+		// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1187).
 		// ble_proxy_enabled stays false: it is matterjs-server's /ble
 		// endpoint, not ours.
 		BluetoothEnabled: s.opts.BLE != nil,
@@ -164,7 +164,7 @@ func (s *Server) serverInfo() serverInfoData {
 }
 
 // broadcastServerInfo sends server_info_updated to every connection
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1189-1216;
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1196-1223;
 // reliable, not only to the listening ones).
 func (s *Server) broadcastServerInfo() {
 	frame := s.eventFrame("server_info_updated", s.serverInfo())

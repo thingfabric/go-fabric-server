@@ -12,7 +12,7 @@ import (
 
 // TestEventDataTimestamp pins the event timestamp of the wire
 // (matterjs-server's timestamp_type,
-// packages/ws-controller/src/server/Converters.ts:768-779 at 8ceddf9a): an
+// packages/ws-controller/src/server/Converters.ts:768-779 at 8e5c5ea4): an
 // absolute variant as it came, a resolved delta as the absolute time on its
 // clock (epoch type 1, system type 0), anything else at reception time (type
 // 2) — never a raw delta as a POSIX time.

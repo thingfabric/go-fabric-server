@@ -32,7 +32,7 @@ func (r *recordSocket) Abort(string)               {}
 // TestReplyFallbackKeepsMessageID: a response that does not encode is
 // replaced by an error frame under the request's message_id, so the
 // caller's call resolves (matterjs-server answers an error under the request's
-// id too, WebSocketControllerHandler.ts:1150-1153 at 8ceddf9a).
+// id too, WebSocketControllerHandler.ts:1157-1160 at 8e5c5ea4).
 func TestReplyFallbackKeepsMessageID(t *testing.T) {
 	sock := &recordSocket{}
 	send := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{})

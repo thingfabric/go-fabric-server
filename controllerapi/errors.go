@@ -20,7 +20,7 @@ import (
 
 // statusOf is the Matter status a device answered with, when err is one —
 // matterjs-server's statusResponseOf
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:233-245).
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:236-248).
 func statusOf(err error) (status int, cluster *int, ok bool) {
 	var se *client.StatusError
 	if !errors.As(err, &se) {
@@ -46,7 +46,7 @@ func unreachable(err error) bool {
 // nodeError maps an error of an interaction with a node: a device status is
 // UnknownError with status and cluster_status (the error_code matterjs-server
 // gives an error that is not one of its own,
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1146-1161);
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1153-1168);
 // a node not reached is NodeNotResolving; a node not (yet) commissioned
 // NodeNotReady.
 func nodeError(command string, err error) *protocol.Error {
@@ -65,15 +65,15 @@ func nodeError(command string, err error) *protocol.Error {
 // commissionError maps a failed commissioning to NodeCommissionFailed with the
 // reason (docs/websockets_api.md:66-74) — matterjs-server's
 // commissionFailureOf
-// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:446-473
-// at 8ceddf9a): an attestation the policy rejects is attestation-rejected
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:447-472
+// at 8e5c5ea4): an attestation the policy rejects is attestation-rejected
 // (commissioner.ErrAttestationRejected, go-fabric v0.12.1). A code the decoder
 // refuses is InvalidArguments with invalid-payload, as its decodePairingCode
 // answers (packages/ws-controller/src/controller/onboardingPayload.ts:40-52).
 // not-discovered, passcode-mismatch and timeout are told apart as there
-// (ControllerCommandHandler.ts:457-471); timeout here also takes a device that is not reached
+// (ControllerCommandHandler.ts:456-470); timeout here also takes a device that is not reached
 // (unreachable), and a search that ended while a device it found had not
-// answered yet is one too (discovery.ErrDiscoveryIncomplete, :463-464). A failure neither server classifies has reason other (:472) —
+// answered yet is one too (discovery.ErrDiscoveryIncomplete, :462-463). A failure neither server classifies has reason other (:471) —
 // here go-fabric's controller.ErrClosed for a closed controller and its
 // controller.ErrConfiguration refusals among them (BLE without a
 // network). The message texts are this

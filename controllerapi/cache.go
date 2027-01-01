@@ -43,10 +43,10 @@ type nodeState struct {
 	// primed is set once the node was Connected since the server started —
 	// matterjs-server's change bus latching the peer as reporting from its
 	// first established subscription
-	// (packages/ws-controller/src/controller/PeerChangeBus.ts:60-66, :115-117,
-	// :118-129 at 8ceddf9a). Before, a change is sent as node_updated only, as
+	// (packages/ws-controller/src/controller/PeerChangeBus.ts:84-90, :132-134,
+	// :135-146 at 8e5c5ea4). Before, a change is sent as node_updated only, as
 	// the values of a first report are not sent as attribute_updated
-	// (docs/websockets_api.md:2165). go-fabric's Connected additionally needs
+	// (docs/websockets_api.md:2170). go-fabric's Connected additionally needs
 	// a session (controller/client/network.go:668 at v0.28.0), so this
 	// approximates the latch.
 	primed bool
@@ -168,7 +168,7 @@ func (st *nodeState) setState(state client.ConnectionState) {
 }
 
 // availableFor is matterjs-server's availability of a node
-// (packages/ws-controller/src/controller/Nodes.ts:122-137 at 8ceddf9a): its
+// (packages/ws-controller/src/controller/Nodes.ts:122-137 at 8e5c5ea4): its
 // connection state is Connected or Reconnecting (:127-129), and it does not
 // wait for its first report (:135-137) — only a restored node waits, until it
 // is primed
@@ -261,7 +261,7 @@ func (st *nodeState) isBridge() bool {
 }
 
 // matterVersion is matterjs-server's determineMatterVersion
-// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:203-225):
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:204-226):
 // the SpecificationVersion as major.minor.patch (its top three bytes), else an
 // estimate from DataModelRevision. The bytes are go-fabric's
 // client.SpecVersionOf; the string keeps matterjs-server's three components
@@ -423,8 +423,8 @@ func (s *Server) warnNested(st *nodeState, where slog.Attr) {
 // attribute_updated for changed and removed values, node_updated for a change
 // of structure, availability or the set of attributes, then endpoint_added /
 // endpoint_removed (a node_updated carrying an added endpoint goes first,
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:496-504,
-// called at :625), node_added for a node new to the cache and node_removed for
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:501-509,
+// called at :630), node_added for a node new to the cache and node_removed for
 // one that left it.
 func (s *Server) refresh(id string) {
 	b := s.b()
@@ -481,7 +481,7 @@ func (s *Server) applyLocked(id string, old, st *nodeState) {
 				continue
 			}
 			// An endpoint that is gone is told by endpoint_removed, not by
-			// its attributes (docs/websockets_api.md:2165).
+			// its attributes (docs/websockets_api.md:2170).
 			if ep, err := strconv.ParseUint(k[:strings.IndexByte(k, '/')], 10, 16); err == nil && !st.endpoints[datatype.EndpointNumber(ep)] {
 				continue
 			}
@@ -528,7 +528,7 @@ func (s *Server) emitLocked(send func(c *wsConn)) {
 
 // attributeUpdatedLocked is attribute_updated, coalesced per node and path
 // under backpressure
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:536-564). For
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:541-569). For
 // a client that is far behind many of them give way to one node_updated, which
 // holds their values (protocol.Conn.SendPart; docs/by_design.md B43).
 func (s *Server) attributeUpdatedLocked(st *nodeState, key string, value any) {
@@ -545,7 +545,7 @@ func (s *Server) attributeUpdatedLocked(st *nodeState, key string, value any) {
 func nodeKey(id datatype.NodeID) string { return "node:" + strconv.FormatUint(uint64(id), 10) }
 
 // nodeUpdatedLocked is node_updated, coalesced per node under backpressure
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:467-471): a
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:472-476): a
 // later node_updated of the node replaces a queued one, so the frame sent
 // holds the state of the latest change.
 func (s *Server) nodeUpdatedLocked(st *nodeState) {

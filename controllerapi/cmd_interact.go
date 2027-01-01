@@ -75,7 +75,7 @@ func stringOrList(raw json.RawMessage) ([]string, bool) {
 // cmdReadAttribute reads attribute paths, wildcards allowed, in batches of nine
 // without data version filters, unfiltered unless fabric_filtered
 // (ControllerCommandHandler.ts:1420-1470,
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1492-1506).
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1499-1513).
 func cmdReadAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
@@ -294,7 +294,7 @@ func timedTimeout(command string, raw *json.Number) (time.Duration, *protocol.Er
 }
 
 // cmdWriteAttribute writes one attribute on one endpoint, or on every endpoint
-// with "*" (WebSocketControllerHandler.ts:1651-1691). An attribute the model
+// with "*" (WebSocketControllerHandler.ts:1658-1698). An attribute the model
 // marks Atomic is answered BUSY, unsent, until a write_atomic_attribute under way
 // on its cluster ends (atomicBusy). A Group Node ID writes to the group
 // (groupWrite).
@@ -342,7 +342,7 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 		return nil, perr
 	}
 	// A fabric-scoped list is written only for our fabric
-	// (ControllerCommandHandler.ts:1849-1862 at 8ceddf9a): an entry
+	// (ControllerCommandHandler.ts:1849-1862 at 8e5c5ea4): an entry
 	// naming another fabric, or one we cannot check yet, refuses the write
 	// before anything is sent — InvalidArguments for a wildcard endpoint,
 	// CONSTRAINT_ERROR for a specific one; an entry with 0 or null goes
@@ -365,7 +365,7 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	// The check and the send are not one step: a write_atomic_attribute
 	// that takes the lock between them is not seen. matterjs-server's
 	// handleWriteAttribute checks the same way (ControllerCommandHandler.ts:1838-1870
-	// at 8ceddf9a); closing the gap would hold every write of the cluster
+	// at 8e5c5ea4); closing the gap would hold every write of the cluster
 	// behind the lock for the whole send.
 	if busy := s.atomicBusy(n, nodeID, wp); len(busy) > 0 {
 		return busy, nil
@@ -373,21 +373,21 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	// matterjs-server writes an untimed value for one endpoint to the node's
 	// state, which refuses a fabric-scoped list as long as our fabric index there
 	// is unknown: 135, whether or not an entry has a FabricIndex
-	// (docs/websockets_api.md:615-617 at 8ceddf9a).
+	// (docs/websockets_api.md:615-617 at 8e5c5ea4).
 	if attr != nil && attr.FabricScopedList && wp.Endpoint != nil && timed == 0 && fabricIndexOnPeer(n) == 0 {
 		s.log.Warn("fabricserver.write.fabric_index_unknown", slog.String("command", c.req.Command), slog.Uint64("node_id", uint64(nodeID)), slog.String("attribute", attr.Name))
 		return constraintError(*wp.Endpoint, *wp.Cluster, *wp.Element), nil
 	}
 	// A list goes out in chunks to one endpoint only: with "*" the device
 	// expands the path per endpoint, and matterjs-server sends the list whole
-	// (ControllerCommandHandler.ts:1892-1893 at 8ceddf9a).
+	// (ControllerCommandHandler.ts:1892-1893 at 8e5c5ea4).
 	opts := client.WriteOptions{Timed: timed > 0 || attrTimed, TimedTimeout: timed, DisableListChunking: wp.Endpoint == nil}
 	w := client.WriteRequest{Path: attributePath(wp), Value: value}
 	statuses, err := writeToNode(n, ctx, []client.WriteRequest{w}, opts)
 	if err != nil && firstFailed(statuses) == nil {
 		// A device that refuses the write as a whole gives one endpoint its
 		// status; with "*" there is none to name, and it is an error
-		// (ControllerCommandHandler.ts:1688-1689, :1914-1922 at 8ceddf9a).
+		// (ControllerCommandHandler.ts:1688-1689, :1914-1922 at 8e5c5ea4).
 		st, _ := writeFailure(nil, err)
 		if st == nil || wp.Endpoint == nil {
 			return nil, nodeError(c.req.Command, err)
@@ -413,7 +413,7 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 // endpointStatuses is a write's answer with one status per endpoint, in the
 // order the endpoints first appear: a list written in chunks answers once per
 // chunk, and an endpoint's first failure is its status
-// (ControllerCommandHandler.ts:1899-1913 at 8ceddf9a). The statuses are those of
+// (ControllerCommandHandler.ts:1899-1913 at 8e5c5ea4). The statuses are those of
 // one attribute.
 func endpointStatuses(statuses client.WriteStatuses) client.WriteStatuses {
 	out := make(client.WriteStatuses, 0, 1)
@@ -447,7 +447,7 @@ func firstFailed(statuses client.WriteStatuses) *client.WriteStatus {
 }
 
 // cmdDeviceCommand invokes a command by name with its payload by field
-// names (WebSocketControllerHandler.ts:1812-1932, docs/websockets_api.md:955-1005).
+// names (WebSocketControllerHandler.ts:1819-1939, docs/websockets_api.md:955-1005).
 // A command the snapshot does not have for the cluster, or a payload that
 // does not fit it, is InvalidArguments. A Group Node ID invokes on the group
 // (groupInvoke).
@@ -506,9 +506,9 @@ func cmdDeviceCommand(ctx context.Context, s *Server, c *call) (any, *protocol.E
 	}
 	// A WebRtcTransportProvider EndSession ends the camera service's
 	// records of the session with it, the connection the requester
-	// (Provider.EndSession, as WebSocketControllerHandler.ts:1876-1889 hooks
+	// (Provider.EndSession, as WebSocketControllerHandler.ts:1883-1896 hooks
 	// it); without a readable session id it is the plain invoke
-	// (:1881-1884).
+	// (:1888-1891).
 	if svc := s.cameraService(); svc != nil && clusterID == wpdef.ClusterID && datatype.CommandID(cmd.ID) == wpdef.CmdEndSession {
 		if req, ok := endSessionOf(a.Payload); ok {
 			p, err := svc.Provider(n, endpoint)
@@ -562,7 +562,7 @@ type batchedResult struct {
 // cmdBatchedDeviceCommands invokes several commands on one node in one
 // InvokeRequest, in their order (client.Node.InvokeBatch, go-fabric v0.12.1) —
 // matterjs-server's #handleBatchedDeviceCommands
-// (WebSocketControllerHandler.ts:1903-1965,
+// (WebSocketControllerHandler.ts:1910-1972,
 // ControllerCommandHandler.ts:2308-2393): every entry is checked before the
 // request goes out; a batch above the node's MaxPathsPerInvoke is refused, not
 // split; a failed command leaves the others' results as they are, a failed
@@ -620,7 +620,7 @@ func cmdBatchedDeviceCommands(ctx context.Context, s *Server, c *call) (any, *pr
 }
 
 // batchRequests checks and encodes the entries of batched_device_commands
-// (WebSocketControllerHandler.ts:1908-1932).
+// (WebSocketControllerHandler.ts:1915-1939).
 func batchRequests(version *model.VersionProfile, command string, raw []json.RawMessage) (reqs []client.CommandRequest, anyTimed bool, perr *protocol.Error) {
 	reqs = make([]client.CommandRequest, 0, len(raw))
 	for i, r := range raw {

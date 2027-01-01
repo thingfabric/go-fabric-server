@@ -726,8 +726,8 @@ func (r *configRefuser) Pair(context.Context, controller.PairTarget, controller.
 // other ErrConfiguration refusals of a pairing — BLE without a network — are
 // NodeCommissionFailed with reason other, as matterjs-server's
 // commissionFailureOf answers a failure it does not classify
-// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:446-472 at
-// 8ceddf9a).
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:447-471 at
+// 8e5c5ea4).
 func TestCommissionConfigurationErrors(t *testing.T) {
 	rec := &configRefuser{}
 	e := newEnv(t, envOptions{backend: func(b controllerapi.Backend) controllerapi.Backend {

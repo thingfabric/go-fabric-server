@@ -235,7 +235,7 @@ func TestSettingsSealedAtRest(t *testing.T) {
 }
 
 // TestNormalizeLabel holds matterjs-server's normalizeFabricLabel
-// (packages/ws-controller/src/server/ConfigStorage.ts:50-53 at 8ceddf9a): the
+// (packages/ws-controller/src/server/ConfigStorage.ts:50-53 at 8e5c5ea4): the
 // spaces around a label go, an empty one is the default, and 32 bytes of whole
 // runes stay, with no space at the end.
 func TestNormalizeLabel(t *testing.T) {

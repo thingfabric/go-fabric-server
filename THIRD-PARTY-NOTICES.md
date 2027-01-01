@@ -131,8 +131,8 @@ these works are licensed under the Apache License 2.0, whose text is
 matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0
 ([text](LICENSE)).
 
-- Source: <https://github.com/matter-js/matterjs-server>, read at `8ceddf9a`
-  (1.6.1).
+- Source: <https://github.com/matter-js/matterjs-server>, read at `8e5c5ea4`
+  (1.6.2).
 - Portions: commands, events, camera, topology and firmware upload in
   `controllerapi/`, the connection and the envelopes in `protocol/`, the client
   in `client/`, the image store in `internal/otastore/`, and tests of these.
@@ -146,7 +146,7 @@ matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0
   cases name their file, and those of `script/customsnapshot`.
 - `protocol/testdata/compat/*.json`: the 90 JSON examples of its
   `docs/websockets_api.md` (commit
-  `8ceddf9acb01d22256a8c4ce81176c192feccaa8`), unchanged but for
+  `8e5c5ea482efa94053919495a03b6c133452ce6d`), unchanged but for
   `node_added.event.json`. `protocol/testdata/compat/python/*.json`: 21
   messages composed here in the shape of its python client; the messages of the
   errors 100 and 102 to 106 are its texts. The README of each directory names

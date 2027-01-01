@@ -223,6 +223,8 @@ func TestGroupArguments(t *testing.T) {
 		{"device_command", command(map[string]any{"cluster_id": nil}), "cluster_id is required"},
 		{"device_command", command(map[string]any{"cluster_id": 0xFFF0}), "has no command"},
 		{"device_command", command(map[string]any{"command_name": "Fly"}), "has no command"},
+		// A response command (packages/ws-controller/test/GroupcastTest.ts:208-222).
+		{"device_command", command(map[string]any{"cluster_id": 4, "command_name": "addGroupResponse"}), "has no command"},
 		{"device_command", command(map[string]any{"cluster_id": 257, "command_name": "LockDoor"}), "timed request"},
 		{"device_command", command(map[string]any{"payload": map[string]any{"nonsense": 1}}), "nonsense"},
 		{"write_attribute", write("1/6/16385", 5, nil), "endpoint"},

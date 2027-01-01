@@ -30,7 +30,7 @@ import (
 // its inputs. The package has the behaviour of matterjs-server's
 // NetworkTopologyService
 // (packages/ws-controller/src/controller/NetworkTopologyService.ts at
-// 8ceddf9a): debounced rebuilds, a periodic one, a refresh of the
+// 8e5c5ea4): debounced rebuilds, a periodic one, a refresh of the
 // diagnostics at a bounded concurrency, an event only when the graph
 // moved. The imported test
 // nodes join the graph as a topology.Source (testnodes.go); a neighbour
@@ -61,7 +61,7 @@ var (
 
 // topologyNode is NetworkTopologyNode
 // (python_client/matter_server/common/models.py:319-348; matterjs-server
-// packages/ws-client/src/models/model.ts:273-315 at 8ceddf9a, the border router's
+// packages/ws-client/src/models/model.ts:273-315 at 8e5c5ea4, the border router's
 // host_name, vendor_name, model_name and last_seen in epoch ms), with our
 // ip_addresses extension (the node's known addresses; an old client ignores the
 // key).
@@ -111,14 +111,14 @@ type networkTopology struct {
 }
 
 // cmdGetNetworkTopology answers the topology
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2302-2311 at
-// 8ceddf9a) and from then on, also when it fails, network_topology_updated goes
-// to the connection (:819). refresh re-reads the diagnostics of every available
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2420-2429 at
+// 8e5c5ea4) and from then on, also when it fails, network_topology_updated goes
+// to the connection (:824). refresh re-reads the diagnostics of every available
 // Thread or Wi-Fi node first (Service.Refresh); a refresh that fails is logged
 // and the graph as it stands is answered, as matterjs-server's refresh is best
 // effort (NetworkTopologyService.ts:197-207). Without refresh it answers through
 // Service.Snapshot, not the pure read matterjs-server's getTopology is
-// (NetworkTopologyService.ts:179-182 at 8ceddf9a): the graph a client is handed
+// (NetworkTopologyService.ts:179-182 at 8e5c5ea4): the graph a client is handed
 // is the one the change gate compares the next rebuild against, so a node shown
 // and removed before its commissioning's debounced rebuild ran is told as removed
 // (go-fabric#676, server #106).
@@ -150,7 +150,7 @@ func cmdGetNetworkTopology(ctx context.Context, s *Server, c *call) (any, *proto
 // only (go-fabric's Direction.LQI is 0 on Wi-Fi, which has none), the
 // addresses without their zone, string-sorted, as get_node_ip_addresses
 // answers them (cmd_node.go addresses); a border router's last_seen in
-// epoch ms (NetworkTopologyService.ts:454-469 at 8ceddf9a).
+// epoch ms (NetworkTopologyService.ts:454-469 at 8e5c5ea4).
 func wireTopology(t topology.Topology) networkTopology {
 	out := networkTopology{
 		CollectedAt: t.CollectedAt.UnixMilli(),
@@ -232,7 +232,7 @@ func ipStrings(addrs []netip.Addr) []string {
 // tells only a graph that moved (matterjs-server's hashTopology gate,
 // NetworkTopologyService.ts:279-285, :530-539), the latest one winning
 // on a slow connection (the "network_topology" coalescing of
-// WebSocketControllerHandler.ts:690-702).
+// WebSocketControllerHandler.ts:695-707).
 func (s *Server) topologyChanged(_ context.Context, t topology.Topology) {
 	s.mu.Lock()
 	want := false

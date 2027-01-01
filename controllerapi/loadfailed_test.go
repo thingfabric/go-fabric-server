@@ -218,7 +218,7 @@ drain:
 // get_node keeps the old value. matterjs-server reads unfiltered by default
 // too
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1420-1434
-// at 8ceddf9a) over the same matter.js rule. It logs.
+// at 8e5c5ea4) over the same matter.js rule. It logs.
 func TestUnfilteredReadLeavesTheCache(t *testing.T) {
 	e := newEnv(t, envOptions{server: controllerapi.Options{DisableAutoSubscription: true}})
 	n := e.commission()

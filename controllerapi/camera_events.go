@@ -26,12 +26,12 @@ import (
 // camera_start_stream's response.
 //
 // A connection opts in by the commands it issues, before they are dispatched
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:817-822):
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:822-827):
 // any command of webrtcOptIn to the webrtc_callback of the sessions nobody
-// owns (WebSocketControllerHandler.ts:151-158), any camera_* command to
+// owns (WebSocketControllerHandler.ts:154-161), any camera_* command to
 // camera_session_ended and camera_stream_evicted
-// (WebSocketControllerHandler.ts:160-172; send_webrtc_provider_command is
-// schema 12 and does not count, docs/websockets_api.md:2394). The connection's
+// (WebSocketControllerHandler.ts:163-175; send_webrtc_provider_command is
+// schema 12 and does not count, docs/websockets_api.md:2399). The connection's
 // id is the owner of the sessions it starts.
 //
 // A session's own signals are its Session.Signals channel, buffered by
@@ -40,7 +40,7 @@ import (
 // hands the session to a drain once the response is sent (call.after), so the
 // response that names the session reaches its connection before the first
 // webrtc_callback of it, and no other connection sees them
-// (docs/websockets_api.md:1508, :2355-2359). What is left to hold is the table
+// (docs/websockets_api.md:1508, :2360-2364). What is left to hold is the table
 // of each unanswered start: the camera_session_ended of its session, and the
 // candidates queued by key.
 var (
@@ -168,7 +168,7 @@ func (s *Server) cameraConns(want func(*wsConn) bool) []*wsConn {
 
 // cameraReleased drops a closing connection from the camera's events and ends
 // the sessions it owns
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:805-807;
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:810-812;
 // go-fabric controller/camera/service.go:481-490 at v0.32.0) and those it
 // opened on the raw route (docs/by_design.md B41), within ctx and at most
 // releaseTimeout: no event reaches it.
@@ -299,13 +299,13 @@ func (s *Server) endRawSession(ctx context.Context, svc *camera.Service, conn *w
 
 // cameraSignal is a signal of a session nobody owns (the raw route): to every
 // connection opted in for webrtc_callback, without a key
-// (docs/websockets_api.md:2361-2369;
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:771-788).
+// (docs/websockets_api.md:2366-2374;
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:776-793).
 // The requestor's refusal of a command for a session it does not hold
 // (controller.CameraSignalRefused) is not an event: matterjs-server forwards
 // the requestor's offer, answer, iceCandidates and end alone
 // (packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:51-122 at
-// 8ceddf9a), and go-fabric logs the refusal (camera.requestor.refused).
+// 8e5c5ea4), and go-fabric logs the refusal (camera.requestor.refused).
 func (s *Server) cameraSignal(_ context.Context, sig controller.CameraSignal) {
 	if sig.Kind == controller.CameraSignalRefused {
 		return
@@ -324,8 +324,8 @@ func (s *Server) cameraSignal(_ context.Context, sig controller.CameraSignal) {
 }
 
 // cameraStreamEvicted goes to every connection opted in for the camera events,
-// the requester included (docs/websockets_api.md:2426;
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:738-755).
+// the requester included (docs/websockets_api.md:2431;
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:743-760).
 func (s *Server) cameraStreamEvicted(_ context.Context, e camera.StreamEvicted) {
 	frame := s.eventFrame("camera_stream_evicted", wireStreamEvicted(e))
 	for _, c := range s.cameraConns(func(c *wsConn) bool { return c.cam.camera.Load() }) {
@@ -333,8 +333,8 @@ func (s *Server) cameraStreamEvicted(_ context.Context, e camera.StreamEvicted) 
 	}
 }
 
-// cameraSessionEnded announces an end (docs/websockets_api.md:2396-2405;
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:712-723):
+// cameraSessionEnded announces an end (docs/websockets_api.md:2401-2410;
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:717-728):
 // never a release (the owner went away, or the server shuts down), never to
 // the requester, whom its response tells; an owned session to its owner only,
 // an ownerless one to every opted-in connection.
@@ -362,7 +362,7 @@ func (s *Server) cameraSessionEnded(_ context.Context, e camera.SessionEnd) {
 
 // sessionEnded routes the end of a session c owns: after the session's last
 // signal, held while its start is unanswered
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:736), and
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:741), and
 // dropped for an id this connection was never handed (a failed start can end).
 func (c *wsConn) sessionEnded(e camera.SessionEnd) {
 	k := sessionAt{e.NodeID, e.Endpoint, e.SessionID}
@@ -497,7 +497,7 @@ func (c *wsConn) removeStartLocked(st *pendingStart) {
 }
 
 // drain sends the session's signals as webrtc_callback, none dropped
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:758-765),
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:763-770),
 // then the session's end if it arrived meanwhile. While the client is behind
 // it takes no further signal, so go-fabric's bound on the unread ones applies
 // (camera.EndSignalOverflow): that ends this session and nothing else.
@@ -520,10 +520,11 @@ func (c *wsConn) drain(k sessionAt, o *ownedSession) {
 // candidatesByKey sends candidates to the session the connection named
 // key on the node and endpoint: queued while its start is not done, else
 // to the open session; a key naming neither is error 8
-// (docs/websockets_api.md:1782-1784).
+// (docs/websockets_api.md:1784-1787).
 //
 // ready is called once the candidates are queued or the session chosen,
-// so the connection's next frame queues behind them.
+// so the connection's next frame queues behind them; the candidates for an
+// open session go out in the order of the commands (inSessionOrder).
 func (c *wsConn) candidatesByKey(ctx context.Context, node datatype.NodeID, endpoint datatype.EndpointNumber, key string, list []wpdef.ICECandidateStruct, ready func()) *protocol.Error {
 	defer ready()
 	c.cam.mu.Lock()
@@ -549,22 +550,70 @@ func (c *wsConn) candidatesByKey(ctx context.Context, node datatype.NodeID, endp
 			return nodeError("camera_provide_ice_candidates", ctx.Err())
 		}
 	}
-	var sess *camera.Session
+	var (
+		k    sessionAt
+		open *ownedSession
+	)
 	for at, o := range c.cam.sessions {
 		if at.node == node && at.endpoint == endpoint && o.sess.Key == key && !o.drained {
-			sess = o.sess
+			k, open = at, o
 			break
 		}
 	}
 	c.cam.mu.Unlock()
-	ready()
-	if sess == nil {
+	if open == nil {
 		return unknownSessionKey(key, node, endpoint)
 	}
-	if err := sess.ProvideICECandidates(ctx, list); err != nil {
-		return cameraError("camera_provide_ice_candidates", err)
+	return c.s.inSessionOrder(ctx, k, ready, func() *protocol.Error {
+		// The session can have ended while the command waited for its turn.
+		c.cam.mu.Lock()
+		still := c.cam.sessions[k] == open && !open.drained
+		c.cam.mu.Unlock()
+		if !still {
+			return unknownSessionKey(key, node, endpoint)
+		}
+		if err := open.sess.ProvideICECandidates(ctx, list); err != nil {
+			return cameraError("camera_provide_ice_candidates", err)
+		}
+		return nil
+	})
+}
+
+// inSessionOrder runs send after the sends of the camera_provide_ice_candidates
+// before it for the same open session, of any connection and however they
+// ended, so candidates reach the camera in the order the commands came
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2168-2186).
+// Other sessions are not held. ready is called once the turn is taken, so the
+// connection's next frame takes a later one. A command whose ctx ends while it
+// waits does not send, and the one after it still waits for those before.
+func (s *Server) inSessionOrder(ctx context.Context, k sessionAt, ready func(), send func() *protocol.Error) *protocol.Error {
+	done := make(chan struct{})
+	s.iceMu.Lock()
+	before := s.iceSends[k]
+	s.iceSends[k] = done
+	s.iceMu.Unlock()
+	ready()
+	leave := func() {
+		s.iceMu.Lock()
+		if s.iceSends[k] == done {
+			delete(s.iceSends, k)
+		}
+		s.iceMu.Unlock()
+		close(done)
 	}
-	return nil
+	if before != nil {
+		select {
+		case <-before:
+		case <-ctx.Done():
+			go func() {
+				<-before
+				leave()
+			}()
+			return nodeError("camera_provide_ice_candidates", ctx.Err())
+		}
+	}
+	defer leave()
+	return send()
 }
 
 func unknownSessionKey(key string, node datatype.NodeID, endpoint datatype.EndpointNumber) *protocol.Error {

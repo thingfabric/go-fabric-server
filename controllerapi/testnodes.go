@@ -27,7 +27,7 @@ import (
 // server's memory without a network peer — matterjs-server's
 // TestNodeCommandHandler
 // (packages/ws-controller/src/controller/TestNodeCommandHandler.ts at
-// 8ceddf9a). go-fabric's registry has no import route, and a test node is not
+// 8e5c5ea4). go-fabric's registry has no import route, and a test node is not
 // a node of our fabric, so they live here, in memory only, lost on a restart
 // as there.
 
@@ -217,8 +217,8 @@ func tooManyTestNodes(command string) *protocol.Error {
 // testNodeSource is the imported test nodes as a source of the topology
 // service (go-fabric topology.Source): matterjs-server's #testNodeSource,
 // which its get_network_topology adds
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:300-304,
-// :2302-2311 at 8ceddf9a). Its images are build inputs only; Service.Refresh
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:305-309,
+// :2420-2429 at 8e5c5ea4). Its images are build inputs only; Service.Refresh
 // never reads a test node.
 type testNodeSource struct{ s *Server }
 
@@ -300,7 +300,7 @@ func (s *Server) testNodeListLocked() []*testNode {
 }
 
 // testCommands are the node commands a test node answers itself
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:326-328
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:331-333
 // #handlerFor and its callers); every other node command takes the registry's
 // route, where the node does not exist.
 var testCommands = map[string]func(ctx context.Context, s *Server, c *call, n *testNode) (any, *protocol.Error){
@@ -366,7 +366,7 @@ var testCommands = map[string]func(ctx context.Context, s *Server, c *call, n *t
 	},
 	// Checked as for a node, then not written: matterjs-server answers success
 	// (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:205-211
-	// at 8ceddf9a).
+	// at 8e5c5ea4).
 	"write_atomic_attribute": func(_ context.Context, _ *Server, c *call, _ *testNode) (any, *protocol.Error) {
 		_, w, perr := atomicWriteOf(c)
 		if perr != nil {
@@ -433,7 +433,7 @@ var testCommands = map[string]func(ctx context.Context, s *Server, c *call, n *t
 		}
 		cp := *n
 		// matterjs-server's form: ISO time, "Z" replaced by "000"
-		// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2175).
+		// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2293).
 		cp.LastInterview, _ = json.Marshal(strings.Replace(time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), "Z", "000", 1))
 		n = &cp
 		s.testNodes[n.NodeID] = n

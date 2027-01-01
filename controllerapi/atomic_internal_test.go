@@ -23,7 +23,7 @@ import (
 
 // TestAtomicLocks holds the server's atomic write lock
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1819-1836,
-// :1965-2023 at 8ceddf9a): one atomic write per endpoint's cluster; a
+// :1965-2023 at 8e5c5ea4): one atomic write per endpoint's cluster; a
 // write_attribute to an Atomic attribute answers BUSY for the open endpoint,
 // and when it names none for each one that has the cluster; a hold releases
 // after its time, at once after close.
@@ -142,7 +142,7 @@ func presetsWrite(t *testing.T, timeout time.Duration) *atomicWrite {
 // TestAtomicHandshakeHolds runs the handshake against a stub device and checks
 // the cluster's lock after it — matterjs-server's #atomicWrite
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2025-2151
-// at 8ceddf9a): held for the device's timeout while the device's side can
+// at 8e5c5ea4): held for the device's timeout while the device's side can
 // still be open, free at once otherwise.
 func TestAtomicHandshakeHolds(t *testing.T) {
 	const short = 150 * time.Millisecond
@@ -223,7 +223,7 @@ func TestAtomicHandshakeHolds(t *testing.T) {
 // TestAtomicHoldRemainingTime holds for what remains of the timeout the
 // BeginWrite granted, counted from its answer, a granted 0 included
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2102-2104
-// at 8ceddf9a).
+// at 8e5c5ea4).
 func TestAtomicHoldRemainingTime(t *testing.T) {
 	for _, grant := range []time.Duration{0, 400 * time.Millisecond} {
 		h := atomicHandshake{

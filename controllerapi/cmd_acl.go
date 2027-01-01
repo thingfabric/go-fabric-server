@@ -40,7 +40,7 @@ type listWriteResult struct {
 // its status the node's first failure, else 0: a list written in chunks answers
 // once per chunk, and a node may refuse the write as a whole
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:3131-3143,
-// :3165-3171, #writeAttribute :1672-1690 at 8ceddf9a).
+// :3165-3171, #writeAttribute :1672-1690 at 8e5c5ea4).
 // The entries go without a FabricIndex, which the device fills with our fabric's
 // (FabricIndex.OMIT_FABRIC, :3106, :3160). As long as we do not know our fabric
 // index there, the write is not sent and answers CONSTRAINT_ERROR (135), as
@@ -197,8 +197,8 @@ func cmdSetNodeBinding(ctx context.Context, s *Server, c *call) (any, *protocol.
 type VendorSource func(ctx context.Context) (map[datatype.VendorID]string, error)
 
 // dclVendors is the default VendorSource — matterjs-server's vendor info service
-// (packages/ws-controller/src/controller/MatterController.ts:683-685,
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1777-1810): the
+// (packages/ws-controller/src/controller/MatterController.ts:684-686,
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1784-1817): the
 // vendors of go-fabric's embedded ledger snapshot
 // (controller/dcl/snapshot.Vendors, v0.12.1, itself over matter.js's static
 // vendors), with the production ledger's live records over them, fetched once and
@@ -284,7 +284,7 @@ func cachedVendors(base map[datatype.VendorID]string, fetch func(context.Context
 }
 
 // cmdGetVendorNames answers the vendor names by decimal vendor id, all of
-// them or those filter_vendors names (WebSocketControllerHandler.ts:1777-1810).
+// them or those filter_vendors names (WebSocketControllerHandler.ts:1784-1817).
 // The names are the embedded snapshot's with the ledger's over them
 // (dclVendors), as matterjs-server merges its static table under the
 // DCL's.

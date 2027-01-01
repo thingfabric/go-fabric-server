@@ -123,7 +123,7 @@ func (evePlug) eventually(t *testing.T, what string, ok func() bool) {
 // it has; not of another vendor's node with the cluster, nor of one with the
 // standard cluster. The cases are those of matterjs-server's
 // checkPolledAttributes (packages/ws-controller/src/controller/CustomClusterPoller.ts:76-128
-// at 8ceddf9a).
+// at 8e5c5ea4).
 func TestEveRule(t *testing.T) {
 	t.Parallel()
 	power, err := specserver.New(electricalpowermeasurement.Definition(matterProfile()), specserver.Selection{Features: uint32(electricalpowermeasurement.FeatureAlternatingCurrent)}, specserver.Config{Unimplemented: true})

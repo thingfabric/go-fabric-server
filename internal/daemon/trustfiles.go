@@ -30,7 +30,7 @@ import (
 
 // loadRevocationSets installs every revocation set (*.json) of
 // --revocation-sets-dir in store (loadRevocationSets,
-// packages/matter-server/src/revocation-sets.ts:25-66 at 8ceddf9a). A file
+// packages/matter-server/src/revocation-sets.ts:26-67 at 8e5c5ea4). A file
 // that holds no valid set is logged and skipped, the others stay in force. A
 // directory or a file that cannot be read is an error: a mistyped path or a
 // wrong mode would switch the revocation check off.
@@ -73,13 +73,13 @@ func loadRevocationSets(ctx context.Context, dir string, store *controller.Trust
 
 // paaFile are the names --certificates-dir reads; the first group marks
 // production roots (PAA_FILE,
-// packages/matter-server/src/certificates.ts:15 at 8ceddf9a).
+// packages/matter-server/src/certificates.ts:15 at 8e5c5ea4).
 var paaFile = regexp.MustCompile(`(?i)^.+?(\.prod)?\.paa\.(der|pem)$`)
 
 // loadCertificates trusts the Product Attestation Authority certificates of
 // --certificates-dir: *.paa.der (one certificate) and *.paa.pem (one or more)
 // as roots for tests, *.prod.paa.* as production ones (importCertificates,
-// packages/matter-server/src/certificates.ts:33-107 at 8ceddf9a). A file is
+// packages/matter-server/src/certificates.ts:33-107 at 8e5c5ea4). A file is
 // taken whole or not at all; one that is not is logged and skipped. A
 // directory that cannot be read is logged only: without it the store trusts
 // less, not more.

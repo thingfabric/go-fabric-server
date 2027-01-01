@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -125,7 +126,7 @@ func TestEndHeldByID(t *testing.T) {
 // reaches no connection — matterjs-server forwards the requestor's offer,
 // answer, iceCandidates and end alone
 // (packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:51-122 at
-// 8ceddf9a). The opted-in connection records its frames: the refusal queues
+// 8e5c5ea4). The opted-in connection records its frames: the refusal queues
 // none, and the end signal sent after it queues one, so the absence is not
 // that of a dead send path.
 func TestSignalRefusedIsNoEvent(t *testing.T) {
@@ -179,5 +180,58 @@ func TestUnownedSignalsDropped(t *testing.T) {
 	}
 	if reason := send.Terminated(); reason != "" {
 		t.Fatalf("the connection ended: %s", reason)
+	}
+}
+
+// TestInSessionOrder: a command whose context ends while it waits sends
+// nothing and does not let the one after it pass the one before; a failed one
+// does not fail the next; nothing is kept when all are done.
+func TestInSessionOrder(t *testing.T) {
+	t.Parallel()
+	s := &Server{iceSends: map[sessionAt]chan struct{}{}}
+	k := sessionAt{node: 1, endpoint: 2, id: 3}
+	gate, sending := make(chan struct{}), make(chan struct{})
+	refused := protocol.Errorf(protocol.UnknownError, "refused")
+	first := make(chan *protocol.Error, 1)
+	go func() {
+		first <- s.inSessionOrder(t.Context(), k, noReady, func() *protocol.Error {
+			close(sending)
+			<-gate
+			return refused
+		})
+	}()
+	<-sending
+
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if perr := s.inSessionOrder(gone, k, noReady, func() *protocol.Error { t.Error("a cancelled command sent"); return nil }); perr == nil {
+		t.Error("a cancelled command answered success")
+	}
+
+	queued, last := make(chan struct{}), make(chan *protocol.Error, 1)
+	var sent atomic.Bool
+	go func() {
+		last <- s.inSessionOrder(t.Context(), k, func() { close(queued) }, func() *protocol.Error { sent.Store(true); return nil })
+	}()
+	<-queued
+	// Another session is not held.
+	if perr := s.inSessionOrder(t.Context(), sessionAt{node: 1, endpoint: 2, id: 4}, noReady, func() *protocol.Error { return nil }); perr != nil {
+		t.Error(perr)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if sent.Load() {
+		t.Error("the last command passed the first")
+	}
+	close(gate)
+	if perr := <-first; perr != refused {
+		t.Errorf("the first answered %v", perr)
+	}
+	if perr := <-last; perr != nil {
+		t.Errorf("the last answered %v", perr)
+	}
+	s.iceMu.Lock()
+	defer s.iceMu.Unlock()
+	if len(s.iceSends) != 0 {
+		t.Errorf("%d sessions kept", len(s.iceSends))
 	}
 }

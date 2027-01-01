@@ -20,14 +20,14 @@ import (
 // The values of the protocol go through go-fabric's JSON route
 // (controller/client json.go, v0.12.1: client.DecodeJSON, client.EncodeJSON,
 // typed by the generated cluster definitions). It renders in matterjs-server's
-// forms (packages/ws-controller/src/server/Converters.ts:430-531 at 8ceddf9a):
+// forms (packages/ws-controller/src/server/Converters.ts:430-531 at 8e5c5ea4):
 // attribute values tag-based (a struct keyed by field id, members the model
 // does not name left out), command responses and event data name-based
 // (camelCase), bytes base64, enums and bitmaps numbers, epoch times the raw
 // TLV value; without a type in the model a value keeps its TLV form, a
 // structure's members under their tags. The server keeps one rule of its own: the
 // FeatureMap of a cluster the snapshot does not know is {}
-// (docs/websockets_api.md:2442-2447; go-fabric types FeatureMap globally as a
+// (docs/websockets_api.md:2447-2452; go-fabric types FeatureMap globally as a
 // bitmap).
 //
 // The route types only the clusters go-fabric has a generated definition of

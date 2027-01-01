@@ -63,7 +63,7 @@ func (o *ownedSub) onReport(_ context.Context, rep *client.Report) error {
 }
 
 // sendReportLocked sends subscription_report, droppable under
-// backpressure (docs/websockets_api.md:2243-2247).
+// backpressure (docs/websockets_api.md:2248-2252).
 func (o *ownedSub) sendReportLocked(rep *client.Report) {
 	d := newReportData()
 	d.add(o.node.Version(), o.nodeID, rep)
@@ -92,7 +92,7 @@ func (o *ownedSub) respondedNow() {
 
 // onClosed is the subscription's end: unless the connection itself ended it, it
 // is announced with subscription_ended, never dropped
-// (docs/websockets_api.md:2245, :2249-2258), after the subscribe response. An
+// (docs/websockets_api.md:2250, :2254-2263), after the subscribe response. An
 // end before Subscribe returned is that command's to report.
 func (o *ownedSub) onClosed() {
 	o.mu.Lock()

@@ -296,7 +296,7 @@ func env(flagName string) string {
 var actionFlags = map[string]bool{"version": true, "health-check": true, "backup": true}
 
 // These flags are matterjs-server's options, taken for compatibility
-// (packages/matter-server/src/cli.ts:208-393 at 8ceddf9a): --storage-path,
+// (packages/matter-server/src/cli.ts:208-393 at 8e5c5ea4): --storage-path,
 // --log-level, --primary-interface, --custom-cluster-poll-interval,
 // --enable-time-sync, --thread-rest-probe-port,
 // --default-fabric-label, --enable-test-net-dcl, --dcl-offline,
@@ -453,7 +453,7 @@ func defaultStorage() string {
 }
 
 // levels are the values of --log-level, six of matterjs-server's nine
-// (LOG_LEVELS, packages/matter-server/src/cli.ts:40 at 8ceddf9a).
+// (LOG_LEVELS, packages/matter-server/src/cli.ts:40 at 8e5c5ea4).
 var levels = map[string]slog.Level{
 	"critical": slog.LevelError + 4, "error": slog.LevelError, "warning": slog.LevelWarn,
 	"notice": slog.LevelInfo + 2, "info": slog.LevelInfo, "debug": slog.LevelDebug,
@@ -778,7 +778,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		// The controller side of cameras, always on, as matterjs-server
 		// composes its camera controller endpoint unconditionally
 		// (packages/ws-controller/src/controller/ControllerNode.ts:147 at
-		// 8ceddf9a): the controller serves
+		// 8e5c5ea4): the controller serves
 		// the Camera Controller endpoint with its requestor, and opens
 		// outgoing TCP, which camera.New requires and which falls back to
 		// UDP for a peer without TCP (go-fabric
@@ -796,7 +796,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		stopObserving := api.Observe(ctrl.Registry())
 		// The network graph of the nodes (go-fabric controller/topology,
 		// matterjs-server's packages/ws-controller/src/controller/
-		// NetworkTopologyService.ts at 8ceddf9a): built with or without
+		// NetworkTopologyService.ts at 8e5c5ea4): built with or without
 		// --web, get_network_topology needs it; topology.New observes the
 		// controller's registry itself (go-fabric v0.36.0).
 		topo := topology.New(ctrl, topology.Config{})
@@ -1508,7 +1508,7 @@ func proxyAddrs(proxies []esphome.Proxy) []string {
 // the ESPHome proxies' of --bluetooth-proxy, the BlueZ adapter's of
 // --bluetooth-adapter, or nil without either; both is a start-up error
 // (one BLE backend; matterjs-server warns and takes --ble-proxy,
-// packages/matter-server/src/MatterServer.ts:85-90 at 8ceddf9a, where the
+// packages/matter-server/src/MatterServer.ts:85-90 at 8e5c5ea4, where the
 // proxy is a different mechanism).
 func bleCentral(ctx context.Context, c Config, log *slog.Logger) (ble.Central, error) {
 	if len(c.BluetoothProxies) > 0 {

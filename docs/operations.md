@@ -121,7 +121,7 @@ it was told, and a device on Ethernet alone is told nothing.
 Without the flags the server sends indoor and outdoor, and `XX`, which names no
 country. matterjs-server sends these two values and has no setting for them
 (`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2513-2514`
-at `8ceddf9a`).
+at `8e5c5ea4`).
 
 - A device that states it is for indoor use only, or for outdoor use only, gets
   that one, whatever the flag says.
@@ -149,7 +149,7 @@ container is often UTC. `--time-zone` alone has no effect, which the start logs
 (`fabricserver.time.zone_unused`).
 
 matterjs-server has `--enable-time-sync` too, off by default
-(`packages/matter-server/src/cli.ts:340-349` at `8ceddf9a`); it sends the
+(`packages/matter-server/src/cli.ts:340-349` at `8e5c5ea4`); it sends the
 host's zone always and has no option for it
 ([by_design.md](by_design.md), B38). A new node gets the time there when it
 connects (`packages/ws-controller/src/controller/TimeSyncManager.ts:9-13`).
@@ -167,7 +167,7 @@ it reads reaches a client as any other change, with `attribute_updated`.
   whose firmware has the standard ElectricalPowerMeasurement cluster, and every
   node of another vendor. This is matterjs-server's rule and its option
   (`packages/ws-controller/src/controller/CustomClusterPoller.ts:76-128`,
-  `packages/matter-server/src/cli.ts:375-383` at `8ceddf9a`); it has no value
+  `packages/matter-server/src/cli.ts:375-383` at `8e5c5ea4`); it has no value
   that turns the reads off, which `0` does here.
 - **Thread tables.** The neighbour and route tables of a Thread node change
   without a report. The server reads them and the network interfaces once a
@@ -175,7 +175,7 @@ it reads reaches a client as any other change, with `attribute_updated`.
   `get_network_topology` shows the mesh of today. `--disable-thread-table-refresh`
   turns it off. matterjs-server does the same
   (`packages/ws-controller/src/controller/ThreadDetailsPoller.ts:30-42` at
-  `8ceddf9a`) and turns it off together with its Thread diagnostics.
+  `8e5c5ea4`) and turns it off together with its Thread diagnostics.
 
 With `--disable-auto-subscription` only the nodes `enable_auto_subscription`
 switched on are read ([by_design.md](by_design.md), B40). A battery device that sleeps for long is read when it wakes.
@@ -761,7 +761,7 @@ there ([the add-on's page](../addon/DOCS.md#revocation-sets-and-own-certificates
   does not hold the connections that are no Matter, to the DCL and to Bluetooth
   proxies. The device nodes have `--bridge-mdns-interfaces`. matterjs-server's
   option of this name takes one interface
-  (`packages/matter-server/src/cli.ts:249-253` at `8ceddf9a`).
+  (`packages/matter-server/src/cli.ts:249-253` at `8e5c5ea4`).
 - A Thread node behind a border router that also answers the node's
   operational instance with an SRV to its own host (seen with a tvOS
   border router) has two hosts in discovery, one of them the router's

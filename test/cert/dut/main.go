@@ -61,7 +61,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return
 		}
 		// matterjs-server's readiness line, a contract of its command line
-		// (matterjs-server docs/cli.md:113-124 at 8ceddf9a), raw: the
+		// (matterjs-server docs/cli.md:113-124 at 8e5c5ea4), raw: the
 		// adapter reads the port after the last colon.
 		_, _ = fmt.Fprintf(stdout, "Webserver listening on http://%s\n", bound)
 	}

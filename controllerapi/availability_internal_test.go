@@ -17,7 +17,7 @@ import (
 )
 
 // TestAvailableFor is matterjs-server's rule
-// (packages/ws-controller/src/controller/Nodes.ts:122-137 at 8ceddf9a):
+// (packages/ws-controller/src/controller/Nodes.ts:122-137 at 8e5c5ea4):
 // Connected or Reconnecting, and a restored node only once it reported (#81).
 func TestAvailableFor(t *testing.T) {
 	states := []client.ConnectionState{client.Connected, client.Reconnecting, client.WaitingForDeviceDiscovery, client.Disconnected}

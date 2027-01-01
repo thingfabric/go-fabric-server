@@ -19,13 +19,13 @@ import (
 )
 
 // uploadPath is the upload route's path with its id — UPLOAD_PATH
-// (packages/matter-server/src/server/OtaUploadHandler.ts:15 at 8ceddf9a).
+// (packages/matter-server/src/server/OtaUploadHandler.ts:15 at 8e5c5ea4).
 var uploadPath = regexp.MustCompile(`^/ota-upload/([0-9a-f]{32})$`)
 
 // OTAUploadHandler is the route POST /ota-upload/<upload_id>: the body of an
 // upload initiate_ota_upload authorised, streamed into its staging file and
 // stored as a local image — matterjs-server's OtaUploadHandler
-// (OtaUploadHandler.ts:47-239 at 8ceddf9a) in its status codes: 405 for another
+// (OtaUploadHandler.ts:47-239 at 8e5c5ea4) in its status codes: 405 for another
 // method, 503 once Shutdown began, 404 without an id, 400 with {error_code,
 // message} for an id that is unknown, spent, expired or another client's and
 // for an image that does not store, 413 over the size bound (by Content-Length
