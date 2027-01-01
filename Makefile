@@ -185,6 +185,16 @@ fuzz-smoke: ## every fuzz target: the decoders, the token and listener rules, th
 compat-python: ## the python-client compatibility job (PYTHON: a venv with test/compat/requirements.txt; COMPAT_BRIDGE=1 commissions a reference bridge)
 	test/compat/run.sh
 
+# Nine cycles of an installation, each in a process of its own and all at the
+# same time: a warm-up of two intervals at most, then five intervals of
+# SOAK_INTERVAL, about 20 minutes with 3m and one with 5s. The short form
+# judges goroutines, files and rows as the long one does, and of memory only
+# what grows fast (test/soak).
+SOAK_INTERVAL ?= 3m
+
+soak: ## look for memory, goroutines, files and rows the server keeps (SOAK_INTERVAL=5s: about a minute instead of 20)
+	FABRIC_SERVER_SOAK=$(SOAK_INTERVAL) $(GO) test -count=1 -v -timeout 40m -parallel 16 -run '^TestSoak$$' ./test/soak
+
 vuln: ## govulncheck ./...
 	govulncheck ./...
 
@@ -265,4 +275,4 @@ version: ## print the resolved build metadata
 	@echo "COMMIT     = $(COMMIT)"
 	@echo "BUILD_DATE = $(BUILD_DATE)"
 
-.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins workflow-lint shellcheck test-addon test-scripts cert cert-line protection-check tidy-check generate generate-clusters clusters-check generate-custom-clusters custom-clusters-check cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version
+.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins workflow-lint shellcheck test-addon test-scripts cert cert-line protection-check tidy-check generate generate-clusters clusters-check generate-custom-clusters custom-clusters-check cover cover-check fuzz-smoke compat-python soak vuln licenses licenses-update secrets docker addon-image version-check release ci clean version

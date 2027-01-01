@@ -119,6 +119,7 @@ file go-fabric@v0.52.0:controller/camera/manager_session.go 507
 file go-fabric@v0.52.0:controller/camera/service.go 800
 file go-fabric@v0.52.0:controller/client/label.go 144
 file go-fabric@v0.52.0:icd/peer_wakefulness.go 541
+file go-fabric@v0.52.0:node/nonvolatile.go 1049
 file matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts 484
 file matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
 file matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts 453
@@ -437,6 +438,7 @@ cite go-fabric@v0.52.0:controller/camera/manager_session.go:126-133 517a503603e7
 cite go-fabric@v0.52.0:controller/camera/service.go:543-547 aa9726b129127edd
 cite go-fabric@v0.52.0:controller/client/label.go:16-27 169deae6d408c658
 cite go-fabric@v0.52.0:icd/peer_wakefulness.go:219-231 d9eda1a6d5de0533
+cite go-fabric@v0.52.0:node/nonvolatile.go:309-323 d9c5f84727440cd6
 cite matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts:304-305 0b77b064567d94c5
 cite matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50
 cite matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts:39-40 da448ed084f082d9

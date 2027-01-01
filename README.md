@@ -90,6 +90,7 @@ make fuzz-smoke   # the fuzz targets of the decoders, iteration-budgeted
 make generate     # regenerate protocol/schema and bridgeapi/clusters_gen.go from go-fabric
 make release      # the release matrix into dist/ (dry run; runs version-check)
 make compat-python # the python client against the daemon (docs/compat.md)
+make soak          # what the server keeps over many cycles, about 20 minutes (SOAK_INTERVAL=5s: one); every night in nightly.yml
 make addon-image  # the add-on image for amd64
 make ci           # build vet test lint
 ```
