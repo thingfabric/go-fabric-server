@@ -33,8 +33,11 @@ type bridged struct {
 	// canon is the device's declaration in canonical JSON (canonDevice):
 	// a declare that states the same leaves the device as it is.
 	canon string
-	// declared are the clusters the declaration names, by id.
-	declared map[datatype.ClusterID]bool
+	// stated are the clusters the declaration names, by id; name and
+	// statesReachable its other values, empty and nil when it names none.
+	stated          map[datatype.ClusterID]statedCluster
+	name            string
+	statesReachable *bool
 	// refused is why no device was built from the declaration; only key is set
 	// beside it.
 	refused error
@@ -53,18 +56,27 @@ type bridged struct {
 	// that is no lock (wipeUnlocked); declMu guards it.
 	wiped bool
 
-	// setMu serialises the sets of the device, whose sizes it guards;
-	// stateBytes is their total, guarded by the server's lock.
+	// replaces is set when prev did not take the values b states.
+	replaces bool
+
+	// setMu serialises the sets of the device, whose sizes it guards, and
+	// guards reachable, what the client stated last, and away, set while no
+	// client speaks for the device (setAway);
+	// stateBytes is the sizes' total, guarded by the server's lock.
 	setMu      sync.Mutex
+	reachable  bool
+	away       bool
 	sizes      stateSizes
 	stateBytes int
 }
 
 // states reports whether b declares what prev, the device served under its
 // key, already is. A lock served without its stored records is not what its
-// declaration says once they load again.
+// declaration says once they load again, nor is a device that did not take its
+// values again (restate).
 func (b *bridged) states(prev *bridged) bool {
-	return b.canon == prev.canon && !(prev.records.unusable() && !b.records.unusable())
+	loads := prev.records.unusable() && !b.records.unusable()
+	return !b.replaces && !loads && b.canon == prev.canon
 }
 
 func (b *bridged) release() {
@@ -269,7 +281,7 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	b := &bridged{key: d.Key, typeName: dt.Name, declared: map[datatype.ClusterID]bool{}, sizes: stateSizes{}}
+	b := &bridged{key: d.Key, typeName: dt.Name, stated: map[datatype.ClusterID]statedCluster{}, name: d.Name, statesReachable: d.Reachable, reachable: true, sizes: stateSizes{}}
 	canon := canonDevice{
 		Key: d.Key, Type: dt.Name, Name: d.Name, Vendor: d.Vendor,
 		DeviceKey: d.DeviceKey, Reachable: d.Reachable,
@@ -282,14 +294,14 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 			return nil, fmt.Errorf("%s: %w", at, err)
 		}
 		cl := k.cluster()
-		if b.declared[datatype.ClusterID(cl.ID)] {
+		if _, twice := b.stated[datatype.ClusterID(cl.ID)]; twice {
 			return nil, fmt.Errorf("%s: the %s cluster is declared twice", at, cl.Name)
 		}
-		b.declared[datatype.ClusterID(cl.ID)] = true
 		decl, cc, sizes, err := s.clusterDeclaration(k, d.Clusters[name], at, d.Key)
 		if err != nil {
 			return nil, err
 		}
+		b.stated[cc.ID] = statedCluster{cc, sizes}
 		b.sizes.store(cc.ID, sizes)
 		decls = append(decls, decl)
 		canon.Clusters = append(canon.Clusters, cc)
@@ -333,6 +345,7 @@ func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path stri
 		if err := dev.SetReachable(ctx, *d.Reachable); err != nil {
 			return nil, fmt.Errorf("%s (%s).reachable: %w", path, d.Key, err)
 		}
+		b.reachable = *d.Reachable
 	}
 	if b.withheld == nil {
 		if err := bindLock(ctx, dev, decls); err != nil {

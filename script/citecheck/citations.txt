@@ -114,6 +114,8 @@ file go-fabric@v0.51.0:cluster/spec/json.go 715
 file go-fabric@v0.51.0:controller/camera/service.go 787
 file go-fabric@v0.51.0:controller/camera/session.go 919
 file go-fabric@v0.51.0:transport/tcp/frame.go 118
+file go-fabric@v0.52.0:endpoint/allocate.go 81
+file go-fabric@v0.52.0:node/reserve.go 934
 file matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts 484
 file matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
 file matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts 453
@@ -138,7 +140,6 @@ file matter.js@effbe2151:packages/protocol/src/action/client/ClientInteraction.t
 file matter.js@effbe2151:packages/protocol/test/thread/OperationalDatasetTest.ts 200
 file matter.js@effbe2151:packages/types/src/schema/PairingCodeSchema.ts 496
 file matter.js@effbe2151:support/chip-testing/src/AllClustersTestInstance.ts 1327
-file matter.js@v0.18.0:packages/node/src/node/server/ServerEndpointInitializer.ts 151
 file matter.js@v0.18.2:packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts 2331
 file matter.js@v0.18.2:packages/protocol/src/dcl/DclOtaUpdateService.ts 1349
 file matterjs-server@8e5c5ea4:docs/cli.md 257
@@ -427,6 +428,8 @@ cite go-fabric@v0.51.0:cluster/spec/json.go:70-79 7a5dd1c5ad87810c
 cite go-fabric@v0.51.0:controller/camera/service.go:534-546 3339b7db0a3e989e
 cite go-fabric@v0.51.0:controller/camera/session.go:263-263 2b28abdaf56d91b2
 cite go-fabric@v0.51.0:transport/tcp/frame.go:25-25 ab6d8d1c902442ff
+cite go-fabric@v0.52.0:endpoint/allocate.go:14-17 a90e09e4a9109f99
+cite go-fabric@v0.52.0:node/reserve.go:270-294 dce4fb96075661dd
 cite matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts:304-305 0b77b064567d94c5
 cite matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50
 cite matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts:39-40 da448ed084f082d9
@@ -459,7 +462,6 @@ cite matter.js@effbe2151:packages/protocol/src/action/client/ClientInteraction.t
 cite matter.js@effbe2151:packages/protocol/test/thread/OperationalDatasetTest.ts:11-12 848f16645e424ba0
 cite matter.js@effbe2151:packages/types/src/schema/PairingCodeSchema.ts:330-345 759971f36cfe5db5
 cite matter.js@effbe2151:support/chip-testing/src/AllClustersTestInstance.ts:1087-1131 a1cef200175f572b
-cite matter.js@v0.18.0:packages/node/src/node/server/ServerEndpointInitializer.ts:59-65 29e5ee64dec03d74
 cite matter.js@v0.18.2:packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:1557-1558 9b1333cc60a162b2
 cite matter.js@v0.18.2:packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:649-655 fd35367221277b10
 cite matter.js@v0.18.2:packages/protocol/src/dcl/DclOtaUpdateService.ts:394-407 2a0592b63951002e

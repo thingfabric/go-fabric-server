@@ -1298,12 +1298,17 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   4 since a `result` has to say what it answers and the server checks a
   lock's PIN codes before it asks the host (below), 5 since a declaration no
   longer frees what is kept of the keys it leaves out, and refuses a device it
-  cannot build in that device's entry instead of whole.
+  cannot build in that device's entry instead of whole; its values apply also
+  when it is the same as the last one.
 - **One bridge client at a time, per node.** A node has one author. A second
   connection gets one error frame, `{"error_code": 200, "details": "the
   bridge half has a client; one bridge client at a time"}`, and the close
   status 4409; the holder's connection id, address and connect time are
-  logged server side only (`fabricserver.bridge.refused`). The next client is served once the holder is gone.
+  logged server side only (`fabricserver.bridge.refused`). The next client is
+  served once the holder is gone: at once when its connection was closed, within
+  2 minutes when it died without a close (a ping every 30 seconds, closed once
+  three in a row go unanswered), and within 5 when more than 1 MiB waited to be
+  sent to it.
   Clients of different nodes do not exclude each other. At most four such
   refusals run at once; a further second client gets HTTP 503 before the
   upgrade (`fabricserver.bridge.refused`, logged at most once per 10
@@ -1318,6 +1323,49 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   is served as usual, but `node_info` lists no device and no window (the
   node serves no topology before its start). Without a `declare` the node
   starts after 2 minutes.
+
+- **Without a client for 2 minutes** the devices are not reachable: no one
+  would switch anything. `reachable` is served false, and what the server
+  would otherwise answer itself, a controller's command or write of a device's
+  cluster, fails with FAILURE, as what the host answers does at once without a
+  client. The time starts when the last client that spoke for the devices is
+  gone, or with the daemon, and ends with the next `start_listening`, `declare`,
+  `set` or `host`; a connection alone does not end it. From then on the devices
+  are served as their client states them (`reachable` as last stated), after a
+  `declare` with the values it states. The log says
+  `fabricserver.bridge.client_away` and `client_back`. What go-fabric serves
+  beside the device's own clusters goes on: NodeLabel, Identify, group
+  membership and scenes.
+
+### What a host does after a lost connection
+
+The daemon restarts, a network drops, a container is updated: a host's
+connection ends sooner or later, and the devices depend on the host coming back.
+
+1. **Connect again, with a growing pause.** Start at a second, double up to a
+   minute, and shorten each pause by a random part, so many hosts do not come
+   back at once. Start over at a second after a `declare` was answered. Notice a
+   dead connection too: send pings, or take the daemon's (every 30 seconds) as
+   the sign of life.
+2. **A refused second connection is no fatal error.** The error frame with code
+   200 and the close status 4409, or HTTP 503 before the upgrade, mean that the
+   node has a client. It is often the host's own former connection, which the
+   daemon has not yet given up (above). Wait and connect again. If it lasts
+   longer than five minutes, another host feeds the same node: tell the user.
+3. **Listen, then declare.** `start_listening` answers what the daemon serves,
+   including what controllers changed while the host was away and the daemon ran
+   on; no `changed` event comes for that later. The host decides what it takes
+   over and switches its devices. After a restart of the daemon the list is
+   empty.
+4. **Declare every device with its current values**, `reachable` included, not
+   with those of the host's own start: what a declaration states wins over what
+   the daemon holds, also when the declaration is the same as before. Declare
+   once the devices are known; what is missing leaves the node (below).
+5. **Read the `error` of every entry**, and go on with `changed`, `write` and
+   `command` events as before. A call unanswered when the connection ended may
+   or may not have taken effect; the declaration settles it.
+
+[`examples/bridge-python/`](../examples/bridge-python/) does this.
 
 ## Commands (host → node)
 
@@ -1349,9 +1397,14 @@ sent behind an unanswered `set` need not show its value.
 ### `declare`
 
 Names, not ids; every name is matched without regard to case. A device
-whose declaration states the same as the served one — members in any
-order, names in any case — is `unchanged`; a member given twice in an
-object is refused:
+whose declaration states the same as the last one — members in any
+order, names in any case — is `unchanged`: it stays in place, with its
+subscriptions. A declaration states current values, so those of an `unchanged`
+device are applied as well: the attributes in `initial`, `name` and `reachable`
+win over what a `set`, `host` or a controller left since, and only what differs
+is reported. What the declaration does not state stays as it is. A device that
+does not take the values (a limit changed since) is `replaced`. A member given
+twice in an object is refused:
 
 ```json
 {"devices": [
@@ -1398,7 +1451,7 @@ object is refused:
   type does not mandate is mounted by being declared.
 - The document is the whole topology and is applied as one
   `Aggregator.Batch`: a new key is added, a changed device replaced, an
-  unchanged one (the same declaration) left as it is, a key the document no
+  unchanged one (the same declaration) left in place, a key the document no
   longer names removed (`{"devices": []}` removes every device).
 - **What stays of a device that is no longer declared.** A key a declaration
   names no more, and one `remove` dropped, leaves the node at once. Its

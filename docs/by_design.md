@@ -391,10 +391,19 @@ do not exclude each other.
 `handle_writes`/`handle_commands` the kit applies a write and answers a
 command from its state, and the host sees `changed`: a host that only mirrors
 state would otherwise have to answer every controller request in time, and
-a host that is slow or away would make every command fail. A host that
+a host that is slow would make every command fail. A host that
 opted in and misses a deadline is not asked for a while (protocol.md, *Writes
 and commands the host answers*): a command handed on after its controller gave
 up would move a device nobody expects to move.
+
+**B47 — devices without a client are not reachable.** The server holds the state
+of a host's devices and could go on answering for them. It does for 2 minutes,
+which spans a restart of the host; then every device is served as not reachable
+and its commands and writes fail, also those the host did not opt into: a
+controller told Success where nothing switches is worse off than one told
+FAILURE. NodeLabel, Identify, group membership and scenes are mounted by
+go-fabric beside the device's servers and go on, so a recalled scene still
+changes the served values; the host's next declaration puts them right.
 
 **B45 — a lock's PIN codes are the server's to check.** A command in
 `handle_commands` is the host's whole, go-fabric's checks for it included
@@ -425,8 +434,10 @@ on the disk of the databases. What was stored before stays usable.
 **B13 — a declaration is the whole topology.** `declare` replaces the
 topology: a key the document no longer names is removed, so a host that
 restarts declares what it has and needs no second command for what it no
-longer has; an unchanged device is left as it is, so its subscriptions and
-endpoint stay. What the node keeps of a key — its endpoint number, a lock's
+longer has; an unchanged device is left in place, so its subscriptions and
+endpoint stay, and takes the values the document states: after a pause only the
+host knows what its devices are, and a lamp switched off meanwhile must not stay
+on for the controllers. What the node keeps of a key — its endpoint number, a lock's
 codes — is not the document's to delete: a host that declares before its
 devices are loaded looks like one that lost them, and a deleted number or code
 does not come back. It is kept for 30 days of the daemon's running time

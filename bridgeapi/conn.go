@@ -28,6 +28,9 @@ type bconn struct {
 	// listening is set once start_listening has answered; the server's
 	// lock guards it.
 	listening bool
+	// speaks is set once it spoke for the devices (present), under the
+	// server's lock too.
+	speaks bool
 	// silence is what the client left unanswered; the server's lock guards
 	// it.
 	silence silence
@@ -112,7 +115,7 @@ func (c *bconn) reply(id protocol.MessageID, v any) {
 
 // close ends the connection; its pending results are answered, so the
 // controllers waiting on them get their answer at once.
-func (c *bconn) close(code websocket.StatusCode, reason string) {
+func (c *bconn) close(ctx context.Context, code websocket.StatusCode, reason string) {
 	if !c.closed.CompareAndSwap(false, true) {
 		return
 	}
@@ -120,6 +123,10 @@ func (c *bconn) close(code websocket.StatusCode, reason string) {
 	if c.s.conn == c {
 		c.s.conn = nil
 		c.s.failPendingLocked()
+	}
+	if c.speaks {
+		c.speaks = false
+		c.s.expectLocked(ctx)
 	}
 	c.s.mu.Unlock()
 	c.s.log.Info("fabricserver.bridge.disconnected", slog.String("conn", c.id))
@@ -193,6 +200,9 @@ func Capabilities() []string {
 
 func (s *Server) handle(ctx context.Context, conn *bconn, req protocol.Request) {
 	s.log.Debug("fabricserver.bridge.request", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.String("message_id", protocol.Clip(req.MessageID.String(), protocol.LoggedInputBytes)))
+	if statesDevices(req.Command) {
+		s.present(ctx, conn, req.Command)
+	}
 	if req.Command == "start_listening" {
 		s.startListening(ctx, conn, req)
 		return

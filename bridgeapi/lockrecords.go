@@ -262,7 +262,7 @@ func (s *Server) wipeUnlocked(ctx context.Context) error {
 		}
 	}
 	s.mu.Unlock()
-	var errs []error
+	errs := make([]error, 0, len(open))
 	for _, b := range open {
 		err := s.wipeLock(ctx, b.key)
 		b.wiped = err == nil

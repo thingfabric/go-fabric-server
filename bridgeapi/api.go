@@ -31,7 +31,7 @@ import (
 // since a result without ok, error or response is refused and the server checks
 // a lock's PIN codes itself (hostLock); 5 since a declaration keeps what the
 // node stores of the keys it leaves out and refuses a device it cannot build
-// alone.
+// alone, and the values of one equal to the last apply.
 const BridgeSchemaVersion = 5
 
 // StatusBusy is the WebSocket close status of a second bridge client: the
@@ -50,7 +50,7 @@ type Options struct {
 	// read for the subscriptions event; 0 is 5 seconds.
 	SubscriptionPoll time.Duration
 	// Clock times what the server does on its own: the retention of keys
-	// no longer declared. Nil is the system's clock.
+	// no longer declared, and how long the devices stay without a client. Nil is the system's clock.
 	Clock node.Clock
 	// Logger receives the server's logs; nil discards them.
 	Logger *slog.Logger
@@ -152,7 +152,11 @@ type Server struct {
 	retention retention
 	stop      chan struct{}
 	done      chan struct{}
-	// timers are the pending runs of after, guarded by mu; timed counts the
+	// away is set while no client speaks for the devices (leave); leaving is
+	// the run that will set it. mu guards both.
+	away    bool
+	leaving *timer
+	// timers are the pending runs of afterLocked, guarded by mu; timed counts the
 	// ones in progress.
 	timers map[*timer]struct{}
 	timed  sync.WaitGroup
@@ -203,7 +207,7 @@ func (s *Server) Observers() node.Observers {
 // Start binds the server to its node, which must have an Aggregator (no
 // node.Config.Topology of the host's own); the node may be started before
 // or after.
-func (s *Server) Start(_ context.Context, n *node.Node) error {
+func (s *Server) Start(ctx context.Context, n *node.Node) error {
 	if n == nil || n.Aggregator() == nil {
 		return errors.New("bridgeapi: Start needs a node with an Aggregator")
 	}
@@ -225,27 +229,31 @@ func (s *Server) Start(_ context.Context, n *node.Node) error {
 	}
 	s.started.Store(true)
 	go s.poll()
-	s.every(retainStep, s.age)
+	s.every(ctx, retainStep, s.age)
+	s.mu.Lock()
+	s.expectLocked(ctx)
+	s.mu.Unlock()
 	return nil
 }
 
 // every runs f each d until Shutdown, which waits for a run in progress.
-func (s *Server) every(d time.Duration, f func(context.Context)) {
-	s.after(d, func(ctx context.Context) {
+func (s *Server) every(ctx context.Context, d time.Duration, f func(context.Context)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.afterLocked(ctx, d, func(ctx context.Context) {
 		f(ctx)
-		s.every(d, f)
+		s.every(ctx, d, f)
 	})
 }
 
-// timer is one pending run of after.
+// timer is one pending run of afterLocked.
 type timer struct{ stop func() bool }
 
-// after runs f once d has passed, unless Shutdown begins before, which waits
+// afterLocked runs f once d has passed, unless Shutdown begins before, which waits
 // for a run in progress. d is time that passed, not a date: a clock that is set
-// does not move it.
-func (s *Server) after(d time.Duration, f func(context.Context)) *timer {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// does not move it. f gets ctx without its end.
+// s.mu is held.
+func (s *Server) afterLocked(ctx context.Context, d time.Duration, f func(context.Context)) *timer {
 	t := &timer{stop: func() bool { return false }}
 	if s.closing {
 		return t
@@ -262,7 +270,7 @@ func (s *Server) after(d time.Duration, f func(context.Context)) *timer {
 			return
 		}
 		defer s.timed.Done()
-		f(context.Background())
+		f(context.WithoutCancel(ctx))
 	}
 	if c := s.opts.Clock; c != nil {
 		t.stop = c.AfterFunc(d, run).Stop
@@ -377,7 +385,7 @@ func (s *Server) Shutdown(ctx context.Context) {
 		flush, cancel := context.WithTimeout(ctx, shutdownFlush)
 		_ = c.send.Flush(flush)
 		cancel()
-		c.close(websocket.StatusGoingAway, "server shutting down")
+		c.close(ctx, websocket.StatusGoingAway, "server shutting down")
 		select {
 		case <-c.done:
 		case <-ctx.Done():
@@ -467,7 +475,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	release()
 	s.log.Info("fabricserver.bridge.connected", slog.String("conn", id), slog.String("remote", r.RemoteAddr))
-	defer c.close(websocket.StatusNormalClosure, "")
+	defer c.close(r.Context(), websocket.StatusNormalClosure, "")
 	rec := protocol.ConnRecord{Half: "/bridge/" + s.nodeKey(), ID: id, Remote: r.RemoteAddr, UserAgent: protocol.UserAgentOf(r.Header.Get("User-Agent")), Opened: c.since}
 	if obs := s.opts.Connections; obs != nil {
 		obs.ConnOpened(r.Context(), rec)

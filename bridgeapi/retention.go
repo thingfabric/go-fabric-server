@@ -155,7 +155,7 @@ func (s *Server) undeclare(ctx context.Context, n *node.Node, named map[string]b
 		begin(r.Key.String())
 	}
 	slices.Sort(began)
-	s.logKeys("fabricserver.bridge.undeclared", began, slog.Duration("retained_for", RetainFor))
+	s.logKeys(ctx, "fabricserver.bridge.undeclared", began, slog.Duration("retained_for", RetainFor))
 	s.free(ctx, n, s.retention.over(), "more than "+fmt.Sprint(maxRetainedKeys)+" keys are kept")
 	if changed || len(began) > 0 {
 		s.saveRetention(ctx, n)
@@ -200,7 +200,7 @@ func (s *Server) free(ctx context.Context, n *node.Node, keys []string, reason s
 	for _, key := range keys {
 		delete(s.retention.steps, key)
 	}
-	s.logKeys("fabricserver.bridge.freed", keys, slog.String("reason", reason))
+	s.logKeys(ctx, "fabricserver.bridge.freed", keys, slog.String("reason", reason))
 }
 
 func (s *Server) loadRetention(ctx context.Context, n *node.Node) {
@@ -221,8 +221,8 @@ func (s *Server) saveRetention(ctx context.Context, n *node.Node) {
 // keysPerLine bounds the device keys of one log line.
 const keysPerLine = 50
 
-func (s *Server) logKeys(event string, keys []string, attr slog.Attr) {
+func (s *Server) logKeys(ctx context.Context, event string, keys []string, attr slog.Attr) {
 	for part := range slices.Chunk(keys, keysPerLine) {
-		s.log.LogAttrs(context.Background(), slog.LevelInfo, event, slog.Int("count", len(keys)), slog.Any("keys", part), attr)
+		s.log.LogAttrs(ctx, slog.LevelInfo, event, slog.Int("count", len(keys)), slog.Any("keys", part), attr)
 	}
 }

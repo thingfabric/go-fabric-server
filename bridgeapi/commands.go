@@ -220,8 +220,8 @@ func commitErrors(err error) (withheld map[string]*surface.WithheldError, refusa
 }
 
 // cmdDeclare applies the declaration document as one Aggregator.Batch: a
-// new key is added, a changed device replaced, an unchanged one left as it
-// is, a key the document no longer names removed (Batch.Remove); what the node
+// new key is added, a changed device replaced, an unchanged one left in place
+// and given the values it states (restate), a key the document no longer names removed (Batch.Remove); what the node
 // keeps of it stays for its retention (undeclare). A device the specification level withholds is
 // declared like any other and named in the answer's withheld list.
 //
@@ -247,6 +247,9 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	// anyway, so only one document of up to 16 MiB is built at a time.
 	s.declMu.Lock()
 	defer s.declMu.Unlock()
+	// Devices that were left are served again once what the client states is
+	// in place, or at once when it cannot be read.
+	defer s.returned(context.WithoutCancel(ctx))
 	devs, err := s.decodeDeclaration(ctx, c.req.Args)
 	if err != nil {
 		return nil, c.refuse(err)
@@ -264,6 +267,12 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	s.mu.Lock()
 	old := maps.Clone(s.devices)
 	s.mu.Unlock()
+	for _, b := range devs {
+		if prev := old[b.key]; prev != nil && b.refused == nil && prev.withheld == nil && b.states(prev) {
+			// What the device does not take again a new one is built with.
+			b.replaces = s.restate(ctx, prev) != nil
+		}
+	}
 	s.handOver(ctx, devs, old)
 	for _, b := range devs {
 		if b.refused != nil {
@@ -498,19 +507,27 @@ func cmdSet(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if err != nil {
 		return nil, c.refuse(err)
 	}
-	cluster, sizes := datatype.ClusterID(k.cluster().ID), patchSizes(k, a.Patch)
+	if err := s.apply(ctx, b, k, p, patchSizes(k, a.Patch)); err != nil {
+		return nil, c.refuse(err)
+	}
+	return struct{}{}, nil
+}
+
+// apply sets a patch of k's cluster on b and counts its sizes.
+func (s *Server) apply(ctx context.Context, b *bridged, k clusterKit, patch any, sizes map[datatype.AttributeID]int) error {
+	cluster := datatype.ClusterID(k.cluster().ID)
 	b.setMu.Lock()
 	defer b.setMu.Unlock()
 	growth := b.sizes.growth(cluster, sizes)
 	if err := s.reserve(b, growth); err != nil {
-		return nil, c.refuse(err)
+		return err
 	}
-	if err := k.set(ctx, b.dev, p); err != nil {
+	if err := k.set(ctx, b.dev, patch); err != nil {
 		s.unreserve(b, growth)
-		return nil, c.refuse(fmt.Errorf("%s: %w", k.cluster().Name, &valueError{err.Error()}))
+		return fmt.Errorf("%s: %w", k.cluster().Name, &valueError{err.Error()})
 	}
 	b.sizes.store(cluster, sizes)
-	return struct{}{}, nil
+	return nil
 }
 
 // cmdHost changes the host's statements about a device: a persisted label
@@ -567,7 +584,7 @@ func cmdHost(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 		}
 	}
 	if a.Reachable != nil {
-		if err := b.dev.SetReachable(ctx, *a.Reachable); err != nil {
+		if err := b.setReachable(ctx, *a.Reachable); err != nil {
 			return nil, refusedStatement(c.req.Command, err)
 		}
 	}
@@ -618,7 +635,7 @@ func cmdRemove(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 
 // cmdForget removes one device if it is still declared and frees what the node
 // keeps under its key (Aggregator.Forget), the endpoint number and a lock's
-// records (go-fabric node/reserve.go:269-293 at v0.52.0): a later
+// records (go-fabric node/reserve.go:270-294 at v0.52.0): a later
 // declare of the key gets a fresh number, as a new device would. It is
 // idempotent: a key that is not declared (one remove dropped, one a past
 // run knew, or none at all) is forgotten too and answers the same, since
@@ -667,7 +684,7 @@ func cmdForget(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 		delete(s.retention.steps, a.Device)
 		s.saveRetention(ctx, n)
 	}
-	s.logKeys("fabricserver.bridge.freed", []string{a.Device}, slog.String("reason", "forget"))
+	s.logKeys(ctx, "fabricserver.bridge.freed", []string{a.Device}, slog.String("reason", "forget"))
 	return map[string]any{"device": a.Device}, nil
 }
 
