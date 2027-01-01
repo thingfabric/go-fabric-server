@@ -14,8 +14,8 @@ import (
 )
 
 // TestOurFabricEntries is ourFabricEntriesOf's table
-// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:400-440
-// at 8ceddf9a) over the JSON value, the FabricIndex named by its id or its
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:401-441
+// at 8e5c5ea4) over the JSON value, the FabricIndex named by its id or its
 // name, as go-fabric's encoder reads a member.
 func TestOurFabricEntries(t *testing.T) {
 	acl := schema.ClusterByName("AccessControl").AttributeByName("acl")

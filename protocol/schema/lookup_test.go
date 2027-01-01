@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 The go-fabric-server Authors.
+// Copyright (C) 2026 The go-fabric-server Authors. Portions derived from matterjs-server, Copyright 2025-2026 Open Home Foundation, Apache-2.0.
 
 package schema_test
 
@@ -169,5 +169,41 @@ func TestAtomicAndGlobalDatatypes(t *testing.T) {
 	var none *schema.Enum
 	if _, ok := none.Value("BeginWrite"); ok || (*schema.Struct)(nil).Field("StatusCode") != nil {
 		t.Error("a nil datatype answered")
+	}
+}
+
+// TestCommandByName: a request command is found by its name in any case and
+// with separators, a response command by none
+// (packages/ws-controller/test/ModelMapperTest.ts:10-26,
+// packages/ws-controller/test/WebSocketRequestLoggingTest.ts:287-303 at 8e5c5ea4).
+func TestCommandByName(t *testing.T) {
+	level, groups := schema.ClusterByID(0x0008), schema.ClusterByID(0x0004)
+	for _, name := range []string{"MoveToLevel", "moveToLevel", "movetolevel", "move_to_level", "move-to-level", "Move To Level"} {
+		if c := level.CommandByName(name); c == nil || c.Name != "MoveToLevel" {
+			t.Errorf("%q: %v", name, c)
+		}
+	}
+	for _, name := range []string{"", "_", "move_to", "MoveToLevelX"} {
+		if c := level.CommandByName(name); c != nil {
+			t.Errorf("%q named %s", name, c.Name)
+		}
+	}
+	// AddGroup and its response share the id 0.
+	if c := groups.CommandByName("add_group"); c == nil || c.Name != "AddGroup" || !c.Request {
+		t.Errorf("add_group: %v", c)
+	}
+	for _, name := range []string{"AddGroupResponse", "addGroupResponse", "add_group_response"} {
+		if c := groups.CommandByName(name); c != nil {
+			t.Errorf("%q named %s", name, c.Name)
+		}
+	}
+	// Without its separators no command's name is another's.
+	for _, cl := range schema.Clusters() {
+		for i := range cl.Commands {
+			x := &cl.Commands[i]
+			if x.Request && cl.CommandByName(x.Name) != x {
+				t.Errorf("%s.%s names another command", cl.Name, x.Name)
+			}
+		}
 	}
 }

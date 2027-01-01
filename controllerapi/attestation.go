@@ -13,13 +13,13 @@ import (
 
 // testCertificateHint is matterjs-server's refusal of a device whose test
 // certificate alone stops it
-// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:349-350,
-// :390 at 8ceddf9a), naming this server's option.
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:350-351,
+// :391 at 8e5c5ea4), naming this server's option.
 const testCertificateHint = "This device uses a test/development certificate. To commission it, enable the test-net DCL option of the server (--enable-test-net-dcl, the add-on's enable_test_net_dcl) — only do this if you trust the vendor."
 
 // attestationPolicy is matterjs-server's onAttestationFailure
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2517-2534
-// at 8ceddf9a): every finding is logged with its level, then
+// at 8e5c5ea4): every finding is logged with its level, then
 // attestationRefusalOf decides. A refusal rejects the commissioning with that
 // text (the reason of attestation.Policy.Decide), which reaches the client as
 // the error's details with reason attestation-rejected; none proceeds.
@@ -38,16 +38,16 @@ func attestationPolicy(log *slog.Logger) attestation.Policy {
 }
 
 // attestationRefusalOf is matterjs-server's attestationRefusalOf
-// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:378-393
-// at 8ceddf9a): the text of a refusal, or "" to go on. A finding refuses at error
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:379-394
+// at 8e5c5ea4): the text of a refusal, or "" to go on. A finding refuses at error
 // level, and a test certificate the trust store does not accept at any; info
 // and warning findings (a test Certification Declaration, a provisional one)
 // do not. The text lists every refusing finding, each as its check and its
 // message. Only when all of them are test certificates, which the test-net DCL
 // option makes acceptable, it is testCertificateHint instead. matterjs-server's
 // option also accepts a Certification Declaration it cannot check
-// (isTestNetAcceptedError, :359-371), and its text names the option there too
-// (:392); this server does neither: attestation stays strict with the test-net
+// (isTestNetAcceptedError, :360-372), and its text names the option there too
+// (:393); this server does neither: attestation stays strict with the test-net
 // DCL (docs/by_design.md, B28).
 func attestationRefusalOf(findings []attestation.Finding) string {
 	var errs []string

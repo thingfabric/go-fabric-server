@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 //go:embed schema.json
@@ -136,13 +137,21 @@ func (c *Cluster) command(id uint32, request bool) *Command {
 }
 
 // CommandByName is the cluster's request command with name, compared
-// without regard to case ("on", "On", "moveToLevelWithOnOff"), or nil —
-// matterjs-server camelizes command_name and looks it up the same way
-// (WebSocketControllerHandler.ts:1863 at 8ceddf9a).
+// without regard to case and separators ("on", "moveToLevelWithOnOff",
+// "move_to_level"), or nil — matterjs-server camelizes command_name, which
+// joins words at any character but a letter or digit, before it looks it up
+// (WebSocketControllerHandler.ts:1870 at 8e5c5ea4). A response command has no
+// entry by name.
 func (c *Cluster) CommandByName(name string) *Command {
 	if c == nil {
 		return nil
 	}
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return -1
+	}, name)
 	for i := range c.Commands {
 		x := &c.Commands[i]
 		if x.Request && (strings.EqualFold(x.Name, name) || strings.EqualFold(x.Property, name)) {

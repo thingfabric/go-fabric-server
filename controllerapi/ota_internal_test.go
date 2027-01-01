@@ -131,7 +131,7 @@ func TestOTACacheGeneration(t *testing.T) {
 // TestOTACacheDroppedOnFailure: a failed or cancelled update drops the node's
 // cached update, as updateFailed does in matterjs-server
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:848-851 at
-// 8ceddf9a), and so does a done one (:843-846); another node's stays.
+// 8e5c5ea4), and so does a done one (:843-846); another node's stays.
 func TestOTACacheDroppedOnFailure(t *testing.T) {
 	o, _ := testOTAService(t)
 	info := softwareupdate.SoftwareUpdateInfo{VendorID: 0xFFF1, ProductID: 0x8001, SoftwareVersion: 2}

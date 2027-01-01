@@ -24,8 +24,8 @@ import (
 // matterjs-server's
 // packages/ws-controller/src/controller/ControllerCommandHandler.ts:2908-2965,
 // :3061-3089 and
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:2189-2229 at
-// 8ceddf9a.
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:2307-2347 at
+// 8e5c5ea4.
 
 var (
 	icdManagement     = schema.ClusterByName("IcdManagement")
@@ -46,7 +46,7 @@ type icdState struct {
 }
 
 // icdNode resolves the node of an ICD command; a test node is refused as
-// matterjs-server refuses it (WebSocketControllerHandler.ts:2189-2193).
+// matterjs-server refuses it (WebSocketControllerHandler.ts:2307-2311).
 func (s *Server) icdNode(command string, id *protocol.Uint64) (*client.Node, datatype.NodeID, *protocol.Error) {
 	if id != nil && isTestNodeID(uint64(*id)) {
 		return nil, 0, protocol.Errorf(protocol.InvalidArguments, "ICD commands are not supported for test nodes")

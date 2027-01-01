@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The matterjs-server pin of the `/ws` contract is 1.6.2** (`8e5c5ea4`, was
+  1.6.1). The schema version stays 15, and no command, argument or event is new.
+  Three things about WebRTC signalling wait on go-fabric (`docs/protocol.md`,
+  "Not yet adopted").
+- `device_command`, `batched_device_commands`: `command_name` is taken with
+  separators too (`move_to_level`), as matterjs-server takes it. It was refused
+  with error 8.
+
+### Fixed
+
+- `camera_provide_ice_candidates`: two commands for one open session no longer
+  mix. The candidates of a later command reach the camera after all of an
+  earlier one.
+
 ## [0.28.0] - 2027-01-01
 
 go-fabric v0.52.0 and go-fabric-ui v0.37.0. The server checks who may operate a

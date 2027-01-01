@@ -18,14 +18,14 @@ import (
 
 // autoSubscriptionTimeout bounds how long enable_auto_subscription waits
 // for the subscription, 4 minutes 15 seconds as matterjs-server
-// (docs/websockets_api.md:933-934 at 8ceddf9a).
+// (docs/websockets_api.md:933-934 at 8e5c5ea4).
 const autoSubscriptionTimeout = 4*time.Minute + 15*time.Second
 
 // cmdSetAutoSubscription turns the subscription this server holds to a node
 // on or off (client.Node.SetAutoSubscribe) — only with
 // --disable-auto-subscription, as matterjs-server
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2975-3049
-// at 8ceddf9a). Turning it on answers once the subscription is active
+// at 8e5c5ea4). Turning it on answers once the subscription is active
 // (enableAutoSubscription) and ends the clients' own subscriptions to the
 // node (each gets subscription_ended); subscribe to the node is refused
 // while it is on. go-fabric persists the choice in the node's settings,
@@ -63,7 +63,7 @@ func cmdSetAutoSubscription(ctx context.Context, s *Server, c *call) (any, *prot
 // under autoSubMu, takes the turn and settles the node to the last record, so
 // the last request decides in every order, as matterjs-server has it
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2945-2965,
-// :2982-2990, docs/websockets_api.md:938-939 at 8ceddf9a). It lives while one
+// :2982-2990, docs/websockets_api.md:938-939 at 8e5c5ea4). It lives while one
 // of them runs its switches; between them the node's setting is the record.
 type autoSubscriptionIntent struct {
 	calls int // the commands that switch or wait for the turn
@@ -208,7 +208,7 @@ func (w autoSubscriptionWait) tell(e *protocol.Error) {
 
 // enableAutoSubscription switches the server's subscription to a node on and
 // waits until it is active, at once when it already is. The failures are
-// matterjs-server's (docs/websockets_api.md:924-941 at 8ceddf9a): the
+// matterjs-server's (docs/websockets_api.md:924-941 at 8e5c5ea4): the
 // device newly found unreachable, the subscription not active within
 // timeout, the node removed, the server shutting down, and
 // disable_auto_subscription or a failed resync_icd meanwhile
@@ -373,7 +373,7 @@ func (s *Server) resyncAutoSubscription(ctx context.Context, command string, n a
 	}
 	// The switch back on failed: an enable_auto_subscription waiting for the
 	// node fails with it (settleAutoSubscription), as at matterjs-server
-	// (docs/websockets_api.md:939-941 at 8ceddf9a). The node is then off
+	// (docs/websockets_api.md:939-941 at 8e5c5ea4). The node is then off
 	// there; here the setting stays on without a subscription
 	// (docs/protocol.md).
 	return protocol.Errorf(protocol.NodeNotReady, "%s: %v", command, err)
@@ -389,8 +389,8 @@ func (s *Server) failAutoSubscriptionWaitsLocked(nodeID datatype.NodeID, e *prot
 
 // switchStoredNodesOn gives every node stored without the server's
 // subscription one again, as matterjs-server does at every start
-// (packages/ws-controller/src/controller/restoredPeers.ts:100-118 at
-// 8ceddf9a). The default mode has no command for it: without
+// (packages/ws-controller/src/controller/restoredPeers.ts:98-116 at
+// 8e5c5ea4). The default mode has no command for it: without
 // this, a node that was paired or switched off under
 // --disable-auto-subscription, or that a resync_icd left stored as off,
 // would stay without a subscription for good. It is called before the

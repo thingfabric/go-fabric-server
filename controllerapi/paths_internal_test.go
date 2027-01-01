@@ -16,7 +16,7 @@ import (
 
 // TestParsePath: the wildcard ids and the strict rule are matterjs-server's
 // (packages/ws-controller/src/server/Converters.ts:675-690, :726-729 at
-// 8ceddf9a).
+// 8e5c5ea4).
 func TestParsePath(t *testing.T) {
 	p, err := parsePath("1/6/0", 3, true)
 	if err != nil || *p.Endpoint != 1 || *p.Cluster != 6 || *p.Element != 0 {

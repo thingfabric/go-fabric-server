@@ -256,7 +256,7 @@ func (s *settingsStore) label() string {
 
 // normalizeLabel is matterjs-server's label rule (normalizeFabricLabel,
 // packages/ws-controller/src/server/ConfigStorage.ts:50-53, called at
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1234):
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1241):
 // spaces around it go, an empty one is "HomeAssistant", at most 32 bytes of
 // UTF-8 stay, whole runes only and without a space at the end — the maximum
 // go-fabric counts too (commissioner.MaxLabelLength, 32 bytes since v0.25.0: a
@@ -504,7 +504,7 @@ func (s *settingsStore) summaries() (wifi, threads []map[string]any) {
 // threadSummary is a get_all_credentials Thread entry: the id, and the
 // dataset's network name and extended PAN id (uppercase hex) when it
 // decodes (thread.DecodeDatasetHex) — matterjs-server's
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:2332-2352.
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:2450-2470.
 // The fields beyond those are DatasetIdentity.addTo's. The secrets are never
 // returned.
 func threadSummary(e threadCredential) map[string]any {

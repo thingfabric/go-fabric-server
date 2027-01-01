@@ -7,7 +7,7 @@
 // Matter: the controller half (controllerapi) and the bridge half
 // (bridgeapi) fill the envelope.
 //
-// The envelope is matterjs-server's (docs/websockets_api.md at 8ceddf9a),
+// The envelope is matterjs-server's (docs/websockets_api.md at 8e5c5ea4),
 // which keeps python-matter-server's: a request is {message_id, command,
 // args}, a success {message_id, result}, a failure {message_id, error_code,
 // details, status?, cluster_status?, reason?}, an event {event, data}. The

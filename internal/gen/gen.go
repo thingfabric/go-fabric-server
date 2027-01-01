@@ -347,7 +347,7 @@ func (g *gen) goSource() ([]byte, error) {
 			// override AttributeModel.ts:42-44 with fabricScoped :30-33
 			// (matter.js db91886c), not ValueModel's F-only getter — which
 			// matterjs-server's writes test on the attribute model
-			// (ControllerCommandHandler.ts:1803, :2235 at 8ceddf9a).
+			// (ControllerCommandHandler.ts:1803, :2235 at 8e5c5ea4).
 			if (a.Effective.Access.Fabric == "F" || a.Effective.Access.Fabric == "S") && a.Effective.Metatype == "array" {
 				cl.WriteString(", FabricScopedList: true")
 			}

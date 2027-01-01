@@ -37,7 +37,7 @@ var argMembers = map[string][]string{
 
 // sdpCredential matches the ice-ufrag and ice-pwd lines of an SDP in any
 // case — matterjs-server's SDP_CREDENTIAL_LINES
-// (packages/ws-client/src/logging-redaction.ts:72-76). A line starts where
+// (packages/ws-client/src/logging-redaction.ts:103-107). A line starts where
 // JavaScript's multiline ^ matches: at the beginning, and after LF, CR, U+2028
 // or U+2029; Go's (?m)^ knows LF only.
 var sdpCredential = regexp.MustCompile(`(?i)((?:^|[\n\r\x{2028}\x{2029}])a=(?:ice-ufrag|ice-pwd):)[^\r\n]*`)
@@ -207,7 +207,7 @@ func judgeValue(t schema.Type, secret bool, v any) any {
 		return unjudged
 	case string:
 		// matterjs-server masks the SDP's credential lines in a member named
-		// sdp (packages/ws-client/src/logging-redaction.ts:143-148); every
+		// sdp (packages/ws-client/src/logging-redaction.ts:180-185); every
 		// string here.
 		return sdpCredential.ReplaceAllString(x, "${1}"+redacted)
 	}

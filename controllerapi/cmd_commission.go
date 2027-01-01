@@ -27,14 +27,14 @@ import (
 )
 
 // maxDiscoveryTimeout is matterjs-server's MAX_DISCOVERY_TIMEOUT_S, 48 hours
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:249-250 at
-// 8ceddf9a).
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:252-253 at
+// 8e5c5ea4).
 const maxDiscoveryTimeout = 48 * time.Hour
 
 // discoveryTimeout reads discovery_timeout_s: above 0, at most 48 hours,
 // null as not given (docs/websockets_api.md:338-342), refused with
 // matterjs-server's text (discoveryTimeoutOf,
-// WebSocketControllerHandler.ts:252-262). The bound is checked on the
+// WebSocketControllerHandler.ts:255-265). The bound is checked on the
 // number before it becomes a time.Duration, so no value wraps past it.
 func discoveryTimeout(command string, raw json.RawMessage) (time.Duration, *protocol.Error) {
 	if len(raw) == 0 || string(raw) == "null" {
@@ -51,7 +51,7 @@ func discoveryTimeout(command string, raw json.RawMessage) (time.Duration, *prot
 // parseCode decodes a pairing code with go-fabric's decoder
 // (controller.ParsePairingCode). A code it refuses is InvalidArguments with
 // reason invalid-payload and the details matterjs-server gives
-// (packages/ws-controller/src/controller/onboardingPayload.ts:40-52 at 8ceddf9a:
+// (packages/ws-controller/src/controller/onboardingPayload.ts:40-52 at 8e5c5ea4:
 // "Invalid pairing code: <message>").
 func parseCode(code string) (controller.PairingCode, *protocol.Error) {
 	pc, err := controller.ParsePairingCode(code)
@@ -96,8 +96,8 @@ func (s *Server) pair(ctx context.Context, target controller.PairTarget, opts co
 // the commissioning of a device that was found keeps go-fabric's own
 // budgets and the fail-safe (controller.PairOptions.CommissionTimeout,
 // go-fabric#554). matterjs-server passes the argument as the
-// commissioning's discoveryTimeout (WebSocketControllerHandler.ts:1311,
-// :1349, :1402 at 8ceddf9a), which covers the PASE session as well as the
+// commissioning's discoveryTimeout (WebSocketControllerHandler.ts:1318,
+// :1356, :1409 at 8e5c5ea4), which covers the PASE session as well as the
 // search; it puts no limit on the steps after PASE
 // (docs/websockets_api.md:338-342).
 func (s *Server) commissionContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -110,7 +110,7 @@ func (s *Server) commissionContext(ctx context.Context) (context.Context, contex
 // device commission_with_code or commission_on_network finds, and the pages' (PairOptions) — from PASE to the node's start
 // (controller.PairOptions.CommissionTimeout, go-fabric#554).
 // matterjs-server states no limit for the steps after PASE
-// (docs/websockets_api.md:338-342 at 8ceddf9a); a server that many clients
+// (docs/websockets_api.md:338-342 at 8e5c5ea4); a server that many clients
 // share needs one: the device's
 // MaxCumulativeFailsafeSeconds reaches about 18 h and an absent one sets
 // no cumulative bound, so a slow or hostile device could hold a /ws
@@ -121,7 +121,7 @@ const CommissionBackstop = 15 * time.Minute
 // configuration a commissioning sends without a setting: the two values
 // matterjs-server gives matter.js for every commissioning
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2513-2514
-// at 8ceddf9a), in place of go-fabric's own default location, Outdoor
+// at 8e5c5ea4), in place of go-fabric's own default location, Outdoor
 // (commissioner.DefaultRegulatoryLocation). "XX" names no country.
 const (
 	DefaultRegulatoryLocation = node.RegulatoryIndoorOutdoor
@@ -171,7 +171,7 @@ func (a termsArgs) acknowledgement(command string) (*controller.TermsAndConditio
 
 // bleNetwork picks the stored credentials a BLE commissioning provisions:
 // the ids given, else the default entries; an id given that is not stored
-// is InvalidArguments (matterjs-server WebSocketControllerHandler.ts:1309-1356,
+// is InvalidArguments (matterjs-server WebSocketControllerHandler.ts:1316-1363,
 // "Unknown wifi_credentials_id: <id>").
 func (s *Server) bleNetwork(command string, wifiID, threadID *string) (*commissioner.WiFiNetwork, *commissioner.ThreadNetwork, *protocol.Error) {
 	w, t, missing := s.cfg.credentials(wifiID, threadID)
@@ -314,7 +314,7 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 		want = ip.WithZone("")
 		// An IPv6 link-local address is ignored, the search is the
 		// filter's alone: matterjs-server too takes no ip_addr starting
-		// with fe80 (WebSocketControllerHandler.ts:1403-1404 at 8ceddf9a).
+		// with fe80 (WebSocketControllerHandler.ts:1410-1411 at 8e5c5ea4).
 		if want.Is6() && want.IsLinkLocalUnicast() {
 			want = netip.Addr{}
 		}
@@ -337,10 +337,10 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 }
 
 // commissionFilter is the discovery filter of commission_on_network
-// (WebSocketControllerHandler.ts:1407-1433 at 8ceddf9a): 1 short
+// (WebSocketControllerHandler.ts:1414-1440 at 8e5c5ea4): 1 short
 // discriminator, 2 long discriminator, 3 vendor id, 4 device type, each
 // needing a filter; 0 and any other filter_type commission any device with
-// the passcode, as in matterjs-server (:1428-1432). A filter beyond its
+// the passcode, as in matterjs-server (:1435-1439). A filter beyond its
 // field's width is refused, not truncated into another device's value.
 func commissionFilter(command string, filterType *int, filter *uint64) (discovery.Identifier, *protocol.Error) {
 	ft := 0
@@ -376,15 +376,15 @@ var filterLimits = map[int]uint64{1: 0xF, 2: 0xFFF, 3: 0xFFFF, 4: 0xFFFF_FFFF}
 
 // operationalPort is the port commission_on_network dials at ip_addr, as
 // matterjs-server does
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1404 at
-// 8ceddf9a).
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1411 at
+// 8e5c5ea4).
 const operationalPort = 5540
 
 // pairOnNetwork commissions target: at addr first when it is valid, without
 // a search and with go-fabric's own time for PASE, then, when no device was
 // commissioned there, by the search. matterjs-server does the same
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2539-2589
-// at 8ceddf9a), but also searches after a refused attestation; here that
+// at 8e5c5ea4), but also searches after a refused attestation; here that
 // refusal is the answer (docs/by_design.md B16), and so is a device there that
 // requires terms opts does not acknowledge. A closed controller, an
 // option go-fabric refuses, the server's shutdown and the client's end stop the
@@ -501,7 +501,7 @@ func bleSkipped(reason string) []slog.Attr {
 
 // cmdParseOnboardingPayload decodes a QR or manual pairing code, with no device
 // involved (controller.ParsePairingCode) — matterjs-server's
-// #handleParseOnboardingPayload (WebSocketControllerHandler.ts:1358-1388): a QR
+// #handleParseOnboardingPayload (WebSocketControllerHandler.ts:1365-1395): a QR
 // code is {type: "qr", payloads: [{version, vendor_id, product_id, flow_type,
 // discovery_capabilities, discriminator, setup_pin_code}]}, a manual code {type:
 // "manual", short_discriminator, setup_pin_code, vendor_id, product_id}; a

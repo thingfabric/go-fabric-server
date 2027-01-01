@@ -117,7 +117,7 @@ func TestStoreFiles(t *testing.T) {
 // no file under the real name; the next Open removes it, and the staged
 // uploads of the earlier run, and keeps everything else (for the uploads,
 // matterjs-server's cleanupOrphans tests,
-// packages/ws-controller/test/OtaUploadRegistryTest.ts:323-341 at 8ceddf9a).
+// packages/ws-controller/test/OtaUploadRegistryTest.ts:323-341 at 8e5c5ea4).
 func TestStoreCrashLeftovers(t *testing.T) {
 	ctx := context.Background()
 	dir := filepath.Join(t.TempDir(), "ota")

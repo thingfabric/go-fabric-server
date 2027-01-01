@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -725,7 +726,7 @@ func TestCameraStartRefusals(t *testing.T) {
 		// A stated 0 below the model's floor of 1 (go-fabric holds a stated
 		// bound to its field's range, as matterjs-server's toOptionalNumber
 		// does, packages/ws-controller/src/camera/cameraCommands.ts:115-118 at
-		// 8ceddf9a).
+		// 8e5c5ea4).
 		{"stream_usage": "LiveView", "sdp": testOffer, "video": map[string]any{"min_frame_rate": 0}},
 		{"stream_usage": "LiveView", "sdp": testOffer, "audio": map[string]any{"channel_count": 0}},
 		// A codec name go-fabric's codec enums do not carry
@@ -847,6 +848,42 @@ func TestCameraStartRegisteredInArrivalOrder(t *testing.T) {
 	got := candidateNames(e.port.Candidates(res.WebRTCSessionID))
 	if len(got) != 1 || got[0] != "candidate:early" {
 		t.Fatalf("the camera got %v", got)
+	}
+}
+
+// TestCameraCandidatesInCommandOrder: the candidates of a later command for an
+// open session reach the camera after every invoke of an earlier one, whose
+// candidates do not fit one message
+// (packages/ws-controller/test/WebSocketCredentialsApiTest.ts:1135-1152).
+func TestCameraCandidatesInCommandOrder(t *testing.T) {
+	t.Parallel()
+	e, at := cameraSite(t)
+	a := e.raw()
+	f := a.call("camera_start_stream", at(map[string]any{"stream_usage": "LiveView", "sdp": testOffer, "client_session_key": "open"}))
+	var res startResult
+	if f.ErrorCode != nil || json.Unmarshal(f.Result, &res) != nil {
+		t.Fatalf("start: %s %s", f.Result, f.Details)
+	}
+	provide := func(names ...string) string {
+		list := make([]map[string]any, 0, len(names))
+		for _, n := range names {
+			list = append(list, map[string]any{"candidate": n, "sdpMid": "0", "sdpMLineIndex": 0})
+		}
+		return a.send("camera_provide_ice_candidates", at(map[string]any{"client_session_key": "open", "ice_candidates": list}))
+	}
+	want := make([]string, 0, 61)
+	for i := range 60 {
+		want = append(want, "candidate:"+strconv.Itoa(i)+strings.Repeat("x", 140))
+	}
+	first, later := provide(want...), provide("late")
+	for _, id := range []string{first, later} {
+		if g, _ := a.next(response(id)); g.ErrorCode != nil {
+			t.Fatalf("candidates: %s", g.Details)
+		}
+	}
+	got := candidateNames(e.port.Candidates(res.WebRTCSessionID))
+	if want = append(want, "late"); !slices.Equal(got, want) {
+		t.Errorf("the camera got %d candidates, \"late\" as number %d; want %d, \"late\" last", len(got), slices.Index(got, "late")+1, len(want))
 	}
 }
 

@@ -30,7 +30,7 @@ import (
 
 // The upload of an OTA image, as matterjs-server's
 // OtaUploadRegistry (packages/ws-controller/src/controller/OtaUploadRegistry.ts
-// at 8ceddf9a) runs it: initiate_ota_upload issues a single-use id bound
+// at 8e5c5ea4) runs it: initiate_ota_upload issues a single-use id bound
 // to the client that asked, the POST of /ota-upload/<id> (OTAUploadHandler)
 // streams the body into a staging file named after the id, the file is
 // stored as a local image, and the staged file is removed either way.

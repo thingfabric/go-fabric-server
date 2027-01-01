@@ -38,8 +38,8 @@ type wsConn struct {
 
 	// topology is set once the connection asked for get_network_topology: it
 	// gets network_topology_updated from then on
-	// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:147-149,
-	// :819).
+	// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:150-152,
+	// :824).
 	topology atomic.Bool
 
 	// thread is set once the connection issued a Thread command: it gets
@@ -68,7 +68,7 @@ type wsConn struct {
 func (c *wsConn) run(ctx context.Context) {
 	defer close(c.done)
 	// On connect the bare server_info object, before any response
-	// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:857-861).
+	// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:862-866).
 	c.send.SendReliable(protocol.MustEncode(c.s.serverInfo()))
 	c.send.Serve(ctx, c.read, c.s.opts.MaxInFlight, func(ctx context.Context, frame []byte, ready func()) {
 		c.s.handle(ctx, c, frame, ready)
@@ -94,7 +94,7 @@ func (c *wsConn) readErr() error {
 // reply sends the response v to the request id; one that does not encode is
 // replaced by an UnknownError under the same id, so the caller's call
 // resolves. matterjs-server logs such a response and sends nothing
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:841-848).
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:846-853).
 func (c *wsConn) reply(id protocol.MessageID, v any) {
 	b, err := protocol.Encode(v)
 	if err != nil {

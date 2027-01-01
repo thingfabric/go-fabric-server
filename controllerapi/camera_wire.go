@@ -19,7 +19,7 @@ import (
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
-// The results (docs/websockets_api.md:1386-1470, :1703-1730, :1843-1848;
+// The results (docs/websockets_api.md:1386-1470, :1705-1732, :1846-1851;
 // packages/ws-client/src/models/model.ts:608-678, :704-764).
 
 type wireResolution struct {
@@ -352,11 +352,11 @@ type cameraStopResult struct {
 	Ended bool `json:"ended"`
 }
 
-// The events (docs/websockets_api.md:2355-2369, :2390-2405, :2426;
+// The events (docs/websockets_api.md:2360-2374, :2395-2410, :2431;
 // packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:16-25, :55-66,
 // :81-88, :94-107, :114-121; packages/ws-client/src/models/model.ts:836-846,
 // :857-862). An owned session's key goes last, as
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:781 spreads
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:786 spreads
 // it after the data.
 
 type webrtcCallbackData struct {
@@ -473,7 +473,7 @@ func wireStreamEvicted(e camera.StreamEvicted) cameraStreamEvicted {
 }
 
 // cameraArgs are the arguments of a camera command, decoded strictly
-// (docs/websockets_api.md:1935-1941;
+// (docs/websockets_api.md:1938-1944;
 // packages/ws-controller/src/camera/cameraCommands.ts:150-162 parses,
 // packages/ws-controller/src/camera/wireArgumentChecks.ts:16-23 refuses an
 // unknown key): an object, every key one the command takes;

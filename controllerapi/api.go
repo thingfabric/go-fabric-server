@@ -12,7 +12,7 @@
 // The connection model is its too: server_info on connect, events only
 // after start_listening has answered, the backpressure send path of
 // protocol.Conn. Where a comment of this package names lines without a
-// commit, they are matterjs-server's at 8ceddf9a (docs is its docs
+// commit, they are matterjs-server's at 8e5c5ea4 (docs is its docs
 // directory) or matter.js's at effbe2151.
 //
 // Lifecycle: [New] → build the controller with controller.Config's
@@ -149,7 +149,7 @@ type Server struct {
 	// fabric or a decommission removed it —, dropped from the cache at once,
 	// as matterjs-server drops a node on its decommissioned event
 	// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1083-1089,
-	// :2828-2849 at 8ceddf9a): the registry deletes the node only after its
+	// :2828-2849 at 8e5c5ea4): the registry deletes the node only after its
 	// subscription ended (go-fabric client.Registry onLeave, deleteNode), and
 	// no hook follows that deletion (#54). An entry goes once the registry no
 	// longer holds the node.
@@ -220,6 +220,11 @@ type Server struct {
 	// device_command opened, by the connection each ends with (rawOpened); camMu guards
 	// them.
 	rawSessions map[sessionAt]*wsConn
+	// iceSends is the last camera_provide_ice_candidates of each open
+	// session, closed when its sends are done (inSessionOrder); iceMu guards
+	// it.
+	iceMu    sync.Mutex
+	iceSends map[sessionAt]chan struct{}
 }
 
 type backendRef struct {
@@ -310,7 +315,7 @@ func New(opts Options) (*Server, error) {
 	return &Server{
 		life: life, endOfLife: endOfLife,
 		opts: opts, matter: matter, log: log, meter: protocol.NewMeter(opts.Metrics), cfg: cfg,
-		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{}, rawSessions: map[sessionAt]*wsConn{},
+		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{}, rawSessions: map[sessionAt]*wsConn{}, iceSends: map[sessionAt]chan struct{}{},
 		dirty: map[string]bool{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}),
 	}, nil
 }

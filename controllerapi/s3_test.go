@@ -137,8 +137,8 @@ func waitFor(t *testing.T, ok func() bool) {
 // testDump is a Home Assistant diagnostics dump of one node
 // (packages/ws-controller/src/controller/TestNodeCommandHandler.ts:133-134:
 // data.node), after the dump of matterjs-server's test
-// (packages/ws-controller/test/TestNodeCommandHandlerTest.ts:10-26 at
-// 8ceddf9a) with other attributes.
+// (packages/ws-controller/test/TestNodeCommandHandlerTest.ts:11-27 at
+// 8e5c5ea4) with other attributes.
 const testDump = `{"data":{"node":{"node_id":5,"date_commissioned":"2026-01-01T00:00:00.000000","last_interview":"2026-01-01T00:00:00.000000","interview_version":6,"available":true,"is_bridge":false,` +
 	`"attributes":{"0/40/1":"Vendor","1/6/0":true,"1/8/0":128,"0/49/65532":4},"attribute_subscriptions":[],"endpoint_parents":null}}}`
 

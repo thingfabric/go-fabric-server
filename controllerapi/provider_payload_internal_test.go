@@ -18,7 +18,7 @@ import (
 )
 
 // The cases of matterjs-server's
-// packages/ws-controller/test/WebRtcProviderArgumentsTest.ts at 8ceddf9a that
+// packages/ws-controller/test/WebRtcProviderArgumentsTest.ts at 8e5c5ea4 that
 // hold the JSON form of a provider command — the 17 go-fabric's testparity
 // register leaves to this server
 // (script/testparity/matterjsserver_register.json at go-fabric v0.37.0,
@@ -35,7 +35,7 @@ import (
 // one with a single URL; clusterIceServers are the same servers as
 // ICEServerStruct
 // (packages/ws-controller/test/WebRtcProviderArgumentsTest.ts:15-25 at
-// 8ceddf9a).
+// 8e5c5ea4).
 const documentedIceServers = `[{"urls":"stun:stun.example:3478"},{"urls":["turn:turn.example:3478","turns:turn.example:5349"],"username":"u","credential":"p","caid":7}]`
 
 var clusterIceServers = []wpdef.ICEServerStruct{
@@ -67,7 +67,7 @@ func providerRefusal(t *testing.T, name, payload string) string {
 // TestProviderPayloadParityMatterjsServer is describe("one boundary for both
 // routes") and describe("toProviderCommandFields")
 // (packages/ws-controller/test/WebRtcProviderArgumentsTest.ts:43-96, :209-462
-// at 8ceddf9a), the cases of the JSON form.
+// at 8e5c5ea4), the cases of the JSON form.
 func TestProviderPayloadParityMatterjsServer(t *testing.T) {
 	t.Run("puts the documented ice_servers on the provider command from either route", func(t *testing.T) {
 		start := &cameraArgs{command: "camera_start_stream", fields: map[string]json.RawMessage{"ice_servers": json.RawMessage(documentedIceServers)}}
@@ -232,7 +232,7 @@ func TestProviderPayloadParityMatterjsServer(t *testing.T) {
 
 // TestICECandidatesParityMatterjsServer ports the ice_candidates cases of
 // packages/ws-controller/test/WebRtcProviderArgumentsTest.ts:262-323 at
-// 8ceddf9a onto iceCandidatesOf, the converter camera_provide_ice_candidates
+// 8e5c5ea4 onto iceCandidatesOf, the converter camera_provide_ice_candidates
 // runs on its list
 // (packages/ws-controller/src/camera/cameraCommands.ts:342-366): the JSON form
 // here, the bounds of the model (an sdpMid below its floor, the empty list)

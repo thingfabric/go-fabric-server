@@ -21,7 +21,7 @@ func cmdServerInfo(_ context.Context, s *Server, _ *call) (any, *protocol.Error)
 }
 
 // cmdDiagnostics is {info, nodes, events}
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1050-1056).
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1055-1061).
 func cmdDiagnostics(_ context.Context, s *Server, _ *call) (any, *protocol.Error) {
 	info := s.serverInfo()
 	s.mu.Lock()
@@ -156,7 +156,7 @@ func cmdSetThreadDataset(ctx context.Context, s *Server, c *call) (any, *protoco
 	}
 	// The dataset must also read as MeshCoP TLVs (go-fabric's thread
 	// package): matterjs-server checks the hex only (#assertValidDatasetHex,
-	// WebSocketControllerHandler.ts:2353-2367 at 8ceddf9a), a dataset no
+	// WebSocketControllerHandler.ts:2471-2485 at 8e5c5ea4), a dataset no
 	// device could join is refused here.
 	if _, err := thread.DecodeDatasetHex(*a.Dataset); err != nil {
 		return nil, invalidArgs(c.req.Command, "Invalid Thread operational dataset: %v", err)
@@ -232,14 +232,14 @@ func isHex(s string) bool {
 // --- fabric label ---
 
 // cmdSetDefaultFabricLabel stores the label (null or empty resets it to
-// "HomeAssistant"; the argument itself is required, docs/websockets_api.md:2618).
+// "HomeAssistant"; the argument itself is required, docs/websockets_api.md:2623).
 // The first connection that sets it owns it until it disconnects; a pinned
 // --default-fabric-label ignores every request. The label is stored for the next
 // start, set on our fabric, and pushed to every connected node in the background
 // (client.Registry.SetFabricLabel, go-fabric v0.12.1; a node offline gets it at
 // its next connection), as matterjs-server pushes it
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1704-1773 at
-// 8ceddf9a); a newer label cancels the push of an older one, and the answer does
+// 8e5c5ea4); a newer label cancels the push of an older one, and the answer does
 // not wait for it. A label the store and the fabric already hold tells no node
 // (matterjs-server #1227, :1707-1709): Home Assistant sends its label on every
 // connect.

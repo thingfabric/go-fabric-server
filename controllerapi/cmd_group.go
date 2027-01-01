@@ -33,7 +33,7 @@ func groupOf(id datatype.NodeID) (datatype.GroupID, bool) {
 // device_command and write_attribute; ok is false for the id of one node. An
 // id that can name neither is InvalidArguments — matterjs-server's
 // #targetNodeIdOrGroup
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:349-358). An
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:354-363). An
 // imported test node's id never gets here (testNodeFor).
 func groupTarget(command string, id *protocol.Uint64) (group datatype.GroupID, ok bool, perr *protocol.Error) {
 	if id == nil {
@@ -65,7 +65,7 @@ func groupError(command string, group datatype.GroupID, err error) *protocol.Err
 
 // groupWrite is write_attribute to a group: sent once, answered null, since no
 // member answers (#handleWriteAttribute,
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1651-1676, and
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1658-1683, and
 // handleGroupWriteAttribute,
 // packages/ws-controller/src/controller/ControllerCommandHandler.ts:2224-2260).
 // The path is as strict as a node's; matterjs-server reads a malformed endpoint
@@ -113,7 +113,7 @@ type groupCommandArgs struct {
 
 // groupInvoke is device_command to a group: sent once, answered null
 // (#handleDeviceCommand,
-// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1827-1852, and
+// packages/ws-controller/src/server/WebSocketControllerHandler.ts:1834-1859, and
 // handleGroupInvoke,
 // packages/ws-controller/src/controller/ControllerCommandHandler.ts:2265-2305).
 func (s *Server) groupInvoke(ctx context.Context, command string, group datatype.GroupID, a groupCommandArgs) *protocol.Error {

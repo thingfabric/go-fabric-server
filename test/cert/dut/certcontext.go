@@ -83,7 +83,7 @@ type certGroups struct {
 // loadCertContext reads the file from the storage directory, nil when there is
 // none. As matterjs-server does, it takes the file only with
 // --disable-auto-subscription and says so otherwise
-// (packages/ws-controller/src/controller/certContext.ts:257-287).
+// (packages/ws-controller/src/controller/certContext.ts:253-283).
 func loadCertContext(cfg daemon.Config, stdout io.Writer) (*certGroups, error) {
 	path := filepath.Join(cfg.StoragePath, certContextFile)
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
@@ -105,7 +105,7 @@ func loadCertContext(cfg daemon.Config, stdout io.Writer) (*certGroups, error) {
 }
 
 // parseCertContext reads the file's content by matterjs-server's rules
-// (packages/ws-controller/src/controller/certContext.ts:80-239). What set_group
+// (packages/ws-controller/src/controller/certContext.ts:76-235). What set_group
 // checks itself — the ids, the keys, the policies' names — is left to it.
 func parseCertContext(raw []byte) (groups []client.Group, keySets int, err error) {
 	var file certContext
@@ -201,7 +201,7 @@ var matterEpoch = uint64(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro()
 
 // epochStart is a start time of the file in Unix microseconds: one before 2000
 // counts from the Matter epoch
-// (packages/ws-controller/src/controller/certContext.ts:121-127).
+// (packages/ws-controller/src/controller/certContext.ts:117-123).
 func epochStart(us uint64) uint64 {
 	if us < matterEpoch {
 		return matterEpoch + us

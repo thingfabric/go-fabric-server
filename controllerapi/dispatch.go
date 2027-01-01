@@ -37,7 +37,7 @@ type handler func(ctx context.Context, s *Server, c *call) (any, *protocol.Error
 
 // handlers is the command set — the dispatch of matterjs-server's
 // #handleWebSocketRequest
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:944-1128).
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:949-1133).
 // start_listening is answered by the dispatcher itself (it must hold the server's lock while it answers).
 var handlers map[string]handler
 
@@ -238,8 +238,8 @@ func (s *Server) dispatch(ctx context.Context, c *call) (result any, err *protoc
 
 // startListening answers start_listening with every node and switches the
 // connection's events on once the answer is handed to the socket
-// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:834-847,
-// :1218-1223). It holds the server's lock throughout, so no event is emitted
+// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:839-852,
+// :1225-1230). It holds the server's lock throughout, so no event is emitted
 // between the dump and the switch.
 func (s *Server) startListening(conn *wsConn, req protocol.Request) {
 	s.mu.Lock()

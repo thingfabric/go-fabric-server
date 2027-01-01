@@ -77,8 +77,8 @@ func writeACL(t *testing.T, e *env, nodeID uint64, path string, acl []any, extra
 
 // TestFabricScopedListWrite: a write of a fabric-scoped list takes only our
 // fabric's entries (ourFabricEntriesOf,
-// packages/ws-controller/src/controller/ControllerCommandHandler.ts:400-440 at
-// 8ceddf9a; docs/websockets_api.md:608-617): an entry with 0, null, no
+// packages/ws-controller/src/controller/ControllerCommandHandler.ts:401-441 at
+// 8e5c5ea4; docs/websockets_api.md:608-617): an entry with 0, null, no
 // FabricIndex or ours is written, one of another fabric refuses the write
 // before anything is sent — 135 for a specific endpoint, InvalidArguments for
 // a wildcard.
@@ -128,7 +128,7 @@ func TestFabricScopedListWrite(t *testing.T) {
 // node is not known, any FabricIndex but 0 or null refuses the write, and
 // a write to a specific endpoint without timed_request_timeout_ms answers
 // 135 even without one — set_acl_entry and set_node_binding too
-// (docs/websockets_api.md:615-617 at 8ceddf9a); a timed or wildcard write
+// (docs/websockets_api.md:615-617 at 8e5c5ea4); a timed or wildcard write
 // without a FabricIndex is sent.
 func TestFabricScopedListWriteIndexUnknown(t *testing.T) {
 	e := newEnv(t, envOptions{})
@@ -175,7 +175,7 @@ func TestFabricScopedListWriteIndexUnknown(t *testing.T) {
 // TestListWriteStatus: a list goes to one endpoint in chunks, each with its own
 // status, and the answer is one entry, the first failure if there is one
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1899-1913 at
-// 8ceddf9a); to every endpoint it goes whole.
+// 8e5c5ea4); to every endpoint it goes whole.
 func TestListWriteStatus(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	n := e.commission()
@@ -204,7 +204,7 @@ func TestListWriteStatus(t *testing.T) {
 // gives one endpoint that status in the result, set_acl_entry and
 // set_node_binding too, and is an error for a wildcard endpoint
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1688-1689,
-// :1914-1922 at 8ceddf9a). Any other failure is an error.
+// :1914-1922 at 8e5c5ea4). Any other failure is an error.
 func TestWriteRefusedAsAWhole(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	n := e.commission()

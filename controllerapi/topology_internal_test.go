@@ -32,7 +32,7 @@ func attrsOf(t *testing.T, doc string) map[string]json.RawMessage {
 // packages/ws-controller/src/controller/NetworkTopologyService.ts:304-430),
 // mapped by wireTopology — two Thread nodes that see each other, an unknown
 // router neighbour, a border router the registry knows
-// (NetworkTopologyService.ts:454-469 at 8ceddf9a) and whose network name the
+// (NetworkTopologyService.ts:454-469 at 8e5c5ea4) and whose network name the
 // unknown neighbour of its extended PAN id takes (:309-317), a dead link
 // dropped, a Wi-Fi station and its access point, an Ethernet node without
 // links.

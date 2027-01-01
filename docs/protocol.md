@@ -8,7 +8,7 @@ half at `/bridge`, our own, for a host that declares devices
 ## Compatibility statement
 
 `/ws` is wire-compatible with matterjs-server's WebSocket API at schema 15
-(matterjs-server 1.6.1, commit `8ceddf9a`), the contract of
+(matterjs-server 1.6.2, commit `8e5c5ea4`), the contract of
 python-matter-server that Home Assistant's Matter integration speaks:
 
 - the same envelope, error codes, event names and shapes;
@@ -42,7 +42,7 @@ the daemon and a commissioned device ([compat.md](compat.md)).
   keys are ignored, as python-matter-server ignores them.
 - A `message_id` is answered as sent: a string as the string, a number as
   the same number literal — matterjs-server echoes the parsed value
-  (`WebSocketControllerHandler.ts:934`, `:1140`, `:1150` at `8ceddf9a`);
+  (`WebSocketControllerHandler.ts:939`, `:1147`, `:1159` at `8e5c5ea4`);
   absent or `null` is answered `""`. The same holds on `/bridge`. A frame
   with anything but white space after its object is refused with
   `InvalidArguments` (8).
@@ -86,8 +86,8 @@ exactly; send ids as integer literals, never in exponent form.
 `invalid-payload`, `timeout`, `attestation-rejected`, `other`, and this
 server's own `terms-required` ([Terms and conditions](#terms-and-conditions)).
 
-The camera citations on this page are matterjs-server at `8ceddf9a`:
-"docs" is its `docs/websockets_api.md`, `types.ts`
+The camera citations on this page are matterjs-server at `8e5c5ea4`:
+`types.ts`
 `packages/ws-controller/src/types/WebSocketMessageTypes.ts`, `wireNames.ts`,
 `cameraCommands.ts`, `cameraFieldRanges.ts` and `wireArgumentChecks.ts`
 `packages/ws-controller/src/camera/`, `handler.ts`
@@ -104,14 +104,14 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `start_listening` | implemented | the dump (test nodes after the real ones), then events |
 | `get_nodes`, `get_node` | implemented | |
 | `commission_with_code` | implemented | QR or manual code decoded by `controller.ParsePairingCode` (an undecodable code: 8, reason `invalid-payload`); over BLE with `--bluetooth-adapter` or `--bluetooth-proxy` and a stored Wi-Fi or Thread credential (go-fabric's BlueZ or ESPHome central, see operations; the log says whether BLE was used, `fabricserver.commission.ble`, or why not, `fabricserver.commission.ble_skipped`); an attestation the policy rejects: 1, reason `attestation-rejected`; the commissioning of the device found is bounded at 15 minutes (`CommissionBackstop`, go-fabric `PairOptions.CommissionTimeout`), which matterjs-server does not bound; `tc_version` and `tc_acknowledgements` ([Terms and conditions](#terms-and-conditions)) |
-| `commission_on_network` | implemented | go-fabric's pairing pipeline (`Controller.Pair` with `ByPasscode`): the passcode is tried on every device the filter selects and the first to accept it is commissioned; when none does, the answer comes at the end of the search (`discovery_timeout_s`, else three minutes) with reason `passcode-mismatch`; with `ip_addr` the device at that address, port 5540, is tried first, and the search follows when none was commissioned there; the filter is not checked at that address, and a passcode the device there refuses is tried again by the search, so it costs the device two attempts; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1403-1404` at `8ceddf9a`); each commissioning is bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule the pairing applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller among them) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:446-472` at `8ceddf9a`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1428-1432` at `8ceddf9a`); `tc_version` and `tc_acknowledgements` ([Terms and conditions](#terms-and-conditions)) |
+| `commission_on_network` | implemented | go-fabric's pairing pipeline (`Controller.Pair` with `ByPasscode`): the passcode is tried on every device the filter selects and the first to accept it is commissioned; when none does, the answer comes at the end of the search (`discovery_timeout_s`, else three minutes) with reason `passcode-mismatch`; with `ip_addr` the device at that address, port 5540, is tried first, and the search follows when none was commissioned there; the filter is not checked at that address, and a passcode the device there refuses is tried again by the search, so it costs the device two attempts; an IPv6 link-local `ip_addr` (fe80::/10) is ignored, as matterjs-server ignores one whose string starts with `fe80` (`WebSocketControllerHandler.ts:1410-1411` at `8e5c5ea4`); each commissioning is bounded at 15 minutes as `commission_with_code`'s; a passcode go-fabric's setup codes refuse (`node.ValidateSetupPIN`, the rule the pairing applies) is 8, reason `invalid-payload` (`Invalid passcode: …`, as an undecodable pairing code), refused before the search, where matterjs-server lets the handshake fail; go-fabric's other refusals of the pairing (a closed controller among them) are 1 with reason `other`, as matterjs-server's `commissionFailureOf` answers a failure it does not classify (`ControllerCommandHandler.ts:447-471` at `8e5c5ea4`); `filter_type` 1 to 4 need a `filter` within the field's width (15, 4095, 65535, 4294967295), any other `filter_type` commissions without a filter, as matterjs-server's `case 0: default:` (`WebSocketControllerHandler.ts:1435-1439` at `8e5c5ea4`); `tc_version` and `tc_acknowledgements` ([Terms and conditions](#terms-and-conditions)) |
 | `parse_onboarding_payload` | implemented | `{type: "qr", payloads: […]}` or `{type: "manual", …}`; `vendor_id`/`product_id` left out where the code says 0 |
 | `discover_commissionable_nodes`, `discover` | implemented | `Controller.Discover`, 3 seconds |
 | `read_attribute` | implemented | wildcards, batches of 9, unfiltered unless `fabric_filtered` |
 | `read` | implemented | strict paths, `attribute_status`, `event_status`, `data_versions` |
 | `write_attribute` | implemented | `*` endpoint, `timed_request_timeout_ms`; one entry per endpoint, for a list its first failure; `156` (BUSY) for an attribute with the Atomic quality while the server holds an atomic write of the cluster ([Atomic writes](#atomic-writes)); a fabric-scoped list takes only our fabric's entries ([Fabric-scoped lists](#fabric-scoped-lists)); a Group Node ID as `node_id` writes to the group ([Groups](#groups)) |
 | `write_atomic_attribute` | implemented | schema 15: BeginWrite, the write, CommitWrite or RollbackWrite for one attribute with the Atomic quality ([Atomic writes](#atomic-writes)) |
-| `device_command` | implemented | `command_name` in any case, payload by field names; a mandatory field left out takes matter.js's fallback; a Group Node ID as `node_id` sends to the group ([Groups](#groups)); a camera session opened with a WebRTC provider's `ProvideOffer` or `SolicitOffer` ends when the connection that opened it closes ([by_design.md](by_design.md) B41) |
+| `device_command` | implemented | `command_name` in any case, with or without separators (`MoveToLevel`, `move_to_level`), payload by field names; a mandatory field left out takes matter.js's fallback; a Group Node ID as `node_id` sends to the group ([Groups](#groups)); a camera session opened with a WebRTC provider's `ProvideOffer` or `SolicitOffer` ends when the connection that opened it closes ([by_design.md](by_design.md) B41) |
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node; a subscription that ends while `subscribe` is still being set up is its error, one that ends after that is a `subscription_ended` behind the answer |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
@@ -137,7 +137,7 @@ The camera citations on this page are matterjs-server at `8ceddf9a`:
 | `check_node_update`, `update_node`, `initiate_ota_upload` | implemented | on go-fabric's OTA push (`controller.Config.OTA`, the update manager `Controller.SoftwareUpdates`); see [OTA](#ota) |
 | `get_thread_border_routers` | implemented | the border routers DNS-SD announces, in matter.js's `BorderRouterEntry` ([Thread networks](#thread-networks)) |
 | `get_thread_diagnostics` | implemented | over the border routers' REST API, with `--thread-diagnostics` only; not over MeshCoP ([Thread networks](#thread-networks)) |
-| `camera_get_capabilities`, `camera_snapshot`, `camera_release_stream` | implemented | go-fabric `controller/camera`'s `Capabilities`, `Snapshot`, `ReleaseStream`; the codecs in matterjs-server's SDP spellings (`H264`, `H265`, `H266`, `AV1`, `OPUS`, `AAC`, `JPEG`, `HEIC`, wireNames.ts:16-31), the usages and talkback modes the enum's member names; strict arguments: an unknown key is 8 naming it and the accepted keys (docs:1938) |
+| `camera_get_capabilities`, `camera_snapshot`, `camera_release_stream` | implemented | go-fabric `controller/camera`'s `Capabilities`, `Snapshot`, `ReleaseStream`; the codecs in matterjs-server's SDP spellings (`H264`, `H265`, `H266`, `AV1`, `OPUS`, `AAC`, `JPEG`, `HEIC`, wireNames.ts:16-31), the usages and talkback modes the enum's member names; strict arguments: an unknown key is 8 naming it and the accepted keys (docs/websockets_api.md:1941) |
 | `camera_start_stream`, `camera_stop_stream` | implemented | `StartStream` with the connection as the session's owner and `client_session_key` its key; `StopSession` by id or `StopByKey` by the connection's key (a running start is cancelled); every range and limit is go-fabric's |
 | `camera_provide_answer`, `camera_provide_ice_candidates` | implemented | by id on the provider's raw route (`Provider.ProvideAnswer`, `Provider.ProvideICECandidates`), the id need not be one this server opened; by key to the connection's session, queued while its start is unanswered (at most 64) and sent after the response |
 | `send_webrtc_provider_command` | implemented | the payload's JSON form is this server's, as matterjs-server's `toProviderCommandFields` (webRtcProviderArguments.ts:52-344): a key matches in any case and with any word separators, an unknown key or two spellings of one field refused, `originatingEndpointId` dropped, `null` on an optional field that is not nullable unset, every mandatory field required, each value of its field's JSON type; the request then goes to go-fabric's typed method of the command (`Provider.ProvideOffer`, `SolicitOffer`, `ProvideAnswer`, `ProvideICECandidates`), which holds it to the cluster's model, fills the originating endpoint and registers an offer's session with the controller's requestor. A value past its field's bounds is refused with go-fabric's text, which names the field by its matter.js property (`videoStreams takes 1 to 16 entries`, `iceCandidates[0].sdpMid must be at least 1 characters`), error 8 either way; a JSON refusal names the key the client sent. The response is rendered as `device_command` renders one. `device_command` `EndSession` on a WebRTC provider goes through `Provider.EndSession`, so the camera service's records go with it. A session opened this way ends when the connection that opened it closes ([by_design.md](by_design.md) B41) |
@@ -194,8 +194,8 @@ required bit is refused by the device, reason `other`, with
 
 matterjs-server has neither the arguments nor the reason. Its
 `commissionFailureOf` answers a failure it does not classify with `other`
-(`packages/ws-controller/src/controller/ControllerCommandHandler.ts:446-473` at
-`8ceddf9a`). A client that does not know `terms-required` can read it as `other`.
+(`packages/ws-controller/src/controller/ControllerCommandHandler.ts:447-472` at
+`8e5c5ea4`). A client that does not know `terms-required` can read it as `other`.
 The Go client has `CommissionWithCodeAndTerms`, `CommissionOnNetworkWithTerms`
 and `protocol.Error.Terms`.
 
@@ -220,8 +220,8 @@ server has not read them from the node.
 A node whose AdministratorCommissioning cluster lacks the Basic feature has no
 such window: `InvalidArguments`, and nothing is opened. Codes in the answer say
 that the window is an enhanced one. matterjs-server always opens an enhanced one
-(`WebSocketControllerHandler.ts:2398-2413`,
-`ControllerCommandHandler.ts:2851-2866` at `8ceddf9a`). Why `option` does not
+(`WebSocketControllerHandler.ts:2516-2531`,
+`ControllerCommandHandler.ts:2851-2866` at `8e5c5ea4`). Why `option` does not
 select the window: `docs/by_design.md` B35. The Go client has
 `OpenBasicCommissioningWindow`.
 
@@ -263,9 +263,9 @@ certificate unasked (`docs/by_design.md` B36). The Go client has
 
 In a fabric-scoped list — the ACL `0/31/0`, a Binding `*/30/0`, any list
 whose entries carry a FabricIndex (tag `254`) — a write touches the entries
-of the controller's own fabric and no other, as in matterjs-server 1.6.1
-(`ourFabricEntriesOf`, `ControllerCommandHandler.ts:416-440`,
-`#attributeWriteOf` `:1784-1817` at `8ceddf9a`;
+of the controller's own fabric and no other, as in matterjs-server 1.6.2
+(`ourFabricEntriesOf`, `ControllerCommandHandler.ts:417-441`,
+`#attributeWriteOf` `:1784-1817` at `8e5c5ea4`;
 `docs/websockets_api.md:608-617`). The index the node gave that fabric is
 go-fabric's record of it (`client.Record.FabricIndexOnPeer`), filled at
 commissioning and from the node's `CurrentFabricIndex` once a report
@@ -279,7 +279,7 @@ fabric access is scoped (`F`) or sensitive (`S`), matter.js's
 (`packages/model/src/models/AttributeModel.ts:30-33`, `:42-44` at
 `db91886c`). The FabricIndex member is matched by its name in any case,
 as go-fabric's encoder reads a member; matterjs-server matches the
-property case-sensitively (`Converters.ts:160-168` at `8ceddf9a`).
+property case-sensitively (`Converters.ts:160-168` at `8e5c5ea4`).
 
 - The FabricIndex of an entry is absent, `0`, `null` or the recorded index.
   The CHIP Python cluster classes put `0` or `null` there by default; the
@@ -327,10 +327,10 @@ is sent to the group once, and the result is `null`. No member answers, so
   not know is refused. Each is `InvalidArguments`, and nothing is sent.
 - The path of a group write is read as strictly as that of a write to a node.
   matterjs-server reads a malformed endpoint as `*` there
-  (`WebSocketControllerHandler.ts:1654-1659`).
+  (`WebSocketControllerHandler.ts:1661-1666`).
 - A `node_id` that can name neither a node nor a group is `InvalidArguments` in
   these two commands: the Null Group ID, a CASE Authenticated Tag, a PAKE key
-  identifier, a reserved id, 0 (`WebSocketControllerHandler.ts:349-358`).
+  identifier, a reserved id, 0 (`WebSocketControllerHandler.ts:354-363`).
 - A request that could not be sent is `UnknownError` (0) with a message naming
   the group: a group without a key (`docs/websockets_api.md:1003-1005`), a key
   set whose epochs all start later, no network for the multicast address.
@@ -381,7 +381,7 @@ value itself, as matterjs-server does (`docs/websockets_api.md:638-711`;
 `ControllerCommandHandler.ts:1932-2183`):
 
 - The arguments are checked in the order of matterjs-server's WebSocket
-  handler and refused with its texts (`WebSocketControllerHandler.ts:1693-1755`): one attribute on
+  handler and refused with its texts (`WebSocketControllerHandler.ts:1700-1762`): one attribute on
   one endpoint, no wildcard; an attribute the model knows and that has the
   Atomic quality (the snapshot's `quality.atomic`, `schema.Attribute.Atomic`);
   the flags `true`, `false` or `null`; `data_version` (0 to 4294967295)
@@ -444,7 +444,7 @@ controller's own endpoint 2 (`controller/ota.go:38-76`,
 `controller/serve.go:64` at v0.34.0), over the daemon's file-backed image
 store (operations, *OTA*), as matterjs-server's handlers
 (`ControllerCommandHandler.ts:3178-3287`, `OtaUploadRegistry.ts`,
-`OtaUploadHandler.ts` at `8ceddf9a`) answer them:
+`OtaUploadHandler.ts` at `8e5c5ea4`) answer them:
 
 - `check_node_update` `{node_id}` → `MatterSoftwareVersion` or `null`
   (`packages/ws-client/src/models/model.ts:1829-1839`): the update cached
@@ -582,7 +582,7 @@ direction's LQI and RSSI, dead links dropped), unknown Thread neighbours as
 default) as a `border_router` node — `role: "router"`, its extended address
 and PAN id, network name, `host_name` (the mDNS host name without the
 trailing dot and `.local`), `vendor_name`, `model_name` and `last_seen` in
-epoch ms (NetworkTopologyService.ts:454-469 at 8ceddf9a) — and a Thread node
+epoch ms (NetworkTopologyService.ts:454-469 at 8e5c5ea4) — and a Thread node
 or neighbour without a network name of its own given the registry's for its
 extended PAN id (:309-317), one `wifi_ap` node per BSSID with a link from
 each station. `refresh` reads the network diagnostics of every available
@@ -593,7 +593,7 @@ a test node imported or removed) and every 60 s, matterjs-server's
 defaults. The connection then gets `network_topology_updated` whenever a
 rebuild moved the graph (the latest one wins on a slow connection). Ahead
 of matterjs-server, whose `getTopology` is a pure read
-(NetworkTopologyService.ts:179-182 at 8ceddf9a), the graph
+(NetworkTopologyService.ts:179-182 at 8e5c5ea4), the graph
 `get_network_topology` answers is the one the next rebuild is compared
 against (go-fabric's `topology.Service.Snapshot`, go-fabric#676): a node a
 client was shown and that is removed before its commissioning's rebuild
@@ -610,7 +610,7 @@ at `2fc8945be`). What a border router does not state is absent; `addresses`
 and `sources` are always there.
 
 `get_thread_diagnostics {ext_pan_id?, force?}` answers as matterjs-server's
-(`WebSocketControllerHandler.ts:2276-2300` at `8ceddf9a`). With `ext_pan_id` (16
+(`WebSocketControllerHandler.ts:2394-2418` at `8e5c5ea4`). With `ext_pan_id` (16
 hex digits, else 8) it waits for that network's batch, some seconds, and a first
 part of it when the collection takes longer; without, it answers the cached
 batches of all networks at once and starts collecting. `force` passes over the
@@ -622,7 +622,7 @@ Either command, answered or refused, opts the connection in to
 network winning on a slow connection.
 
 A batch has the shape of matterjs-server's `ThreadDiagnosticsBatch`
-(`packages/ws-client/src/models/model.ts:199-226` at `8ceddf9a`). `source` is
+(`packages/ws-client/src/models/model.ts:199-226` at `8e5c5ea4`). `source` is
 `otbr-rest`, or `none` when no border router was asked. The values that belong to
 MeshCoP do not occur, since the server does not use it, whatever dataset
 is stored: `source` `meshcop` and the reasons `petition_rejected`,
@@ -693,10 +693,10 @@ passed through unchanged; its meaning is go-fabric's
   only the dataclass's fields unless `strict` is set, and the connection
   never sets it (`python_client/matter_server/client/connection.py:242-247`,
   `python_client/matter_server/common/helpers/util.py:303-336`,
-  `python_client/matter_server/common/models.py:218-225` at `8ceddf9a`;
+  `python_client/matter_server/common/models.py:218-225` at `8e5c5ea4`;
   the same in the released 1.5.5 and 1.6.1), and matterjs-server's
   ws-client reads the keys it knows
-  (`packages/ws-client/src/client.ts:1069-1078` at `8ceddf9a`).
+  (`packages/ws-client/src/client.ts:1069-1078` at `8e5c5ea4`).
 - **`diagnostic_report`** (`{event, data: summary}`): the head of every
   report kept from then on, to a connection that issued one of the three
   commands — an opt-in, as `get_network_topology`'s, so a client that does
@@ -717,7 +717,7 @@ passed through unchanged; its meaning is go-fabric's
 The node data is matterjs-server's `MatterNodeData`: `node_id`,
 `date_commissioned` and `last_interview` (local time,
 `YYYY-MM-DDTHH:mm:ss.SSS000`), `interview_version` 6, `available`
-(matterjs-server's rule, `Nodes.ts:122-137` at `8ceddf9a`: the node's
+(matterjs-server's rule, `Nodes.ts:122-137` at `8e5c5ea4`: the node's
 connection state is Connected or Reconnecting, and a node restored from
 storage at start has reported once — it was Connected since the server
 started; a node commissioned while the server runs does not wait), `is_bridge` (an Aggregator in any endpoint's
@@ -730,7 +730,7 @@ its `LoadError`, not commissioned) is not a node on `/ws`: not in
 `get_nodes`, `start_listening` or the node count, and every command
 answers `NodeNotExists` for it — as matterjs-server, which registers only
 matter.js's `peers.commissioned` at start (`ControllerCommandHandler.ts:1257-1274`
-at `8ceddf9a`) — except `remove_node`, which forgets it (see the
+at `8e5c5ea4`) — except `remove_node`, which forgets it (see the
 deliberate differences). The controller pages show it with its load error.
 
 Values follow matterjs-server's conversion:
@@ -814,13 +814,13 @@ Reconnecting stays available and raises no event
 (`AcceptedCommandList`, `GeneratedCommandList`, `AttributeList`,
 `FeatureMap`, `ClusterRevision`) is an `attribute_updated` like any
 other: the node data holds every attribute the device reports by its id,
-as matterjs-server 1.6.1 forwards one by the id of matter.js's
-`Global.attributes` (`PeerChangeBus.ts:27-28`, `:246-252` at `8ceddf9a`).
+as matterjs-server 1.6.2 forwards one by the id of matter.js's
+`Global.attributes` (`PeerChangeBus.ts:27-28`, `:35-43` at `8e5c5ea4`).
 
 Wherever an event appears — `node_event`, `subscription_report`, the answers
 of `read` and `subscribe` — its `timestamp` and `timestamp_type` follow
 matterjs-server's `convertEventToWebSocket` (`Converters.ts:769-779` at
-`8ceddf9a`): the epoch timestamp as type 1, else the system timestamp as
+`8e5c5ea4`): the epoch timestamp as type 1, else the system timestamp as
 type 0, else the reception time in POSIX milliseconds as type 2. An event
 that carried a delta goes out resolved when go-fabric resolved it
 (`EventData.ResolvedTimestamp`: the delta added to the absolute time of the
@@ -834,38 +834,41 @@ The camera's events (schema 14) are not tied to `start_listening`; a
 connection opts in by the commands it issues, before they run:
 
 - `webrtc_callback` (`{event_type, webrtc_session_id, node_id, endpoint_id,
-  fabric_index, data, client_session_key?}`, the key last as handler.ts:781
+  fabric_index, data, client_session_key?}`, the key last as handler.ts:786
   spreads it after the data): only the
   connection whose `camera_start_stream` opened a session hears its
   signalling, with its key on every event, and gets the response naming the
-  session before the first of them (docs:1508, :2355-2359). A session
+  session before the first of them (`docs/websockets_api.md:1508`,
+  `:2360-2364`). A session
   nobody owns — opened on the raw route — reaches every connection that
   issued `camera_start_stream`, `camera_provide_answer`,
   `camera_provide_ice_candidates` or `send_webrtc_provider_command`, without
-  a key (docs:2361-2369). A camera command the controller's requestor
+  a key (`docs/websockets_api.md:2366-2374`; the order on the raw route:
+  [Not yet adopted](#not-yet-adopted)). A camera command the controller's requestor
   refuses for a session it does not hold (go-fabric
   `camera.SignalRefused`, v0.19.0) is no event: matterjs-server forwards
   the requestor's offer, answer, ICE candidates and end alone
   (`packages/ws-controller/src/controller/WebRtcCallbackBridge.ts:51-122`
-  at 8ceddf9a); go-fabric logs it (`camera.requestor.refused`).
+  at 8e5c5ea4); go-fabric logs it (`camera.requestor.refused`).
 - `camera_session_ended` (`{node_id, endpoint_id, webrtc_session_id, cause,
   reason?, client_session_key?}`): to the session's owner, held while its
   start is unanswered and after the session's last `webrtc_callback`; a
   session nobody owns — one that ended because the connection that opened it
   closed included — to every connection that issued a `camera_*` command
-  (`send_webrtc_provider_command` is none, docs:2394). Three endings
-  send nothing (docs:2399-2405): the requester's own `camera_stop_stream`
+  (`send_webrtc_provider_command` is none,
+  `docs/websockets_api.md:2399`). Three endings
+  send nothing (`docs/websockets_api.md:2404-2410`): the requester's own `camera_stop_stream`
   or `device_command` `EndSession`, the owner's connection closing (its
   sessions end on the camera), the server shutting down. An end of a
   session whose start failed is dropped: the client never learned its id.
 - `camera_stream_evicted` (`{node_id, endpoint_id, kind, stream_id}`): to
   every connection that issued a `camera_*` command, the requester included
-  (docs:2426).
+  (`docs/websockets_api.md:2431`).
 
 ## Delivery to slow clients
 
 The send path works as matterjs-server's
-(`packages/ws-controller/src/server/WebSocketConnection.ts` at `8ceddf9a`): frames go to the socket at once until the
+(`packages/ws-controller/src/server/WebSocketConnection.ts` at `8e5c5ea4`): frames go to the socket at once until the
 bytes in flight pass 1 MiB; then events wait in an ordered outbox drained
 with a window. `node_updated` and `attribute_updated` coalesce (the latest
 per node, per path); past the cap (1000, or 20 per node) the waiting
@@ -954,17 +957,34 @@ Ignorable by a client that does not know them:
 Not on `/ws`: the controller's kept onboarding codes
 (`--controller-keep-onboarding-codes`, #74). `/ws` has only the optional
 bearer token, weaker than the pages' admin gate, and matterjs-server at
-`8ceddf9a` has no command for it (no hit for `onboarding` outside the
+`8e5c5ea4` has no command for it (no hit for `onboarding` outside the
 payload decoder in `packages/ws-controller/src` and
 `packages/matter-server/src`); the inventory is served by the controller pages only, with
 `Options.Admin` (501 in token mode).
+
+## Not yet adopted
+
+What matterjs-server 1.6.2 states and this server does not do yet; each waits
+on go-fabric ([#215](https://github.com/thingfabric/go-fabric-server/issues/215)):
+
+- `send_webrtc_provider_command`: matterjs-server holds the events of a session
+  the command opens, on the connection that sent it, until the response is out
+  (`docs/websockets_api.md:1508`, `:1998`). Here a `webrtc_callback` of that
+  session can come before the response that names it.
+- `camera_provide_ice_candidates` by `webrtc_session_id`: matterjs-server sends
+  the candidates in as few invokes as fit one Matter message
+  (`docs/websockets_api.md:1785`). Here they go out as one; by
+  `client_session_key` they are split.
+- `camera_provide_ice_candidates` by `client_session_key`: matterjs-server
+  checks before each invoke that the key still names the session
+  (`docs/websockets_api.md:1785`). Here it is checked before the first.
 
 ## Deliberate differences from matterjs-server
 
 - `commission_on_network` refuses a `filter` beyond its field (a 4-bit
   short or 12-bit long discriminator, a 16-bit vendor id, a 32-bit device
   type) with `InvalidArguments`; matterjs-server passes the number on
-  (`WebSocketControllerHandler.ts:1408-1426`).
+  (`WebSocketControllerHandler.ts:1415-1433`).
 
 - `camera_provide_ice_candidates` by key while the start runs: the queued
   candidates go to the camera in one go-fabric `Session.ProvideICECandidates`
@@ -973,14 +993,17 @@ payload decoder in `packages/ws-controller/src` and
   command is answered with that call's one outcome; matterjs-server answers
   each command with the first failure among the sends that carried its
   candidates (startingSessionSignalling.ts:178-227). The queue keeps the
-  arrival order (docs:1782): a connection reads its next frame once the
-  previous one registered its start or its keyed candidates.
+  arrival order (`docs/websockets_api.md:1784`): a connection reads its next
+  frame once the previous one registered its start or its keyed candidates.
+  For a session that is open, the candidates of a later command go out after
+  those of an earlier one, by key and by id, as in matterjs-server
+  (`docs/websockets_api.md:1785`).
 - A backend started without a camera service (`controllerapi.Services.Camera`
   nil) leaves the eight camera commands out of `capabilities` and answers
   them `InvalidCommand` naming the missing service. matterjs-server composes
   its camera controller endpoint unconditionally (ControllerNode.ts:147) and
-  reaches its camera streams on every camera command (handler.ts:709,
-  :2005, :2100, :2130, :2141, :2159); the daemon always composes the service
+  reaches its camera streams on every camera command (handler.ts:714,
+  :2016, :2218, :2248, :2259, :2277); the daemon always composes the service
   (`internal/daemon/run.go`, the controller block of `Run`: `cfg.Camera`
   and `camera.New`), so the state is a test backend's only.
 
@@ -992,7 +1015,7 @@ payload decoder in `packages/ws-controller/src` and
   when any of its ports answered. matterjs-server's `pingIp` is an ICMP
   echo (the system `ping`/`ping6`, `packages/ws-controller/src/util/network.ts:19-37`), independent of any Matter session
   (`packages/ws-controller/src/controller/ControllerCommandHandler.ts:2748-2787`
-  at `8ceddf9a`: `getNodeIpAddresses(nodeId, false)`, then
+  at `8e5c5ea4`: `getNodeIpAddresses(nodeId, false)`, then
   `pingIp(ip, 10, attempts)` per IP; a connected node without an answered
   ping is only logged), so a node without a session does not fail closed:
   the server falls back to one session-opening read of
@@ -1003,7 +1026,7 @@ payload decoder in `packages/ws-controller/src` and
   `client.Registry.Forget`: its rows and its peer go, no fabric operation
   reaches it) and answers success, without `node_removed` (no `node_added`
   announced it); matterjs-server answers `NodeNotExists`
-  (`ControllerCommandHandler.ts:2789-2792` at `8ceddf9a`: such a node never
+  (`ControllerCommandHandler.ts:2789-2792` at `8e5c5ea4`: such a node never
   enters its `#nodes`), so its record stays for good there (#75).
 - `remove_node` keeps a node whose device was not told: when the device is not
   reached or refuses, the command answers the error and the node stays
@@ -1011,7 +1034,7 @@ payload decoder in `packages/ws-controller/src` and
   at once for a node that is not connected, without contacting it, and after
   a failed attempt for any other; with `--disable-auto-subscription` it
   always makes the attempt first
-  (`ControllerCommandHandler.ts:2789-2820` at `8ceddf9a`). The device keeps
+  (`ControllerCommandHandler.ts:2789-2820` at `8e5c5ea4`). The device keeps
   the fabric there until a factory reset.
 - A removal the server's stop cut short is not forgotten: after the restart
   the node is listed with `available: false` and not connected
@@ -1024,7 +1047,7 @@ payload decoder in `packages/ws-controller/src` and
   largest response when that is larger) is closed; matterjs-server sends
   responses without a bound until its 5-minute watchdog
   (`WebSocketConnection.ts:155-158` `sendReliable` → `#directSend`,
-  watchdog `:68`, at `8ceddf9a`).
+  watchdog `:68`, at `8e5c5ea4`).
 - The requests of one connection hold at most 32 MiB, counted as decoded,
   while they are answered; beyond it the server stops reading from the
   connection until one is answered. matterjs-server has no
@@ -1101,14 +1124,14 @@ payload decoder in `packages/ws-controller/src` and
   which matterjs-server does not spell. A camera command after the
   server's camera service closed answers `NodeNotReady`; matterjs-server
   has no command error for a stopping server, it closes the socket 1001
-  "server shutting down" (WebSocketControllerHandler.ts:419-421).
+  "server shutting down" (WebSocketControllerHandler.ts:424-426).
 - The argument log: matterjs-server logs every request at debug with its
   `args` masked by a list of field names (`"[redacted]"`,
-  `packages/ws-client/src/logging-redaction.ts:25-48`, `:120-123`,
-  `:198-204`; called at WebSocketControllerHandler.ts:929-932), plus the
+  `packages/ws-client/src/logging-redaction.ts:25-48`, `:151-154`,
+  `:238-244`; called at WebSocketControllerHandler.ts:934-937), plus the
   WebRTC secrets: an ICE server's `username` and `credential`
-  (`logging-redaction.ts:56`) and the SDP's `a=ice-ufrag`/`a=ice-pwd`
-  lines (`logging-redaction.ts:72-76`, `:143-148`). This server
+  (`logging-redaction.ts:87`) and the SDP's `a=ice-ufrag`/`a=ice-pwd`
+  lines (`logging-redaction.ts:103-107`, `:180-185`). This server
   logs `args` at debug for `device_command`, `write_attribute` and
   `write_atomic_attribute` only,
   judged by the model: a payload member or attribute the snapshot marks
@@ -1125,7 +1148,13 @@ payload decoder in `packages/ws-controller/src` and
   client gets them: no refusal of an argument quotes the value, in the answer
   or in the log, whichever command it is; it names the place and what was
   expected (`pinCode: want bytes as base64`, `argument setup_pin_code: number
-  is not a valid uint32`).
+  is not a valid uint32`). matterjs-server logs every response at debug as
+  well, its secrets masked by a second list of field names, except those of
+  `start_listening`, `get_network_topology`, `camera_snapshot` and
+  `open_commissioning_window`, whose content it leaves out
+  (`packages/ws-client/src/logging-redaction.ts:69-79`, `:157-160`,
+  `:250-252`; called at `WebSocketControllerHandler.ts:1138-1144`); this
+  server logs no response.
 - A controller's image of a node is bounded: go-fabric's
   `client.DefaultMaxImageBytesPerNode`, 32 MiB (`controller.Config.MaxImageBytesPerNode`
   0, `controller/controller.go:292-305`, `controller/client/image_bounds.go:28`
@@ -1144,19 +1173,19 @@ payload decoder in `packages/ws-controller/src` and
   with `true` follows. matterjs-server sends `node_added` and the answer
   with the same `available`, read at registration after the commission
   returned (`ControllerCommandHandler.ts:2595`, `:2600`;
-  `WebSocketControllerHandler.ts:510-514`, `:1355`; `Nodes.ts:104-106` via
+  `WebSocketControllerHandler.ts:515-519`, `:1362`; `Nodes.ts:104-106` via
   `ControllerCommandHandler.ts:1096`). To align later.
 - A change that lands in the same refresh pass as a node's first
   Connected goes out in `node_updated` only: the pass diffs against the
   entry before it, which was not yet primed (`controllerapi/cache.go`,
   `applyLocked`). matterjs-server forwards every change after its change
-  bus latched the peer as `attribute_updated` (`PeerChangeBus.ts:120-131`,
-  `:173-177` at `8ceddf9a`). No value is lost: `node_updated` carries all
+  bus latched the peer as `attribute_updated` (`PeerChangeBus.ts:137-148`,
+  `:190-194` at `8e5c5ea4`). No value is lost: `node_updated` carries all
   attributes.
 - The latch that ends a node's wait for its first report is go-fabric's
   Connected, which needs a session besides the active subscription
   (go-fabric `controller/client/network.go:668` at v0.28.0); matterjs-server
-  latches on the subscription becoming active (`PeerChangeBus.ts:60-66`).
+  latches on the subscription becoming active (`PeerChangeBus.ts:84-90`).
 - The network topology's `available` stays go-fabric's, Connected only
   (`controller/topology/image.go:68` at v0.28.0), where the node data's `available`
   counts Reconnecting too. Whether matterjs-server's topology differs is
@@ -1169,12 +1198,12 @@ payload decoder in `packages/ws-controller/src` and
   integer (`2.0`, `1e3`, `2.5`), 0, or above 4294967295 — so a bad version
   on an unknown node is 8, not 5. matterjs-server reads a string with
   `parseInt`, so `"1.2.3"` updates to version 1, and passes a number
-  through (`WebSocketControllerHandler.ts:2511-2515`, `:2513`).
+  through (`WebSocketControllerHandler.ts:2629-2633`, `:2631`).
 - A `node_id` that names no node (a group id) is `NodeNotExists` (5) in
   `check_node_update`, `update_node` and `write_atomic_attribute`, as in
   every command here but `device_command` and `write_attribute`, which take a
   group ([Groups](#groups)); matterjs-server answers `InvalidArguments` (8) for
-  them (`WebSocketControllerHandler.ts:334-342`, `:2508`, `:2514`).
+  them (`WebSocketControllerHandler.ts:339-347`, `:2626`, `:2632`).
 - Error texts name a node by its decimal id (`Node 5 is not connected`),
   in every command (`controllerapi/cmd_node.go`); matterjs-server's OTA
   texts write `@<fabric index>:<node id in hex>`, `?` for an unknown
@@ -1183,9 +1212,9 @@ payload decoder in `packages/ws-controller/src` and
   `packages/ws-controller/src/util/formatNodeId.ts:18-22`).
 - Attestation stays strict with `--enable-test-net-dcl` (`docs/by_design.md` B28): a Certification Declaration whose
   VendorID or ProductID cannot be checked against a device that did not
-  report them refuses the commissioning; matterjs-server 1.6.1 accepts it
+  report them refuses the commissioning; matterjs-server 1.6.2 accepts it
   in test-net mode (`isTestNetAcceptedError` and `attestationRefusalOf`,
-  `ControllerCommandHandler.ts:359-393`).
+  `ControllerCommandHandler.ts:360-394`).
 - A device certificate is checked for revocation against the sets of
   `--revocation-sets-dir` only, never against the ledger; a listed one refuses
   the commissioning with reason `attestation-rejected`, the details naming
@@ -1193,12 +1222,12 @@ payload decoder in `packages/ws-controller/src` and
   `--certificates-dir` stay after they are read (`docs/by_design.md` B32).
 - An uploaded image is offered and delivered without
   `--enable-test-net-dcl` (going ahead of matterjs-server):
-  matterjs-server 1.6.1 runs on matter.js v0.18.1, whose update check and
+  matterjs-server 1.6.2 runs on matter.js v0.18.2, whose update check and
   provider take a local image only when test images are allowed
   (`packages/protocol/src/dcl/DclOtaUpdateService.ts:394-407` and
   `packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:649-655`,
-  both at v0.18.1), and refuses `initiate_ota_upload` without the option
-  (`OtaUploadRegistry.ts:144-148`, `docs/websockets_api.md:2077-2079`).
+  both at v0.18.2), and refuses `initiate_ota_upload` without the option
+  (`OtaUploadRegistry.ts:144-148`, `docs/websockets_api.md:2082-2084`).
   Here the check and the provider select the same images
   (`controller/softwareupdate/manager.go:1793-1805` at v0.35.0), so an
   offered upload is one the device gets.
@@ -1209,7 +1238,7 @@ payload decoder in `packages/ws-controller/src` and
   (`fabricserver.ota.check_failed`).
 - `update_node`: the update manager's refusal (a node not applicable, its
   vendor or product not the update's) is `UpdateError` (11) with go-fabric's
-  text, which Home Assistant's update entity handles; matterjs-server 1.6.1
+  text, which Home Assistant's update entity handles; matterjs-server 1.6.2
   answers matter.js's refusal (`OtaUpdateError`) with `UpdateError` too, with
   matter.js's text (`ControllerCommandHandler.ts:3271-3284`). A node whose
   update the manager already runs is refused with `UpdateError` ("already
@@ -1219,21 +1248,14 @@ payload decoder in `packages/ws-controller/src` and
   (going ahead of matterjs-server): matter.js keeps it in
   memory (`Internal.consents`,
   `packages/node/src/behavior/system/software-update/SoftwareUpdateManager.ts:1557-1558`
-  at v0.18.1); go-fabric keeps it in the controller's database
+  at v0.18.2); go-fabric keeps it in the controller's database
   (`controller/ota_consents.go:16-19` at v0.35.0). It goes when the
   update is done, 24 hours after a failed one, or when its node is deleted
   or gone (`controller/softwareupdate/manager.go:295-302`, `:2456-2457` at
   v0.35.0).
-- The server knows more [clusters outside the Matter
-  model](#clusters-outside-the-matter-model) than matterjs-server at
-  `8ceddf9a`, which registers its own without a flag too
-  (`packages/custom-clusters/src/register.ts:13-16`): seven more clusters
-  (Heiman's `0x120BFE90` to `0x120BFE93` and `0x120BFEFF`, ZIMI's two) and
-  Apple's attributes of the Thermostat. The definitions are of a later state of
-  matterjs-server, `9df552b`.
 - UnitTesting's `structAttr`: every field is optional and there is no field 8;
   in matterjs-server the fields 0 to 7 are mandatory and field 8 is optional
-  (`packages/custom-clusters/src/clusters/unit-testing.ts:41-66`). A write that
+  (`packages/custom-clusters/src/clusters/unit-testing.ts:30-55`). A write that
   leaves a field out goes to the device here.
 - No `--ota-provider-dir`: matterjs-server's imports the directory's
   images and deletes them, and needs the test net

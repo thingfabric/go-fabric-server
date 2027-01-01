@@ -21,7 +21,7 @@ import (
 // The OTA commands run on go-fabric's update manager (controller/softwareupdate,
 // v0.34.0) — matterjs-server's checkNodeUpdate and updateNode
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:3178-3287 at
-// 8ceddf9a) and initiateOtaUpload
+// 8e5c5ea4) and initiateOtaUpload
 // (packages/ws-controller/src/controller/OtaUploadRegistry.ts:140-175). The
 // differences are in docs/protocol.md, section OTA.
 
@@ -32,7 +32,7 @@ var (
 )
 
 // The refusals of matterjs-server's text (ControllerCommandHandler.ts:3180,
-// :3261 at 8ceddf9a).
+// :3261 at 8e5c5ea4).
 const (
 	otaDisabled      = "OTA is disabled"
 	errNoUpdateFound = "No update available for this node"
@@ -55,7 +55,7 @@ var otaCommands = map[string]bool{"check_node_update": true, "update_node": true
 
 // otaRefused are the OTA commands' answers with OTA off, as
 // matterjs-server answers with OTA disabled: check_node_update with
-// UpdateCheckError (ControllerCommandHandler.ts:3179-3180 at 8ceddf9a),
+// UpdateCheckError (ControllerCommandHandler.ts:3179-3180 at 8e5c5ea4),
 // update_node with UpdateError (:3231-3232), initiate_ota_upload with
 // OtaUploadError (OtaUploadRegistry.ts:141-143), not InvalidCommand —
 // Home Assistant's update entity catches the update errors only.
@@ -127,7 +127,7 @@ type updateArgs struct {
 
 // targetVersion is update_node's software_version: a JSON integer, or a string of
 // decimal digits only, within uint32. matterjs-server's parseInt reads "1.2.3" as
-// 1 (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2511-2515);
+// 1 (packages/ws-controller/src/server/WebSocketControllerHandler.ts:2629-2633);
 // such a string is refused here, naming the value.
 func targetVersion(command string, raw json.RawMessage) (uint32, *protocol.Error) {
 	t := bytes.TrimSpace(raw)

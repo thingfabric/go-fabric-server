@@ -19,7 +19,7 @@ import (
 
 // The default and the bounds of --custom-cluster-poll-interval in seconds,
 // matterjs-server's for its option of that name
-// (packages/matter-server/src/cli.ts:35-37 at 8ceddf9a). 0, which it refuses,
+// (packages/matter-server/src/cli.ts:35-37 at 8e5c5ea4). 0, which it refuses,
 // turns the reads off here.
 const (
 	defaultPollInterval = 60
@@ -29,12 +29,12 @@ const (
 
 // eveVendor is Eve's vendor id
 // (packages/ws-controller/src/controller/CustomClusterPoller.ts:23 at
-// 8ceddf9a).
+// 8e5c5ea4).
 const eveVendor datatype.VendorID = 4874
 
 // eveEnergy are the attributes of an Eve plug's consumption
 // (packages/ws-controller/src/controller/CustomClusterPoller.ts:29-34 at
-// 8ceddf9a).
+// 8e5c5ea4).
 var eveEnergy = []datatype.AttributeID{eve.AttrWatt, eve.AttrWattAccumulated, eve.AttrVoltage, eve.AttrCurrent}
 
 // checkPollInterval refuses a --custom-cluster-poll-interval that is neither 0
@@ -54,7 +54,7 @@ func refreshRules(c Config) []refresh.Rule {
 		// The first round is a random 30 to 60 s after the first such plug
 		// connected, as matterjs-server staggers its start
 		// (packages/ws-controller/src/controller/CustomClusterPoller.ts:62-63,
-		// :141 at 8ceddf9a).
+		// :141 at 8e5c5ea4).
 		first := refresh.MinFirst + rand.N(refresh.MinFirst) //nolint:gosec // a schedule, no secret
 		rules = append(rules, eveRule(time.Duration(c.CustomClusterPollInterval)*time.Second, first))
 	}
@@ -72,7 +72,7 @@ func refreshRules(c Config) []refresh.Rule {
 //
 // Mirrors matterjs-server
 // packages/ws-controller/src/controller/CustomClusterPoller.ts:76-128 at
-// 8ceddf9a (checkPolledAttributes).
+// 8e5c5ea4 (checkPolledAttributes).
 func eveRule(interval, first time.Duration) refresh.Rule {
 	return refresh.Rule{Name: "eve energy", Interval: interval, First: first, Select: func(n *client.Node) (paths []client.AttributePath) {
 		info, _ := basicinformation.StateFrom(n.Endpoint(0).Cluster(basicinformation.ClusterID))

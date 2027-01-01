@@ -12,8 +12,8 @@ import (
 // diffed against for attribute_updated — holds the global attributes of every
 // cluster the device reports, so a change of one is forwarded as
 // matterjs-server's change bus forwards it
-// (packages/ws-controller/src/controller/PeerChangeBus.ts:246-252 at
-// 8ceddf9a).
+// (packages/ws-controller/src/controller/PeerChangeBus.ts:35-43 at
+// 8e5c5ea4).
 func TestNodeDataHoldsGlobalAttributes(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	n := e.commission()

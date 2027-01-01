@@ -27,7 +27,7 @@ func wantJSON(t *testing.T, what string, v any, want string) {
 }
 
 // TestWireThreadBatch: the batch as matterjs-server sends it — the cases of its
-// packages/ws-controller/test/SerializeBatchTest.ts at 8ceddf9a, and the names of
+// packages/ws-controller/test/SerializeBatchTest.ts at 8e5c5ea4, and the names of
 // source and reason go-fabric has differently.
 func TestWireThreadBatch(t *testing.T) {
 	var none *controller.ThreadDiagnostics
@@ -53,7 +53,7 @@ func TestWireThreadBatch(t *testing.T) {
 
 // TestWireThreadNode: every record under the wire's name, octets as upper-case
 // hex, a record the node did not answer absent and an empty one empty
-// (packages/ws-controller/src/server/serializeBatch.ts:19-93 at 8ceddf9a).
+// (packages/ws-controller/src/server/serializeBatch.ts:19-93 at 8e5c5ea4).
 func TestWireThreadNode(t *testing.T) {
 	wantJSON(t, "nothing answered", wireThreadNode(&thread.DiagnosticResponse{}), `{}`)
 	wantJSON(t, "empty tables", wireThreadNode(&thread.DiagnosticResponse{

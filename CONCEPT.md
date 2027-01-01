@@ -116,7 +116,7 @@ controller's `fabric-server.db`, the bridge node's `bridge.db`).
 - **Never:** a BLE proxy endpoint.
 - **Values:** `attributes` keyed `"endpoint/cluster/attribute"` in decimal;
   matterjs-server's conversion rules
-  (`packages/ws-controller/src/server/Converters.ts` at `8ceddf9a`). Planned additions,
+  (`packages/ws-controller/src/server/Converters.ts` at `8e5c5ea4`). Planned additions,
   ignorable by old clients: `attribute_names` in the node data and a
   `get_schema` command.
 
