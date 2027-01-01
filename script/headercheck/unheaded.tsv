@@ -8,6 +8,8 @@ cluster/custom/header.txt	-	the head clustergen writes into the files below, in 
 *.png	-	an image
 *.svg	-	an image
 */testdata/fuzz/*/*	-	an input of a fuzz target
+internal/daemon/testdata/upgrade/*.tar.gz	-	a storage directory a release wrote (README.md, Development)
+internal/daemon/testdata/upgrade/*.json	-	JSON has no comments; written by write/main.go there
 .gitattributes	-	a list of patterns
 .github/	-	configuration of a service
 .gitignore	-	a list of patterns

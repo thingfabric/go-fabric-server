@@ -1,0 +1,162 @@
+{
+  "release": "v0.28.0",
+  "commit": "ea01849f3c53d581b4f32df92213317acfdd5c77",
+  "go_fabric": "thingfabric.dev/go-fabric@v0.52.0",
+  "go": "go1.27.5",
+  "written": "2027-01-01",
+  "commands": [
+    "reference-bridge --db /work/device.db --listen :5541 --passcode 20202024 --discriminator 3333 --log-level warn",
+    "fabric-server --listen 127.0.0.1:5580 --token token-of-the-fixture --storage-path /out/data --trust development --log-level info --bridge --bridge-listen :5540 --web 127.0.0.1:5590 --web-admin-source 127.0.0.1 --web-admin-unauthenticated --dcl-offline --snapshot-on-stop --bridge-window-while-unpaired"
+  ],
+  "stopped": "SIGTERM",
+  "sealed": false,
+  "fabric_id": 17210112244420825715,
+  "compressed_fabric_id": 1412962952054381290,
+  "fabric_label_sent": "Haus Nr. 28",
+  "fabric_label": "Haus Nr. 28",
+  "credentials": {
+    "thread": [
+      {
+        "activeTimestamp": 65536,
+        "activeTimestampSeconds": 1,
+        "channel": 15,
+        "extPanId": "1111111122222222",
+        "id": "default",
+        "networkName": "OpenThreadDemo",
+        "panId": "1234"
+      }
+    ],
+    "wifi": [
+      {
+        "id": "default",
+        "ssid": "fixture-wifi"
+      },
+      {
+        "id": "garden",
+        "ssid": "fixture-garden"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "node_id": 13689465791689385687,
+      "is": "reference-bridge",
+      "attributes": {
+        "0/40/18": "11fb84c927fc2c02e92e17e2912078c7",
+        "0/40/5": "Node label 0",
+        "0/62/5": 1
+      }
+    },
+    {
+      "node_id": 13466036347880361720,
+      "is": "default",
+      "attributes": {
+        "0/40/18": "a5cae0367f20f48f353f7e55fb715ea7",
+        "0/40/5": "Node label 1",
+        "0/62/5": 1,
+        "3/57/18": "38ab490a5415dcd77dfbf5ea5e1eaa1c",
+        "3/57/5": "My lamp",
+        "4/57/18": "123c205ad1d3ad4f10f6cfaae5361460",
+        "4/57/5": "My plug",
+        "5/57/18": "1b95889468d4a46073f2d8bf9bc13765",
+        "5/57/5": "My door"
+      }
+    },
+    {
+      "node_id": 10240680607895494235,
+      "is": "kueche",
+      "attributes": {
+        "0/40/18": "ce01c8b1d0a0b414d189e9b1193f0ad9",
+        "0/40/5": "Node label 2",
+        "0/62/5": 1,
+        "3/57/18": "38ab490a5415dcd77dfbf5ea5e1eaa1c",
+        "3/57/5": "My lamp",
+        "4/57/18": "123c205ad1d3ad4f10f6cfaae5361460",
+        "4/57/5": "My plug"
+      }
+    }
+  ],
+  "bridges": [
+    {
+      "key": "default",
+      "devices": [
+        {
+          "key": "lamp",
+          "declaration": {
+            "key": "lamp",
+            "type": "OnOffLight",
+            "name": "Lamp"
+          },
+          "endpoint": 3
+        },
+        {
+          "key": "plug",
+          "declaration": {
+            "key": "plug",
+            "type": "OnOffPlugInUnit",
+            "name": "Plug"
+          },
+          "endpoint": 4
+        },
+        {
+          "key": "door",
+          "declaration": {
+            "key": "door",
+            "type": "DoorLock",
+            "name": "Door",
+            "clusters": {
+              "DoorLock": {
+                "features": [
+                  "PinCredential",
+                  "CredentialOverTheAirAccess",
+                  "User"
+                ],
+                "initial": {
+                  "lockState": "Locked",
+                  "requirePinForRemoteOperation": true,
+                  "wrongCodeEntryLimit": 200,
+                  "userCodeTemporaryDisableTime": 1,
+                  "numberOfTotalUsersSupported": 4,
+                  "numberOfPinUsersSupported": 4,
+                  "numberOfCredentialsSupportedPerUser": 2,
+                  "minPinCodeLength": 4,
+                  "maxPinCodeLength": 8
+                }
+              }
+            }
+          },
+          "endpoint": 5
+        }
+      ]
+    },
+    {
+      "key": "kueche",
+      "devices": [
+        {
+          "key": "lamp",
+          "declaration": {
+            "key": "lamp",
+            "type": "OnOffLight",
+            "name": "Lamp"
+          },
+          "endpoint": 3
+        },
+        {
+          "key": "plug",
+          "declaration": {
+            "key": "plug",
+            "type": "OnOffPlugInUnit",
+            "name": "Plug"
+          },
+          "endpoint": 4
+        }
+      ]
+    }
+  ],
+  "lock_pin": "482913",
+  "images": [
+    "ota/fff1.8001.local.99",
+    "ota/fff1.8001.local.99.origin",
+    "ota/uploads"
+  ]
+}
