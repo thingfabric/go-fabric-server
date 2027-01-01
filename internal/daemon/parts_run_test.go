@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -523,6 +524,46 @@ func TestRegistryNodesFollow(t *testing.T) {
 	eventually(t, "the node with the busy port", func() bool { return r.part(nodePart("busy")).State == "" })
 	if code, _ := r.get("/bridge/busy"); code == http.StatusServiceUnavailable {
 		t.Fatalf("/bridge/busy once it runs: %d", code)
+	}
+}
+
+// TestRotationOverAnUpdate: a database an older release sealed, without the
+// schema the reseal needs, is rotated in the same start that updates it.
+func TestRotationOverAnUpdate(t *testing.T) {
+	dir := t.TempDir()
+	oldKey, newKey := writeKeyFile(t, 1), writeKeyFile(t, 2)
+	c := Config{Controller: true, StoragePath: dir, SealKeyFile: oldKey}
+	if err := startDaemon(t, c).stop(); err != nil {
+		t.Fatal(err)
+	}
+	// What go-fabric's registry schema v4 added (controller/client/sqlstore/
+	// migrations/v4.up.sql at v0.52.0) is taken away again.
+	db, err := sql.Open("sqlite", filepath.Join(dir, controllerStore))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`DROP TABLE matter_client_entries`, `DELETE FROM matter_client_metadata WHERE key = 'sqlstore.entries_moved'`} {
+		if _, err := db.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	c.SealKeyFile, c.SealKeyPreviousFile, c.SealKeyPreviousRemove = newKey, oldKey, true
+	r := startDaemon(t, c)
+	if code, h := r.health(); code != http.StatusOK || h.Status != healthOK {
+		t.Fatalf("/health: %d %+v\n%s", code, h, r.log.String())
+	}
+	if err := r.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(oldKey); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the previous key after the rotation: %v", err)
+	}
+	c.SealKeyPreviousFile, c.SealKeyPreviousRemove = "", false
+	if code, _ := startDaemon(t, c).health(); code != http.StatusOK {
+		t.Fatalf("under the new key alone: %d", code)
 	}
 }
 

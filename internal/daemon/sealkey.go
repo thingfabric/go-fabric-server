@@ -277,12 +277,23 @@ func (s *sealing) files() sealfile.Keys {
 // resealController moves the controller's database from the previous key
 // to the current one before controller.New opens it; existed is whether
 // the file was there before controller.OpenDB (Reseal needs the schemas a
-// New applied, go-fabric controller/reseal.go:35-38 at v0.32.0).
-func (s *sealing) resealController(ctx context.Context, db *sql.DB, name string, existed bool) error {
+// New applied, go-fabric controller/reseal.go:35-38 at v0.32.0). A file an
+// older release wrote has older ones, which Reseal refuses without touching it:
+// open then opens and closes the controller once under the previous key, which
+// brings them up, and the reseal follows.
+func (s *sealing) resealController(ctx context.Context, db *sql.DB, name string, existed bool, open func(context.Context, node.Sealer) error) error {
 	if s == nil || s.previous == nil || !existed {
 		return nil
 	}
-	return s.outcome(name, controllerReseal(ctx, db, s.previous, s.current))
+	err := controllerReseal(ctx, db, s.previous, s.current)
+	if err != nil && !errors.Is(err, controller.ErrScrubIncomplete) && !errors.Is(err, controller.ErrUnseal) && !passing(err) {
+		s.log.Info("fabricserver.seal.schema_first", slog.String("store", name), slog.String("reason", err.Error()))
+		if oerr := open(ctx, s.previous); oerr != nil {
+			return fmt.Errorf("%s: rotating the seal key: %w; opening it under the previous key first: %w", name, err, oerr)
+		}
+		err = controllerReseal(ctx, db, s.previous, s.current)
+	}
+	return s.outcome(name, err)
 }
 
 // resealNode moves a device node's store file from the previous key to

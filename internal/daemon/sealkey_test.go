@@ -172,7 +172,7 @@ func (r *ctrlRig) open(seal *sealing, keep bool, use func(*controller.Controller
 		r.t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if err := seal.resealController(ctx, db, r.path, statErr == nil); err != nil {
+	if err := seal.resealController(ctx, db, r.path, statErr == nil, nil); err != nil {
 		return err
 	}
 	cfg := r.site.ControllerConfig(fabrictest.ControllerOptions{Logger: discard()})

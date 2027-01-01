@@ -23,6 +23,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/refresh"
 	"thingfabric.dev/go-fabric/controller/topology"
 	"thingfabric.dev/go-fabric/datatype"
+	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/controllerapi"
 )
@@ -159,7 +160,16 @@ func openController(ctx context.Context, c Config, seal *sealing, lvl *slog.Leve
 		return nil, err
 	}
 	h.opened("the controller's database", func(context.Context) error { return db.Close() })
-	if err := seal.resealController(ctx, db, dbPath, statErr == nil); err != nil {
+	if err := seal.resealController(ctx, db, dbPath, statErr == nil, func(ctx context.Context, previous node.Sealer) error {
+		old, err := controller.New(ctx, controller.Config{
+			Version: matterVersion, DB: db, Attestation: trust, Listen: c.MatterListen,
+			VendorID: datatype.VendorID(c.VendorID), Logger: log, ManualStart: true, Sealer: previous, //nolint:gosec // checkController
+		})
+		if err != nil {
+			return err
+		}
+		return old.Close(ctx)
+	}); err != nil {
 		return nil, err
 	}
 	// server.json opens under the key; a success marks
