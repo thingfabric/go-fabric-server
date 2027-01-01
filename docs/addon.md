@@ -133,9 +133,18 @@ the installed slug at install, update and rebuild and refuses a file
 without exactly one `profile` line (supervisor `supervisor/utils/apparmor.py`
 lines 11-82, `supervisor/apps/app.py` lines 1506-1541 at 35a0ef4). Enforcement can
 only be tested on a real Supervisor with AppArmor: here the profile is
-only parsed (`apparmor_parser -QK -T`), and a test on a live
-Supervisor is still open; a denial shows as `apparmor="DENIED"` in the
-host's kernel log.
+only parsed (`apparmor_parser -QK -T`). It was run on Home Assistant OS
+19.0.rc1 with Supervisor 2026.12.5 on amd64: start, the pages,
+commissioning and control of a device, sealed databases, the hot backup, a
+restart, a stop and a restore work under it. Not run there: aarch64,
+Bluetooth proxies and a firmware update.
+
+A denial shows first in the add-on's own log, as `permission denied` at what
+the daemon tried. Do not take a host log without `apparmor="DENIED"` as
+proof that nothing was denied: Home Assistant OS runs an audit daemon, and on
+19.0.rc1 a denial provoked with a rule left out did not appear in the host
+log that the Supervisor serves (`ha host logs`). On a host without an audit
+daemon the kernel log has the line.
 
 The daemon stays root inside the container. The
 Supervisor creates its API socket `supervisor.sock` root-owned with mode

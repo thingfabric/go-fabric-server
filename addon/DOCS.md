@@ -209,9 +209,9 @@ root, opens it in a container it is mounted into (supervisor
 `supervisor/api/sockets.py` lines 79-80 at 35a0ef4), and the add-on
 family keeps one shape that can reach it; the
 confinement is the AppArmor profile and the watchdog. The profile is
-enforced only on a Supervisor with AppArmor and has not yet been tested
-on one: if the add-on stops at start with `apparmor="DENIED"` in the
-host's log, report it.
+enforced only on a Supervisor with AppArmor. If the add-on stops or a
+function fails with `permission denied` in the add-on's log, report it with
+that log; the host's log may not show the denial.
 
 Turn on the add-on's **Watchdog** switch to have the Supervisor restart
 the add-on when it stops answering: the Supervisor asks the add-on's
