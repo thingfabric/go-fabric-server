@@ -41,6 +41,7 @@ type ownedSub struct {
 	priming   []*client.Report
 	pending   []*client.Report
 	byUs      bool // closed by unsubscribe, the connection or shutdown
+	lossy     bool // a report was dropped; guarded by the connection's send lock
 	ended     bool
 }
 
@@ -63,7 +64,9 @@ func (o *ownedSub) onReport(_ context.Context, rep *client.Report) error {
 }
 
 // sendReportLocked sends subscription_report, droppable under
-// backpressure (docs/websockets_api.md:2248-2252).
+// backpressure (docs/websockets_api.md:2248-2252). A dropped one ends the
+// subscription: what it reported may not come again, and the subscription_ended
+// tells the client to subscribe anew.
 func (o *ownedSub) sendReportLocked(rep *client.Report) {
 	d := newReportData()
 	d.add(o.node.Version(), o.nodeID, rep)
@@ -72,7 +75,12 @@ func (o *ownedSub) sendReportLocked(rep *client.Report) {
 		SubscriptionID uint32 `json:"subscription_id"`
 		reportData
 	}{uint64(o.nodeID), o.key.id, d}
-	o.conn.send.SendOrdered(o.conn.s.eventFrame("subscription_report", data), true)
+	o.conn.send.SendDroppable(o.conn.s.eventFrame("subscription_report", data), func() {
+		if !o.lossy {
+			o.lossy = true
+			go o.close(true)
+		}
+	})
 }
 
 // respondedNow flushes the reports that arrived between Subscribe and its
@@ -123,10 +131,11 @@ func (o *ownedSub) sendEnded() {
 }
 
 // close ends the subscription; announce sends subscription_ended (a node
-// removal), otherwise the end is the connection's own.
+// removal, a lost report), otherwise the end is the connection's own, also when
+// both come at once.
 func (o *ownedSub) close(announce bool) {
 	o.mu.Lock()
-	o.byUs = !announce
+	o.byUs = o.byUs || !announce
 	sub := o.sub
 	o.mu.Unlock()
 	if sub != nil {

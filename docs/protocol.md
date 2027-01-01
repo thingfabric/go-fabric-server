@@ -899,7 +899,9 @@ with a window. `node_updated` and `attribute_updated` coalesce (the latest
 per node, per path); past the cap (1000, or 20 per node) the waiting
 `attribute_updated` of a node that has more than 20 of them become one
 `node_updated`, which holds their values; then the oldest
-`node_event` and `subscription_report` frames are dropped; `node_added`,
+`node_event` and `subscription_report` frames are dropped, and a subscription
+that lost a report ends with `subscription_ended` (see the
+[differences](#deliberate-differences-from-matterjs-server)); `node_added`,
 `node_removed`, `endpoint_added`, `endpoint_removed` and
 `subscription_ended` are never dropped, and more of them than the cap close
 the connection, as do more waiting `thread_diagnostics_updated` of different
@@ -920,7 +922,8 @@ answers neither a ping nor sends a message for three pings in a row is
 disconnected (a ping sent while the connection queues, or while the server
 does not read from it, does not count).
 Metrics: `ws.connections`, `ws.queued_bytes`, `ws.dropped`,
-`ws.closed_overflow` (expvar, prefix `fabricserver.`).
+`ws.closed_overflow` (expvar, prefix `fabricserver.`). When a connection has
+caught up, the log says how many events it lost (`fabricserver.ws.drained`).
 
 At most `--max-connections` clients (32 by default,
 `controllerapi.Options.MaxConnections`) are served at once; one more gets
@@ -1091,6 +1094,12 @@ on go-fabric ([#215](https://github.com/thingfabric/go-fabric-server/issues/215)
   `Administer` (5) through `CASE` (2) without targets. matterjs-server writes
   such a list (`ControllerCommandHandler.ts:3095-3144` at `8e5c5ea4`); the
   device then refuses it everything, `remove_node` too, until a factory reset.
+- A subscription of a client (`subscribe`) that lost a `subscription_report`
+  because the client read too slowly ends with `subscription_ended`, after the
+  reports still queued. matterjs-server drops the report and goes on
+  (`docs/websockets_api.md:2248-2250` at `8e5c5ea4`), so a value reported only
+  once stays wrong at the client. A client subscribes again, as after every
+  `subscription_ended`, and the answer has the current values.
 - A connection that leaves more than 16 MiB of responses unread (twice its
   largest response when that is larger) is closed; matterjs-server sends
   responses without a bound until its 5-minute watchdog
