@@ -246,6 +246,16 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	if err != nil {
 		return nil, c.refuse(err)
 	}
+	// A client that went while its devices were built cut short what the
+	// building read from the store: nothing of it is applied. From here on the
+	// declaration is applied whole, whether or not the client stays.
+	if err := ctx.Err(); err != nil {
+		for _, b := range devs {
+			b.release()
+		}
+		return nil, protocol.Errorf(protocol.UnknownError, "declare: not applied, the connection ended: %v", err)
+	}
+	ctx = context.WithoutCancel(ctx)
 	s.mu.Lock()
 	old := maps.Clone(s.devices)
 	s.mu.Unlock()
@@ -268,7 +278,7 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 			r.Key = b.key
 			prev, ok := old[b.key]
 			switch {
-			case ok && prev.canon == b.canon:
+			case ok && b.states(prev):
 				r.Action = "unchanged"
 			case ok:
 				r.Action = "replaced"

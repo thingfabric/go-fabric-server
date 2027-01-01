@@ -1628,8 +1628,10 @@ schedule — and only then asks the host. A refused one sends no event.
   the model does not know) leave the lock
   without users: no code opens it and none is taken, the log says
   `fabricserver.bridge.lock_records`, and the other devices are served. The
-  records are kept, so they come back when the cause passes; `forget` and a new
-  `declare` start anew. When the node's one credential key is what is damaged,
+  records are kept and read again at every `declare`, one that states the same
+  included, and at a restart: once they load, the lock is `replaced` and has its
+  codes back. Only for records that are damaged for good: `forget` deletes the
+  lock's users, codes and schedules, and a new `declare` starts anew. When the node's one credential key is what is damaged,
   every lock is so until the node is erased.
 
 Correlation and deadline are mandatory: the host answers before

@@ -53,6 +53,13 @@ type bridged struct {
 	stateBytes int
 }
 
+// states reports whether b declares what prev, the device served under its
+// key, already is. A lock served without its stored records is not what its
+// declaration says once they load again.
+func (b *bridged) states(prev *bridged) bool {
+	return b.canon == prev.canon && !(prev.records.unusable() && !b.records.unusable())
+}
+
 func (b *bridged) release() {
 	for _, u := range b.unsub {
 		u()

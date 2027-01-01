@@ -513,3 +513,66 @@ func testSealer(t *testing.T, seed byte) node.Sealer {
 	}
 	return s
 }
+
+// TestLockRecordsLoadAgain: a lock whose records did not load once has its codes
+// back with the next declaration, the same one included, once they load; while
+// they do not, the served lock stays.
+func TestLockRecordsLoadAgain(t *testing.T) {
+	e := newStoreEnv(t, nil)
+	e.must("declare", devices(lamp, lockDevice("l", "")))
+	if err := e.addPIN("l", lockPIN); err != nil {
+		t.Fatal(err)
+	}
+	key, _, err := e.n.Store().GetSetting(t.Context(), store.SettingDoorLockCredentialKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(value string) {
+		t.Helper()
+		if err := e.n.Store().SetSetting(t.Context(), store.SettingDoorLockCredentialKey, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("zz")
+	e.restart()
+	e.must("declare", devices(lamp, lockDevice("l", "")))
+	e.want("the records do not load", false, "l", lockPIN)
+	served := e.s.devices["l"]
+	e.must("declare", devices(lamp, lockDevice("l", "")))
+	if e.s.devices["l"] != served {
+		t.Fatal("a lock that is no better replaced the served one")
+	}
+	set(key)
+	e.must("declare", devices(lamp, lockDevice("l", "")))
+	e.want("they load again", true, "l", lockPIN)
+	if err := e.addPIN("l", "7777"); err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(e.logs.String()) {
+		if strings.Contains(line, "fabricserver.bridge.lock_records") && !strings.Contains(line, "forget deletes the lock's users, codes and schedules") {
+			t.Errorf("the log does not say what forget deletes: %s", line)
+		}
+	}
+}
+
+// TestDeclareOfAClientThatLeft: a declaration whose client went while it was
+// built is not applied; the same one of the client that comes back is, with the
+// codes of its locks.
+func TestDeclareOfAClientThatLeft(t *testing.T) {
+	e := newStoreEnv(t, nil)
+	e.must("declare", devices(lockDevice("l", "")))
+	if err := e.addPIN("l", lockPIN); err != nil {
+		t.Fatal(err)
+	}
+	e.restart()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := cmdDeclare(ctx, e.s, &call{req: protocol.Request{Command: "declare", Args: json.RawMessage(devices(lockDevice("l", "")))}}); err == nil {
+		t.Error("answered as applied")
+	}
+	if len(e.s.devices) != 0 {
+		t.Errorf("declared all the same: %d devices", len(e.s.devices))
+	}
+	e.must("declare", devices(lockDevice("l", "")))
+	e.want("the client is back", true, "l", lockPIN)
+}

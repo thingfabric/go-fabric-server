@@ -23,7 +23,8 @@ import (
 //
 // Records that do not load leave a lock without any: no code opens it. They
 // stay as they are in the store until the device is forgotten, since the reason
-// may pass (a store that was busy, a sealing key given again).
+// may pass (a store that was busy, a sealing key given again): the next
+// declaration builds the lock again, and replaces the served one once they load.
 type lockRecords struct {
 	store doorlockdef.AuthStore
 	// prev are the records of the lock served under the key when this one was
@@ -42,11 +43,12 @@ var _ doorlockdef.AuthStore = (*lockRecords)(nil)
 
 var (
 	errLockNotServed = errors.New("bridgeapi: the lock is being replaced or removed")
-	errLockRecords   = errors.New("bridgeapi: the lock's stored records do not load; forget the device to start anew")
+	errLockRecords   = errors.New("bridgeapi: the lock's stored records do not load")
 )
 
-// unusable reports whether the stored records are left aside.
-func (r *lockRecords) unusable() bool { return r.bad != nil }
+// unusable reports whether the stored records are left aside. A device without
+// a lock has nil records.
+func (r *lockRecords) unusable() bool { return r != nil && r.bad != nil }
 
 // GetSetting implements [doorlockdef.AuthStore].
 func (r *lockRecords) GetSetting(ctx context.Context, key store.SettingKey) (value string, ok bool, err error) {
@@ -219,7 +221,7 @@ func (s *Server) handOver(ctx context.Context, devs []*bridged, old map[string]*
 		named[b.key] = true
 		prev := old[b.key]
 		if prev != nil {
-			if prev.canon == b.canon {
+			if b.states(prev) {
 				continue
 			}
 			prev.records.serve(false)
@@ -241,7 +243,7 @@ func (s *Server) handOver(ctx context.Context, devs []*bridged, old map[string]*
 		}
 		b.rebuild, b.records.prev = nil, nil
 		if bad := b.records.bad; bad != nil {
-			s.log.Error("fabricserver.bridge.lock_records", slog.String("device", b.key), slog.Any("error", bad), slog.String("hint", "the lock accepts no code; forget the device and declare it again to start anew"))
+			s.log.Error("fabricserver.bridge.lock_records", slog.String("device", b.key), slog.Any("error", bad), slog.String("hint", "the lock accepts no code; its records are kept and read again at the client's next declaration and at a restart. Only when they are damaged for good: forget deletes the lock's users, codes and schedules"))
 		}
 		b.records.serve(true)
 		undo = append(undo, func() { b.records.serve(false) })
