@@ -98,6 +98,27 @@ The tests run the server in process against go-fabric's `fabrictest` site:
 a real controller stack commissions a simulated light over an in-memory
 network, and the Go client of this repository drives the API.
 
+### Installations of earlier releases
+
+`TestUpgrade` and `TestUpgradeSeals` (`internal/daemon`, on Linux) start the
+daemon on storage directories that releases wrote, in
+`internal/daemon/testdata/upgrade`: `<release>.tar.gz` is the directory,
+`<release>.json` where it is from (commit, Go version, commands) and what the
+release said of its state. A release that changes a store's schema or the form of
+a file gets a fixture:
+
+1. Add its recipe to `recipes` in `testdata/upgrade/write/main.go`: the flags it
+   needs and what it can hold.
+2. Run `internal/daemon/testdata/upgrade/write.sh <tag>` (`<tag> sealed` for a
+   sealed one). It needs Docker and the tag. It builds the release and go-fabric's
+   reference bridge of the version the tag names, and gives the running release
+   its state through `/ws`, `/bridge` and the pages, in a container with made-up
+   addresses and names.
+3. Add the fixture to the table of `TestUpgrade`.
+
+A fixture is never edited, and never written by the code under test. Its keys and
+passwords belong to nothing but the fixture.
+
 ## Acknowledgements
 
 Built on [go-fabric](https://github.com/thingfabric/go-fabric), which follows

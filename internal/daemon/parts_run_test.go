@@ -68,7 +68,10 @@ func launchDaemon(t *testing.T, c Config) *daemonRun {
 	}
 	c.DCLOffline = true
 	if c.Bridge {
-		c.BridgeListen, c.BridgeDiscriminator, c.BridgeVendorID, c.BridgeProductID = "[::1]:0", 3840, 0xFFF1, 0x8001
+		if c.BridgeListen == "" {
+			c.BridgeListen = "[::1]:0"
+		}
+		c.BridgeDiscriminator, c.BridgeVendorID, c.BridgeProductID = 3840, 0xFFF1, 0x8001
 		c.BridgeResultTimeout, c.NodeLimit = time.Second, defaultNodeLimit
 	}
 	ctx, cancel := context.WithCancel(context.Background())
