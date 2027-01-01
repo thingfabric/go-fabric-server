@@ -564,6 +564,7 @@ done
 # every start.
 new_case tokennocopy
 printf '#!/bin/sh\necho "cp: read-only" >&2\nexit 1\n' >"$T/path/cp"
+# shellcheck disable=SC2016 # the script's own expansions
 printf '#!/bin/sh\nfor a in "$@"; do case "$a" in */config/*) exit 1 ;; esac; done\nexec /bin/rm "$@"\n' >"$T/path/rm"
 chmod +x "$T/path/cp" "$T/path/rm"
 printf '%064d\n' 0 | tr 0 a | tee "$T/data/api_token" >"$T/config/api_token"

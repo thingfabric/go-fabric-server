@@ -707,7 +707,8 @@ func TestCameraRawEndIsRetried(t *testing.T) {
 				p.failed.Store(0)
 				p.refuse.Store(true)
 				_ = a.ws.Close(websocket.StatusNormalClosure, "")
-				waitFor(t, func() bool { return p.failed.Load() == 1 && e.api.RawLeftovers() == 1 })
+				// More than one when a report of the camera itself made a retry.
+				waitFor(t, func() bool { return p.failed.Load() >= 1 && e.api.RawLeftovers() == 1 })
 				return port.LastOffer().SessionID
 			}
 

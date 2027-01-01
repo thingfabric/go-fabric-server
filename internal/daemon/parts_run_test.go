@@ -510,7 +510,7 @@ func (c *hangingCentral) Close() error { <-c.hang; return nil }
 func TestStopHasOneDeadline(t *testing.T) {
 	savedStop, savedLast := stopBudget, lastReserve
 	t.Cleanup(func() { stopBudget, lastReserve = savedStop, savedLast })
-	stopBudget, lastReserve = 4*time.Second, 3*time.Second
+	stopBudget, lastReserve = 11*time.Second, 3*time.Second
 	c := &hangingCentral{hang: make(chan struct{})}
 	t.Cleanup(func() { close(c.hang) })
 	stubCentral(t, c, nil)
@@ -520,7 +520,7 @@ func TestStopHasOneDeadline(t *testing.T) {
 	if err := r.stop(); err != nil {
 		t.Fatal(err)
 	}
-	if took := time.Since(begin); took > stopBudget+2*time.Second {
+	if took := time.Since(begin); took > stopBudget-time.Second {
 		t.Fatalf("the stop took %v", took)
 	}
 	if _, err := os.Stat(filepath.Join(dir, controllerStore+snapshotSuffix)); err != nil {

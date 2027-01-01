@@ -97,7 +97,9 @@ func (e *env) dialListening() *websocket.Conn {
 func TestBackpressureDoesNotBlockTheHalf(t *testing.T) {
 	g := &lastGauge{name: protocol.MetricQueuedBytes}
 	const mark = 4096
-	e := newEnv(t, bridgeapi.Options{Metrics: g, Conn: protocol.ConnOptions{HighWater: mark, HighWaterCeiling: mark}})
+	// No ceiling on the replies: a request that waits for a slow half lets it
+	// answer thousands at once, and the client is to stay.
+	e := newEnv(t, bridgeapi.Options{Metrics: g, Conn: protocol.ConnOptions{HighWater: mark, HighWaterCeiling: mark, ReplyCeiling: 1 << 30}})
 	devs := make([]string, 0, 100)
 	for i := range 100 {
 		devs = append(devs, fmt.Sprintf(`{"key":"light-%03d","type":"OnOffLight","name":"light number %03d"}`, i, i))
@@ -108,18 +110,26 @@ func TestBackpressureDoesNotBlockTheHalf(t *testing.T) {
 	_ = e.host.Close()
 	stalled := e.dialListening()
 	defer stalled.CloseNow()
-	deadline := time.Now().Add(60 * time.Second)
 	// The answers pile up in flight once the socket stopped taking them:
-	// far more than the mark means the connection is queued for good.
-	for i := 0; g.value() <= 64*mark; i++ {
-		if time.Now().After(deadline) {
-			t.Fatalf("not queued after %d requests", i)
+	// far more than the mark means the connection is queued for good. The
+	// requests go out beside the check, since one of them waits as soon as the
+	// half stops reading.
+	requests := make(chan error, 1)
+	go func() {
+		for i := 0; ; i++ {
+			if err := stalled.Write(e.ctx, websocket.MessageText, fmt.Appendf(nil, `{"message_id":"%d","command":"node_info"}`, i)); err != nil {
+				requests <- fmt.Errorf("request %d: %w", i, err)
+				return
+			}
 		}
-		ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
-		err := stalled.Write(ctx, websocket.MessageText, fmt.Appendf(nil, `{"message_id":"%d","command":"node_info"}`, i))
-		cancel()
-		if err != nil {
-			t.Fatalf("request %d: %v", i, err)
+	}()
+	for deadline := time.After(60 * time.Second); g.value() <= 64*mark; {
+		select {
+		case err := <-requests:
+			t.Fatal(err)
+		case <-deadline:
+			t.Fatal("not queued after a minute")
+		case <-time.After(time.Millisecond):
 		}
 	}
 	// Queued: a window transition's event goes through the outbox.

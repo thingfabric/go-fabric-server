@@ -1000,7 +1000,9 @@ every half at once, each within 5 s: `server_shutdown` to its clients, the
 clients closed, the calls in flight ended — and the API's server within
 5 s more, then stops the pages' server (a request in flight gets 5 s), the
 camera service, the controller and the device nodes, and closes the radios
-and the databases. All of it has one deadline of **50 s**. After 40 s
+and the databases. All of it has one deadline of **50 s**. No single part takes
+more than half of the time that is left, so that one which hangs leaves the
+databases time to close. After 40 s
 `fabricserver.teardown.budget_exceeded` is logged and the stops still running
 give up waiting, an erase or a deletion among them; one that does not return
 even then is left behind and named (`fabricserver.stop.failed`), so that the

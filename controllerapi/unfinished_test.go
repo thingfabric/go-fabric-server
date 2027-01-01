@@ -5,6 +5,7 @@ package controllerapi_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,6 +39,17 @@ func interruptRemoval(t *testing.T, r *lifeRig) (again *lifeRun, node *client.No
 	if err := r.dev.Stop(r.ctx); err != nil {
 		t.Fatal(err)
 	}
+	// Until the command is out there is nothing to note: a stop that comes
+	// before takes the removal back.
+	dev := r.dev.Addr()
+	var sent atomic.Int64
+	r.site.Net().Filter(func(d fabrictest.Datagram) bool {
+		if d.To.IP.Equal(dev.IP) && d.To.Port == dev.Port {
+			sent.Add(1)
+		}
+		return true
+	})
+	defer r.site.Net().Filter(nil)
 	removed := make(chan struct{})
 	go func() { defer close(removed); _ = first.client.RemoveNode(r.ctx, n.NodeID) }()
 	for !local.DecommissionUnfinished() {
@@ -46,6 +58,8 @@ func interruptRemoval(t *testing.T, r *lifeRig) (again *lifeRun, node *client.No
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	before := sent.Load()
+	waitFor(t, func() bool { return sent.Load() > before })
 	first.stop()
 	<-removed
 	if err := r.dev.Start(r.ctx); err != nil {

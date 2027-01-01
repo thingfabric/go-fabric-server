@@ -248,9 +248,8 @@ func TestLabelOfAFabricWithoutSettings(t *testing.T) {
 			if got := e.api.FabricLabel(); got != c.want {
 				t.Fatalf("the label %q, want %q", got, c.want)
 			}
-			if got := e.ctrl.Fabric().CurrentLabel(); got != c.want {
-				t.Fatalf("the fabric's label %q, want %q", got, c.want)
-			}
+			// The label is brought to the fabric in the background.
+			waitFor(t, func() bool { return e.ctrl.Fabric().CurrentLabel() == c.want })
 			if adopted := strings.Contains(logs.String(), "fabricserver.label.adopted"); adopted != (c.want == "Haus") {
 				t.Fatalf("adopted: %v\n%s", adopted, logs.String())
 			}
