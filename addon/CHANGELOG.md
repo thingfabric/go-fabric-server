@@ -3,6 +3,27 @@
 The add-on follows go-fabric-server's versions; the full list of changes is
 the repository's [`changelog.md`](https://github.com/thingfabric/go-fabric-server/blob/main/changelog.md).
 
+## 0.28.0
+
+- **Needs Supervisor 2026.10.4 or later for the web UI.** An administrator of
+  Home Assistant is the administrator of the web UI. On an older Supervisor it
+  shows the status only and says so; your devices, the integration and the
+  bridge go on working.
+- The web UI is reachable through Home Assistant only. On a host without the
+  Supervisor's network address there is no web UI, and the log says so.
+- A new API token on request: put an empty file `api_token.new` into the add-on's
+  config folder and restart. Home Assistant's Matter integration then needs the
+  new API URL; the documentation has the steps.
+- The add-on runs under a stricter AppArmor profile. If it stops or a function
+  fails with `permission denied` in its log, report it with that log.
+- With `seal_databases`, the log names what is not sealed yet.
+- A camera that sends many signals, or a value that cannot be passed on, no
+  longer ends the connection to Home Assistant.
+- Removing a fabric from a device reports an error when the device refuses it; it
+  reported success before.
+- "Sign out" in the web UI ends the session, and its forms and names follow the
+  Matter version of the device.
+
 ## 0.27.0
 
 - The web UI can send commands to a device: open the device in the controller

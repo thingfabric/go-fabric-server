@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.0] - 2027-01-01
+
+go-fabric v0.52.0 and go-fabric-ui v0.37.0. The server checks who may operate a
+declared lock and keeps its users and codes, the add-on's web UI follows the
+rights of Home Assistant, and connections, requests and stored data have bounds.
+Entries marked **Breaking** or **Break** say what to change. The databases keep
+their schema.
+
 ### Added
 
 - `make workflow-lint` and the CI job "workflow lint": actionlint and zizmor over the workflows. `make action-pins` also holds the images the Dockerfiles build on to a digest.
