@@ -202,7 +202,7 @@ func newEnv(t *testing.T, o envOptions) *env {
 	// nodes start (ManualStart, Registry().Start after api.Start), the
 	// camera side with outgoing TCP.
 	cfg := site.ControllerConfig(fabrictest.ControllerOptions{Logger: siteLog})
-	cfg.ManualStart, cfg.Version = true, surface.Matter16
+	cfg.ManualStart, cfg.Version, cfg.Label = true, surface.Matter16, api.StartLabel()
 	if o.configure != nil {
 		o.configure(&cfg)
 	}

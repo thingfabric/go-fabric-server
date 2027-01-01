@@ -745,7 +745,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		cfg := controller.Config{
 			Version: matterVersion,
 			DB:      db, Attestation: trust, Listen: c.MatterListen,
-			VendorID: datatype.VendorID(c.VendorID), Label: api.FabricLabel(), Logger: log, //nolint:gosec // checked above
+			VendorID: datatype.VendorID(c.VendorID), Label: api.StartLabel(), Logger: log, //nolint:gosec // checked above
 			// The nodes start once every observer is registered on the
 			// registry (Registry().Start below): a registration sees a
 			// node's events from the moment it is made (go-fabric

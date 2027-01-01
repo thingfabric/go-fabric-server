@@ -223,6 +223,51 @@ func TestStoredLabelCut(t *testing.T) {
 	}
 }
 
+// TestLabelOfAFabricWithoutSettings: a controller whose fabric has a label and
+// whose server.json is gone keeps the label; a label somebody chose wins.
+func TestLabelOfAFabricWithoutSettings(t *testing.T) {
+	for _, c := range []struct {
+		name, stored, pinned, want string
+	}{
+		{"no server.json", "", "", "Haus"},
+		{"a stored label", "Garten", "", "Garten"},
+		{"a pinned label", "", "Keller", "Keller"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if c.stored != "" {
+				if err := os.WriteFile(filepath.Join(dir, controllerapi.SettingsFile), []byte(`{"fabric_label":"`+c.stored+`"}`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var logs logBuffer
+			e := newEnv(t, envOptions{
+				server:    controllerapi.Options{StoragePath: dir, DefaultFabricLabel: c.pinned, Logger: slog.New(slog.NewTextHandler(&logs, nil))},
+				configure: func(cfg *controller.Config) { cfg.Label = "Haus" },
+			})
+			if got := e.api.FabricLabel(); got != c.want {
+				t.Fatalf("the label %q, want %q", got, c.want)
+			}
+			if got := e.ctrl.Fabric().CurrentLabel(); got != c.want {
+				t.Fatalf("the fabric's label %q, want %q", got, c.want)
+			}
+			if adopted := strings.Contains(logs.String(), "fabricserver.label.adopted"); adopted != (c.want == "Haus") {
+				t.Fatalf("adopted: %v\n%s", adopted, logs.String())
+			}
+			if got := e.api.StartLabel(); got != c.want {
+				t.Fatalf("the next start's label %q", got)
+			}
+		})
+	}
+	s, err := controllerapi.New(controllerapi.Options{MatterVersion: surface.Matter16, StoragePath: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.StartLabel(); got != "" {
+		t.Fatalf("without server.json the controller is given the label %q", got)
+	}
+}
+
 // TestBluetoothComesLater: a central brought after the server's start is what
 // the commissionings use, and every connection is told.
 func TestBluetoothComesLater(t *testing.T) {

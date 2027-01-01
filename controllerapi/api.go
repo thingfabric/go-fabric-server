@@ -425,7 +425,11 @@ func (s *Server) Start(ctx context.Context, b Backend, svc Services) error {
 	}
 	go s.loop()
 	s.applyMu.Lock()
-	if f := b.Fabric(); f != nil && f.CurrentLabel() != s.FabricLabel() {
+	f := b.Fabric()
+	if f != nil {
+		s.adoptLabel(f)
+	}
+	if f != nil && f.CurrentLabel() != s.FabricLabel() {
 		_ = s.pushLabel(context.WithoutCancel(ctx), s.FabricLabel())
 	}
 	s.applyMu.Unlock()

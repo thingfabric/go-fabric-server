@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"thingfabric.dev/go-fabric/controller/commissioner"
 	"thingfabric.dev/go-fabric/thread"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -397,6 +398,32 @@ func (s *Server) FabricLabel() string {
 		return s.opts.DefaultFabricLabel
 	}
 	return s.cfg.label()
+}
+
+// StartLabel is the label to give the controller Start is called with
+// (controller.Config.Label): the effective one, or "" where nobody chose one
+// and server.json is missing, which leaves a fabric the controller already has
+// its own. Start then takes that label over.
+func (s *Server) StartLabel() string {
+	if s.opts.DefaultFabricLabel == "" && s.cfg.labelUnset() {
+		return ""
+	}
+	return s.FabricLabel()
+}
+
+// adoptLabel stores the fabric's own label where server.json is missing: the
+// file was lost beside a controller database that was not, and the default
+// would rename the fabric on every node.
+func (s *Server) adoptLabel(f *commissioner.Fabric) {
+	label := f.CurrentLabel()
+	if s.StartLabel() != "" || label == "" || label == s.FabricLabel() {
+		return
+	}
+	s.log.Warn("fabricserver.label.adopted", slog.String("label", label),
+		slog.String("reason", SettingsFile+" is missing: the label the fabric has is kept; the stored Wi-Fi and Thread credentials have to be entered again"))
+	if err := s.cfg.setLabel(label); err != nil {
+		s.log.Warn("fabricserver.settings.unsaved", slog.Any("err", err))
+	}
 }
 
 func (s *Server) claimLabel(c *wsConn) bool {
