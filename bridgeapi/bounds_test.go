@@ -138,7 +138,7 @@ func TestRefusedRequestLogBounded(t *testing.T) {
 		t.Fatal("an unknown command was answered")
 	}
 	// And through a member of a declaration.
-	if _, err := b.Declare(ctx, map[string]any{"devices": []any{map[string]any{"key": "k", "type": strings.Repeat("\x02", n)}}}); err == nil {
+	if res, err := b.Declare(ctx, map[string]any{"devices": []any{map[string]any{"key": "k", "type": strings.Repeat("\x02", n)}}}); refusal(res, err) == "" {
 		t.Fatal("an unknown device type was declared")
 	}
 	sink.mu.Lock()

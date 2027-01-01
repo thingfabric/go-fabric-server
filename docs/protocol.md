@@ -1297,7 +1297,8 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   pairing window on request, and `pairing_codes` is `null` while none is open),
   4 since a `result` has to say what it answers and the server checks a
   lock's PIN codes before it asks the host (below), 5 since a declaration no
-  longer frees what is kept of the keys it leaves out.
+  longer frees what is kept of the keys it leaves out, and refuses a device it
+  cannot build in that device's entry instead of whole.
 - **One bridge client at a time, per node.** A node has one author. A second
   connection gets one error frame, `{"error_code": 200, "details": "the
   bridge half has a client; one bridge client at a time"}`, and the close
@@ -1384,8 +1385,7 @@ object is refused:
   and no other bridged endpoint of the node may have it. A stated empty
   string is served as one; leave the member out for "not stated". A
   declaration holds at most 8192
-  devices; beyond either cap it is refused with `InvalidArguments` naming
-  the cap. The state a host states is bounded as well, counted as the JSON
+  devices. The state a host states is bounded as well, counted as the JSON
   text each attribute was last given in, by `initial` or by `set`: 256 KiB
   per device, and 16 MiB for the devices of a node together, which only a
   `set` that grows the state can meet. A `name` (and `host`'s `label`) is at
@@ -1415,8 +1415,9 @@ object is refused:
     the key starts anew.
   - At most 32768 such keys are kept per node; beyond that the ones longest
     undeclared are freed early. With the 8192 devices of a declaration they
-    stay below the 65533 endpoint numbers of a node, so a new device always
-    gets one.
+    stay below the 65533 endpoint numbers of a node, so a new device gets one;
+    only devices of several endpoints, which take a number each, could still
+    use them up, and then a new device is refused until `forget` frees some.
   - `forget` frees everything kept under a key at once, and drops the device if
     it is still declared; a later `declare` of the key gets a fresh number. It
     is idempotent and may name a key the daemon has not seen in this run: it
@@ -1429,16 +1430,30 @@ object is refused:
 - `removed` lists the keys this declaration took away: devices that were
   declared, and keys of an earlier run it does not name. A key `remove` dropped
   before is not among them.
-- Validation at the door: a malformed document is `InvalidArguments` naming
-  the path (`devices[0].clusters.OnOff.initial.nope: the OnOff cluster has no
-  attribute "nope"`); nothing is applied. The kit's own refusal of a device
-  (a cluster the type does not allow, a missing mandatory server, a feature
-  selection it refuses) is the error too, with the kit's message
-  (`devices[1] (light-1): device: configuration refused: …`).
+- **A device that cannot be built is refused alone**; the others are applied.
+  Its entry in `devices` carries the `error`, and `action` says what was tried
+  (`added`, or `replaced` for a key that is served). The error names the path
+  (`devices[0].clusters.OnOff.initial.nope: the OnOff cluster has no attribute
+  "nope"`) or is the kit's own refusal with its message (a cluster the type
+  does not allow, a missing mandatory server, a feature selection it refuses:
+  `devices[1] (light-1): device: configuration refused: …`), and the daemon
+  logs it without the client's values as the warning
+  `fabricserver.bridge.device_refused`. A client reads the `error` of every
+  entry: an answered `declare` does not say that all devices are served.
+  - A refused device that is served stays served as it was declared before.
+  - After a restart a refused device is not served, and the controllers see it
+    leave; its endpoint number and a lock's codes stay, without a limit of time
+    as long as the declarations name its key.
+  - When every device of the first declaration is refused, a node that waits
+    for its client goes on waiting (operations, *A device node's start*).
+- A document whose devices cannot be told apart is refused whole with
+  `InvalidArguments`, and nothing is applied: one that does not parse, a member
+  given twice, a list beyond the cap, a device without a `key`, with one
+  beyond the cap, or with the key of another.
 - A declaration or a patch nested deeper than 32 levels (the outer object
   is level 1) is refused with `InvalidArguments` naming the cap
   (`declare.x.…: nested deeper than 32 levels`), before any other check.
-- A refusal by the node's surface policies is `InvalidArguments` as well,
+- A refusal by the node's surface policies is such a device's `error` as well,
   with how the operator lifts it: a feature go-fabric implements ahead of
   matter.js whose register row the node does not enable
   (`surface.ErrExtensionNotEnabled`) gains `; the node does not enable
@@ -1457,7 +1472,7 @@ object is refused:
   UTF-16 code units (`:787`); an `initial` struct value whose fields break
   their conformance (`:731`); and Thermostat's MatterScheduleConfiguration
   schedules held to the content rules a controller's write is held to
-  (`:148`). Each is the kit's refusal above, `InvalidArguments`.
+  (`:148`). Each is the kit's refusal above.
 - A device whose type or mandated cluster the node's specification level
   (`--bridge-spec-level`) does not know is **withheld**, not refused: a
   node never dies of an operator choice (go-fabric ADR 0030,

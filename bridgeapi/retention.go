@@ -31,7 +31,8 @@ import (
 // MaxRetainedKeys bounds the keys kept so. Beyond it the ones longest
 // undeclared are freed early. With the declared devices they stay below the
 // 65533 endpoint numbers a node has (go-fabric endpoint/allocate.go:14-17 at
-// v0.52.0), so kept numbers never cost a new device its own.
+// v0.52.0), so kept numbers cost a new device none as long as most devices are
+// one endpoint.
 const (
 	RetainFor       = 30 * 24 * time.Hour
 	MaxRetainedKeys = 4 * MaxDeclaredDevices

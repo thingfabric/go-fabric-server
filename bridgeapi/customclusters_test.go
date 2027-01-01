@@ -22,21 +22,21 @@ import (
 // serve.
 func TestCustomClustersStayOutOfTheBridge(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
-	declare := func(clusters string) error {
-		_, err := e.host.Declare(e.ctx, doc(`{"devices": [{"key": "light-1", "type": "OnOffLight", "name": "Light", "clusters": {`+clusters+`}}]}`))
-		return err
+	declare := func(clusters string) string {
+		res, err := e.host.Declare(e.ctx, doc(`{"devices": [{"key": "light-1", "type": "OnOffLight", "name": "Light", "clusters": {`+clusters+`}}]}`))
+		return refusal(res, err)
 	}
 	for _, c := range []struct{ clusters, want string }{
 		{`"UnitTesting": {}`, "outside the Matter model"},
 		{`"HeimanSoundCluster": {}`, "outside the Matter model"},
 		{`"WindowCovering": {"initial": {"wagoTravelTimeUp": 1}}`, `no attribute "wagoTravelTimeUp"`},
 	} {
-		if err := declare(c.clusters); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v, want %q", c.clusters, err, c.want)
+		if got := declare(c.clusters); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", c.clusters, got, c.want)
 		}
 	}
-	if err := declare(""); err != nil {
-		t.Fatal(err)
+	if got := declare(""); got != "" {
+		t.Fatal(got)
 	}
 
 	nodeID := e.controller()

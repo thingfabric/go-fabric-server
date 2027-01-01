@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -224,6 +225,11 @@ func commitErrors(err error) (withheld map[string]*surface.WithheldError, refusa
 // keeps of it stays for its retention (undeclare). A device the specification level withholds is
 // declared like any other and named in the answer's withheld list.
 //
+// A device that was not built (bridged.refused) changes nothing: one served
+// under its key stays served and declared, and what the node keeps under the
+// key stays kept, since the document names it. The answer carries its refusal as
+// the batch's refusal of a device below.
+//
 // The half's devices follow what the node serves once the batch
 // committed: a call the batch held and refused at its commit leaves its
 // device undeclared (an Add) or the replaced device declared (a Replace),
@@ -258,11 +264,13 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	s.mu.Lock()
 	old := maps.Clone(s.devices)
 	s.mu.Unlock()
-	if err := s.handOver(ctx, devs, old); err != nil {
-		for _, b := range devs {
-			b.release()
+	s.handOver(ctx, devs, old)
+	for _, b := range devs {
+		if b.refused != nil {
+			_, declared := old[b.key]
+			s.log.Warn("fabricserver.bridge.device_refused", slog.String("device", b.key), slog.Bool("stays_declared", declared),
+				slog.String("reason", protocol.Clip(loggedDetails(b.refused.Error(), b.refused), protocol.LoggedInputBytes)))
 		}
-		return nil, protocol.Errorf(protocol.UnknownError, "declare: %v", err)
 	}
 	results := make([]declared, len(devs))
 	named := map[string]bool{}
@@ -276,6 +284,14 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 			r := &results[i]
 			r.Key = b.key
 			prev, ok := old[b.key]
+			if b.refused != nil {
+				r.Action = "added"
+				if ok {
+					r.Action = "replaced"
+				}
+				r.Error = b.refused.Error()
+				continue
+			}
 			switch {
 			case ok && b.states(prev):
 				r.Action = "unchanged"
@@ -301,8 +317,11 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	})
 	// The first declaration is applied: a node bound before its start
 	// starts now (Options.Primed), so the devices below read the endpoint
-	// numbers the start assigns.
-	s.primeLocked()
+	// numbers the start assigns. One whose every device is refused states
+	// nothing to start with: the node goes on waiting.
+	if len(devs) == 0 || slices.ContainsFunc(devs, func(b *bridged) bool { return b.refused == nil }) {
+		s.primeLocked()
+	}
 	withheldAtCommit, refusals, other := commitErrors(batchErr)
 	other = append(removeErrs, other...)
 	served := serving(n)

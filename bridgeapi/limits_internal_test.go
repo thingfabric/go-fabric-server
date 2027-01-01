@@ -29,6 +29,9 @@ func declareLocal(t *testing.T, s *Server, document string) {
 		t.Fatal(err)
 	}
 	for _, b := range devs {
+		if b.refused != nil {
+			t.Fatal(b.refused)
+		}
 		s.devices[b.key] = b
 		s.order = append(s.order, b.key)
 		t.Cleanup(b.release)
@@ -123,7 +126,11 @@ func TestDeclarationKeepsBounded(t *testing.T) {
 		`{"devices":{}}`: "member devices",
 		`{"devices":[` + strings.Repeat("0,", MaxDeclaredDevices+9) + `0]}`: "8202 devices, at most 8192 per declaration",
 	} {
-		if _, err := s.decodeDeclaration(t.Context(), json.RawMessage(document)); err == nil || !strings.Contains(err.Error(), want) {
+		devs, err := s.decodeDeclaration(t.Context(), json.RawMessage(document))
+		if err == nil {
+			err = devs[0].refused
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%.80s: %v, want %q", document, err, want)
 		}
 	}

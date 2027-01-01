@@ -30,7 +30,8 @@ import (
 // window on request and whose pairing_codes are null while none is open; 4
 // since a result without ok, error or response is refused and the server checks
 // a lock's PIN codes itself (hostLock); 5 since a declaration keeps what the
-// node stores of the keys it leaves out.
+// node stores of the keys it leaves out and refuses a device it cannot build
+// alone.
 const BridgeSchemaVersion = 5
 
 // StatusBusy is the WebSocket close status of a second bridge client: the

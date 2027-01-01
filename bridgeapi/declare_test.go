@@ -50,8 +50,8 @@ func TestDeclaredStringsReachControllerCapped(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	long := strings.Repeat("v", 4096)
 	// A vendor beyond the cap is refused at the door (go-fabric's kit).
-	if _, err := e.host.Declare(e.ctx, map[string]any{"devices": []any{map[string]any{"key": "s", "type": "OnOffLight", "vendor": long}}}); err == nil || !strings.Contains(err.Error(), "max 32") {
-		t.Fatalf("a vendor of 4 KiB: %v", err)
+	if res, err := e.host.Declare(e.ctx, map[string]any{"devices": []any{map[string]any{"key": "s", "type": "OnOffLight", "vendor": long}}}); !strings.Contains(refusal(res, err), "max 32") {
+		t.Fatalf("a vendor of 4 KiB: %q", refusal(res, err))
 	}
 	d := map[string]any{"devices": []any{map[string]any{"key": "s", "type": "OnOffLight", "name": long}}}
 	res, err := e.host.Declare(e.ctx, d)
@@ -108,13 +108,13 @@ func TestDeviceKey(t *testing.T) {
 		t.Fatalf("a changed device_key %+v %v", res, err)
 	}
 	long := strings.Repeat("k", bridgeapi.MaxKeyBytes+1)
-	if _, err := e.host.Declare(e.ctx, two(long)); err == nil || !strings.Contains(err.Error(), "devices[0].device_key: 257 bytes, at most 256") {
-		t.Fatalf("a device_key beyond the cap: %v", err)
+	if res, err := e.host.Declare(e.ctx, two(long)); !strings.Contains(refusal(res, err), "devices[0].device_key: 257 bytes, at most 256") {
+		t.Fatalf("a device_key beyond the cap: %q", refusal(res, err))
 	}
 	for _, member := range []string{"device_address", "channel_address"} {
-		_, err := e.host.Declare(e.ctx, doc(fmt.Sprintf(`{"devices":[{"key":"a","type":"OnOffLight",%q:"SN1"}]}`, member)))
-		if err == nil || !strings.Contains(err.Error(), member) {
-			t.Fatalf("declare with %s: %v", member, err)
+		res, err := e.host.Declare(e.ctx, doc(fmt.Sprintf(`{"devices":[{"key":"a","type":"OnOffLight",%q:"SN1"}]}`, member)))
+		if got := refusal(res, err); !strings.Contains(got, member) {
+			t.Fatalf("declare with %s: %q", member, got)
 		}
 		err = e.host.Call(e.ctx, "host", map[string]any{"device": "a", member: "SN1"}, nil)
 		var perr *protocol.Error
@@ -169,8 +169,8 @@ func TestBridgedIdentityStated(t *testing.T) {
 		}
 	}
 	for _, init := range []string{`{"vendorId":0}`, `{"vendorId":65525}`, `{"productId":0}`} {
-		if _, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"x","type":"OnOffLight","clusters":{"BridgedDeviceBasicInformation":{"initial":`+init+`}}}]}`)); err == nil || !strings.Contains(err.Error(), "identity") {
-			t.Errorf("%s: %v, want refused", init, err)
+		if res, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"x","type":"OnOffLight","clusters":{"BridgedDeviceBasicInformation":{"initial":`+init+`}}}]}`)); !strings.Contains(refusal(res, err), "identity") {
+			t.Errorf("%s: %q, want refused", init, refusal(res, err))
 		}
 	}
 }

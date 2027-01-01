@@ -64,19 +64,16 @@ var newestLevel = func() model.Level {
 }()
 
 // TestSurfaceExtensionRefused: under the zero policies a declaration that
-// selects an ahead-of-matter.js feature is refused with InvalidArguments
+// selects an ahead-of-matter.js feature is refused,
 // naming the device, the register ID and the flag that enables it; the
 // surface command reports the pin's level and no extension.
 func TestSurfaceExtensionRefused(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
-	_, err := e.host.Declare(e.ctx, doc(eventsDecl))
-	var perr *protocol.Error
-	if !errors.As(err, &perr) || perr.ErrorCode != protocol.InvalidArguments {
-		t.Fatalf("declare: %v", err)
-	}
+	res, err := e.host.Declare(e.ctx, doc(eventsDecl))
+	got := refusal(res, err)
 	for _, want := range []string{"devices[0] (t)", eventsRow, "enable them with --bridge-extensions " + eventsRow + " (", "Ahead-of-matter.js register"} {
-		if !strings.Contains(perr.Details, want) {
-			t.Errorf("details %q lack %q", perr.Details, want)
+		if !strings.Contains(got, want) {
+			t.Errorf("the refusal %q lacks %q", got, want)
 		}
 	}
 	rep := surfaceReport(t, e)

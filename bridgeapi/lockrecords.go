@@ -204,36 +204,35 @@ func (s *Server) wipeLock(ctx context.Context, key string) error {
 // handOver moves the lock records from the devices served to those declared,
 // before the batch: a replaced lock saves no more, and its successor is built
 // again when it saved meanwhile; the lock of a key that is dropped saves no
-// more. An error leaves the served devices as they were.
-func (s *Server) handOver(ctx context.Context, devs []*bridged, old map[string]*bridged) (err error) {
+// more. A successor that cannot be built again is refused, and the lock served
+// stays the one that saves.
+func (s *Server) handOver(ctx context.Context, devs []*bridged, old map[string]*bridged) {
 	named := map[string]bool{}
-	var undo []func()
-	defer func() {
-		if err != nil {
-			for _, f := range undo {
-				f()
-			}
-		}
-	}()
 	for i, b := range devs {
 		named[b.key] = true
+		if b.refused != nil {
+			continue
+		}
 		prev := old[b.key]
 		if prev != nil {
 			if b.states(prev) {
 				continue
 			}
 			prev.records.serve(false)
-			undo = append(undo, func() { prev.records.serve(true) })
 		}
 		if b.records == nil {
 			continue
 		}
 		if b.records.stale() {
 			next, err := b.rebuild(ctx)
-			if err != nil {
-				return err
-			}
 			b.release()
+			if err != nil {
+				devs[i] = &bridged{key: b.key, refused: err}
+				if prev != nil {
+					prev.records.serve(true)
+				}
+				continue
+			}
 			b, devs[i] = next, next
 		}
 		b.rebuild, b.records.prev = nil, nil
@@ -241,16 +240,12 @@ func (s *Server) handOver(ctx context.Context, devs []*bridged, old map[string]*
 			s.log.Error("fabricserver.bridge.lock_records", slog.String("device", b.key), slog.Any("error", bad), slog.String("hint", "the lock accepts no code; its records are kept and read again at the client's next declaration and at a restart. Only when they are damaged for good: forget deletes the lock's users, codes and schedules"))
 		}
 		b.records.serve(true)
-		undo = append(undo, func() { b.records.serve(false) })
 	}
 	for key, prev := range old {
-		if named[key] || prev.records == nil {
-			continue
+		if !named[key] {
+			prev.records.serve(false)
 		}
-		prev.records.serve(false)
-		undo = append(undo, func() { prev.records.serve(true) })
 	}
-	return nil
 }
 
 // wipeUnlocked deletes the lock records of every declared key whose device is

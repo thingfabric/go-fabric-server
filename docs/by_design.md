@@ -431,7 +431,9 @@ codes — is not the document's to delete: a host that declares before its
 devices are loaded looks like one that lost them, and a deleted number or code
 does not come back. It is kept for 30 days of the daemon's running time
 (protocol.md, *What stays of a device that is no longer declared*), which
-bounds it, and freed at once only by `forget`.
+bounds it, and freed at once only by `forget`. One device the half cannot build
+does not take the others with it: it is refused in its own entry, and one that
+is served stays as it was.
 
 **B23 — a device node's key is its registry name.** The `--bridge-*`
 node is `default`, a registry node's key is allocated once from its label

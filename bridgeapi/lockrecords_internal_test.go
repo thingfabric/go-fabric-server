@@ -395,9 +395,7 @@ func TestLockSavedDuringDeclaration(t *testing.T) {
 	if err := e.addPIN("l", lockPIN); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.handOver(t.Context(), devs, old); err != nil {
-		t.Fatal(err)
-	}
+	e.s.handOver(t.Context(), devs, old)
 	if err := e.addPIN("l", "9999"); err == nil {
 		t.Fatal("the replaced lock still saves")
 	}

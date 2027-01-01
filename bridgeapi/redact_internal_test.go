@@ -42,12 +42,14 @@ func TestRefusedValuesNotLogged(t *testing.T) {
 		} {
 			logs.Reset()
 			var perr *protocol.Error
-			var err error
 			if c.command == "declare" {
 				// Past the node, which this server has none of.
 				cl := &call{req: protocol.Request{Command: c.command}}
-				_, err = s.decodeDeclaration(t.Context(), json.RawMessage(c.args))
-				perr = cl.refuse(err)
+				devs, err := s.decodeDeclaration(t.Context(), json.RawMessage(c.args))
+				if err != nil {
+					t.Fatal(err)
+				}
+				perr = cl.refuse(devs[0].refused)
 				logs.WriteString(loggedDetails(perr.Details, cl.cause))
 			} else {
 				s.conn.answer(t.Context(), []byte(`{"message_id":"m","command":"`+c.command+`","args":`+c.args+`}`), func() {})

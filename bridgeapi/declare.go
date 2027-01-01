@@ -35,6 +35,9 @@ type bridged struct {
 	canon string
 	// declared are the clusters the declaration names, by id.
 	declared map[datatype.ClusterID]bool
+	// refused is why no device was built from the declaration; only key is set
+	// beside it.
+	refused error
 	// withheld is set when the node's specification level does not know
 	// the device's type or a cluster it mandates (device.New returned the
 	// device with it): the device serves nothing, the node records it.
@@ -147,10 +150,12 @@ const (
 )
 
 // decodeDeclaration decodes a declare's args into devices built by the
-// kit, nothing applied yet. A malformed document is an error naming the
-// path; the kit's refusal of a device (device.New) is returned with the
-// kit's message, a refusal by the node's surface policies with how the
-// operator lifts it (surfaceHint). A device the specification level
+// kit, nothing applied yet. A document whose devices cannot be told apart is
+// an error naming the path: no JSON, a member given twice, a device without a
+// key of its own. What is wrong with one device is that device's refusal
+// (bridged.refused) and leaves the others: its path, a name the model does not
+// have, the kit's message (device.New), or the node's surface policies with how
+// the operator lifts them (surfaceHint). A device the specification level
 // withholds is no refusal: it is kept, marked withheld (buildDevice).
 func (s *Server) decodeDeclaration(ctx context.Context, raw json.RawMessage) ([]*bridged, error) {
 	var doc struct {
@@ -170,24 +175,42 @@ func (s *Server) decodeDeclaration(ctx context.Context, raw json.RawMessage) ([]
 	keys := map[string]int{}
 	for i, rawDev := range devices {
 		path := fmt.Sprintf("devices[%d]", i)
-		b, err := s.buildDevice(ctx, rawDev, path)
+		key, err := deviceKey(rawDev, path)
 		if err != nil {
-			for _, done := range out {
-				done.release()
-			}
 			return nil, err
 		}
-		if j, dup := keys[b.key]; dup {
-			b.release()
-			for _, done := range out {
-				done.release()
-			}
-			return nil, fmt.Errorf("%s.key: %q is also the key of devices[%d]", path, b.key, j)
+		if j, dup := keys[key]; dup {
+			return nil, fmt.Errorf("%s.key: %q is also the key of devices[%d]", path, key, j)
 		}
-		keys[b.key] = i
+		keys[key] = i
+	}
+	for i, rawDev := range devices {
+		path := fmt.Sprintf("devices[%d]", i)
+		b, err := s.buildDevice(ctx, rawDev, path)
+		if err != nil {
+			key, _ := deviceKey(rawDev, path)
+			b = &bridged{key: key, refused: err}
+		}
 		out = append(out, b)
 	}
 	return out, nil
+}
+
+// deviceKey is the key of one device of a declaration, whatever else is in it.
+func deviceKey(raw json.RawMessage, path string) (string, error) {
+	var d struct {
+		Key string `json:"key"`
+	}
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return "", fmt.Errorf("%s: %s", path, decodeError(err))
+	}
+	if d.Key == "" {
+		return "", fmt.Errorf("%s.key: a device needs its stable key", path)
+	}
+	if len(d.Key) > MaxKeyBytes {
+		return "", fmt.Errorf("%s.key: %d bytes, at most %d", path, len(d.Key), MaxKeyBytes)
+	}
+	return d.Key, nil
 }
 
 // declaredDevices splits the document's devices, counting before it keeps
@@ -221,16 +244,11 @@ func declaredDevices(raw json.RawMessage) ([]json.RawMessage, error) {
 	return devices, nil
 }
 
+// buildDevice builds the device declared by raw, whose key deviceKey accepted.
 func (s *Server) buildDevice(ctx context.Context, raw json.RawMessage, path string) (*bridged, error) {
 	var d declDevice
 	if err := strict(raw, path, &d); err != nil {
 		return nil, err
-	}
-	if d.Key == "" {
-		return nil, fmt.Errorf("%s.key: a device needs its stable key", path)
-	}
-	if len(d.Key) > MaxKeyBytes {
-		return nil, fmt.Errorf("%s.key: %d bytes, at most %d", path, len(d.Key), MaxKeyBytes)
 	}
 	if len(d.DeviceKey) > MaxKeyBytes {
 		return nil, fmt.Errorf("%s.device_key: %d bytes, at most %d", path, len(d.DeviceKey), MaxKeyBytes)
