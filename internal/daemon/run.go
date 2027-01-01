@@ -610,6 +610,7 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		if err := checkBridgeConfig(c, log); err != nil {
 			return err
 		}
+		warnFormerExtensions(c, log)
 		if reg, err = openRegistry(registryOptions{dir: c.StoragePath, limit: c.NodeLimit, primary: primaryNode(c)}); err != nil {
 			return err
 		}

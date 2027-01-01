@@ -4,8 +4,10 @@
 package daemon
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,10 +47,18 @@ func TestSurfacePolicies(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `"BD-typo"`) {
 		t.Fatalf("unknown ID: %v", err)
 	}
-	// go-fabric v0.36.0 removed the retired ID (CHANGELOG "Removed",
-	// surface.ExtensionRetired): it is unknown now and stops the start.
-	if _, err := surfacePolicies(Config{BridgeExtensions: "BD-chip-Thermostat-Schedules"}); err == nil || !strings.Contains(err.Error(), `"BD-chip-Thermostat-Schedules"`) {
-		t.Errorf("retired ID: %v, want unknown", err)
+	// An ID an earlier release took and go-fabric has removed since selects
+	// nothing and refuses no start; the others keep their effect.
+	if p, err := surfacePolicies(Config{BridgeExtensions: "BD-chip-Thermostat-Schedules, BD-chip-Thermostat-Suggestions,BD-chip-Thermostat-Events"}); err != nil || !slices.Equal(p.Extensions.IDs(), []string{"BD-chip-Thermostat-Events"}) {
+		t.Errorf("former IDs: %v %v", p.Extensions.IDs(), err)
+	}
+	if p, err := surfacePolicies(Config{BridgeExtensions: "BD-chip-Thermostat-Schedules"}); err != nil || p.Extensions != nil {
+		t.Errorf("a former ID alone: %v %v", p.Extensions, err)
+	}
+	for id := range formerExtensions {
+		if slices.Contains(extensionList(), id) {
+			t.Errorf("%s is declared by go-fabric again", id)
+		}
 	}
 	for _, id := range extensionList() {
 		if !strings.Contains(err.Error(), id) {
@@ -72,6 +82,17 @@ func TestSurfacePolicies(t *testing.T) {
 	}
 	if _, err := surfacePolicies(Config{BridgeProfile: "nope"}); !errors.Is(err, surface.ErrUnknownProfile) || !strings.Contains(err.Error(), "apple-home") {
 		t.Errorf("unknown profile: %v", err)
+	}
+}
+
+// TestFormerExtensionsLogged: the start names each former ID of
+// --bridge-extensions once, and no other.
+func TestFormerExtensionsLogged(t *testing.T) {
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
+	warnFormerExtensions(Config{BridgeExtensions: "BD-chip-Thermostat-Schedules, BD-chip-Thermostat-Events"}, log)
+	if got := logs.String(); strings.Count(got, "fabricserver.bridge.extension_dropped") != 1 || !strings.Contains(got, "id=BD-chip-Thermostat-Schedules") {
+		t.Errorf("the log:\n%s", got)
 	}
 }
 
