@@ -79,6 +79,41 @@ func lifeRegistry(t *testing.T) (*nodeRegistry, context.Context) {
 	return r, ctx
 }
 
+// onMessage calls f for each record with the message msg.
+type onMessage struct {
+	slog.Handler
+	msg string
+	f   func()
+}
+
+func (o onMessage) Enabled(context.Context, slog.Level) bool { return true }
+func (o onMessage) WithAttrs([]slog.Attr) slog.Handler       { return o }
+func (o onMessage) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == o.msg {
+		o.f()
+	}
+	return nil
+}
+
+// TestReadyNodeHasItsRoute: a node that is told as ready answers at its route,
+// so a client that waited for it is not turned away.
+func TestReadyNodeHasItsRoute(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	ready := 0
+	r.log = slog.New(onMessage{Handler: slog.DiscardHandler, msg: "fabricserver.bridge.ready", f: func() {
+		ready++
+		if r.routes.get("kitchen") == nil {
+			t.Error("ready without its route")
+		}
+	}})
+	if _, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"}); err != nil {
+		t.Fatal(err)
+	}
+	if ready != 1 {
+		t.Fatalf("told as ready %d times", ready)
+	}
+}
+
 // TestCreateRollbackThatCannotStop: a Create whose save fails and whose
 // rollback cannot stop the node keeps that node held — the next Create of
 // the label gets another key, and the daemon's stop stops it.

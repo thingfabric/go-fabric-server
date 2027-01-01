@@ -522,7 +522,6 @@ func (l *nodeLifecycle) run(h *bridgeHalf) error {
 		h.failed.Store(before)
 		return err
 	}
-	l.routes.replace(h.spec.Key, run.srv)
 	return nil
 }
 
@@ -563,9 +562,11 @@ func (l *nodeLifecycle) launch(ctx context.Context, h *bridgeHalf, run *liveNode
 		h.enter(phaseRunning)
 		h.show(run.node)
 		h.ph.Unlock()
+		l.routes.replace(h.spec.Key, run.srv) // before it is told as ready
 		l.ready(h, err)
 		return nil
 	}
+	l.routes.replace(h.spec.Key, run.srv)
 	l.pend(h, run, len(fabrics)) //nolint:contextcheck // the wait ends with the daemon's stop (l.done), which ends before ctx
 	return nil
 }
