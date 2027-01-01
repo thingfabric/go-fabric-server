@@ -587,7 +587,9 @@ ignored), the format of go-fabric's reference controller
 (`examples/reference-controller/cli/sealkey.go:22-87` at go-fabric v0.32.0). A missing file is
 created with a new random key, mode 0600, and the start logs
 `fabricserver.seal.key_created` at Warn; a file readable by group or
-others stops the start. Keep a copy of the key outside the storage
+others stops the start. Each key file is synced to the disk before anything
+is sealed under it; where the file system refuses that, the start goes on and
+logs `fabricserver.seal.key_unsynced`. Keep a copy of the key outside the storage
 directory's backup: a backup that carries its key protects nothing, and
 the sealed controller's database and a commissioned node's sealed store do
 not open without it (an uncommissioned node's store opens and reads its

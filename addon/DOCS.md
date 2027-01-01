@@ -287,9 +287,9 @@ with a log line saying so; put the saved file back in the config folder
 and start again. Without the key the sealed databases do not open, and
 every device has to be commissioned again.
 
-Sealing is one-way: once the databases are sealed, turning the option off
-stops the add-on with a log line saying so (the databases would not open
-without the key). The way back to clear databases is a backup from before
+Sealing is one-way: once the databases are sealed, the add-on does not start
+with the option off, and its log says so (the databases do not open without the
+key). Turn the option on again. The way back to clear databases is a backup from before
 sealing, or uninstalling the add-on with its data and commissioning the
 devices again. Back up the add-on before the first sealed start.
 

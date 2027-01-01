@@ -479,6 +479,42 @@ func TestSealKeyCreatedSynced(t *testing.T) {
 	}
 }
 
+// TestSealKeyFilesSynced: a key file something else wrote a moment ago, the
+// add-on's start script or the user, is made durable before anything is sealed
+// under it. A store's synced write could otherwise outlive the key at a power
+// cut. A folder that refuses the sync is logged and no reason to stop.
+func TestSealKeyFilesSynced(t *testing.T) {
+	dir := t.TempDir()
+	current, previous := filepath.Join(dir, "seal.key"), filepath.Join(dir, "seal.key.previous")
+	for path, digit := range map[string]string{current: "a", previous: "b"} {
+		if err := os.WriteFile(path, []byte(strings.Repeat(digit, 64)+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := syncSecret
+	t.Cleanup(func() { syncSecret = saved })
+	var synced []string
+	syncSecret = func(path string) error {
+		synced = append(synced, path)
+		return saved(path)
+	}
+	cfg := Config{StoragePath: t.TempDir(), SealKeyFile: current, SealKeyPreviousFile: previous}
+	if _, err := openSealing(cfg, discard()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(synced, []string{current, previous}) {
+		t.Errorf("synced %v, want both key files", synced)
+	}
+	syncSecret = func(string) error { return errors.New("read-only file system") }
+	var out bytes.Buffer
+	if _, err := openSealing(cfg, slog.New(slog.NewTextHandler(&out, nil))); err != nil {
+		t.Fatalf("a key that cannot be synced stopped the start: %v", err)
+	}
+	if !strings.Contains(out.String(), "fabricserver.seal.key_unsynced") {
+		t.Errorf("no warning: %s", out.String())
+	}
+}
+
 // TestSealedRegistry (#85): under --seal-key-file a
 // nodes.json in clear is read and sealed once the default node's store
 // opened (sealAtRest), its passcodes then out of the clear file; the

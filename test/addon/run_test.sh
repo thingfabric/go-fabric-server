@@ -53,6 +53,11 @@ bashio::log.warning() { echo "WARN: $*"; }
 bashio::exit.nok() { echo "NOK: $*"; exit 1; }
 bashio::config() {
 	local v
+	if [[ -s "$T/api_down" ]]; then # one line per request that fails
+		sed -i 1d "$T/api_down"
+		echo "ERROR: Something went wrong contacting the API" >&2
+		return 1
+	fi
 	v=$(sed -n "s/^$1=//p" "$T/options")
 	[[ -n "$v" ]] || v=null
 	printf '%s' "$v"
@@ -103,9 +108,11 @@ EOF
 	printf '#!/bin/sh\necho "$1" >>"%s"\n' "$T/sleeps" >"$T/path/sleep"
 	chmod +x "$T/path/sleep"
 }
+# run runs run.sh with the options bashio sets for it (/usr/bin/bashio of the
+# base image): a failure inside a pipe or a subshell ends the script.
 run() {
 	status=0
-	PATH="$T/path:$PATH" bash -c 'set -e; source "$1"; source "$2"' _ "$work/bashio.sh" "$work/run.sh" >"$T/out" 2>&1 || status=$?
+	PATH="$T/path:$PATH" bash -c 'set -o errexit -o errtrace -o nounset -o pipefail; shopt -s inherit_errexit; source "$1"; source "$2"' _ "$work/bashio.sh" "$work/run.sh" >"$T/out" 2>&1 || status=$?
 }
 mode() { stat -c %a "$1"; }
 hex64() { grep -qxE '[0-9a-f]{64}' "$1"; }
@@ -272,14 +279,18 @@ grep -q 'NOK: The databases are sealed, but the seal key .* is missing' "$T/out"
 [[ ! -e "$T/config/seal.key" && ! -e "$T/config/seal.key.new" && ! -e "$T/config/seal.key.draw" ]] || fail "sealnokey: a key was drawn over sealed stores"
 [[ ! -e "$T/daemon.env" ]] || fail "sealnokey: the daemon was started"
 
-# 10. Sealed stores, option turned off: refused, no daemon.
+# 10. The mark there, option turned off: the daemon decides, which refuses
+# sealed stores without their key and opens those a failed first sealed start
+# left in clear. The log says what to do; no reset is advised.
 new_case sealturnedoff
 echo mark >"$T/data/sealed"
 printf '%064d\n' 0 | tr 0 b >"$T/config/seal.key"
 run
-[[ $status -ne 0 ]] || fail "sealturnedoff: run.sh went on unsealed"
-grep -q 'NOK: The databases are sealed: seal_databases cannot be turned off' "$T/out" || fail "sealturnedoff: no refusal line: $(cat "$T/out")"
-[[ ! -e "$T/daemon.env" ]] || fail "sealturnedoff: the daemon was started"
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealturnedoff: the daemon was not asked: status $status: $(cat "$T/out")"
+grep -q '^FABRIC_SERVER_SEAL_KEY_FILE=' "$T/daemon.env" && fail "sealturnedoff: a key file passed"
+grep -q '^WARN: .*seal_databases.*on' "$T/out" || fail "sealturnedoff: no warning: $(cat "$T/out")"
+grep -qi 'reset' "$T/out" && fail "sealturnedoff: a reset is advised: $(cat "$T/out")"
+[[ -e "$T/data/sealed" ]] || fail "sealturnedoff: the mark is gone"
 
 # 11. A malformed key file is refused, not replaced.
 new_case sealbadkey
@@ -546,8 +557,64 @@ token_case tokenbad 'my new token'
 grep -q aaaaaaaa "$T/data/api_token" || fail "tokenbad: the token changed"
 grep -q '^WARN: .*api_token.new' "$T/out" || fail "tokenbad: no warning"
 
+# 30. An empty api_token.new beside a copy that is not the token is no request:
+# 0.27.0 and older left one when the copy's writing was cut short, and a start
+# that could not finish a request leaves one. The token stays.
+for copy in none stale; do
+	new_case "tokenleft$copy"
+	printf '%064d\n' 0 | tr 0 a >"$T/data/api_token"
+	chmod 600 "$T/data/api_token"
+	[[ $copy == none ]] || printf '%064d\n' 0 | tr 0 c >"$T/config/api_token"
+	: >"$T/config/api_token.new"
+	run
+	[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "tokenleft$copy: status $status: $(cat "$T/out")"
+	grep -q aaaaaaaa "$T/data/api_token" || fail "tokenleft$copy: the token changed"
+	cmp -s "$T/data/api_token" "$T/config/api_token" || fail "tokenleft$copy: the copy is not the token"
+	[[ ! -e "$T/config/api_token.new" ]] || fail "tokenleft$copy: the leftover is still there"
+	grep -q '^WARN: .*api_token.new' "$T/out" || fail "tokenleft$copy: no warning"
+done
+
+# 31. The config folder cannot be written: the copy is a convenience, and the
+# add-on starts without it. A request made before is honoured once, not at
+# every start.
+new_case tokennocopy
+printf '#!/bin/sh\necho "cp: read-only" >&2\nexit 1\n' >"$T/path/cp"
+printf '#!/bin/sh\nfor a in "$@"; do case "$a" in */config/*) exit 1 ;; esac; done\nexec /bin/rm "$@"\n' >"$T/path/rm"
+chmod +x "$T/path/cp" "$T/path/rm"
+printf '%064d\n' 0 | tr 0 a | tee "$T/data/api_token" >"$T/config/api_token"
+chmod 600 "$T/data/api_token"
+: >"$T/config/api_token.new"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "tokennocopy: status $status: $(cat "$T/out")"
+grep -q '^WARN: .*config folder' "$T/out" || fail "tokennocopy: no warning: $(cat "$T/out")"
+first=$(cat "$T/data/api_token")
+[[ $first != a* ]] || fail "tokennocopy: the request was not honoured"
+run
+[[ $status -eq 0 && $(cat "$T/data/api_token") == "$first" ]] || fail "tokennocopy: a second token was drawn: status $status"
+
+# 32. The mark cannot be written: the key is there, the start goes on.
+new_case sealnomark
+seal_on
+mkdir "$T/data/sealed.d" && ln -s "$T/data/sealed.d/none/mark" "$T/data/sealed"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealnomark: status $status: $(cat "$T/out")"
+grep -q '^WARN: .*sealed' "$T/out" || fail "sealnomark: no warning: $(cat "$T/out")"
+
+# 33. The Supervisor does not answer at first: asked again; never: the stop
+# says what it is.
+new_case apilate
+printf 'x\nx\nx\n' >"$T/api_down"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "apilate: status $status: $(cat "$T/out")"
+grep -qxF 'FABRIC_SERVER_LISTEN=127.0.0.1:5580' "$T/daemon.env" || fail "apilate: FABRIC_SERVER_LISTEN"
+new_case apidown
+yes x | head -100 >"$T/api_down" || true
+run
+[[ $status -ne 0 && ! -e "$T/daemon.env" ]] || fail "apidown: run.sh went on without options"
+grep -q 'NOK: .*Supervisor' "$T/out" || fail "apidown: no refusal line: $(cat "$T/out")"
+
 if [[ $failures -ne 0 ]]; then
 	echo "run.sh: $failures failure(s)"
 	exit 1
 fi
-echo "run.sh: token drawn, kept, redrawn, replaced on request and refused; options mapped; trust folders passed; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (29 cases)"
+echo "run.sh: token drawn, kept, redrawn, replaced on request and refused; options mapped; trust folders passed; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (33 cases)"

@@ -18,6 +18,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Sealing: a key file is forced to the disk before anything is sealed under
+  it.** The add-on's start script, or a user, writes the key a moment before the
+  databases are sealed; a power cut in that moment could leave sealed databases
+  and an empty key file. Save a copy of `seal.key` all the same. A file system
+  that refuses it is logged (`fabricserver.seal.key_unsynced`).
+- Add-on: with `seal_databases` turned off again the daemon decides. A start that
+  failed before anything was sealed no longer locks the add-on, and its log no
+  longer advises a reset.
+- Add-on: a config folder that cannot be written, or a Supervisor that does not
+  answer at once, no longer keeps the add-on from starting; an empty
+  `api_token.new` left by an earlier start no longer draws a new API token.
 - Values the server reads on a schedule reach the clients: the consumption of an
   Eve plug with older firmware and the Thread tables stood still on `/ws`, in
   `attribute_updated` as well as in `get_node`, until the device reported another

@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -90,6 +91,9 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 	if err != nil {
 		return nil, fmt.Errorf("--seal-key-file: %w", err)
 	}
+	if !created {
+		keyDurable(c.SealKeyFile, log)
+	}
 	s := &sealing{
 		path: c.SealKeyFile, log: log, created: created, resealed: map[string]bool{}, previousPath: c.SealKeyPreviousFile, removePrev: c.SealKeyPreviousRemove,
 		dir: c.StoragePath, stores: map[string]bool{},
@@ -106,6 +110,7 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 		if err != nil {
 			return nil, fmt.Errorf("--seal-key-previous-file: %w", err)
 		}
+		keyDurable(c.SealKeyPreviousFile, log)
 		if bytes.Equal(prev, key) {
 			return nil, errors.New("--seal-key-previous-file holds the key of --seal-key-file: nothing to rotate")
 		}
@@ -131,6 +136,42 @@ func readSealKey(path string, log *slog.Logger) ([]byte, error) {
 		return nil, fmt.Errorf("%s: want %d bytes as %d hex digits", path, sealKeySize, 2*sealKeySize)
 	}
 	return key, nil
+}
+
+// syncSecret is syncSecretFile; a variable so a test can watch it and make it
+// fail.
+var syncSecret = syncSecretFile
+
+// syncSecretFile makes the file at path and its name durable. Windows syncs no
+// file opened for reading.
+func syncSecretFile(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	f, err := os.Open(path) //nolint:gosec // G304: the operator names the file
+	if err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
+// keyDurable syncs a key file that was there already, before anything is
+// sealed under it: the add-on's start script or the user may have written it a
+// moment ago, and a store's synced write must not outlive its key at a power
+// cut. A file system that refuses the sync (a read-only secret) is logged and
+// no reason to stop.
+func keyDurable(path string, log *slog.Logger) {
+	if err := syncSecret(path); err != nil {
+		log.Warn("fabricserver.seal.key_unsynced", slog.String("path", path), slog.Any("error", err),
+			slog.String("reason", "the key file could not be forced to the disk: keep a copy of it, a power cut could lose a key written just now"))
+	}
 }
 
 // createSealKey writes a new random key to path, which must not exist,
