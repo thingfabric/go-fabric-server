@@ -172,6 +172,14 @@ func (s *Server) age(ctx context.Context) {
 	if len(s.retention.steps) == 0 {
 		return
 	}
+	// A key a host of the same Aggregator serves again is no longer undeclared,
+	// though no declaration names it.
+	eps := n.Endpoints()
+	for i := range eps {
+		if key := eps[i].Key; key != nil {
+			delete(s.retention.steps, key.String())
+		}
+	}
 	for key := range s.retention.steps {
 		s.retention.steps[key]++
 	}

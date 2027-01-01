@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	fixedlabeldef "thingfabric.dev/go-fabric/cluster/spec/fixedlabel"
+	levelcontroldef "thingfabric.dev/go-fabric/cluster/spec/levelcontrol"
 	onoffdef "thingfabric.dev/go-fabric/cluster/spec/onoff"
 	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/datatype"
@@ -176,13 +176,14 @@ func TestAwayRefusesWrites(t *testing.T) {
 // an equal declaration again is replaced by one built with them.
 func TestDeclarationRefusedByTheDevice(t *testing.T) {
 	e := newKeepEnv(t)
-	const labelled = `{"key":"a","type":"OnOffLight","clusters":{"FixedLabel":{"initial":{"labelList":[{"label":"room","value":"hall"}]}}}}`
-	e.declare(labelled)
+	const dimmed = `{"key":"a","type":"DimmableLight","clusters":{"LevelControl":{"initial":{"currentLevel":100,"minLevel":1,"maxLevel":254}}}}`
+	e.declare(dimmed)
+	e.must("set", `{"device":"a","cluster":"LevelControl","patch":{"currentLevel":7}}`)
 	number := e.number("a")
 	prev := e.s.devices["a"]
 	e.s.stateBytes = MaxNodeStateBytes
-	prev.sizes[fixedlabeldef.ClusterID][fixedlabeldef.AttrLabelList] = 0
-	res, _ := e.declare(labelled)["devices"].([]declared)
+	prev.sizes[levelcontroldef.ClusterID][levelcontroldef.AttrCurrentLevel] = 0
+	res, _ := e.declare(dimmed)["devices"].([]declared)
 	if len(res) != 1 || res[0].Action != "replaced" || res[0].Error != "" || e.s.devices["a"] == prev {
 		t.Fatalf("declared %+v, want a replaced", res)
 	}

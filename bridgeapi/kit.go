@@ -52,6 +52,9 @@ type clusterKit interface {
 	// set applies a patch through the typed server's Set, the typed
 	// server of d's cluster.
 	set(ctx context.Context, d *device.Device, patch any) error
+	// differing is patch without the values d serves already, and whether any
+	// is left.
+	differing(ctx context.Context, d *device.Device, patch any) (any, bool, error)
 	// guard makes d's server of the cluster refuse with refusal what it
 	// answers itself, a controller's writes and commands; hooked are the
 	// hooks of the host's, which stay. nil ends it. A server that takes no
@@ -534,6 +537,49 @@ func (k *kit[P, S, D, T]) set(ctx context.Context, d *device.Device, patch any) 
 		return err
 	}
 	return t.Set(ctx, p)
+}
+
+func (k *kit[P, S, D, T]) differing(ctx context.Context, d *device.Device, patch any) (changed any, left bool, err error) {
+	p, ok := patch.(P)
+	if !ok {
+		return nil, false, fmt.Errorf("%s: the patch is a %T", k.cl.Name, patch)
+	}
+	t, err := k.typed(d)
+	if err != nil {
+		return nil, false, err
+	}
+	pv, sv := reflect.ValueOf(&p).Elem(), reflect.ValueOf(t.Get(ctx))
+	for id, i := range k.patchField {
+		f := pv.Field(i)
+		if f.IsNil() {
+			continue
+		}
+		if j, ok := k.stateField[id]; ok && sameValue(f.Elem(), sv.Field(j)) {
+			f.SetZero()
+			continue
+		}
+		left = true
+	}
+	return p, left, nil
+}
+
+// sameValue reports whether the Patch value stated is the State's have. A
+// nullable attribute is a spec.Nullable in the one and a pointer, nil for null,
+// in the other.
+func sameValue(stated, have reflect.Value) bool {
+	if have.Kind() == reflect.Pointer && stated.Type() != have.Type() {
+		null, value := false, stated
+		if stated.Kind() == reflect.Struct {
+			if n, v := stated.FieldByName("Null"), stated.FieldByName("Value"); n.Kind() == reflect.Bool && v.IsValid() && v.Type() == have.Type().Elem() {
+				null, value = n.Bool(), v
+			}
+		}
+		if null || have.IsNil() {
+			return null && have.IsNil()
+		}
+		stated, have = value, have.Elem()
+	}
+	return reflect.DeepEqual(stated.Interface(), have.Interface())
 }
 
 func (k *kit[P, S, D, T]) state(ctx context.Context, d *device.Device) (map[string]any, error) {

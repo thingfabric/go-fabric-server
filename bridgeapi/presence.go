@@ -168,7 +168,17 @@ func (s *Server) restate(ctx context.Context, b *bridged) error {
 		if len(c.sizes) == 0 || b.dev.Server(id) == nil {
 			continue
 		}
-		if err := s.apply(ctx, b, s.kits[id], c.Initial, c.sizes); err != nil {
+		// A value the server takes at construction only refuses a whole patch,
+		// though it is the one served.
+		k := s.kits[id]
+		patch, left, err := k.differing(ctx, b.dev, c.Initial)
+		if err != nil {
+			return err
+		}
+		if !left {
+			continue
+		}
+		if err := s.apply(ctx, b, k, patch, c.sizes); err != nil {
 			return err
 		}
 	}

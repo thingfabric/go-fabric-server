@@ -406,9 +406,13 @@ of a host's devices and could go on answering for them. It does for 2 minutes,
 which spans a restart of the host; then every device is served as not reachable
 and its commands and writes fail, also those the host did not opt into: a
 controller told Success where nothing switches is worse off than one told
-FAILURE. NodeLabel, Identify, group membership and scenes are mounted by
-go-fabric beside the device's servers and go on, so a recalled scene still
-changes the served values; the host's next declaration puts them right.
+FAILURE. A write of the value an attribute already has changes nothing and still
+succeeds. NodeLabel, Identify, group membership, scenes and bindings are mounted
+by go-fabric beside the device's servers (`endpoint/materialize.go:88-92`,
+`:170-177`, `:213-218` at v0.52.0) and go on, so a recalled scene can still change
+served values where go-fabric applies them itself
+(`cluster/core/scenes_attributes.go:418-423` at v0.52.0); the host's next
+declaration puts them right.
 
 **B45 — a lock's PIN codes are the server's to check.** A command in
 `handle_commands` is the host's whole, go-fabric's checks for it included

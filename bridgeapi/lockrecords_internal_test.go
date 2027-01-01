@@ -83,7 +83,7 @@ func (e *storeEnv) restart() {
 func (e *storeEnv) run(command, args string) (any, *protocol.Error) {
 	c := &call{req: protocol.Request{Command: command, Args: json.RawMessage(args)}}
 	return map[string]func(context.Context, *Server, *call) (any, *protocol.Error){
-		"declare": cmdDeclare, "remove": cmdRemove, "forget": cmdForget,
+		"declare": cmdDeclare, "set": cmdSet, "remove": cmdRemove, "forget": cmdForget,
 	}[command](e.t.Context(), e.s, c)
 }
 

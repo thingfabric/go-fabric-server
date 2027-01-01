@@ -200,3 +200,15 @@ func TestDeclarationStatesCurrentValues(t *testing.T) {
 		t.Errorf("currentLevel %v, want the declared 100", got)
 	}
 }
+
+// TestDeclarationWithFixedValues: a value the server takes at construction only
+// does not make the same declaration replace its device.
+func TestDeclarationWithFixedValues(t *testing.T) {
+	e := newEnv(t, bridgeapi.Options{})
+	for _, want := range []string{"added", "unchanged", "unchanged"} {
+		res, err := e.host.Declare(e.ctx, doc(schedulesDecl))
+		if err != nil || len(res.Devices) != 1 || res.Devices[0].Error != "" || res.Devices[0].Action != want {
+			t.Fatalf("declare: %+v %v, want %s", res, err, want)
+		}
+	}
+}

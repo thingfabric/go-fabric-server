@@ -14,9 +14,12 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/clock/clocktest"
+	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 	"thingfabric.dev/go-fabric/fabrictest"
 	"thingfabric.dev/go-fabric/node"
+
+	"thingfabric.dev/go-fabric-server/protocol/schema"
 )
 
 // keepEnv is a bridge half on a running node, timed by a fake clock.
@@ -207,6 +210,43 @@ func TestRetentionEnds(t *testing.T) {
 		t.Errorf("the freed key has its number %d back", got)
 	}
 	e.want("freed", false, "l", lockPIN)
+}
+
+// TestRetentionLeavesTheHostsEndpoints: an endpoint the host itself puts on the
+// Aggregator is not freed for being away at one declaration.
+func TestRetentionLeavesTheHostsEndpoints(t *testing.T) {
+	e := newKeepEnv(t)
+	profile, err := matter16.Version.Profile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	typ, _ := device.Lookup(profile, datatype.DeviceTypeID(schema.DeviceTypeByName("OnOffLight").ID))
+	add := func() {
+		t.Helper()
+		dev, err := device.New(t.Context(), typ, device.Options{Surface: matter16, StableKey: device.StringKey("own")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.n.Aggregator().Add(t.Context(), dev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	serves := func() bool {
+		return slices.ContainsFunc(e.n.Endpoints(), func(ep node.EndpointInfo) bool { return ep.Key != nil && ep.Key.String() == "own" })
+	}
+	add()
+	if err := e.n.Aggregator().Remove(t.Context(), device.StringKey("own")); err != nil {
+		t.Fatal(err)
+	}
+	e.declare(lamp)
+	if !slices.Contains(e.kept(), "own") {
+		t.Fatalf("kept %v, want the key that is away", e.kept())
+	}
+	add()
+	e.clock.Advance(RetainFor + 2*retainStep)
+	if !serves() {
+		t.Error("the host's endpoint was freed while served")
+	}
 }
 
 // TestRetentionStartsAnew: a key declared in between starts its retention anew.

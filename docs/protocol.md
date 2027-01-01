@@ -1392,7 +1392,8 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   `declare` with the values it states. The log says
   `fabricserver.bridge.client_away` and `client_back`. What go-fabric serves
   beside the device's own clusters goes on: NodeLabel, Identify, group
-  membership and scenes.
+  membership, scenes and bindings. A write of the value an attribute already has
+  succeeds, since it changes nothing.
 
 ### What a host does after a lost connection
 
