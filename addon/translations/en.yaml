@@ -94,6 +94,13 @@ configuration:
     description: >-
       The TCP port the Thread border routers are asked on when their
       diagnostics are read. The usual one is 8081.
+  require_existing_store:
+    name: Do not start without the existing database
+    description: >-
+      Turn it on once the add-on has run. If a database is then missing or
+      empty, the half it belongs to does not start, instead of starting as
+      a new one without its devices. Turn it off for the first start, after
+      turning on the bridge, or to begin again on purpose.
   keep_onboarding_codes:
     name: Keep the pairing codes
     description: >-

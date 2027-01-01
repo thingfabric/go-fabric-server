@@ -332,7 +332,7 @@ func samePort(a, b string) bool {
 // error of one node must not lock the operator out of the pages that fix it.
 //
 // It returns the keys of the nodes that did not start.
-func (r *nodeRegistry) startAll() (failed []string) {
+func (r *nodeRegistry) startAll(store storeCheck) (failed []string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.entries {
@@ -342,6 +342,9 @@ func (r *nodeRegistry) startAll() (failed []string) {
 		err := r.clash(e)
 		if e.Deleting {
 			err = errDeleting
+		}
+		if err == nil {
+			err = store.named(registryStore(e.Key))
 		}
 		if err != nil {
 			r.refuse(h, err)

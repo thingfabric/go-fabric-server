@@ -42,6 +42,7 @@ HA base image + bashio + the static binary).
 | `keep_onboarding_codes` | `false` | keep the pairing code of each device paired in the add-on's own commissioning mode and show it in the pages' onboarding inventory, `--controller-keep-onboarding-codes`; the database then holds one setup code per device (`DOCS.md`) |
 | `bridge` | `false` | also run the bridge half (`/bridge`) and its bridge node |
 | `bridge_port` | `5540` | the bridge node's Matter port |
+| `require_existing_store` | `false` | start no half whose database is missing or empty, `--require-existing-store` ([operations.md](operations.md#a-missing-database)) |
 | `bluetooth_proxies` | `[]` | ESPHome Bluetooth proxies to commission BLE devices through, each `host[:port][,key]` (the base64 API encryption key); passed as the list `FABRIC_SERVER_BLUETOOTH_PROXY`, off the command line ([operations.md](operations.md#bluetooth-through-esphome-proxies)). The add-on has no `host_dbus` and no `--bluetooth-adapter` |
 | `surface_extensions` | `[]` | the ahead-of-matter.js register IDs the bridge node enables, joined into `--bridge-extensions` ([operations.md](operations.md#surface-policies)) |
 | `surface_level` | — | the specification level of the bridge node, `--bridge-spec-level`; unset is `1.6.1` |

@@ -154,6 +154,7 @@ options:
   seal_databases: false
   bridge: false
   bridge_port: 5540
+  require_existing_store: false
   bluetooth_proxies: []
   surface_extensions: []
   surface_profiles: []
@@ -195,6 +196,8 @@ schema:
   seal_databases: bool
   bridge: bool
   bridge_port: port
+  # --require-existing-store, passed by run.sh when it has a value.
+  require_existing_store: bool?
   # ESPHome Bluetooth proxies (host[:port][,key]), passed by run.sh as the
   # list FABRIC_SERVER_BLUETOOTH_PROXY (the keys off the command line): BLE
   # commissioning without an adapter, so no host_dbus. `password?`: the

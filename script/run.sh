@@ -315,6 +315,12 @@ if bashio::config.has_value 'surface_profiles'; then
     export FABRIC_SERVER_BRIDGE_PROFILE
 fi
 
+# --- A missing database ---
+if bashio::config.has_value 'require_existing_store'; then
+    FABRIC_SERVER_REQUIRE_EXISTING_STORE="$(bashio::config 'require_existing_store')"
+    export FABRIC_SERVER_REQUIRE_EXISTING_STORE
+fi
+
 # --- Diagnostic reports ---
 # The web UI's "Open issue" target (--issue-url); a removed option offers
 # only "Copy issue text".

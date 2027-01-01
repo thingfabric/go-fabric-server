@@ -143,6 +143,7 @@ grep -qxF 'FABRIC_SERVER_BRIDGE_EXTENSIONS=BD-chip-Thermostat-Events,BD-chip-Val
 # The pages listen on the hassio gateway alone, whether the address is there
 # yet or not: the daemon waits for it.
 grep -qxF 'FABRIC_SERVER_WEB=172.30.32.1:8099' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB: $(cat "$T/out")"
+grep -q '^FABRIC_SERVER_REQUIRE_EXISTING_STORE=' "$T/daemon.env" && fail "first start: FABRIC_SERVER_REQUIRE_EXISTING_STORE without the option"
 # Only a Home Assistant administrator is the pages' admin: the daemon is told
 # whose proxy it is, and the manifest says the same of the panel.
 grep -qxF 'FABRIC_SERVER_WEB_ADMIN_SOURCE=172.30.32.2' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB_ADMIN_SOURCE"
@@ -503,6 +504,12 @@ run
 [[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "trustsets: status $status: $(cat "$T/out")"
 grep -qxF "FABRIC_SERVER_REVOCATION_SETS_DIR=$T/config/revocation-sets" "$T/daemon.env" || fail "trustsets: FABRIC_SERVER_REVOCATION_SETS_DIR not passed"
 grep -q '^FABRIC_SERVER_CERTIFICATES_DIR=' "$T/daemon.env" && fail "trustsets: a certificates folder passed that is not there"
+
+# 28. A database that has to exist.
+new_case requirestore
+printf 'require_existing_store=true\n' >>"$T/options"
+run
+grep -qxF 'FABRIC_SERVER_REQUIRE_EXISTING_STORE=true' "$T/daemon.env" || fail "requirestore: FABRIC_SERVER_REQUIRE_EXISTING_STORE: $(cat "$T/out")"
 
 # 29. A new API token on request, /config/api_token.new: empty, the add-on draws
 # one; with 64 hex digits, that one. The request is gone afterwards, the copy is

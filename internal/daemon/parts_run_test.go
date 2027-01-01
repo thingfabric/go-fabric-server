@@ -381,6 +381,53 @@ func TestImageStoreThatDoesNotOpen(t *testing.T) {
 	}
 }
 
+// TestMissingDatabase: a database missing or empty beside other data of the
+// installation is told, in the log, on the status page and in the server's
+// report; with --require-existing-store it ends the start, with nothing
+// created.
+func TestMissingDatabase(t *testing.T) {
+	for name, empty := range map[string]bool{"missing": false, "empty": true} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, controllerapi.SettingsFile), []byte(`{"fabric_label":"Haus"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if empty {
+				if err := os.WriteFile(filepath.Join(dir, controllerStore), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := launchDaemon(t, Config{Controller: true, Token: testToken, StoragePath: dir, RequireExistingStore: true})
+			if err := r.end(); err == nil || !strings.Contains(err.Error(), "--require-existing-store") || !strings.Contains(err.Error(), controllerStore) {
+				t.Fatalf("with --require-existing-store: %v", err)
+			}
+			if fi, err := os.Stat(filepath.Join(dir, controllerStore)); empty != (err == nil) || empty && fi.Size() != 0 {
+				t.Fatalf("the refused start left %v %v", fi, err)
+			}
+			r = startDaemon(t, Config{Controller: true, StoragePath: dir})
+			if !strings.Contains(r.log.String(), "level=WARN msg=fabricserver.store.missing") {
+				t.Fatalf("no warning:\n%s", r.log.String())
+			}
+			if !strings.Contains(r.log.String(), "code="+serverCodeStore) {
+				t.Fatalf("no report cut:\n%s", r.log.String())
+			}
+			if err := r.stop(); err != nil {
+				t.Fatal(err)
+			}
+			// The database it made is there from now on.
+			r = startDaemon(t, Config{Controller: true, StoragePath: dir, RequireExistingStore: true})
+			if strings.Contains(r.log.String(), "fabricserver.store.missing") {
+				t.Fatal("a warning with the database there")
+			}
+		})
+	}
+	// A first start has nothing to compare with.
+	r := startDaemon(t, Config{Controller: true})
+	if strings.Contains(r.log.String(), "fabricserver.store.missing") {
+		t.Fatal("a warning on a first start")
+	}
+}
+
 // TestPagesFollow: the pages' listener that ends while it serves is opened
 // again, and one whose port is busy at the start is opened once it is free.
 func TestPagesFollow(t *testing.T) {

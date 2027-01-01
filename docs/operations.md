@@ -69,6 +69,26 @@ directory, its lock and the API's listener (`fabricserver.start.waiting`). A
 setting that is wrong for the whole daemon, such as an unusable token file,
 still stops the start.
 
+### A missing database
+
+A database that is missing, or empty, beside other files of an installation
+— after a partial restore, a file system repair, or with a storage that is
+not mounted — does not come back by itself: the half starts as a new one,
+without the devices and fabrics it held. The daemon says so in the log
+(`fabricserver.store.missing`), on the status page (`store_missing`) and in
+the server's diagnostic report. Stop it, and restore a backup, before
+anything is paired again.
+
+`--require-existing-store` refuses such a start: a half or a device node
+whose database is missing or empty is `failed` and creates nothing. It holds
+for `fabric-server.db`, `bridge.db` and every registry node's store. Set it
+once the installation runs; the first start, the first one with `--bridge`
+and a new beginning on purpose need it off.
+
+With the database there and `server.json` gone, the controller keeps its
+fabric's label (`fabricserver.label.adopted`); the Wi-Fi and Thread
+credentials have to be stored again.
+
 ## Flags
 
 Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
@@ -94,6 +114,7 @@ belongs to: with another half serving, the daemon runs on and names the part as
 | `--max-connections` | `0` (32) | the `/ws` clients served at once (`controllerapi.Options.MaxConnections`); one more is answered 503 before the upgrade; negative stops the start |
 | `--listen-allowed-hosts` | — | the DNS names a TCP `--listen` without a token answers under, `name[,name…]` (host names only); loopback IP literals, `localhost` and names under `.localhost` always pass, any other `Host` is 403 on every route ([Authentication](#authentication)) |
 | `--storage-path` | `$STATE_DIRECTORY`, else `$XDG_STATE_HOME/fabric-server`, else `./data` | the controller's database and the server's settings |
+| `--require-existing-store` | `false` | start no half and no device node whose database is missing or empty ([A missing database](#a-missing-database)); add-on option `require_existing_store` |
 | `--matter-listen` | `[::]:0` | the controller's UDP address for Matter; the controller also opens outgoing TCP to a peer that serves it (a camera's offers need it) and serves a Camera Controller endpoint (endpoint 1) |
 | `--primary-interface` | — | the host interfaces the controller finds devices on, `name[,name…]` (`eth0`); empty is every interface; an empty or repeated name is refused, and with one the host does not have the controller waits for it ([What a start does](#what-a-start-does), [Ports and network](#ports-and-network)); add-on option `primary_interface` |
 | `--vendor-id` | `0xFFF1` | our fabric's vendor id, on the first run |

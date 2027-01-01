@@ -113,19 +113,22 @@ func (b *bridgePart) unseal(seal *sealing) {
 }
 
 // start starts the default node, then the registry's.
-func (b *bridgePart) start(ctx context.Context, routes *bridgeRoutes, starts *starter) {
+func (b *bridgePart) start(ctx context.Context, routes *bridgeRoutes, starts *starter, store storeCheck) {
 	b.radio = newNodeRadio(b.c, b.log)
 	b.life = newNodeLifecycle(ctx, nodeStarter(b.c, b.radio, b.seal, b.log), routes, b.log)
 	b.life.dir, b.life.reports, b.life.starts = b.c.StoragePath, b.c.reports, starts
 	lifecycleCreated(b.life)
 	b.reg.nodeLifecycle = b.life
 	b.def = b.life.newHalf(primaryNode(b.c))
+	if b.refused == nil {
+		b.refused = store.check(primaryStore, bridgeCredentialsFile)
+	}
 	if b.refused != nil {
 		b.life.refuse(b.def, b.refused)
 	} else {
 		_ = b.life.bring(b.def, func() { _ = starts.start(partBridgeFiles, b.files) }) //nolint:contextcheck // a start ends with the daemon's stop (starter.ctx); the ledger has the errors
 	}
-	for _, key := range b.reg.startAll() { //nolint:contextcheck // the node lives as long as the daemon
+	for _, key := range b.reg.startAll(store) { //nolint:contextcheck // the node lives as long as the daemon
 		b.seal.keep("the registry node " + key + " did not start")
 	}
 }

@@ -121,6 +121,11 @@ although the devices stay paired in the add-on.
   border router that is announced gets requests to the REST API of OpenThread
   Border Router; one without that API gives no diagnostics.
 - **thread_rest_probe_port** (8081): the TCP port of that REST API.
+- **require_existing_store** (false): do not start a half whose database is
+  missing or empty. Without it such a half starts as a new one, without its
+  devices, and the log and the web UI say so. Turn it on once the add-on has
+  run; turn it off for the first start, after turning on **bridge**, or to
+  begin again on purpose.
 - **keep_onboarding_codes** (false): keep the pairing code of each
   device the add-on pairs in its own commissioning mode (not one shared
   from another controller) and show it in the web UI's onboarding inventory
