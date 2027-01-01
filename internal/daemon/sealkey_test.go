@@ -738,9 +738,13 @@ func TestDrawnPasscodeWrittenOnceTheStoreOpened(t *testing.T) {
 		c := bridgeRunConfig(dir, filepath.Join(sockDir, "fs.sock"))
 		c.SealKeyFile = keyFile
 		tc.config(&c)
-		if err := Run(context.Background(), c, io.Discard); err == nil {
-			t.Fatalf("%s: the start succeeded", tc.name)
+		ctx, cancel := context.WithCancel(context.Background())
+		c.Ready = func(net.Addr) { cancel() } // the port is waited for while the API says so
+		var log syncBuffer
+		if err := Run(ctx, c, &log); err == nil && !strings.Contains(log.String(), "part=bridge error=") {
+			t.Fatalf("%s: the node started:\n%s", tc.name, log.String())
 		}
+		cancel()
 		if b, err := os.ReadFile(filepath.Join(dir, bridgeCredentialsFile)); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("%s: bridge-credentials.json after a failed sealed start (sealed=%v, %v)", tc.name, sealfile.IsSealed(b), err)
 		}

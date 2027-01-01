@@ -141,8 +141,6 @@ func TestRegistryRefuses(t *testing.T) {
 		{`{"nodes":[{"key":"status","label":"x","discriminator":1}]}`, "the key must match"},
 		{`{"nodes":[{"key":"two words","label":"x","discriminator":1}]}`, "the key must match"},
 		{`{"nodes":[{"key":"a","label":" ","discriminator":1}]}`, "the label is empty"},
-		{`{"nodes":[{"key":"a","label":"x","discriminator":3840}]}`, "the default node's"},
-		{`{"nodes":[{"key":"a","label":"x","listen":":5539","discriminator":1}]}`, "the default node's port"},
 		{`{"nodes":[{"key":"a","label":"x","discriminator":1},{"key":"a","label":"y","discriminator":2}]}`, "listed twice"},
 		{`{"nodes":[{"key":"a","label":"x","discriminator":1},{"key":"b","label":"y","discriminator":1}]}`, `node "a"'s as well`},
 		{`{"nodes":[{"key":"a","label":"x","listen":":5541","discriminator":1},{"key":"b","label":"y","listen":"[::1]:5541","discriminator":2}]}`, `takes node "a"'s port`},

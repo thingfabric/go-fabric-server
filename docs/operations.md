@@ -29,6 +29,46 @@ against the attested list. The archives and both images also carry the
 licence texts of every linked module (`licenses/`,
 `THIRD-PARTY-NOTICES.md`; in the images under `/usr/share/doc/fabric-server/`).
 
+### What a start does
+
+The daemon consists of parts that start on their own, and one that does not
+start takes no other down:
+
+| Part | What it is |
+| --- | --- |
+| `controller` | the controller half, `/ws` |
+| `bridge` | the default device node, `/bridge` |
+| `bridge/<key>` | a device node of the registry, `/bridge/<key>` |
+| `nodes` | the node registry, `nodes.json`: without it the registry's nodes do not run and the pages create none |
+| `bridge-files` | what is written once the default node's store opened: the drawn passcode, `nodes.json` sealed, a deletion finished |
+| `bluetooth` | the controller's Bluetooth (`--bluetooth-adapter`, `--bluetooth-proxy`) |
+| `ota` | the OTA image store |
+| `web` | the pages |
+| `backup` | the backup socket |
+
+A part that did not start is in one of two states:
+
+- **`retrying`**: the reason can pass — a port in use, an interface, an
+  address or an adapter the host does not have yet, a Bluetooth proxy that
+  does not answer, a full or read-only file system, a locked database. The
+  daemon tries again in the background, after a pause that grows from a second
+  to a minute, until it works (`fabricserver.part.recovered`).
+- **`failed`**: a further try would change nothing — a damaged file, a wrong
+  key, a setting the daemon refuses. The reason says what to do, and the part
+  starts with the daemon's next start.
+
+Each is logged once per reason, at error level
+(`fabricserver.part.retrying`, `fabricserver.part.failed`, with `part`,
+`error` and a `hint`), and is in `GET /health` ([HTTP routes](#http-routes)),
+on the pages' status page (`part_retrying`, `part_failed`) and in the
+server's diagnostic report. The daemon ends with the error when no half that
+it was asked to run can start.
+
+What every part needs is waited for before any of them starts: the storage
+directory, its lock and the API's listener (`fabricserver.start.waiting`). A
+setting that is wrong for the whole daemon, such as an unusable token file,
+still stops the start.
+
 ## Flags
 
 Every flag has an environment variable `FABRIC_SERVER_<FLAG>` (upper case,
@@ -42,6 +82,10 @@ A `FABRIC_SERVER_` variable that belongs to no flag, a mistyped one for
 example, is named in the log at the start (`fabricserver.env.unknown`, never
 its value).
 
+Where a row says that a value stops the start, it does so for the part the flag
+belongs to: with another half serving, the daemon runs on and names the part as
+`failed` ([What a start does](#what-a-start-does)).
+
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--listen` | `unix:$XDG_RUNTIME_DIR/fabric-server.sock` | the API listener: `host:port` or `unix:/path`; without `--listen` and without `$XDG_RUNTIME_DIR` the start stops (no default in a shared directory such as `/tmp`), and so it does when `$XDG_RUNTIME_DIR` is not a directory of the daemon's user (a symlink is not followed) or others, or a group other than the daemon user's, may write it. A runtime directory the daemon user's own group may write is accepted: that group may connect to the socket (mode 0660) anyway, and it can also remove and replace the socket, so a local client then talks to whatever a member bound there; keep it 0700 (a login session's is). A socket already at the path is dialled first: a live one (another instance) stops the start, a stale one is replaced |
@@ -51,7 +95,7 @@ its value).
 | `--listen-allowed-hosts` | — | the DNS names a TCP `--listen` without a token answers under, `name[,name…]` (host names only); loopback IP literals, `localhost` and names under `.localhost` always pass, any other `Host` is 403 on every route ([Authentication](#authentication)) |
 | `--storage-path` | `$STATE_DIRECTORY`, else `$XDG_STATE_HOME/fabric-server`, else `./data` | the controller's database and the server's settings |
 | `--matter-listen` | `[::]:0` | the controller's UDP address for Matter; the controller also opens outgoing TCP to a peer that serves it (a camera's offers need it) and serves a Camera Controller endpoint (endpoint 1) |
-| `--primary-interface` | — | the host interfaces the controller finds devices on, `name[,name…]` (`eth0`); empty is every interface; an empty or repeated name, or one the host does not have, stops the start ([Ports and network](#ports-and-network)); add-on option `primary_interface` |
+| `--primary-interface` | — | the host interfaces the controller finds devices on, `name[,name…]` (`eth0`); empty is every interface; an empty or repeated name is refused, and with one the host does not have the controller waits for it ([What a start does](#what-a-start-does), [Ports and network](#ports-and-network)); add-on option `primary_interface` |
 | `--vendor-id` | `0xFFF1` | our fabric's vendor id, on the first run |
 | `--trust` | `production` | attestation roots: `production` (the DCL snapshot go-fabric embeds) or `development` (plus the CSA test roots) |
 | `--log-level` | `info` | `critical`, `error`, `warning`, `notice`, `info`, `debug`; `set_loglevel` changes it until the next start |
@@ -94,7 +138,7 @@ its value).
 | `--certificates-dir` | — | trust the PAA certificates in this directory, `*.paa.der` and `*.paa.pem` as test roots, `*.prod.paa.der` and `*.prod.paa.pem` as production roots; read at every start, the files stay ([Revocation sets and own PAA certificates](#revocation-sets-and-own-paa-certificates)); the add-on passes its folder `/config/certificates` when it is there |
 | `--ota-upload-max-in-flight` | `5` | the upload ids `initiate_ota_upload` has issued and not yet finished at once; `0` is the default, negative stops the start |
 | `--ota-upload-max-size-mb` | `64` | the largest image `POST /ota-upload/<id>` accepts, in MiB; `0` is the default, negative stops the start |
-| `--bluetooth-adapter` | — | the BLE adapter `commission_with_code` may commission over, an HCI id or an adapter name (matterjs-server's flag; `0` is `hci0`, `hci1` is taken as it is): go-fabric's BlueZ central over the system bus, which needs rights to `org.bluez` (the `bluetooth` group or a polkit rule); the start fails when the adapter cannot be opened; the BTP segment size follows the ATT_MTU BlueZ reports (BlueZ 5.62 and later; an older BlueZ settles at the minimum, 23) |
+| `--bluetooth-adapter` | — | the BLE adapter `commission_with_code` may commission over, an HCI id or an adapter name (matterjs-server's flag; `0` is `hci0`, `hci1` is taken as it is): go-fabric's BlueZ central over the system bus, which needs rights to `org.bluez` (the `bluetooth` group or a polkit rule); while the adapter cannot be opened, commissioning over Bluetooth is off and it is tried again; the BTP segment size follows the ATT_MTU BlueZ reports (BlueZ 5.62 and later; an older BlueZ settles at the minimum, 23) |
 | `--bluetooth-proxy` | — | an ESPHome Bluetooth proxy `commission_with_code` may commission through, `host[:port][,key]` (port 6053; `key` the base64 API encryption key, none for a plaintext API); repeatable; the environment variable gives a list, one entry per line (an entry keeps its spaces), which keeps the keys off the command line; not with `--bluetooth-adapter`. go-fabric's `ble/esphome` central, pure Go, no adapter or D-Bus; the start fails when a proxy refuses (wrong or missing key, no active connections) or none answers ([Bluetooth through ESPHome proxies](#bluetooth-through-esphome-proxies)) |
 | `--web` | — | serve go-fabric-ui's pages on this address: the device nodes' with `--bridge`, the controller's with `--controller`, the Operation page always; without `--web-admin` or `--web-admin-source` the status only ([The pages](#the-pages)) |
 | `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode): with an API token (`--token-file`, `--token`) the pages ask for it and an admin request carries it; without one the start stops unless `--web-admin-unauthenticated` accepts a token mode without a credential; a token with a byte outside visible ASCII stops the start; not with `--web-admin-source` |
@@ -262,8 +306,8 @@ device, which a controller such as Apple Home may take as every device
 removed (go-fabric#754, #132). So a device node waits for its client:
 
 - **Without a fabric** it starts with the daemon, as nothing of it is held
-  by a controller. A default node that fails to start then fails the
-  daemon's start; a registry node is listed not enabled.
+  by a controller. One that fails to start is listed not enabled, with the
+  reason ([What a start does](#what-a-start-does)).
 - **With a fabric** it is **pending** from the daemon's start on: its
   `/bridge` path serves the client, the pages show the node pending with
   the reason (its node routes answer `503 node_pending`), and
@@ -273,9 +317,11 @@ removed (go-fabric#754, #132). So a device node waits for its client:
   minutes** does not hold the node back: it starts without the devices
   (`fabricserver.node.start_undeclared`), and the controllers then see the
   Aggregator without them until the client declares, as before.
-- A start that fails after the pending keeps the daemon running: the
-  node is stopped, the pages carry the warning `node_start_failed`, and
-  **Erase** or a restart of the daemon brings it back.
+- A start that fails keeps the daemon and the other nodes running: the
+  pages carry the warning `node_start_failed` with the reason. The node is
+  started again in the background when the reason can pass, a port in use
+  for example; otherwise correct what the message names and restart the
+  daemon. Its fabrics stay in its store.
 - A start of which a step failed closed, for example one fabric whose
   identity did not load, leaves the node running with the rest: it is not
   stopped, and the pages carry the warning `node_start_incomplete`
@@ -316,8 +362,9 @@ node's. The surface policies (`--bridge-extensions`, `--bridge-spec-level`,
 node); which bridged device goes to which node is the client's decision,
 and `server_info` names the node it feeds (`node`). Every registry node
 starts with the daemon; one that fails to start is logged
-(`fabricserver.registry.start_failed`) and listed as not enabled, so the
-pages can still delete it. `--node-limit` (8) caps the registry; above it
+(`fabricserver.part.failed` or `.retrying`, `part=bridge/<key>`) and listed
+as not enabled, so the pages can still delete it. One that holds the default
+node's port or discriminator fails alone. `--node-limit` (8) caps the registry; above it
 the pages answer `node_limit`.
 
 The key is the node's identity (`docs/by_design.md` B23): a rename changes
@@ -860,10 +907,10 @@ paired device.
 
 | Route | Answer |
 | --- | --- |
-| `/ws` | the controller half (WebSocket); at most `--max-connections` clients at once (32 by default), one more is answered 503 before the upgrade |
-| `/bridge` | the bridge half (WebSocket), with `--bridge`; one client at a time |
+| `/ws` | the controller half (WebSocket), 503 while it does not run; at most `--max-connections` clients at once (32 by default), one more is answered 503 before the upgrade |
+| `/bridge` | the bridge half (WebSocket), with `--bridge`; one client at a time; 503 while the node does not run |
 | `POST /ota-upload/<upload_id>` | the controller half's OTA upload, the raw image for an id of `initiate_ota_upload` ([protocol.md](protocol.md#ota)); not served with `--disable-ota` |
-| `GET /health` | `{"version", "node_count", "healthy"}`, with `--bridge` also `"device_count"`; 503 while a half is not healthy |
+| `GET /health` | `{"version", "healthy", "status", "node_count"}`, with `--bridge` also `"device_count"`. 200 while the controller or a device node serves: `status` is `ok`, or `degraded` when a part does not, and `missing` lists each with `part`, `state` (`pending`, `retrying`, `failed`), `reason` and `since` ([What a start does](#what-a-start-does)). 503 while nothing serves (`unavailable`) and during the stop (`stopping`): a restart does not repair a half that cannot start, so a health check does not ask for one |
 | `GET /metrics` | the daemon's expvar variables — those under `fabricserver.` and the Go runtime's `memstats`, nothing else (not expvar's `cmdline`, which would publish `--token` and `--bridge-passcode` given as flags): `fabricserver.ws.connections`, `fabricserver.ws.queued_bytes`, `fabricserver.ws.dropped`, `fabricserver.ws.closed_overflow`; the controller's (go-fabric `controller.Config.Metrics`) under `fabricserver.controller.`: `sessions.open` (a gauge), `mrp.retransmits`, `pair.failures`, `case.unresponsive`, `reachability.probes`, `icd.checkins_missed` (counters) — the expvar adapter publishes every go-fabric metric name under the prefix, the others stay `0` on the controller; the bridge nodes' under `fabricserver.bridge.`; the Go runtime's `memstats` |
 | `GET /schema` | the JSON Schema of the node data values; header `X-Go-Fabric-Version` |
 | `GET /schema/declaration` | the JSON Schema of the bridge half's declaration and patches |
@@ -900,29 +947,23 @@ On SIGTERM or SIGINT — or when the API's listener fails — the daemon
 cancels an erase or a node deletion a page started, shuts the API down —
 every half at once, each within 5 s: `server_shutdown` to its clients, the
 clients closed, the calls in flight ended — and the API's server within
-5 s more, then stops the pages' server (a request in flight gets 5 s), and
-then the camera service, the controller and the device nodes within one
-30 s budget (a stop that outlasts it is logged as
-`fabricserver.teardown.budget_exceeded`, and the stops that take the
-budget's context give up waiting for it — an erase or a deletion still
-running among them; a few closes without a context, the Bluetooth radio's
-and the databases', still run to their end); a second signal ends the
+5 s more, then stops the pages' server (a request in flight gets 5 s), the
+camera service, the controller and the device nodes, and closes the radios
+and the databases. All of it has one deadline of **50 s**. After 40 s
+`fabricserver.teardown.budget_exceeded` is logged and the stops still running
+give up waiting, an erase or a deletion among them; one that does not return
+even then is left behind and named (`fabricserver.stop.failed`), so that the
+last ten seconds stay for the stores' snapshots. A second signal ends the
 process at once. A clean stop logs `fabricserver.stopped` when the API is
-down and `fabricserver.teardown.done` as the daemon's last line, after
-the last stop of the teardown (an exit on an error, a failed listener's
-included, logs it too, without `fabricserver.stopped`, and the process
-exits 1); a supervisor or a test reads the pair as "the shutdown
-finished". A stop therefore needs up to about 45 s. Docker's default stop timeout is 10 s,
-after which it kills the process in the middle of the teardown; give the
-container more:
+down and `fabricserver.teardown.done` as the daemon's last line (an exit on an
+error, a failed listener's included, logs it too, without
+`fabricserver.stopped`, and the process exits 1); a supervisor or a test reads
+the pair as "the shutdown finished". Docker's default stop timeout is 10 s,
+after which it kills the process in the middle of the teardown: the container
+needs the `--stop-timeout 60` of the commands above, or `docker stop -t 60
+fabric-server` where it was started without.
 
-```sh
-docker run -d --name fabric-server --network host --stop-timeout 60 \
-  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.10.0
-docker stop -t 60 fabric-server   # for a container started without it
-```
-
-Compose: `stop_grace_period: 60s`. The add-on sets `timeout: 60` for the
+Compose: `stop_grace_period: 60s`.the
 Supervisor (its default is 10 s) and lets s6-overlay, the add-on image's
 PID 1, hand the signal to the daemon at once (`S6_CMD_RECEIVE_SIGNALS=1`;
 without it s6 signalled the daemon last and killed it 3 s later); the
@@ -1251,11 +1292,11 @@ needs neither an adapter nor system-bus rights. go-fabric's guide
 is the full description.
 
 - **The proxy needs `bluetooth_proxy: active: true`.** Without it the proxy
-  only forwards advertisements and the start fails ("the proxy has no
-  active connections").
+  only forwards advertisements and Bluetooth stays off ("the proxy has no
+  active connections"), until the daemon's next start.
 - **The API key.** `api: encryption: key:` is the `key` after the comma;
-  a wrong key, a key at a plaintext proxy or none at an encrypted one fail
-  the start, naming the proxy.
+  with a wrong key, a key at a plaintext proxy or none at an encrypted one
+  Bluetooth stays off; the message names the proxy.
 - **One API subscriber per proxy.** A proxy serves its Bluetooth to the
   last API client that subscribed — usually Home Assistant's Bluetooth
   integration. While the daemon scans or pairs it takes the proxy over
@@ -1266,9 +1307,11 @@ is the full description.
   client", which `commission_with_code` reports as it is.
 - **Several proxies** are scanned together; the connect goes through the
   one that saw the device with the strongest signal. One that is only
-  unreachable at start is retried in the background.
+  unreachable at start is retried in the background; while none answers,
+  commissioning over Bluetooth is off and everything else runs
+  ([What a start does](#what-a-start-does), part `bluetooth`).
 - `server_info.bluetooth_enabled` and the pages' `capabilities.ble` are
-  true; commissioning over BLE still needs a stored Wi-Fi or Thread
+  true once a proxy answers (`server_info_updated` tells the clients); commissioning over BLE still needs a stored Wi-Fi or Thread
   credential ([by_design.md](by_design.md) B20, B22).
 - **The log says whether a pairing used BLE** (with a proxy or an adapter
   alike). `commission_with_code` logs `fabricserver.commission.ble` when
@@ -1357,7 +1400,7 @@ fabric-server --bridge --bridge-window-while-unpaired --bridge-bluetooth-adapter
   rejoins it at every start.
 - **One adapter per role.** With `--controller` (the default),
   `--bridge-bluetooth-adapter` and `--bluetooth-adapter` naming the same
-  adapter (`0` and `hci0` alike) stop the start: the node's peripheral and the controller's central on one
+  adapter (`0` and `hci0` alike) keep the device nodes from starting: the node's peripheral and the controller's central on one
   adapter are not proven, so the daemon refuses it until they are
   ([by_design.md](by_design.md) B26). Use two adapters, or commission
   through ESPHome proxies (`--bluetooth-proxy`).
@@ -1375,8 +1418,9 @@ fabric-server --bridge --bridge-window-while-unpaired --bridge-bluetooth-adapter
   [`docs/security.md`](https://github.com/thingfabric/go-fabric/blob/main/docs/security.md),
   [ADR 0031](https://github.com/thingfabric/go-fabric/blob/main/docs/adr/0031-ble-and-wifi-provisioning-on-the-device-side.md)).
 - **The log.** One line per port at start: `fabricserver.node_ble`
-  (`adapter`) and `fabricserver.node_wifi` (`interface`). A port that cannot
-  be opened stops the start, naming its flag.
+  (`adapter`) and `fabricserver.node_wifi` (`interface`). While a port cannot
+  be opened the node does not start, and is tried again; the message names
+  the flag.
 - **Not in the add-on.** The Home Assistant add-on has no option for either
   flag and no `host_dbus`: its host already has a network, and the add-on
   keeps no system-bus access ([by_design.md](by_design.md) B25).

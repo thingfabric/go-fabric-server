@@ -145,6 +145,13 @@ type nodeRegistry struct {
 	stranded map[string]*bridgeHalf
 	list     atomic.Pointer[[]fabricui.NodeEntry]
 
+	// closed is why nodes.json was not taken (closeRegistry): the registry is
+	// empty then and writes nothing.
+	closed error
+	// unproved: nodes.json is to be written under a key that no store has
+	// opened under yet (Run), so it is not written.
+	unproved bool
+
 	// keys seal nodes.json at rest (--seal-key-file);
 	// sealed is the file as read while it waits for them (unseal);
 	// reseal: the file is in clear or under the previous key, written
@@ -164,8 +171,9 @@ type registryOptions struct {
 
 // openRegistry reads nodes.json under dir (none is an empty registry);
 // an entry that is malformed — an invalid or duplicated key, a
-// discriminator or port another node holds — stops the start, naming the
-// file. A sealed file waits for the key (unseal), which the start reads
+// discriminator or port another entry holds — is an error that names the
+// file. One that takes the default node's is the entry's alone (clash).
+// A sealed file waits for the key (unseal), which the start reads
 // later.
 func openRegistry(o registryOptions) (*nodeRegistry, error) {
 	r := &nodeRegistry{
@@ -188,6 +196,26 @@ func openRegistry(o registryOptions) (*nodeRegistry, error) {
 	}
 	r.publish()
 	return r, nil
+}
+
+// closeRegistry is the registry over a nodes.json that cannot be taken, for
+// err: it has no node, and nothing writes the file, which still names them.
+func closeRegistry(o registryOptions, err error) *nodeRegistry {
+	r := &nodeRegistry{nodeLifecycle: o.life, dir: o.dir, limit: o.limit, primary: o.primary, probe: udpFree, closed: err, running: map[string]*bridgeHalf{}}
+	r.publish()
+	return r
+}
+
+// writable is why nodes.json cannot be written now; nil when it can. r.mu is
+// held.
+func (r *nodeRegistry) writable() error {
+	switch {
+	case r.closed != nil:
+		return fmt.Errorf("the node registry was not read, and is not written over: %w", r.closed)
+	case r.unproved:
+		return errors.New("node registry: the first device node's store has not opened under --seal-key-file's key yet, so nothing is sealed with it: try again once that node runs")
+	}
+	return nil
 }
 
 // load takes the entries of nodes.json's clear content b.
@@ -237,11 +265,12 @@ func (r *nodeRegistry) unseal(keys sealfile.Keys) error {
 }
 
 // sealAtRest writes a nodes.json read in clear, or under the previous
-// key, again under the current key; Run calls it once the default node's
-// store opened under that key.
+// key, again under the current key; it is called once the default node's
+// store opened under that key, which makes the registry writable under it.
 func (r *nodeRegistry) sealAtRest() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.unproved = false
 	if !r.reseal {
 		return nil
 	}
@@ -253,17 +282,25 @@ func (r *nodeRegistry) sealAtRest() error {
 	return nil
 }
 
-// check validates e against the default node and the entries before it.
+// clash is why e cannot run beside the default node, whose port and
+// discriminator are flags an operator may move onto an entry's.
+func (r *nodeRegistry) clash(e *registryEntry) error {
+	switch {
+	case uint(e.Discriminator) == r.primary.Discriminator:
+		return fmt.Errorf("node %q: discriminator %d is the default node's (--bridge-discriminator): give that node another one", e.Key, e.Discriminator)
+	case samePort(e.Listen, r.primary.Listen):
+		return fmt.Errorf("node %q: listen %q takes the default node's port (--bridge-listen): give that node another one", e.Key, e.Listen)
+	}
+	return nil
+}
+
+// check validates e against the entries before it.
 func (r *nodeRegistry) check(e *registryEntry, before []registryEntry) error {
 	switch {
 	case !nodeKey.MatchString(e.Key) || e.Key == fabricui.DefaultNodeKey || slices.Contains(pageNames, e.Key):
 		return fmt.Errorf("node %q: the key must match %s and be neither %q nor a page name", e.Key, nodeKey, fabricui.DefaultNodeKey)
 	case strings.TrimSpace(e.Label) == "":
 		return fmt.Errorf("node %q: the label is empty", e.Key)
-	case uint(e.Discriminator) == r.primary.Discriminator:
-		return fmt.Errorf("node %q: discriminator %d is the default node's", e.Key, e.Discriminator)
-	case samePort(e.Listen, r.primary.Listen):
-		return fmt.Errorf("node %q: listen %q takes the default node's port", e.Key, e.Listen)
 	}
 	for _, o := range before {
 		switch {
@@ -287,11 +324,10 @@ func samePort(a, b string) bool {
 	return errA == nil && errB == nil && pa != 0 && pa == pb
 }
 
-// startAll starts every node of the registry, in its order. A node that
-// fails to start is logged and listed as not enabled — the pages still
-// reach it, to delete it — and the daemon runs on: a registry node is
-// state, and a start error of one must not lock the operator out of the
-// pages that fix it.
+// startAll starts every node of the registry, in its order. One that does not
+// start stays listed with the reason — the pages reach it, to delete it — and
+// is tried again while the reason can pass; the daemon runs on, as a start
+// error of one node must not lock the operator out of the pages that fix it.
 //
 // It returns the keys of the nodes that did not start.
 func (r *nodeRegistry) startAll() (failed []string) {
@@ -299,13 +335,17 @@ func (r *nodeRegistry) startAll() (failed []string) {
 	defer r.mu.Unlock()
 	for i := range r.entries {
 		e := &r.entries[i]
-		h, err := r.startHalf(registrySpec(r.primary, e))
-		if err != nil {
-			r.log.Error("fabricserver.registry.start_failed", slog.String("node", e.Key), slog.Any("error", err))
-			failed = append(failed, e.Key)
-			continue
-		}
+		h := r.newHalf(registrySpec(r.primary, e))
 		r.running[e.Key] = h
+		err := r.clash(e)
+		if err != nil {
+			r.refuse(h, err)
+		} else {
+			err = r.bring(h, nil)
+		}
+		if err != nil {
+			failed = append(failed, e.Key)
+		}
 	}
 	r.publish()
 	return failed
@@ -358,10 +398,10 @@ func (r *nodeRegistry) publish() {
 	for i := range r.entries {
 		e := &r.entries[i]
 		ne := fabricui.NodeEntry{Key: e.Key, Label: e.Label, Kind: "bridge", Config: r.config(e)}
-		// A running node's source is its half's switch, the same value
-		// across an erase, so the pages keep its handler
-		// (fabricui.NodeSwitch); a node that failed to start is listed
-		// without one, to be deleted.
+		// The source is the half's switch, the same value across an erase
+		// and a start that is tried again, so the pages keep its handler
+		// (fabricui.NodeSwitch); a node whose reset in a Delete failed is
+		// listed without one, to be deleted.
 		if h := r.running[e.Key]; h != nil {
 			ne.Source, ne.Erase, ne.Reports = h.sw, r.eraser(h), r.pageReports(h)
 		}
@@ -394,6 +434,9 @@ func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabr
 	if r.stopped() {
 		return fabricui.NodeEntry{}, errors.New("node registry: the daemon is stopping")
 	}
+	if err := r.writable(); err != nil {
+		return fabricui.NodeEntry{}, err
+	}
 	if len(r.entries) >= r.limit {
 		return fabricui.NodeEntry{}, fmt.Errorf("%w: %d nodes beside the default node (--node-limit)", fabricui.ErrNodeLimit, r.limit)
 	}
@@ -410,7 +453,7 @@ func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabr
 	}
 	// The node lives as long as the daemon, not as the request that
 	// created it (startHalf starts it on the daemon's context).
-	h, err := r.startHalf(registrySpec(r.primary, &e))
+	h, err := r.startHalf(registrySpec(r.primary, &e)) //nolint:contextcheck // the node lives as long as the daemon
 	if err != nil {
 		r.dropNewStore(e.Key)
 		return fabricui.NodeEntry{}, err
@@ -454,6 +497,9 @@ func (r *nodeRegistry) Rename(ctx context.Context, key, label string) error {
 	if i < 0 {
 		return fmt.Errorf("node registry: no node %q", key)
 	}
+	if err := r.writable(); err != nil {
+		return err
+	}
 	entries := slices.Clone(r.entries)
 	entries[i].Label = strings.TrimSpace(label)
 	if err := r.save(entries, r.removing); err != nil {
@@ -490,16 +536,20 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 	if i < 0 {
 		return fmt.Errorf("node registry: no node %q", key)
 	}
+	if err := r.writable(); err != nil {
+		return err
+	}
+	if h := r.running[key]; h != nil && h.pending() {
+		return fmt.Errorf("node registry: %s: %w", key, errNodePending)
+	}
 	// closed: the node's store is known closed, so its instance lock is
 	// free and its files go with it. A FactoryReset that returns nil has
 	// stopped the node and closed the store it opened (go-fabric v0.41.0
 	// node/factory_reset.go:91-92, closeOwnedDB); end returns nil only
-	// then. A node in neither map keeps its .lock and .pid (removeStore).
+	// then. A node that never came up keeps its .lock and .pid (removeStore).
 	closed := false
 	if h := r.running[key]; h != nil {
-		if h.pending() {
-			return fmt.Errorf("node registry: %s: %w", key, errNodePending)
-		}
+		ran := h.live() != nil
 		err := r.end(ctx, h, true)
 		delete(r.running, key)
 		if err != nil {
@@ -507,7 +557,7 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 			r.publish()
 			return fmt.Errorf("node registry: %s: reset: %w", key, err)
 		}
-		closed = true
+		closed = ran
 	} else if h := r.unreset[key]; h != nil {
 		if _, err := resetNodeFor(ctx, h); err != nil {
 			return fmt.Errorf("node registry: %s: reset: %w", key, err)
@@ -608,10 +658,11 @@ func (r *nodeRegistry) dropNewStore(key string) {
 
 // finishRemovals removes the stores nodes.json's tombstones name — the
 // removals an earlier run decided and could not finish — and clears each
-// tombstone once its files are gone. Run
-// calls it once the default node's store proved the key nodes.json is
-// written under, before any registry node starts. It removes nothing
-// else: a store file no entry and no tombstone names stays
+// tombstone once its files are gone. It is called once the default node's
+// store proved the key nodes.json is written under: before any registry node
+// starts, or later when that store opened late. No entry has a tombstoned
+// key; a node a Create of this run left behind (stranded) keeps its files
+// until the next start. It removes nothing else: a store file no entry and no tombstone names stays
 // (unnamedStores). Nor does it remove the files of a tombstone that is
 // stale — one of them modified after the tombstone's time, or the time
 // unknown: they are kept, the tombstone is cleared and
@@ -622,6 +673,9 @@ func (r *nodeRegistry) finishRemovals() {
 	defer r.mu.Unlock()
 	for _, m := range slices.Clone(r.removing) {
 		key := m.Key
+		if r.stranded[key] != nil {
+			continue
+		}
 		files, err := r.storeFiles(key)
 		if err != nil {
 			r.log.Warn("fabricserver.registry.removal_failed", slog.String("node", key), slog.Any("error", err))
@@ -637,9 +691,8 @@ func (r *nodeRegistry) finishRemovals() {
 			r.clearTombstone(key)
 			continue
 		}
-		// Before any registry node starts: no node of this process
-		// holds the store, and the daemon's own store lock refuses a
-		// second daemon on the storage path.
+		// No node of this process holds the store, and the storage
+		// directory's lock refuses a second daemon on it.
 		if err := r.removeStore(key, true); err != nil {
 			r.log.Warn("fabricserver.registry.removal_failed", slog.String("node", key), slog.Any("error", err))
 			continue
@@ -681,6 +734,9 @@ func (r *nodeRegistry) storeFiles(key string) ([]storeFile, error) {
 func (r *nodeRegistry) unnamedStores() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.closed != nil {
+		return nil // nodes.json may name them
+	}
 	entries, err := os.ReadDir(r.dir)
 	if err != nil {
 		return nil

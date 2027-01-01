@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -48,7 +49,9 @@ import (
 // failed pairing names the consumer and its version that asked for it.
 type serverReports struct {
 	log *slog.Logger
-	now func() time.Time
+	// parts is where the daemon's parts stand, set once by Run; nil: nowhere.
+	parts *partLedger
+	now   func() time.Time
 
 	mu       sync.Mutex
 	started  time.Time
@@ -91,12 +94,17 @@ const (
 const (
 	serverRole            = "server"
 	triggerConnectionLost = "connection-lost"
+	// triggerParts: a part of the daemon does not serve, or the start found
+	// a database missing.
+	triggerParts = "part-not-serving"
 )
 
 // The server's diagnosis codes, with their guided steps.
 const (
 	serverCodeDropped      = "ws-connections-dropped"
 	serverCodeUnresponsive = "ws-consumer-unresponsive"
+	serverCodeParts        = "server-part-not-serving"
+	serverCodeStore        = "server-store-missing"
 )
 
 func newServerReports(log *slog.Logger) *serverReports {
@@ -183,6 +191,7 @@ func (s *serverReports) buildLocked(trigger string) *diagreport.Report {
 	}
 	r.Sections = []diagreport.Section{
 		s.serverSectionLocked(now, trigger),
+		s.partsSection(),
 		s.consumersSectionLocked(now),
 		s.endsSectionLocked(),
 	}
@@ -220,6 +229,61 @@ func (s *serverReports) serverSectionLocked(now time.Time, trigger string) diagr
 		"Trigger: "+trigger,
 	)
 	return diagreport.Section{Source: sectionSource, Title: "Server", Text: strings.Join(lines, "\n")}
+}
+
+// partsSection names the parts of the daemon that do not serve, with the
+// reason, and what the start found. A node's key is a name of the user's home
+// (halfOf).
+func (s *serverReports) partsSection() diagreport.Section {
+	missing, found := s.parts.missing(), s.parts.found()
+	lines := make([]string, 0, len(missing)+len(found))
+	var attrs []diagreport.Attr
+	for i, p := range missing {
+		id := p.ID
+		if key, ok := strings.CutPrefix(id, partBridge+"/"); ok {
+			id = fmt.Sprintf("%s (node %d)", partBridge, i+1)
+			attrs = append(attrs, diagreport.Attr{Key: fmt.Sprintf("part-%d.name", i+1), Value: key})
+		}
+		line := fmt.Sprintf("%s %s since %s", id, p.State, p.Since.UTC().Format(time.RFC3339))
+		if p.Reason != "" {
+			line += ": " + p.Reason
+		}
+		lines = append(lines, line)
+	}
+	for _, w := range found {
+		lines = append(lines, w.Message)
+	}
+	if len(lines) == 0 {
+		lines = []string{"Every part serves."}
+	}
+	return diagreport.Section{Source: sectionSource, Title: "Parts", Text: strings.Join(lines, "\n"), Attrs: attrs}
+}
+
+// diagnoseParts is the diagnosis while a part does not serve or the start found
+// a database missing: both outrank a lost connection.
+func (s *serverReports) diagnoseParts() diagreport.Diagnosis {
+	if len(s.parts.found()) > 0 {
+		return diagreport.Diagnosis{
+			Code: serverCodeStore, Responsibility: diagreport.ResponsibilityEnvironment, Shared: diagreport.ResponsibilityOpen,
+			Summary: "A database was missing or empty beside other data of this installation, and a new one was started in its place.",
+			Steps: []diagreport.StepHint{
+				{ID: "store-storage", Text: "Check that the storage directory is the intended one, mounted and complete."},
+				{ID: "store-restore", Text: "Stop the server and restore a backup, if the devices or the pairings are gone."},
+			},
+		}
+	}
+	down := slices.DeleteFunc(s.parts.missing(), func(p part) bool { return p.State == partPending })
+	if len(down) == 0 {
+		return diagreport.Diagnosis{}
+	}
+	return diagreport.Diagnosis{
+		Code: serverCodeParts, Responsibility: diagreport.ResponsibilityEnvironment, Shared: diagreport.ResponsibilityOpen,
+		Summary: "A part of the server did not start; the others serve.",
+		Steps: []diagreport.StepHint{
+			{ID: "part-reason", Text: "Read the section Parts: it names the part and the reason. One that is retrying starts by itself once the reason has passed; for one that failed, correct the reason and restart the server."},
+		},
+		Evidence: []string{fmt.Sprintf("%d part(s) did not serve when the report was cut.", len(down))},
+	}
 }
 
 // consumerLines are the connections open now, oldest first, and their
@@ -298,6 +362,9 @@ func (s *serverReports) endsSectionLocked() diagreport.Section {
 // diagnoseLocked reads the ends of the last recentEnds: a connection the
 // network dropped first, then one the server ended for its client.
 func (s *serverReports) diagnoseLocked(now time.Time) diagreport.Diagnosis {
+	if d := s.diagnoseParts(); d.Code != "" {
+		return d
+	}
 	var dropped, terminated int
 	var lastDropped, lastTerminated time.Time
 	for i := range s.ends {

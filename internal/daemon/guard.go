@@ -26,7 +26,6 @@ import (
 
 	"thingfabric.dev/go-fabric/node"
 
-	"thingfabric.dev/go-fabric-server/controllerapi"
 	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/internal/version"
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -331,8 +330,8 @@ var hostAddrs = func() ([]netip.Addr, error) {
 // and, on a tokenless TCP listener, behind the Host check
 // (protocol.AllowHosts, loopback names and IP literals and
 // --listen-allowed-hosts), which runs first, on every route.
-func apiHandler(c Config, l protocol.Listen, api *controllerapi.Server, routes *bridgeRoutes, log *slog.Logger) (http.Handler, error) {
-	h := muxRoutes(api, routes, c.Token, version.Version, log)
+func apiHandler(c Config, l protocol.Listen, s *apiSurface, log *slog.Logger) (http.Handler, error) {
+	h := muxRoutes(s, c.Token, version.Version, log)
 	if c.Token != "" || l.Network != "tcp" {
 		return h, nil
 	}
@@ -474,8 +473,8 @@ func writeFileAtomic(dir, name string, b []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
-		_ = os.Remove(tmp)
+	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil { //nolint:gosec // G703: a temporary file of the operator's directory
+		_ = os.Remove(tmp) //nolint:gosec // G703: as above
 		return err
 	}
 	return syncDir(dir)

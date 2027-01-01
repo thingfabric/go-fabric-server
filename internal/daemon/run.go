@@ -22,16 +22,12 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric-ui/fabricui"
-	"thingfabric.dev/go-fabric-ui/fabricui/gofabric"
 	"thingfabric.dev/go-fabric/ble/bluez"
 	"thingfabric.dev/go-fabric/ble/esphome"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/attestation"
 	"thingfabric.dev/go-fabric/controller/ble"
-	"thingfabric.dev/go-fabric/controller/camera"
 	"thingfabric.dev/go-fabric/controller/commissioner"
-	"thingfabric.dev/go-fabric/controller/refresh"
-	"thingfabric.dev/go-fabric/controller/topology"
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/dcl"
 	"thingfabric.dev/go-fabric/device"
@@ -42,7 +38,6 @@ import (
 
 	"thingfabric.dev/go-fabric-server/bridgeapi"
 	"thingfabric.dev/go-fabric-server/controllerapi"
-	"thingfabric.dev/go-fabric-server/internal/sealfile"
 	"thingfabric.dev/go-fabric-server/internal/version"
 	"thingfabric.dev/go-fabric-server/protocol"
 )
@@ -249,6 +244,9 @@ type Config struct {
 	// placeholders; "off" offers only the copy (checkIssueURL makes it
 	// empty).
 	IssueURL string
+
+	// parts is where each part of the daemon stands, set by Run. Not a flag.
+	parts *partLedger
 
 	// reports is the server's own diagnostic report (kind server), set
 	// by Run: it hears both halves' connections and adds its section to
@@ -460,9 +458,17 @@ var levels = map[string]slog.Level{
 }
 
 // Run runs the daemon until ctx ends.
+func Run(ctx context.Context, c Config, stderr io.Writer) error {
+	if err := run(ctx, c, stderr); !errors.Is(err, errStopped) {
+		return err
+	}
+	return nil
+}
+
+// run is Run; a stop while it waits for what every part needs is errStopped.
 //
 //nolint:funlen // the composition root builds everything in one place, in order
-func Run(ctx context.Context, c Config, stderr io.Writer) error {
+func run(ctx context.Context, c Config, stderr io.Writer) error {
 	if c.ShowVersion {
 		_, _ = fmt.Fprintln(stderr, version.String())
 		return nil
@@ -484,8 +490,9 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	}
 	lvl.Set(l)
 	log, ring := newLogger(stderr, lvl)
-	// Every deferred stop below shares one budget.
-	td := newTeardown(ctx, teardownBudget, log)
+	// Every deferred stop below shares one deadline.
+	td := newTeardown(ctx, stopBudget-lastReserve, log)
+	td.reserve = lastReserve
 	defer td.close()
 	ops := operations{ring: ring, started: time.Now()}
 	listen, err := protocol.ParseListen(c.Listen)
@@ -498,29 +505,33 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if c.IssueURL, err = checkIssueURL(c.IssueURL); err != nil {
 		return err
 	}
+	c.parts = newPartLedger(log)
 	c.reports = newServerReports(log)
+	c.reports.parts = c.parts
 	if err := checkSealKeyPlace(c); err != nil {
 		return err
 	}
-	if err := prepareStorage(c.StoragePath, log); err != nil {
+	// What every part needs comes first, one step after the other (await);
+	// nothing serves without it.
+	if err := await(ctx, log, func() error { return prepareStorage(c.StoragePath, log) }); err != nil {
 		return err
 	}
 	// One daemon at a time in the directory, from here to the snapshots at
 	// the stop (deferred first, so it runs last): a second start ends before
 	// it touches a file there.
-	unlock, err := lockStorage(c.StoragePath)
-	if err != nil {
+	var unlock func()
+	if err := await(ctx, log, func() (err error) { unlock, err = lockStorage(c.StoragePath); return err }); err != nil {
 		return err
 	}
 	defer unlock()
-	if err := tidySettings(c.StoragePath, log); err != nil {
+	if err := await(ctx, log, func() error { return tidySettings(c.StoragePath, log) }); err != nil {
 		return err
 	}
 	// A hot backup's snapshot is adopted, or one beside its live store
 	// removed, before any store opens (go-fabric
 	// docs/guides/persistence.md, "Hot backup of a running node", step 4,
 	// at v0.38.0).
-	if err := adoptSnapshots(c.StoragePath, log); err != nil {
+	if err := await(ctx, log, func() error { return adoptSnapshots(c.StoragePath, log) }); err != nil {
 		return err
 	}
 	// The stores' snapshots at the stop run last, after every store
@@ -530,90 +541,54 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	if c.SnapshotOnStop {
 		defer func() {
 			if serving {
-				snapshotAtStop(c.StoragePath, log)
+				td.last("the stores' snapshots", func() { snapshotAtStop(c.StoragePath, log) })
 			}
 		}()
 	}
-	token, tokenCreated, err := apiToken(c, true, log)
-	if err != nil {
+	var tokenCreated bool
+	if err := await(ctx, log, func() (err error) { c.Token, tokenCreated, err = apiToken(c, true, log); return err }); err != nil {
 		return err
 	}
-	c.Token = token
 	if err := protocol.CheckListen(listen, c.Token); err != nil {
 		return err
 	}
 	if err := checkAdminSecret(c); err != nil {
 		return err
 	}
-	if err := checkBridgeListen(c, listen); err != nil {
-		return err
-	}
 	if _, err := protocol.AllowHosts(hostList(c.ListenAllowedHosts), http.NotFoundHandler()); err != nil {
 		return fmt.Errorf("--listen-allowed-hosts: %w", err)
 	}
-	// The default node's passcode: given, or kept in
-	// bridge-credentials.json, or drawn in memory on the first start and
-	// written once the default node's store opened (below).
-	// A file in clear is read here, before the checks that need it; a
-	// sealed one waits for the key (below, after openSealing).
-	var credsSealed, passcodeDrawn bool
-	// passcodeKept: no --bridge-passcode, the file holds the passcode.
-	passcodeKept := c.Bridge && c.BridgePasscode == 0
-	if c.Bridge {
-		if credsSealed = bridgeCredentialsSealed(c); !credsSealed {
-			passcode, drawn, _, err := bridgePasscode(c, sealfile.Keys{})
-			if err != nil {
-				return err
-			}
-			c.BridgePasscode, passcodeDrawn = passcode, drawn
+	if !c.Bridge {
+		if err := checkNodeRadio(c); err != nil {
+			return err
 		}
-		warnPublicPasscode(c, log)
 	}
-	if c.VendorID > 0xFFFF {
-		return fmt.Errorf("--vendor-id %d is above 0xFFFF", c.VendorID)
+	if !c.Controller {
+		if err := checkController(c); err != nil {
+			return err
+		}
 	}
-	if err := checkRegulatory(c); err != nil {
-		return err
-	}
-	if err := checkInterfaces(c); err != nil {
-		return err
-	}
-	if err := checkPollInterval(c); err != nil {
-		return err
-	}
-	if _, err := timeZone(c); err != nil {
-		return err
-	}
-	if err := checkProbePort(c); err != nil {
-		return err
-	}
-	if err := checkNodeRadio(c); err != nil {
-		return err
-	}
-	if err := checkBridgeLabel(c); err != nil {
-		return err
-	}
+	// Each half's settings, before anything opens: a half they refuse does
+	// not start, and when none is left the daemon ends here.
 	c.DefaultFabricLabel = strings.TrimSpace(c.DefaultFabricLabel)
-	if err := checkFabricLabel(c); err != nil {
-		return err
-	}
-	if c.Controller || c.Trust != "" {
-		if _, err := trustMode(c); err != nil {
-			return err
+	ctl := c.Controller
+	if c.Controller {
+		c.parts.expect(partController)
+		if err := checkController(c); err != nil {
+			ctl = false
+			c.parts.set(partController, partFailed, err)
 		}
 	}
-	// The device nodes' configuration and the registry's nodes.json are
-	// checked here, before the listener, the controller's database or a
-	// node's store opens.
-	var reg *nodeRegistry
+	var br *bridgePart
 	if c.Bridge {
-		if err := checkBridgeConfig(c, log); err != nil {
-			return err
+		c.parts.expect(partBridge)
+		if br, err = newBridgePart(c, listen, log); err != nil {
+			br = nil
+			c.parts.set(partBridge, partFailed, err)
 		}
-		warnFormerExtensions(c, log)
-		if reg, err = openRegistry(registryOptions{dir: c.StoragePath, limit: c.NodeLimit, primary: primaryNode(c)}); err != nil {
-			return err
-		}
+	}
+	if err := c.parts.lasting(); err != nil {
+		return err
 	}
 	log.Info("fabricserver.start", slog.String("version", version.Version), slog.String("go_fabric", version.GoFabric()), slog.String("listen", listen.String()))
 	if tokenCreated {
@@ -635,8 +610,8 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	// socket, or a tokenless listener bound beyond loopback, refuses before it
 	// touches fabric-server.db or a node's store. It accepts no request until
 	// Serve below (the kernel queues the connections).
-	ln, err := listen.Open(ctx)
-	if err != nil {
+	var ln net.Listener
+	if err := await(ctx, log, func() (err error) { ln, err = listen.Open(ctx); return err }); err != nil {
 		return err
 	}
 	defer func() { _ = ln.Close() }()
@@ -644,276 +619,47 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		return err
 	}
 	c.apiAddr = ln.Addr()
-	seal, err := openSealing(c, log)
-	if err != nil {
+	var seal *sealing
+	if err := await(ctx, log, func() (err error) { seal, err = openSealing(c, log); return err }); err != nil {
 		return err
 	}
-	// nodes.json opens under the key; a sealed file waited
-	// for it, before any store opens.
-	if reg != nil {
-		if err := reg.unseal(seal.files()); err != nil {
-			return seal.explain(err)
-		}
+	if br != nil {
+		br.unseal(seal)
 	}
-	// The default node's kept passcode under the key: a
-	// sealed bridge-credentials.json opens now; one in clear, or under the
-	// previous key, is sealed once the node's store opened.
-	var resealCredentials bool
-	switch {
-	case credsSealed:
-		passcode, _, reseal, err := bridgePasscode(c, seal.files())
-		if err != nil {
-			return seal.explain(err)
+	if c.Controller && c.ControllerKeepOnboardingCodes {
+		if seal == nil {
+			log.Warn("fabricserver.seal.off", slog.String("reason", "--controller-keep-onboarding-codes without --seal-key-file: the database keeps the codes unsealed"))
 		}
-		c.BridgePasscode, resealCredentials = passcode, reseal
-		// The passcode's own checks, which could not run before the key.
-		warnPublicPasscode(c, log)
-		if err := checkNodeRadio(c); err != nil {
-			return err
-		}
-	case passcodeKept:
-		// In clear (kept or drawn above): sealed once a key is set.
-		resealCredentials = seal.sealer() != nil
-	}
-	if seal == nil && c.Controller && c.ControllerKeepOnboardingCodes {
-		log.Warn("fabricserver.seal.off", slog.String("reason", "--controller-keep-onboarding-codes without --seal-key-file: the database keeps the codes unsealed"))
-	}
-
-	var api *controllerapi.Server
-	var ctrl *controller.Controller
-	var ctrlPages fabricui.ControllerSource
-	if c.Controller {
-		if c.MaxConnections < 0 {
-			return fmt.Errorf("--max-connections %d is negative", c.MaxConnections)
-		}
-		if c.ControllerDiagnosticsCapacity < 0 {
-			return fmt.Errorf("--controller-diagnostics-capacity %d is negative", c.ControllerDiagnosticsCapacity)
-		}
-		if err := checkOTAFlags(c); err != nil {
-			return err
-		}
-		trust, err := trustStore(ctx, c, log)
-		if err != nil {
-			return err
-		}
-		central, err := bleCentral(ctx, c, log)
-		if err != nil {
-			return err
-		}
-		// The central goes before the controller (registered again after
-		// the controller's close below, so it runs first); once, also when
-		// the start fails before the controller exists.
-		closeCentral := sync.OnceFunc(func() {
-			if cl, ok := central.(io.Closer); ok {
-				_ = cl.Close()
-			}
-		})
-		defer closeCentral()
-		// The controller's database through go-fabric's opener
-		// (controller.OpenDB, since v0.12.1): no SQLite driver of our own.
-		if c.ControllerKeepOnboardingCodes && c.Web == "" {
+		if c.Web == "" {
 			// The codes are kept, and without --web nothing shows them
 			// (no /ws command, #74).
 			log.Warn("fabricserver.onboarding_codes.unserved", slog.String("reason", "--controller-keep-onboarding-codes without --web: the database keeps the codes and no page shows them"))
 		}
-		// server.json under the keys before the database is touched: one
-		// under a third key is refused before Reseal rewrites
-		// fabric-server.db; controllerapi.New opens it
-		// again below.
-		if err := seal.checkFile(filepath.Join(c.StoragePath, controllerapi.SettingsFile)); err != nil {
-			return seal.explain(err)
-		}
-		dbPath := filepath.Join(c.StoragePath, controllerStore)
-		_, statErr := os.Stat(dbPath)
-		db, err := controller.OpenDB(dbPath)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = db.Close() }()
-		if err := seal.resealController(ctx, db, dbPath, statErr == nil); err != nil {
-			return err
-		}
-		// server.json opens under the key; a success marks
-		// nothing as opened, since a clear file proves no key.
-		ledger := dclClient(c, log)
-		apiOpts := controllerOptions(c, log, lvl, central, seal, ledger)
-		apiOpts.Connections = connObserver(c.reports)
-		api, err = controllerapi.New(apiOpts)
-		if err != nil {
-			return seal.explain(err)
-		}
-		cfg := controller.Config{
-			Version: matterVersion,
-			DB:      db, Attestation: trust, Listen: c.MatterListen,
-			VendorID: datatype.VendorID(c.VendorID), Label: api.StartLabel(), Logger: log, //nolint:gosec // checked above
-			// The nodes start once every observer is registered on the
-			// registry (Registry().Start below): a registration sees a
-			// node's events from the moment it is made (go-fabric
-			// controller/controller.go:138-145 at v0.36.1; before v0.36.1
-			// that Start started no stored node, go-fabric #729).
-			ManualStart:         true,
-			KeepOnboardingCodes: c.ControllerKeepOnboardingCodes,
-			Sealer:              seal.sealer(),
-		}
-		if err := controllerFlags(&cfg, c, log); err != nil {
-			return err
-		}
-		controllerTelemetry(&cfg, c)
-		// The OTA push: the update manager and the provider
-		// on the controller's own identity, over the file-backed image
-		// store and the ledger client get_vendor_names shares.
-		ota, err := openOTA(c, ledger, log)
-		if err != nil {
-			return err
-		}
-		if ota != nil {
-			cfg.OTA = ota.config
-		}
-		// The controller pages' stream: go-fabric-ui's hooks, which
-		// register on the controller's registry in gofabric.ControllerOf
-		// (go-fabric-ui v0.20.0), beside the half's own observers.
-		var pageHooks *gofabric.Hooks
-		if c.Web != "" {
-			pageHooks = gofabric.NewHooks()
-		}
-		// The controller side of cameras, always on, as matterjs-server
-		// composes its camera controller endpoint unconditionally
-		// (packages/ws-controller/src/controller/ControllerNode.ts:147 at
-		// 8e5c5ea4): the controller serves
-		// the Camera Controller endpoint with its requestor, and opens
-		// outgoing TCP, which camera.New requires and which falls back to
-		// UDP for a peer without TCP (go-fabric
-		// controller/controller.go:225-227, :236-240 at v0.32.0).
-		cfg.Camera = &controller.CameraConfig{}
-		cfg.TCP = controller.TCPConfig{Outgoing: true}
-		controllerapi.RegisterClusters()
-		ctrl, err = controller.New(ctx, cfg)
-		if err := seal.explain(err); err != nil {
-			return fmt.Errorf("controller: %w", err)
-		}
-		seal.storeOpened(dbPath)
-		// The half's observers first, so a node's changes reach /ws
-		// before the services built below see them.
-		stopObserving := api.Observe(ctrl.Registry())
-		// The network graph of the nodes (go-fabric controller/topology,
-		// matterjs-server's packages/ws-controller/src/controller/
-		// NetworkTopologyService.ts at 8e5c5ea4): built with or without
-		// --web, get_network_topology needs it; topology.New observes the
-		// controller's registry itself (go-fabric v0.36.0).
-		topo := topology.New(ctrl, topology.Config{})
-		// The values the nodes do not report, read again on a schedule
-		// (refreshRules).
-		reread := refresh.New(ctrl, refresh.Config{Rules: refreshRules(c), Logger: log})
-		var cam *camera.Service
-		defer func() { //nolint:contextcheck // the teardown outlives ctx
-			// The camera service ends the sessions the closing sockets did
-			// not release (api.Shutdown closes every socket first), then
-			// the graph stops before the pages' hooks and the controller
-			// (Service.Close detaches it from the registry and cancels a
-			// refresh in flight); the pages' hooks stop their
-			// node_updated timers and their topology subscription before
-			// the controller goes (gofabric.Hooks.Close).
-			if cam != nil {
-				if err := cam.Close(td.context()); err != nil {
-					log.Warn("fabricserver.camera.close_failed", slog.Any("error", err))
-				}
-			}
-			if err := reread.Close(td.context()); err != nil {
-				log.Warn("fabricserver.refresh.close_failed", slog.Any("error", err))
-			}
-			topo.Close()
-			stopObserving()
-			if pageHooks != nil {
-				pageHooks.Close()
-			}
-			if err := ctrl.Close(td.context()); err != nil {
-				log.Warn("fabricserver.controller.close_failed", slog.Any("error", err))
-			}
-		}()
-		defer closeCentral()
-		cam, err = camera.New(ctx, ctrl, camera.Config{Observer: api.CameraObserver(), Logger: log})
-		if err != nil {
-			return fmt.Errorf("camera: %w", err)
-		}
-		// The controller's diagnostic reports, one source for /ws and the
-		// pages, with the server's section in each and its own kind.
-		c.reports.addSections(ctrl)
-		reports := controllerReports(ctrl, c.reports)
-		if err := api.Start(ctx, ctrl, controllerapi.Services{Topology: topo, Camera: cam, OTA: ota.services(ctrl), Reports: wireReports{reports}}); err != nil {
-			return err
-		}
-		if pageHooks != nil {
-			ctrlPages = controllerSource(ctrl, topo, api, pageHooks, ota.imageStore(), c.ControllerKeepOnboardingCodes, reports, log)
-		}
-		// Every observer is registered: the commissioned nodes start.
-		if err := ctrl.Registry().Start(ctx); err != nil {
-			return fmt.Errorf("controller: %w", err)
-		}
 	}
 
-	// The device nodes: the default one of the --bridge-* flags, then
-	// the node registry's (nodes.json), each its own node, store, mDNS
-	// advertiser and bridge half (startBridge), started, erased and ended
-	// by one lifecycle. The registry's nodes stop before the default one;
-	// each stop stops the half's current node, the one an erase brought
-	// back if any.
-	var def *bridgeHalf
-	var life *nodeLifecycle
+	// The parts: each starts on its own, and one that does not is tried
+	// again in the background or stays failed while the others serve.
+	starts := newStarter(ctx, c.parts)
 	routes := newBridgeRoutes()
-	if c.Bridge {
-		spec := primaryNode(c)
-		// The first node's radio and Wi-Fi, opened before it is built and
-		// closed after its last run stopped (deferred before def.stop, so
-		// it runs after it).
-		radio, err := openNodeRadio(ctx, c, log)
-		if err != nil {
-			return err
+	surface := newAPISurface(nil, routes)
+	surface.controller, surface.parts = c.Controller, c.parts
+	// A start that ends below, before the daemon serves, has the same stop.
+	stop := sync.OnceFunc(func() { //nolint:contextcheck // the stop outlives ctx
+		surface.stopping.Store(true)
+		if br != nil && br.life != nil {
+			br.life.stopping()
 		}
-		defer radio.close()
-		life = newNodeLifecycle(ctx, nodeStarter(c, radio, seal, log), routes, log)
-		life.dir = c.StoragePath
-		life.reports = c.reports
-		lifecycleCreated(life)
-		def, err = life.startHalf(spec)
-		if err != nil {
-			return err
+		starts.halt()
+	})
+	var web *pages
+	ctlPart := &controllerPart{surface: surface, changed: func() {
+		if web != nil {
+			web.refresh()
 		}
-		defer func() { _ = def.stop(td.context(), log) }() //nolint:contextcheck // the teardown outlives ctx
-		reg.nodeLifecycle = life
-		// The default node's store opened under the key: a nodes.json in
-		// clear, or under the previous key, is sealed now.
-		if err := reg.sealAtRest(); err != nil {
-			return err
-		}
-		// The removals nodes.json records are finished; a
-		// store file it names neither way is never removed, and keeps a
-		// rotation's previous key with its name in the reason.
-		reg.finishRemovals()
-		for _, name := range reg.unnamedStores() {
-			log.Warn("fabricserver.registry.unnamed_store", slog.String("file", name),
-				slog.String("reason", "no node and no removal in nodes.json names this store: it is kept, never removed by the daemon (docs/operations.md, Deleting a node)"))
-			seal.keep(name + " is named by no node and no removal in nodes.json (kept)")
-		}
-		// A drawn passcode is written now, the one time: sealed under the
-		// key the store proved, in clear only without a key; a kept one in
-		// clear, or under the previous key, is sealed now.
-		if passcodeDrawn || (resealCredentials && seal.sealer() != nil) {
-			file := filepath.Join(c.StoragePath, bridgeCredentialsFile)
-			if err := writeBridgeCredentials(c.StoragePath, c.BridgePasscode, seal.files()); err != nil {
-				return err
-			}
-			if passcodeDrawn {
-				log.Info("fabricserver.bridge.passcode_drawn", slog.String("file", file),
-					slog.String("reason", "the bridge node's passcode is a random one, kept there; the pages' admin sees the pairing codes"))
-			}
-			if seal.sealer() != nil {
-				log.Info("fabricserver.seal.sealed", slog.String("file", file))
-			}
-		}
-		for _, key := range reg.startAll() {
-			seal.keep("the registry node " + key + " did not start")
-		}
-		defer func() { reg.stopAll(td.context()) }() //nolint:contextcheck // the teardown outlives ctx
+	}}
+	defer ctlPart.close(td) //nolint:contextcheck // the stop outlives ctx
+	if br != nil {
+		defer br.close(td) //nolint:contextcheck // the stop outlives ctx
 	}
 	if c.Web != "" {
 		if c.WebAdminHomeAssistant {
@@ -923,11 +669,40 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 			go func() { defer close(gone); c.supervisor.run(gctx) }()
 			defer func() { gcancel(); <-gone }()
 		}
-		stop, err := serveWeb(ctx, c, life, def, reg, ctrlPages, ops, log)
-		if err != nil {
-			return err
+		web = &pages{web: c.Web, admin: c.WebAdmin, limits: webLimits(c), starts: starts, log: log, build: func(done <-chan struct{}) (http.Handler, error) {
+			var life *nodeLifecycle
+			var def *bridgeHalf
+			var reg *nodeRegistry
+			if br != nil {
+				life, def, reg = br.life, br.def, br.reg
+			}
+			return webHandler(c, life, def, reg, ctlPart.source(), ops, log, done)
+		}}
+		defer td.step("the pages", web.stop) //nolint:contextcheck // the stop outlives ctx
+	}
+	backup := &backupPart{c: c, starts: starts, log: log}
+	defer td.step("the backup's socket", backup.stop)  //nolint:contextcheck // the stop outlives ctx
+	defer td.step("the starts under way", starts.stop) //nolint:contextcheck // the stop outlives ctx
+	defer stop()
+
+	if ctl {
+		ctlPart.open = func(ctx context.Context) (*controllerHalf, error) { return openController(ctx, c, seal, lvl, log) }
+		_ = starts.start(partController, ctlPart.attempt) //nolint:contextcheck // a start ends with the daemon's stop (starter.ctx); the ledger has the error
+		if c.BluetoothAdapter != "" || len(c.BluetoothProxies) > 0 {
+			starts.startWithin(partBluetooth, bluetoothWait, func(ctx context.Context) error {
+				central, err := bleCentral(ctx, c, log)
+				if err != nil {
+					return fmt.Errorf("%w; commissioning over Bluetooth is off until then", err)
+				}
+				return ctlPart.setCentral(central)
+			})
 		}
-		defer stop()
+	}
+	if br != nil {
+		br.start(ctx, routes, starts)
+	}
+	if web != nil {
+		_ = starts.start(partPages, web.open) //nolint:contextcheck // a start ends with the daemon's stop (starter.ctx); the ledger has the error
 	}
 
 	// The stores of this start opened under the key: the previous key
@@ -936,29 +711,24 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 	seal.removePrevious()
 	seal.reportUnsealed()
 	if c.BackupSocket != "" {
-		// The hot backup's socket, once every store is open: a snapshot
-		// never meets a store's start; the hook waits for the socket. It
-		// ends before the controller and the nodes stop (deferred after
-		// their stops, so it runs first).
-		if bl, err := listenBackup(ctx, c.BackupSocket); err != nil {
-			log.Error("fabricserver.backup.listen_failed", slog.String("socket", c.BackupSocket), slog.Any("error", err),
-				slog.String("reason", "the daemon serves no hot backup: a backup hook fails until the socket opens"))
-		} else {
-			hb := &hotBackup{dir: c.StoragePath, ctrl: ctrl, life: life, reg: reg, log: log}
-			bctx, bcancel := context.WithCancel(ctx)
-			backupDone := make(chan struct{})
-			go func() {
-				defer close(backupDone)
-				if err := serveBackup(bctx, bl, c.BackupSocket, hb); err != nil {
-					log.Error("fabricserver.backup.serve", slog.Any("error", err))
-				}
-			}()
-			defer func() { bcancel(); <-backupDone }()
+		// The hot backup's socket, once every store was opened or failed to:
+		// the hook waits for the socket.
+		backup.hot = &hotBackup{dir: c.StoragePath, ctrl: ctlPart, log: log}
+		if br != nil {
+			backup.hot.life, backup.hot.reg = br.life, br.reg
 		}
+		_ = starts.start(partBackup, backup.open) //nolint:contextcheck // a start ends with the daemon's stop (starter.ctx); the ledger has the error
 	}
-	handler, err := apiHandler(c, listen, api, routes, log)
+	handler, err := apiHandler(c, listen, surface, log)
 	if err != nil {
 		return err
+	}
+	c.parts.trouble = func() { c.reports.cut(context.WithoutCancel(ctx), triggerParts) }
+	c.parts.settle()
+	select {
+	case <-c.parts.hopeless:
+		return c.parts.lasting()
+	default:
 	}
 	srv := newHTTPServer(handler)
 	served := make(chan error, 1)
@@ -970,40 +740,46 @@ func Run(ctx context.Context, c Config, stderr io.Writer) error {
 		c.Ready(ln.Addr())
 	}
 	// A listener that fails ends the daemon like a signal, through the
-	// same shutdown, and Run returns its error after it.
-	var serveErr error
+	// same shutdown, and Run returns its error after it; so do halves that
+	// were tried again and have all failed for good.
+	var endErr error
 	select {
 	case <-ctx.Done():
+	case <-c.parts.hopeless:
+		endErr = c.parts.lasting()
 	case err := <-served:
 		if !errors.Is(err, http.ErrServerClosed) {
-			serveErr = err
+			endErr = err
 			log.Error("fabricserver.serve", slog.Any("error", err))
 		}
 	}
-	if life != nil {
-		life.stopping()
-	}
+	stop()
 	var halves []shutdowner
-	for _, h := range routes.all() {
-		halves = append(halves, h.Server)
+	for _, srv := range routes.servers() {
+		halves = append(halves, srv)
 	}
 	var whole shutdowner
-	if api != nil {
+	if api := surface.api.Load(); api != nil {
 		whole = api
 	}
-	shutdownHalves(ctx, whole, halves)
+	shutdownHalves(td.context(), whole, halves) //nolint:contextcheck // the stop outlives ctx
 	// The halves closed their clients: what the HTTP server still holds
 	// is a request in flight (a page's), bounded alike.
-	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), halfShutdownBudget)
+	shutdown, cancel := td.within(halfShutdownBudget) //nolint:contextcheck // as above
 	defer cancel()
-	_ = srv.Shutdown(shutdown)
+	_ = srv.Shutdown(shutdown) //nolint:contextcheck // the stop outlives ctx
 	afterAPIShutdown()
-	if serveErr != nil {
-		return serveErr
+	if endErr != nil {
+		return endErr
 	}
 	log.Info("fabricserver.stopped")
 	return nil
 }
+
+// bluetoothWait is how long the start waits for the Bluetooth central of
+// --bluetooth-adapter or --bluetooth-proxy before the daemon serves without it.
+// A variable so a test can shorten it.
+var bluetoothWait = 5 * time.Second
 
 // serveAPI is the API server's Serve on ln; a variable so a test can make
 // the listener fail.
@@ -1089,11 +865,8 @@ type shutdowner interface{ Shutdown(ctx context.Context) }
 var halfShutdownBudget = 5 * time.Second
 
 // shutdownHalves shuts the controller half api (nil: none) and the bridge
-// halves down at once, each within its own halfShutdownBudget: a half
-// that uses all of its time leaves the others theirs, and the teardown
-// (teardownBudget) starts at most halfShutdownBudget after the signal —
-// well within a supervisor's 10 s default stop timeout, though the
-// teardown needs more (docs/operations.md, Stopping).
+// halves down at once, each within its own halfShutdownBudget of ctx, the
+// stop's (teardown): a half that uses all of its time leaves the others theirs.
 func shutdownHalves(ctx context.Context, api shutdowner, halves []shutdowner) {
 	var wg sync.WaitGroup
 	for _, h := range append([]shutdowner{api}, halves...) {
@@ -1101,7 +874,7 @@ func shutdownHalves(ctx context.Context, api shutdowner, halves []shutdowner) {
 			continue
 		}
 		wg.Go(func() {
-			shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), halfShutdownBudget)
+			shutdown, cancel := context.WithTimeout(ctx, halfShutdownBudget)
 			defer cancel()
 			h.Shutdown(shutdown)
 		})
@@ -1161,6 +934,14 @@ const (
 // lifecycle starts it (nodeLifecycle.launch).
 func nodeStarter(c Config, radio *nodeRadio, seal *sealing, log *slog.Logger) startFunc {
 	return func(ctx context.Context, s nodeSpec, primed func()) (liveNode, error) {
+		if err := seal.usable(); err != nil {
+			return liveNode{}, err
+		}
+		if s.Key == fabricui.DefaultNodeKey {
+			if err := radio.open(ctx); err != nil {
+				return liveNode{}, err
+			}
+		}
 		br, n, err := startBridge(ctx, c, s, primed, radio, seal, log)
 		if err != nil {
 			return liveNode{}, err
@@ -1238,6 +1019,7 @@ func checkInterfaces(c Config) error {
 	names := interfaceNames(c.PrimaryInterface)
 	for i, name := range names {
 		var why string
+		var absent error
 		switch _, err := net.InterfaceByName(name); {
 		case name == "":
 			why = "a name is empty"
@@ -1245,10 +1027,15 @@ func checkInterfaces(c Config) error {
 			why = fmt.Sprintf("%q stands twice", name)
 		case err != nil:
 			why = fmt.Sprintf("the host has no interface %q", name)
+			absent = err
 		default:
 			continue
 		}
-		return fmt.Errorf("--primary-interface (%s) %q: %s", env("primary-interface"), c.PrimaryInterface, why)
+		refused := fmt.Errorf("--primary-interface (%s) %q: %s", env("primary-interface"), c.PrimaryInterface, why)
+		if absent != nil {
+			return passingError{refused} // a bridge, a VLAN or a stick comes up after the daemon
+		}
+		return refused
 	}
 	return nil
 }
@@ -1519,11 +1306,27 @@ func bleCentral(ctx context.Context, c Config, log *slog.Logger) (ble.Central, e
 		log.Info("fabricserver.ble_proxies", slog.Any("proxies", proxyAddrs(c.BluetoothProxies)))
 		central, err := newProxyCentral(ctx, c.BluetoothProxies, esphome.Options{Logger: log})
 		if err != nil {
-			return nil, fmt.Errorf("--bluetooth-proxy: %w", err)
+			return nil, proxyError(fmt.Errorf("--bluetooth-proxy: %w", err))
 		}
 		return central, nil
 	}
 	return adapterCentral(ctx, c.BluetoothAdapter)
+}
+
+// proxyError marks the error of proxies that did not answer as one that can
+// pass: a proxy boots after the daemon. What a proxy answered and what the flag
+// says stays (a wrong or missing key, a firmware without what the central
+// needs).
+func proxyError(err error) error {
+	for _, lasts := range []error{
+		esphome.ErrInvalidKey, esphome.ErrMalformedKey, esphome.ErrRequiresEncryption, esphome.ErrPlaintextDevice,
+		esphome.ErrNoActiveConnections, esphome.ErrNoRemoteCaching, esphome.ErrIncompatibleAPI,
+	} {
+		if errors.Is(err, lasts) {
+			return err
+		}
+	}
+	return passingError{err}
 }
 
 // adapterCentral is the BlueZ central of --bluetooth-adapter
@@ -1537,21 +1340,20 @@ func adapterCentral(ctx context.Context, adapter string) (ble.Central, error) {
 	}
 	central, err := newCentral(ctx, adapterName(adapter))
 	if err != nil {
-		return nil, fmt.Errorf("--bluetooth-adapter %s: %w", adapter, err)
+		return nil, hostPort(fmt.Errorf("--bluetooth-adapter %s: %w", adapter, err))
 	}
 	return central, nil
 }
 
-// controllerOptions are the controller half's options; BLE is the central
-// of --bluetooth-proxy or --bluetooth-adapter, which commission_with_code
-// commissions over.
-func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, central ble.Central, seal *sealing, ledger *dcl.Client) controllerapi.Options {
+// controllerOptions are the controller half's options; its BLE central comes
+// later (controllerPart.setCentral).
+func controllerOptions(c Config, log *slog.Logger, lvl *slog.LevelVar, seal *sealing, ledger *dcl.Client) controllerapi.Options {
 	o := controllerapi.Options{
 		Vendors: controllerapi.DCLVendors(ledger),
 		Sealer:  seal.sealer(), PreviousSealer: seal.previousSealer(),
 		Version: version.Version, GoFabricVersion: version.GoFabric(), MatterVersion: matterVersion, StoragePath: c.StoragePath,
 		DisableAutoSubscription: c.DisableAutoSubscription, DefaultFabricLabel: c.DefaultFabricLabel,
-		Logger: log, LogLevel: lvl, Metrics: expvarmetrics.New("fabricserver."), BLE: central,
+		Logger: log, LogLevel: lvl, Metrics: expvarmetrics.New("fabricserver."),
 		MaxConnections: c.MaxConnections, RegulatoryCountryCode: c.CountryCode,
 	}
 	if l, ok := regulatoryLocations[c.RegulatoryLocation]; ok {

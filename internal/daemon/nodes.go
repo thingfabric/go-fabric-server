@@ -110,11 +110,12 @@ type liveNode struct {
 	srv  *bridgeapi.Server
 }
 
-// bridgeHalf is one device node under its key, across its erases: its
-// spec, the run that serves it now, and the pages' source, a
-// fabricui.NodeSwitch over the current run's node (go-fabric-ui 0.7.1),
-// so the pages keep one source while an erase remakes the node. The
-// nodeLifecycle drives it; nothing else starts, erases or stops its node.
+// bridgeHalf is one device node under its key, across its starts and erases:
+// its spec, the run that serves it now — none while no start brought one up —
+// and the pages' source, a fabricui.NodeSwitch over the current run's node
+// (go-fabric-ui 0.7.1), pending with the reason while there is none, so the
+// pages keep one source. The nodeLifecycle drives it; nothing else starts,
+// erases or stops its node.
 type bridgeHalf struct {
 	spec nodeSpec
 	sw   *fabricui.NodeSwitch
@@ -122,9 +123,9 @@ type bridgeHalf struct {
 	// registry node, the daemon's stop.
 	mu  sync.Mutex
 	cur atomic.Pointer[liveNode]
-	// failed is the last erase's failure — the erase or the restart
-	// after it —, nil while a node runs.
-	failed atomic.Pointer[eraseFailure]
+	// failed is the half's warning: a start or an erase that failed, or one
+	// that left something out; nil without one.
+	failed atomic.Pointer[nodeFailure]
 	// ended (under mu): the half is stopped or deleted for good, and an
 	// erase no longer brings it back.
 	ended bool
@@ -182,10 +183,15 @@ func (h *bridgeHalf) pending() bool {
 // pending node starts within primeBound.
 var errNodePending = errors.New("the node has not started yet: it waits for its bridge client's first declaration; try again once it runs")
 
-// eraseFailure is an erase that did not bring the node back: its warning
-// code (eraseFailedCode, restartFailedCode), the error, and when the host
-// first saw that code (fabricui.Warning.Since).
-type eraseFailure struct {
+// errNodeDown is an erase's answer while no start brought the node up: its
+// store is not open, and what keeps the node down is not in the fabrics an
+// erase removes.
+var errNodeDown = errors.New("the node did not start, so nothing of it can be erased: the status page and the log name the reason")
+
+// nodeFailure is a half's warning: its code (eraseFailedCode and the others
+// there), the error, and when the host first saw that code
+// (fabricui.Warning.Since).
+type nodeFailure struct {
 	code  string
 	err   error
 	since time.Time
@@ -205,17 +211,46 @@ func (h *bridgeHalf) rename(ctx context.Context, label string) error {
 	return nil
 }
 
-// fail records an erase's failure, or a start's after its pending; a
-// failure of the same kind again keeps its first sighting. h.mu is held,
-// or h.ph while the run is pending (an erase refuses a pending node).
+// fail records the half's warning; a failure of the same kind again keeps its
+// first sighting. h.mu is held, or h.ph while the run is pending (an erase
+// refuses a pending node).
 func (h *bridgeHalf) fail(code string, err error, now time.Time) {
 	if prev := h.failed.Load(); prev != nil && prev.code == code {
 		now = prev.since
 	}
-	h.failed.Store(&eraseFailure{code: code, err: err, since: now})
+	h.failed.Store(&nodeFailure{code: code, err: err, since: now})
 }
 
-// live is the run that serves the half now.
+// down records a start of h that failed, as the half's warning and, while no
+// run stands behind the pages, as the reason the switch gives: with retry it
+// is tried again. A restart after an erase keeps its own code.
+func (h *bridgeHalf) down(err error, retry bool) {
+	h.ph.Lock()
+	defer h.ph.Unlock()
+	code := startFailedCode
+	if f := h.failed.Load(); f != nil && f.code == restartFailedCode {
+		code = restartFailedCode
+	}
+	h.fail(code, err, time.Now())
+	if h.cur.Load() != nil {
+		return
+	}
+	hint := wayOut(err)
+	if retry {
+		hint = retryHint
+	}
+	h.sw.SetPending(fabricui.NodePending{Reason: "the node did not start: " + err.Error() + " (" + hint + ")", Since: h.failed.Load().since})
+}
+
+// up reports whether the current run serves its client, its node running or
+// waiting for the first declaration.
+func (h *bridgeHalf) up() bool {
+	h.ph.Lock()
+	defer h.ph.Unlock()
+	return h.cur.Load() != nil && (h.phase == phaseRunning || h.phase == phasePending)
+}
+
+// live is the run that serves the half now; nil before a start brought one up.
 func (h *bridgeHalf) live() *liveNode { return h.cur.Load() }
 
 // stop stops the half's current node at the daemon's shutdown — the one
@@ -236,7 +271,11 @@ func (h *bridgeHalf) stop(ctx context.Context, log *slog.Logger) bool {
 	defer h.mu.Unlock()
 	h.ended = true
 	h.leave()
-	if err := stopNode(h.live().node, ctx); err != nil {
+	run := h.live()
+	if run == nil {
+		return true
+	}
+	if err := stopNode(run.node, ctx); err != nil {
 		log.Warn("fabricserver.node.stop_failed", slog.String("node", h.spec.Key), slog.Any("error", err))
 		return false
 	}
@@ -302,6 +341,9 @@ type nodeLifecycle struct {
 	// dir is --storage-path, where an erase removes the store's backup
 	// snapshot (removeSnapshot); empty removes none.
 	dir string
+	// starts tries a node again whose start failed for a reason that can
+	// pass; nil tries none again.
+	starts *starter
 	// reports is the server's own report kind, which a node's pages list
 	// beside the node's reports (pageReports); nil serves the node's alone.
 	reports *serverReports
@@ -371,23 +413,119 @@ func lockWithin(ctx context.Context, mu *sync.Mutex) bool {
 	}
 }
 
-// startHalf builds the node of s with its bridge half, launches it
-// (launch) and serves the half at /bridge/<key> (and /bridge for the
-// first).
-func (l *nodeLifecycle) startHalf(s nodeSpec) (*bridgeHalf, error) {
-	h := &bridgeHalf{spec: s}
-	run, err := l.start(l.ctx, s, func() { l.primed(l.ctx, h) })
-	if err != nil {
-		return nil, err
+// nodePart is the part (partLedger) of the device node key, named as its path:
+// "bridge" for the default node, "bridge/<key>" for another.
+func nodePart(key string) string {
+	if key == fabricui.DefaultNodeKey {
+		return partBridge
 	}
-	if err := l.launch(l.ctx, h, &run); err != nil {
-		return nil, err
-	}
-	l.routes.add(routeHalf{Key: s.Key, Server: run.srv})
+	return partBridge + "/" + key
+}
+
+// newHalf is the half of s without a run, in the lifecycle and at
+// /bridge/<key> (and /bridge for the first), which answers 503 until a start
+// brings one up.
+func (l *nodeLifecycle) newHalf(s nodeSpec) *bridgeHalf {
+	h := &bridgeHalf{spec: s, sw: fabricui.NewPendingNodeSwitch(fabricui.NodePending{Reason: "the node starts", Since: time.Now()})}
+	l.routes.add(routeHalf{Key: s.Key})
 	l.mu.Lock()
 	l.halves = append(l.halves, h)
 	l.mu.Unlock()
+	return h
+}
+
+// forget takes h out of the lifecycle, its route and its part.
+func (l *nodeLifecycle) forget(h *bridgeHalf) {
+	l.mu.Lock()
+	l.halves = slices.DeleteFunc(l.halves, func(o *bridgeHalf) bool { return o == h })
+	l.mu.Unlock()
+	l.routes.remove(h.spec.Key)
+	if l.starts != nil {
+		l.starts.parts.drop(nodePart(h.spec.Key))
+	}
+}
+
+// startHalf starts the node of s once; one that fails leaves no half behind.
+func (l *nodeLifecycle) startHalf(s nodeSpec) (*bridgeHalf, error) {
+	h := l.newHalf(s)
+	if err := l.attempt(h); err != nil {
+		l.forget(h)
+		return nil, err
+	}
+	if l.starts != nil {
+		l.starts.parts.waits(nodePart(s.Key))
+	}
 	return h, nil
+}
+
+// bring starts h's node, and again in the background while it fails for a
+// reason that can pass. opened, when not nil, is called after the start that
+// brought it up. The error is the first attempt's; the half stays either way.
+func (l *nodeLifecycle) bring(h *bridgeHalf, opened func()) error {
+	return l.starts.start(nodePart(h.spec.Key), l.trying(h, opened))
+}
+
+// trying is bring's attempt.
+func (l *nodeLifecycle) trying(h *bridgeHalf, opened func()) func(context.Context) error {
+	return func(context.Context) error {
+		err := l.attempt(h) //nolint:contextcheck // the node lives as long as the daemon
+		if err == nil && opened != nil {
+			opened()
+		}
+		switch {
+		case err == nil && h.pending():
+			return errPartWaits
+		case err != nil && !errors.Is(err, errPartGone):
+			h.down(err, passing(err))
+		}
+		return err
+	}
+}
+
+// refuse records that h's node cannot start, for err.
+func (l *nodeLifecycle) refuse(h *bridgeHalf, err error) {
+	h.down(err, false)
+	l.starts.settle(nodePart(h.spec.Key), err, nil)
+}
+
+// attempt gives h a run unless it has one that serves: a stopped one of a start
+// that failed after its pending goes first, with its client, which dials the
+// same route back.
+func (l *nodeLifecycle) attempt(h *bridgeHalf) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch {
+	case h.ended || l.stopped():
+		return errPartGone
+	case h.up():
+		return nil
+	}
+	if old := h.live(); old != nil {
+		ctx, cancel := l.bounded(l.ctx, eraseTimeout)
+		defer cancel()
+		shutdownHalf(ctx, old.srv)
+		if err := stopNode(old.node, ctx); err != nil {
+			return fmt.Errorf("%s: stopping the run that failed: %w", nodeName(h.spec.Key), err)
+		}
+	}
+	return l.run(h)
+}
+
+// run builds a node for h, launches it and serves its half at h's route; h.mu
+// is held. The node lives as long as the daemon, not as the request that asked
+// for it.
+func (l *nodeLifecycle) run(h *bridgeHalf) error {
+	run, err := l.start(l.ctx, h.spec, func() { l.primed(l.ctx, h) })
+	if err != nil {
+		return err
+	}
+	before := h.failed.Swap(nil)
+	if err := l.launch(l.ctx, h, &run); err != nil {
+		h.failed.Store(before)
+		return err
+	}
+	l.routes.replace(h.spec.Key, run.srv)
+	return nil
 }
 
 // launch makes run h's current run and starts its node, or makes it
@@ -400,7 +538,7 @@ func (l *nodeLifecycle) startHalf(s nodeSpec) (*bridgeHalf, error) {
 //
 //   - a node without a fabric starts at once, as before: no controller
 //     holds anything of it to prime, and a start that fails is the
-//     caller's error (the default node's ends the daemon's start);
+//     caller's error;
 //   - a node with fabrics is pending: its half serves its client, the
 //     pages show the node pending (fabricui.NodeSwitch), and it starts
 //     when the client's first declaration is applied (the half's
@@ -481,6 +619,7 @@ func (l *nodeLifecycle) ready(h *bridgeHalf, incomplete error) {
 		log.Error("fabricserver.node.start_incomplete", slog.Any("error", incomplete),
 			slog.String("hint", "the node runs without what failed; a restart of the daemon tries it again"))
 	}
+	l.starts.settle(nodePart(h.spec.Key), nil, nil)
 	log.Info("fabricserver.bridge.ready")
 }
 
@@ -541,19 +680,23 @@ func (l *nodeLifecycle) primed(ctx context.Context, h *bridgeHalf) {
 		return
 	}
 	// The pages read what the stopped node answers, beside the warning;
-	// the half keeps its client, whose calls the stopped node refuses.
-	// Erase or a restart of the daemon brings the node back.
+	// the half keeps its client, whose calls the stopped node refuses, until
+	// the next attempt (attempt) gives the half a run again.
 	h.enter(phaseFailed)
 	h.fail(startFailedCode, err, time.Now())
 	h.show(run.node)
 	h.ph.Unlock()
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), halfShutdownBudget)
-	if serr := stopNode(run.node, sctx); serr != nil {
-		err = errors.Join(err, fmt.Errorf("stop: %w", serr))
-	}
+	serr := stopNode(run.node, sctx)
 	cancel()
-	l.log.Error("fabricserver.node.start_failed", slog.String("node", h.spec.Key), slog.Any("error", err),
-		slog.String("hint", "the node did not start after its pending; the daemon runs on: Erase the node, or restart the daemon"))
+	if serr != nil {
+		l.log.Warn("fabricserver.node.stop_failed", slog.String("node", h.spec.Key), slog.Any("error", serr))
+	}
+	hint := wayOut(err)
+	if l.starts.settle(nodePart(h.spec.Key), err, l.trying(h, nil)) {
+		hint = retryHint
+	}
+	l.log.Error("fabricserver.node.start_failed", slog.String("node", h.spec.Key), slog.Any("error", err), slog.String("hint", hint))
 }
 
 // resetNodeFor is the factory reset of h's current node. owed is what a
@@ -598,7 +741,8 @@ func shutdownHalf(ctx context.Context, srv *bridgeapi.Server) {
 // end ends h for good: its route is gone, its client receives
 // server_shutdown, and its node stops — with reset, after removing every
 // fabric (node.FactoryReset: each controller's Leave event) and erasing
-// its store. The error is the reset's joined with the stop's: a node whose
+// its store. A half no start brought a run up for holds nothing to end. The
+// error is the reset's joined with the stop's: a node whose
 // reset failed may still be on a controller's fabric, and a node whose
 // stop failed keeps its store (go-fabric node.Stop), so neither is the
 // caller's to delete.
@@ -607,11 +751,11 @@ func (l *nodeLifecycle) end(ctx context.Context, h *bridgeHalf, reset bool) erro
 	defer h.mu.Unlock()
 	h.ended = true
 	h.leave()
-	l.mu.Lock()
-	l.halves = slices.DeleteFunc(l.halves, func(o *bridgeHalf) bool { return o == h })
-	l.mu.Unlock()
-	l.routes.remove(h.spec.Key)
+	l.forget(h)
 	run := h.live()
+	if run == nil {
+		return nil
+	}
 	shutdownHalf(ctx, run.srv)
 	var resetErr error
 	if reset {
@@ -641,7 +785,7 @@ func (l *nodeLifecycle) eraser(h *bridgeHalf) func(context.Context) error {
 // switch. Either failure keeps the daemon up and is h's warning on every
 // status page: a failed erase restarts nothing (node_erase_failed); a new
 // node that does not start leaves the switch on the stopped node
-// (node_restart_failed). An erase again — FactoryReset of a stopped node
+// (node_restart_failed) and is tried again while the reason can pass. An erase again — FactoryReset of a stopped node
 // erases its store again — retries both.
 func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 	ctx, cancel := l.bounded(ctx, eraseTimeout)
@@ -657,6 +801,9 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 	}
 	if h.pending() {
 		return fmt.Errorf("%s: %w", nodeName(key), errNodePending)
+	}
+	if h.live() == nil {
+		return fmt.Errorf("%s: %w", nodeName(key), errNodeDown)
 	}
 	log := l.log.With(slog.String("node", key))
 	old := h.live()
@@ -683,21 +830,15 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 		return fmt.Errorf("%s: erase: %w", nodeName(key), err)
 	}
 	h.leave()
-	prev := h.failed.Swap(nil)
-	// The node lives as long as the daemon, not as the request that
-	// erased it. On the erased store it holds no fabric, so it starts at
-	// once (launch).
-	run, err := l.start(l.ctx, h.spec, func() { l.primed(l.ctx, h) }) //nolint:contextcheck // the daemon's context, above
-	if err == nil {
-		err = l.launch(l.ctx, h, &run) //nolint:contextcheck // as above
-	}
-	if err != nil {
-		h.failed.Store(prev)
+	// On the erased store the new node holds no fabric, so it starts at once
+	// (launch).
+	if err := l.run(h); err != nil { //nolint:contextcheck // the node lives as long as the daemon
 		h.fail(restartFailedCode, err, time.Now())
 		log.Error("fabricserver.node.restart_failed", slog.Any("error", err))
+		l.starts.settle(nodePart(key), err, l.trying(h, nil))
 		return fmt.Errorf("%s: erased, not restarted: %w", nodeName(key), err)
 	}
-	l.routes.replace(key, run.srv)
+	l.starts.settle(nodePart(key), nil, nil)
 	if owed != nil {
 		h.fail(eraseIncompleteCode, owed, time.Now())
 		log.Warn("fabricserver.node.erase_incomplete", slog.Any("error", owed))
@@ -706,8 +847,18 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 	return nil
 }
 
-// warnings is the pages' Options.Warnings: one node_erase_failed or
-// node_restart_failed per node an erase did not bring back, naming its key (the sibling handlers
+// has reports whether id is the part of one of the lifecycle's nodes.
+func (l *nodeLifecycle) has(id string) bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(l.halves, func(h *bridgeHalf) bool { return nodePart(h.spec.Key) == id })
+}
+
+// warnings are the nodes' part of the pages' Options.Warnings: one per node
+// with a failure (bridgeHalf.failed), naming its key (the sibling handlers
 // answer the host's one hook, so the message names the node).
 func (l *nodeLifecycle) warnings(context.Context) []fabricui.Warning {
 	l.mu.Lock()
@@ -723,7 +874,7 @@ func (l *nodeLifecycle) warnings(context.Context) []fabricui.Warning {
 }
 
 // routeHalf is one bridge half under its node's key, as bridgeRoutes
-// serve it.
+// serve it; its Server is nil while no start brought the node up.
 type routeHalf struct {
 	Key    string
 	Server *bridgeapi.Server
@@ -748,16 +899,34 @@ func (b *bridgeRoutes) all() []routeHalf {
 	return append([]routeHalf(nil), b.halves...)
 }
 
-// get is the half of key, or the default node's for "" (/bridge).
+// servers are the halves' servers that stand.
+func (b *bridgeRoutes) servers() []*bridgeapi.Server {
+	var out []*bridgeapi.Server
+	for _, h := range b.all() {
+		if h.Server != nil {
+			out = append(out, h.Server)
+		}
+	}
+	return out
+}
+
+// get is the half's server of key, or the default node's for "" (/bridge).
 func (b *bridgeRoutes) get(key string) *bridgeapi.Server {
+	srv, _ := b.find(key)
+	return srv
+}
+
+// find is get, and whether there is such a half: one may stand without a
+// server.
+func (b *bridgeRoutes) find(key string) (srv *bridgeapi.Server, known bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	for i, h := range b.halves {
 		if h.Key == key || (key == "" && i == 0) {
-			return h.Server
+			return h.Server, true
 		}
 	}
-	return nil
+	return nil, false
 }
 
 func (b *bridgeRoutes) add(h routeHalf) {

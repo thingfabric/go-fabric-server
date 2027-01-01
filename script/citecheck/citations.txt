@@ -115,6 +115,7 @@ file go-fabric@v0.51.0:controller/camera/service.go 787
 file go-fabric@v0.51.0:controller/camera/session.go 919
 file go-fabric@v0.51.0:transport/tcp/frame.go 118
 file go-fabric@v0.52.0:CHANGELOG.md 3973
+file go-fabric@v0.52.0:controller/ca/encode.go 169
 file go-fabric@v0.52.0:node/factory_reset.go 183
 file matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts 484
 file matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
@@ -430,6 +431,7 @@ cite go-fabric@v0.51.0:controller/camera/service.go:534-546 3339b7db0a3e989e
 cite go-fabric@v0.51.0:controller/camera/session.go:263-263 2b28abdaf56d91b2
 cite go-fabric@v0.51.0:transport/tcp/frame.go:25-25 ab6d8d1c902442ff
 cite go-fabric@v0.52.0:CHANGELOG.md:1985-1985 a36cc2a090d8731d
+cite go-fabric@v0.52.0:controller/ca/encode.go:40-43 5558a13860e71ee9
 cite go-fabric@v0.52.0:node/factory_reset.go:32-44 e4a7b32639b3a6aa
 cite matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts:304-305 0b77b064567d94c5
 cite matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50

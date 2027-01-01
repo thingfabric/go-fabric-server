@@ -49,6 +49,9 @@ type sealing struct {
 	// means the store was sealed under a key that is gone, and the file is
 	// removed again.
 	created, opened bool
+	// lost: that key file was removed again, so nothing more may be sealed
+	// under the key (usable).
+	lost bool
 	// resealed are the node store files Reseal ran on in this run: an
 	// erase starts a node on the same file again, which needs no second
 	// try.
@@ -293,7 +296,6 @@ func (s *sealing) resealNode(ctx context.Context, path string) error {
 	}
 	s.mu.Lock()
 	done := s.resealed[path]
-	s.resealed[path] = true
 	s.mu.Unlock()
 	if done {
 		return nil
@@ -307,7 +309,27 @@ func (s *sealing) resealNode(ctx context.Context, path string) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	defer func() { _ = db.Close() }()
-	return s.outcome(path, nodeReseal(ctx, db, s.previous, s.current))
+	if err := s.outcome(path, nodeReseal(ctx, db, s.previous, s.current)); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.resealed[path] = true
+	s.mu.Unlock()
+	return nil
+}
+
+// usable refuses the key once its file was removed (explain): what a later open
+// sealed under it would be lost with the process.
+func (s *sealing) usable() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lost {
+		return fmt.Errorf("--seal-key-file: %s was created by this start and removed again, as what is stored is sealed under another key: put that key there and restart the daemon", s.path)
+	}
+	return nil
 }
 
 // controllerReseal and nodeReseal are controller.Reseal and node.Reseal;
@@ -502,6 +524,7 @@ func (s *sealing) explain(err error) error {
 		s.mu.Lock()
 		remove := s.created && !s.opened
 		s.created = false
+		s.lost = s.lost || remove
 		s.mu.Unlock()
 		if remove {
 			if rerr := os.Remove(s.path); rerr == nil {

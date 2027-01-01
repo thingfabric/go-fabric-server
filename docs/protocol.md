@@ -949,7 +949,12 @@ Ignorable by a client that does not know them:
 - `GET /schema`: the JSON Schema of the values; a property whose value
   the snapshot marks secret (matter.js's `isSecret`: a credential, a PIN,
   a key) carries `"x-secret": true`, also in `GET /schema/declaration`;
-- `GET /health`: `{version, node_count, healthy}`;
+- `GET /health`: `{version, healthy, status, node_count}`, with the bridge half
+  `device_count`, and `missing` while a part does not serve (`part`, `state`,
+  `reason`, `since`). `healthy` is true, and the answer 200, while one half
+  serves; `status` tells `ok` from `degraded`, and names `unavailable` and
+  `stopping`, which answer 503 ([operations.md](operations.md#what-a-start-does));
+- 503 on `/ws`, `/bridge` and `/ota-upload/<id>` while their half does not run;
 - the diagnostic report commands and their event `diagnostic_report`
   ([Diagnostic reports](#diagnostic-reports)), on both halves;
 - the bearer token (see operations).
