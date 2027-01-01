@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // storageLock is the lock file of --storage-path (lockStorage).
@@ -28,6 +29,12 @@ const storageLock = "storage.lock"
 func lockStorage(dir string) (release func(), err error) {
 	path := filepath.Join(dir, storageLock)
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) //nolint:gosec // G304: the operator's --storage-path
+	if errors.Is(err, syscall.EROFS) {
+		// A file system mounted read-only after an error still takes the lock.
+		if ro, oerr := os.Open(path); oerr == nil { //nolint:gosec // as above
+			f, err = ro, nil
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("--storage-path: %w", err)
 	}
@@ -49,7 +56,7 @@ func lockStorage(dir string) (release func(), err error) {
 // write left when the process or the host ended (settingsLeftover) is removed,
 // since it may hold a clear copy of what was deleted or sealed since; and one group or
 // others may read (a restored or copied file) is tightened to 0600. A file
-// that does not tighten is kept with a warning.
+// that does not go or does not tighten is kept with a warning.
 func tidySettings(dir string, log *slog.Logger) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -61,7 +68,9 @@ func tidySettings(dir string, log *slog.Logger) error {
 		path := filepath.Join(dir, name)
 		if e.Type().IsRegular() && settingsLeftover(name) {
 			if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("--storage-path: %w", err)
+				log.Warn("fabricserver.storage.leftover_kept", slog.String("file", name), slog.Any("error", err),
+					slog.String("reason", "a write of the settings file did not end, and its temporary file, which may hold secrets in clear, cannot be removed: remove it"))
+				continue
 			}
 			removed = true
 			log.Info("fabricserver.storage.leftover_removed", slog.String("file", name),

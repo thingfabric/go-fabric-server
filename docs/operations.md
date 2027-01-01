@@ -509,7 +509,8 @@ second one, whichever halves it runs, stops before it touches a file there.
 `server.json`, `nodes.json` and `bridge-credentials.json` are written through a
 new temporary file (`<name>.tmp-…`), synced, renamed into place and the
 directory synced; one a crash left is removed at the next start
-(`fabricserver.storage.leftover_removed`). One of the three that group or
+(`fabricserver.storage.leftover_removed`; `leftover_kept` where it cannot be,
+which does not stop the start). One of the three that group or
 others may read, a restored copy for example, is tightened to 0600 at start
 (`fabricserver.storage.tightened`).
 

@@ -137,3 +137,26 @@ func TestSecretFileOwnerAndSize(t *testing.T) {
 		t.Errorf("a file of %d bytes: %v", maxSecretFile+1, err)
 	}
 }
+
+// TestLeftoverThatStays: a temporary file that cannot be removed is told and
+// does not stop the start.
+func TestLeftoverThatStays(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs directory permissions that bind")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "server.json.tmp-1"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // a directory needs its x bit
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // as above
+	var logs lockedBuffer
+	if err := tidySettings(dir, slog.New(slog.NewTextHandler(&logs, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if got := logs.String(); !strings.Contains(got, "level=WARN msg=fabricserver.storage.leftover_kept file=server.json.tmp-1") || strings.Contains(got, "secret ") {
+		t.Fatalf("the log: %s", got)
+	}
+}
