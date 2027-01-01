@@ -115,7 +115,7 @@ func (s *Server) RenderedVersion(nodeID datatype.NodeID) string {
 }
 
 // KeepsRendering reports whether the cache takes over the values of n it
-// rendered while the node was at version, its data versions unchanged.
+// rendered while the node was at version, the values unchanged.
 func (s *Server) KeepsRendering(n *client.Node, version surface.Version) bool {
 	p, err := version.Profile()
 	if err != nil {
@@ -124,8 +124,8 @@ func (s *Server) KeepsRendering(n *client.Node, version surface.Version) bool {
 	prev := s.snapshot(n, nil)
 	prev.matter = p
 	const stale = `"stale"`
-	for k := range prev.attrs {
-		prev.attrs[k] = json.RawMessage(stale)
+	for k := range prev.rendered {
+		prev.rendered[k] = rendering{value: prev.rendered[k].value, json: json.RawMessage(stale)}
 	}
 	kept := false
 	for _, v := range s.snapshot(n, prev).attrs {

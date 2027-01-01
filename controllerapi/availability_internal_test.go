@@ -70,7 +70,7 @@ func newCacheRig(t *testing.T, restored bool, state client.ConnectionState) *cac
 func (r *cacheRig) entry(state client.ConnectionState) *nodeState {
 	st := &nodeState{
 		nodeID: 7, local: "n", attrs: map[string]json.RawMessage{"0/40/1": json.RawMessage(`"v"`)},
-		clusters: map[string]clusterState{}, endpoints: map[datatype.EndpointNumber]bool{0: true}, parents: map[datatype.EndpointNumber]datatype.EndpointNumber{},
+		endpoints: map[datatype.EndpointNumber]bool{0: true}, parents: map[datatype.EndpointNumber]datatype.EndpointNumber{},
 	}
 	if r.cur != nil {
 		st.primed, st.restored = r.cur.primed, r.cur.restored

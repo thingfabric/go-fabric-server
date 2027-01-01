@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Values the server reads on a schedule reach the clients: the consumption of an
+  Eve plug with older firmware and the Thread tables stood still on `/ws`, in
+  `attribute_updated` as well as in `get_node`, until the device reported another
+  change of the same cluster.
 - `camera_provide_ice_candidates`: two commands for one open session no longer
   mix. The candidates of a later command reach the camera after all of an
   earlier one.
