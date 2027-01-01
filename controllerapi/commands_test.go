@@ -692,6 +692,60 @@ func TestSubscribeEndsWhileAnswered(t *testing.T) {
 	}
 }
 
+// TestLostReportEndsTheSubscription: a subscription whose report was dropped for
+// a client that reads too slowly ends, and the client hears of it once it reads
+// again; its other subscription, which lost nothing, goes on.
+func TestLostReportEndsTheSubscription(t *testing.T) {
+	// The seam is the package's: no t.Parallel.
+	e := newEnv(t, envOptions{server: controllerapi.Options{DisableAutoSubscription: true}})
+	n := e.commission()
+	var report func(context.Context, *client.Report) error
+	closed := make(chan struct{})
+	restore := controllerapi.SetSubscribeNode(func(n *client.Node, ctx context.Context, req client.SubscribeRequest) (*client.Subscription, error) {
+		report = req.Updated
+		over := req.Closed
+		req.Closed = func(ctx context.Context) { over(ctx); close(closed) }
+		return n.Subscribe(ctx, req)
+	})
+	c := e.raw()
+	subscribe := func(key string) (id uint32) {
+		t.Helper()
+		f := c.call("subscribe", map[string]any{"node_id": n.NodeID, "attribute_paths": []string{key}, "min_interval": 0, "max_interval": 10, "keep_subscriptions": true})
+		if f.ErrorCode != nil {
+			t.Fatal(f.Details)
+		}
+		var res fsclient.Report
+		decode(t, f.Result, &res)
+		return res.SubscriptionID
+	}
+	lossy := subscribe(fmt.Sprintf("%d/6/0", e.lightEndpoint()))
+	restore()
+	other := subscribe("0/40/5")
+
+	// Nobody takes the client's frames meanwhile.
+	late := time.After(30 * time.Second)
+	for over := false; !over; {
+		_ = report(e.ctx, &client.Report{})
+		select {
+		case <-closed:
+			over = true
+		case <-late:
+			t.Fatal("reports without end, and the subscription goes on")
+		default:
+		}
+	}
+	ended, _ := c.next(eventOf("subscription_ended"))
+	var which fsclient.Report
+	decode(t, ended.Data, &which)
+	if which.SubscriptionID != lossy {
+		t.Errorf("subscription %d ended, want %d", which.SubscriptionID, lossy)
+	}
+	c.quiet(eventOf("subscription_ended"))
+	if f := c.call("unsubscribe", map[string]any{"node_id": n.NodeID, "subscription_id": other}); f.ErrorCode != nil {
+		t.Errorf("the other subscription: %s", f.Details)
+	}
+}
+
 // sameJSON compares two JSON documents as values, numbers by their text.
 func sameJSON(t *testing.T, a, b []byte) bool {
 	t.Helper()

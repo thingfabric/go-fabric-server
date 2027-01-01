@@ -333,7 +333,12 @@ holds its stream there after the client that opened it left. Here the server
 remembers which connection sent the `ProvideOffer` (without a session id) or
 the `SolicitOffer`, on either command, and sends the camera an `EndSession`
 when that connection closes. An offer still unanswered then is waited for up to
-ten seconds, since only the answer names the session to end. Everything else
+ten seconds, since only the answer names the session to end; that goes for the
+offer of a `camera_start_stream` too. An `EndSession` that fails is tried again
+after the camera's next reports, three times at most and 30 seconds apart, as
+go-fabric does for a `camera_start_stream`
+(`controller/camera/service.go:543-547` at v0.52.0); without the server's
+subscription to the camera there are no reports and no further try. Everything else
 about such a session stays as there: it has no owner, its signals go to every
 connection opted in, any client can answer, signal for and stop it, and its end
 is a `camera_session_ended` to the connections that hear those. A new offer in

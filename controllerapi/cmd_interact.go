@@ -362,6 +362,9 @@ func cmdWriteAttribute(ctx context.Context, s *Server, c *call) (any, *protocol.
 	if err != nil {
 		return nil, invalidArgs(c.req.Command, "%v", err)
 	}
+	if s.locksUsOut(datatype.ClusterID(*wp.Cluster), datatype.AttributeID(*wp.Element), value) {
+		return nil, invalidArgs(c.req.Command, lockOutRefusal)
+	}
 	// The check and the send are not one step: a write_atomic_attribute
 	// that takes the lock between them is not seen. matterjs-server's
 	// handleWriteAttribute checks the same way (ControllerCommandHandler.ts:1838-1870

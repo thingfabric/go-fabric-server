@@ -65,7 +65,7 @@ exactly; send ids as integer literals, never in exponent form.
 | 1 | NodeCommissionFailed | a failed commissioning, with `reason`, and `report_id` when go-fabric kept a pairing report of it ([Diagnostic reports](#diagnostic-reports)); `terms` with reason `terms-required` ([Terms and conditions](#terms-and-conditions)) |
 | 2 | NodeInterviewFailed | `interview_node` failing |
 | 3 | NodeNotReady | a node not commissioned, disabled or closed; a camera command after the server's camera service closed (`<command>: the camera service is closed`, go-fabric `camera.ErrClosed`); `/bridge` `surface` without a bound node |
-| 4 | NodeNotResolving | a node not reached (timeout, network failure) |
+| 4 | NodeNotResolving | a node not reached (timeout, network failure), or a sleeping one that did not wake for the command |
 | 5 | NodeNotExists | a `node_id` the controller does not hold |
 | 7 | SDKStackError | `read_attribute` without any value |
 | 8 | InvalidArguments | malformed or missing arguments; `reason: "invalid-payload"` for a pairing code of the wrong form; on `/bridge`, a `host` statement go-fabric refuses with `device.ErrNotBridged` (`host: <go-fabric's text>`), a declaration the kit or the node's surface policies refuse (an ahead-of-matter.js feature not enabled, naming the register IDs and `--bridge-extensions`) — a device type the specification level withholds is no refusal, `declare` names it in `withheld` |
@@ -115,7 +115,7 @@ The camera citations on this page are matterjs-server at `8e5c5ea4`:
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node; a subscription that ends while `subscribe` is still being set up is its error, one that ends after that is a `subscription_ended` behind the answer |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
-| `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences) |
+| `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences); `forget: true`, our extension, drops the node without its device |
 | `interview_node` | implemented | a full read without version filters |
 | `update_operational_certificate` | implemented | our extension: a new operational certificate for the node ([Renewing a node's certificate](#renewing-a-nodes-certificate)) |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
@@ -124,11 +124,11 @@ The camera citations on this page are matterjs-server at `8e5c5ea4`:
 | `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only; an SSID of 1 to 32 bytes, a password of at most 64, an id of at most 64 and 100 entries, else `InvalidArguments` ([B46](by_design.md)) |
 | `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs of at most 254 bytes, with the bounds of the Wi-Fi entries' id and count; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
 | `set_group`, `remove_group`, `get_groups` | our extension | the groups the controller sends to; keys are write-only ([Groups](#groups)) |
-| `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background |
+| `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background; a node that is not connected then shows the old label until the server starts again |
 | `get_matter_fabrics`, `remove_matter_fabric` | implemented | a removal the node refuses in its NOCResponse is `UnknownError` with the status's name, `InvalidFabricIndex` for an index the node does not have ([by_design.md](by_design.md) B42); `device_command` `RemoveFabric`, which the Home Assistant integration sends, answers with the NOCResponse as before |
 | `diagnostics` | implemented | `{info, nodes, events}`, the last 25 node events |
 | `get_loglevel`, `set_loglevel` | implemented | console level — the daemon's one level source, shared with the pages' Operation page (`PUT /api/v1/operation/log/level`); `file_loglevel` stays `null`: no log file, the pages' log ring is in memory |
-| `set_acl_entry` | implemented | the whole ACL of our fabric in one write, the entries without a FabricIndex; a subject naming the node itself is left out; result `[{path: {endpoint_id, cluster_id, attribute_id}, status}]`; `135` while the node's index for our fabric is not recorded ([Fabric-scoped lists](#fabric-scoped-lists)) |
+| `set_acl_entry` | implemented | the whole ACL of our fabric in one write, the entries without a FabricIndex; a subject naming the node itself is left out; a list without an administrator entry for this controller is `InvalidArguments` (see the differences); result `[{path: {endpoint_id, cluster_id, attribute_id}, status}]`; `135` while the node's index for our fabric is not recorded ([Fabric-scoped lists](#fabric-scoped-lists)) |
 | `set_node_binding` | implemented | the whole Binding list of `endpoint`, the entries without a FabricIndex; the same result shape and `135` |
 | `get_vendor_names` | implemented | the production DCL's vendor records, kept for a day; `filter_vendors` narrows them |
 | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd` | implemented | go-fabric's ICD client; `IcdStateData` with every key; a multi-admin refusal is `IcdMultiAdmin` (100) with matterjs-server's JSON details |
@@ -150,11 +150,36 @@ the credential commands ([operations.md](operations.md#the-pages)).
 
 A command the server does not answer is absent from `capabilities`.
 
+`camera_start_stream` has no time limit of its own. It is several commands to the
+camera in a row (allocations, perhaps with retries, then the offer), and each
+fails when the camera does not answer it, a silent offer after about 35 seconds
+(measured on a simulated camera). A second start on the same camera endpoint
+waits for the first (go-fabric `controller/camera/manager_session.go:126-133` at
+v0.52.0); other cameras and commands do not. `camera_stop_stream` with the
+start's `client_session_key` ends a running one.
+
+A command to a registered long-idle-time device (LIT ICD) that sleeps is held
+until the device checks in, and sent then: a read, a write or an invoke that a
+client asked for long before can switch something late. It waits for one idle
+period of the device at most, longer when the next check-in is known to be later
+(go-fabric `icd/peer_wakefulness.go:219-231` at v0.52.0), which can be hours; a
+device that did not wake by then is `NodeNotResolving` (4), and nothing was sent.
+A client that does not want to wait closes its connection: that ends the command
+unsent. matterjs-server answers `UnknownError` (0) for such a device, as for every
+error that is not its own (`WebSocketControllerHandler.ts:1153-1168` at
+`8e5c5ea4`).
+
 The search of `commission_with_code` and `commission_on_network`, and the
 attempts to open a session with the passcode, end when the client that asked
 disconnects; matterjs-server searches on (`docs/by_design.md` B44). From the
 moment a device took the passcode its commissioning runs to its end without the
 client, and the new node is announced to the others as ever.
+
+A commissioning that fails after the device joined the fabric, in the node's
+first read or in a save, answers the node all the same: the device no longer
+takes its code. The node can be unavailable until it is reached. The log has
+what failed (`fabricserver.commission.incomplete`): a node the store refused is
+unknown after a restart unless a later save succeeds.
 
 ### Terms and conditions
 
@@ -874,7 +899,9 @@ with a window. `node_updated` and `attribute_updated` coalesce (the latest
 per node, per path); past the cap (1000, or 20 per node) the waiting
 `attribute_updated` of a node that has more than 20 of them become one
 `node_updated`, which holds their values; then the oldest
-`node_event` and `subscription_report` frames are dropped; `node_added`,
+`node_event` and `subscription_report` frames are dropped, and a subscription
+that lost a report ends with `subscription_ended` (see the
+[differences](#deliberate-differences-from-matterjs-server)); `node_added`,
 `node_removed`, `endpoint_added`, `endpoint_removed` and
 `subscription_ended` are never dropped, and more of them than the cap close
 the connection, as do more waiting `thread_diagnostics_updated` of different
@@ -895,7 +922,8 @@ answers neither a ping nor sends a message for three pings in a row is
 disconnected (a ping sent while the connection queues, or while the server
 does not read from it, does not count).
 Metrics: `ws.connections`, `ws.queued_bytes`, `ws.dropped`,
-`ws.closed_overflow` (expvar, prefix `fabricserver.`).
+`ws.closed_overflow` (expvar, prefix `fabricserver.`). When a connection has
+caught up, the log says how many events it lost (`fabricserver.ws.drained`).
 
 At most `--max-connections` clients (32 by default,
 `controllerapi.Options.MaxConnections`) are served at once; one more gets
@@ -941,6 +969,10 @@ Ignorable by a client that does not know them:
   `terms` on their error ([Terms and conditions](#terms-and-conditions));
 - `basic` on `open_commissioning_window`
   ([Basic commissioning window](#basic-commissioning-window));
+- `forget: true` on `remove_node`: the node is removed even when its device
+  does not answer or refuses (see the
+  [differences](#deliberate-differences-from-matterjs-server); Go client:
+  `ForgetNode`);
 - the command `update_operational_certificate`, and `certificate` on its error
   ([Renewing a node's certificate](#renewing-a-nodes-certificate));
 - `ip_addresses` on a commissioned `matter` node of
@@ -1022,6 +1054,10 @@ on go-fabric ([#215](https://github.com/thingfabric/go-fabric-server/issues/215)
   `DataModelRevision`, up to `attempts` times, and its outcome answers
   every address (with `details`, the read's round trip, or its error). A
   closed or uncommissioned node keeps its errors.
+- `commission_with_code` and `commission_on_network` answer the node when
+  something fails after the device joined ([Commands](#commands)).
+  matterjs-server answers `NodeCommissionFailed` then
+  (`ControllerCommandHandler.ts:2549-2553`, `:2593-2598` at `8e5c5ea4`).
 - `remove_node` of a node that failed to load forgets it locally (go-fabric
   `client.Registry.Forget`: its rows and its peer go, no fabric operation
   reaches it) and answers success, without `node_removed` (no `node_added`
@@ -1035,14 +1071,35 @@ on go-fabric ([#215](https://github.com/thingfabric/go-fabric-server/issues/215)
   a failed attempt for any other; with `--disable-auto-subscription` it
   always makes the attempt first
   (`ControllerCommandHandler.ts:2789-2820` at `8e5c5ea4`). The device keeps
-  the fabric there until a factory reset.
-- A removal the server's stop cut short is not forgotten: after the restart
+  the fabric there until a factory reset. Here a client asks for that with
+  `forget: true`, which the `details` of the failed command name: for a device
+  that is broken, gone or was reset. The server tries the device once more, for
+  30 seconds at most, and then drops the node whether the device was not reached
+  or refused, with a warning in the log. A device that still holds the fabric
+  needs a factory reset before it can be commissioned again. Without the
+  argument nothing changes.
+- A removal goes on without the client that asked for it, for two minutes at
+  most after it disconnected. One the server's stop cut short is not forgotten:
+  after the restart
   the node is listed with `available: false` and not connected
   (go-fabric `client.Node.DecommissionUnfinished`), because its device may
   have left the fabric. Another `remove_node` removes it from the device or,
   when the device is not reached, forgets it locally with a warning in the
   log. A device that was only switched off then still holds the fabric and
   needs a factory reset. A device that refuses keeps its node.
+- `set_acl_entry`, and `write_attribute` to the same list (`0/31/0`), refuse a
+  list that would lock this controller out of the device, with
+  `InvalidArguments` and before anything is sent. One entry has to give
+  `controller_node_id`, or with no subjects every node of the fabric,
+  `Administer` (5) through `CASE` (2) without targets. matterjs-server writes
+  such a list (`ControllerCommandHandler.ts:3095-3144` at `8e5c5ea4`); the
+  device then refuses it everything, `remove_node` too, until a factory reset.
+- A subscription of a client (`subscribe`) that lost a `subscription_report`
+  because the client read too slowly ends with `subscription_ended`, after the
+  reports still queued. matterjs-server drops the report and goes on
+  (`docs/websockets_api.md:2248-2250` at `8e5c5ea4`), so a value reported only
+  once stays wrong at the client. A client subscribes again, as after every
+  `subscription_ended`, and the answer has the current values.
 - A connection that leaves more than 16 MiB of responses unread (twice its
   largest response when that is larger) is closed; matterjs-server sends
   responses without a bound until its 5-minute watchdog

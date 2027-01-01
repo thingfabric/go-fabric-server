@@ -6,6 +6,7 @@ package controllerapi
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
@@ -70,6 +71,29 @@ func SetWriteToNode(f func(*client.Node, context.Context, []client.WriteRequest,
 	prev := writeToNode
 	writeToNode = f
 	return func() { writeToNode = prev }
+}
+
+// SetForgetAttempt sets how long remove_node with forget tries the device; the
+// returned function restores it.
+func SetForgetAttempt(d time.Duration) (restore func()) {
+	prev := forgetAttempt
+	forgetAttempt = d
+	return func() { forgetAttempt = prev }
+}
+
+// SetRawEndRetryDelay sets the least time between two retries of a failed
+// EndSession of the raw route; the returned function restores it.
+func SetRawEndRetryDelay(d time.Duration) (restore func()) {
+	prev := rawEndRetryDelay
+	rawEndRetryDelay = d
+	return func() { rawEndRetryDelay = prev }
+}
+
+// RawLeftovers is the number of sessions whose end is to be tried again.
+func (s *Server) RawLeftovers() int {
+	s.camMu.Lock()
+	defer s.camMu.Unlock()
+	return len(s.rawLeftovers)
 }
 
 // RawSessions is the number of sessions of send_webrtc_provider_command that

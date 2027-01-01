@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -228,6 +229,37 @@ func TestConnCoalescesAndDrops(t *testing.T) {
 	}
 	if built != 1 {
 		t.Fatalf("built %d times: a superseded frame is never built", built)
+	}
+}
+
+// TestConnTellsOfADrop: whoever sent a droppable frame hears that it was given
+// up, once and for that frame alone, and the log has the count after the drain.
+func TestConnTellsOfADrop(t *testing.T) {
+	sock := newSlowSocket()
+	var log strings.Builder // written under the connection's lock, read after Close
+	c := protocol.NewConn(t.Context(), sock, protocol.ConnOptions{
+		HighWater: 4, HighWaterCeiling: 8, CapBase: 2, Logger: slog.New(slog.NewTextHandler(&log, nil)),
+	})
+	defer c.Close()
+	var dropped []string
+	send := func(v string) { c.SendDroppable([]byte(v), func() { dropped = append(dropped, v) }) }
+	send("sent")
+	congest(t, c)
+	for _, v := range []string{"e1", "e2", "e3", "e4"} {
+		send(v)
+	}
+	if !slices.Equal(dropped, []string{"e1", "e2"}) {
+		t.Fatalf("told of %q", dropped)
+	}
+	sock.release()
+	waitFor(t, "the drain", func() bool { return !c.Queued() })
+	if got := sock.frames(); !slices.Equal(got, []string{"sent", "0123456789-big-frame", "e3", "e4"}) {
+		t.Fatalf("frames %q", got)
+	}
+	c.Close()
+	<-c.Done()
+	if !strings.Contains(log.String(), "msg=fabricserver.ws.drained conn=\"\" dropped=2") {
+		t.Errorf("log %s", log.String())
 	}
 }
 

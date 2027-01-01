@@ -114,6 +114,11 @@ file go-fabric@v0.51.0:cluster/spec/json.go 715
 file go-fabric@v0.51.0:controller/camera/service.go 787
 file go-fabric@v0.51.0:controller/camera/session.go 919
 file go-fabric@v0.51.0:transport/tcp/frame.go 118
+file go-fabric@v0.52.0:client/peer/timing.go 148
+file go-fabric@v0.52.0:controller/camera/manager_session.go 507
+file go-fabric@v0.52.0:controller/camera/service.go 800
+file go-fabric@v0.52.0:controller/client/label.go 144
+file go-fabric@v0.52.0:icd/peer_wakefulness.go 541
 file matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts 484
 file matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts 54
 file matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts 453
@@ -427,6 +432,11 @@ cite go-fabric@v0.51.0:cluster/spec/json.go:70-79 7a5dd1c5ad87810c
 cite go-fabric@v0.51.0:controller/camera/service.go:534-546 3339b7db0a3e989e
 cite go-fabric@v0.51.0:controller/camera/session.go:263-263 2b28abdaf56d91b2
 cite go-fabric@v0.51.0:transport/tcp/frame.go:25-25 ab6d8d1c902442ff
+cite go-fabric@v0.52.0:client/peer/timing.go:103-103 4d766b4625cd7e5a
+cite go-fabric@v0.52.0:controller/camera/manager_session.go:126-133 517a503603e7d21d
+cite go-fabric@v0.52.0:controller/camera/service.go:543-547 aa9726b129127edd
+cite go-fabric@v0.52.0:controller/client/label.go:16-27 169deae6d408c658
+cite go-fabric@v0.52.0:icd/peer_wakefulness.go:219-231 d9eda1a6d5de0533
 cite matter.js@2fc8945be:packages/protocol/src/certificate/CertificateAuthority.ts:304-305 0b77b064567d94c5
 cite matter.js@2fc8945be:packages/thread-br-client/src/discovery/BorderRouterEntry.ts:15-54 cad4ccb8dab0fc50
 cite matter.js@3724f2949:support/chip-testing/src/cert/matter-server-icd-client.ts:39-40 da448ed084f082d9
@@ -494,6 +504,7 @@ cite matterjs-server@8e5c5ea4:docs/websockets_api.md:2082-2084 e1ed3200e16b8af3
 cite matterjs-server@8e5c5ea4:docs/websockets_api.md:2107-2117 2512cc6254769edf
 cite matterjs-server@8e5c5ea4:docs/websockets_api.md:214-219 748dbb3ea2c919f7
 cite matterjs-server@8e5c5ea4:docs/websockets_api.md:2170-2170 7d65fe65e286520f
+cite matterjs-server@8e5c5ea4:docs/websockets_api.md:2248-2250 b335b13fde80014e
 cite matterjs-server@8e5c5ea4:docs/websockets_api.md:2248-2252 704ddb74b2dd7999
 cite matterjs-server@8e5c5ea4:docs/websockets_api.md:2250-2250 14c4dbbc78ecd11a
 cite matterjs-server@8e5c5ea4:docs/websockets_api.md:2254-2263 7f017882b4f01935
@@ -686,7 +697,9 @@ cite matterjs-server@8e5c5ea4:packages/ws-controller/src/controller/ControllerCo
 cite matterjs-server@8e5c5ea4:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2517-2534 14aebcd6da8899ca
 cite matterjs-server@8e5c5ea4:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2522-2522 be4409a338bd621b
 cite matterjs-server@8e5c5ea4:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2539-2589 50369f9f15e4ee6d
+cite matterjs-server@8e5c5ea4:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2549-2553 94e9b155c29cde21
 cite matterjs-server@8e5c5ea4:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2587-2601 ce43b0b1191bcb1d
+cite matterjs-server@8e5c5ea4:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2593-2598 45e0167cd4e6fd7f
 cite matterjs-server@8e5c5ea4:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2595-2595 f73df8d6fb25da35
 cite matterjs-server@8e5c5ea4:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2597-2597 c04706de36e0edc7
 cite matterjs-server@8e5c5ea4:packages/ws-controller/src/controller/ControllerCommandHandler.ts:2600-2600 eefdbffe4084b7d1

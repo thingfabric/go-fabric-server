@@ -6,6 +6,7 @@ package controllerapi_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	csdef "thingfabric.dev/go-fabric/cluster/spec/cameraavstreammanagement"
 	onoffdef "thingfabric.dev/go-fabric/cluster/spec/onoff"
 	wpdef "thingfabric.dev/go-fabric/cluster/spec/webrtctransportprovider"
 	"thingfabric.dev/go-fabric/contract"
@@ -24,6 +26,7 @@ import (
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 
+	"thingfabric.dev/go-fabric-server/controllerapi"
 	"thingfabric.dev/go-fabric-server/protocol"
 )
 
@@ -582,48 +585,149 @@ func (p *gatedProvider) MatterInvoke(ctx context.Context, id datatype.CommandID,
 	return resp, err
 }
 
-// TestCameraRawSessionOfAGoneConnection: a session whose id the camera tells
-// after the connection that asked for it closed ends as well.
-func TestCameraRawSessionOfAGoneConnection(t *testing.T) {
+// providerSite is a commissioned device with the stream management of a test
+// camera and the WebRTC provider that provider makes of the camera's; at are its
+// node and endpoint.
+func providerSite(t *testing.T, provider func(contract.ClusterServer) contract.ClusterServer) (e *env, port *cameratest.Port, at map[string]any) {
+	t.Helper()
+	cam, err := cameratest.New(cameratest.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := device.NewOnOffPlugInUnit(t.Context(), device.Options{Surface: matter16, StableKey: device.StringKey("gated:1"), Name: "gated"},
+		onoffdef.Declare{}, device.HostServer(provider(cam.Device().Server(wpdef.ClusterID))), device.HostServer(cam.Device().Server(csdef.ClusterID)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e = newEnv(t, envOptions{bridged: d, camera: true})
+	id := e.commission().NodeID
+	ep, ok := e.dev.EndpointOf("gated:1")
+	if !ok {
+		t.Fatal("the device has no endpoint")
+	}
+	return e, cam.Port(), map[string]any{"node_id": id, "endpoint_id": ep}
+}
+
+// rawOffer are the arguments of a ProvideOffer on a raw route.
+func rawOffer(at, more map[string]any) map[string]any {
+	args := map[string]any{
+		"command_name": "ProvideOffer",
+		"payload":      map[string]any{"webRtcSessionId": nil, "sdp": testOffer, "streamUsage": 3, "videoStreams": []int{1}},
+	}
+	maps.Copy(args, at)
+	maps.Copy(args, more)
+	return args
+}
+
+// startOffer are the arguments of a camera_start_stream.
+func startOffer(at map[string]any) map[string]any {
+	args := map[string]any{"stream_usage": "LiveView", "sdp": testOffer, "audio": false}
+	maps.Copy(args, at)
+	return args
+}
+
+// TestCameraSessionOfAGoneConnection: a session whose id the camera tells after
+// the connection that asked for it closed ends as well.
+func TestCameraSessionOfAGoneConnection(t *testing.T) {
 	t.Parallel()
+	routes := map[string]func(at map[string]any) map[string]any{"camera_start_stream": startOffer}
 	for command, more := range rawRoutes {
+		routes[command] = func(at map[string]any) map[string]any { return rawOffer(at, more) }
+	}
+	for command, args := range routes {
 		t.Run(command, func(t *testing.T) {
 			t.Parallel()
-			cam, err := cameratest.New(cameratest.Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			p := &gatedProvider{ClusterServer: cam.Device().Server(wpdef.ClusterID), taken: make(chan struct{}, 1), gate: make(chan struct{})}
-			d, err := device.NewOnOffPlugInUnit(t.Context(), device.Options{Surface: matter16, StableKey: device.StringKey("gated:1"), Name: "gated"},
-				onoffdef.Declare{}, device.HostServer(p))
-			if err != nil {
-				t.Fatal(err)
-			}
-			e := newEnv(t, envOptions{bridged: d, camera: true})
-			id := e.commission().NodeID
-			ep, ok := e.dev.EndpointOf("gated:1")
-			if !ok {
-				t.Fatal("the device has no endpoint")
-			}
-			args := map[string]any{
-				"node_id": id, "endpoint_id": ep, "command_name": "ProvideOffer",
-				"payload": map[string]any{"webRtcSessionId": nil, "sdp": testOffer, "streamUsage": 3, "videoStreams": []int{1}},
-			}
-			maps.Copy(args, more)
+			taken, gate := make(chan struct{}, 1), make(chan struct{})
+			e, port, at := providerSite(t, func(p contract.ClusterServer) contract.ClusterServer {
+				return &gatedProvider{ClusterServer: p, taken: taken, gate: gate}
+			})
 			a := e.raw()
-			a.send(command, args)
-			<-p.taken
+			a.send(command, args(at))
+			<-taken
 			_ = a.ws.CloseNow()
 			// Long enough for the server to see the close.
 			time.Sleep(200 * time.Millisecond)
-			close(p.gate)
+			close(gate)
 			waitFor(t, func() bool {
-				offers := cam.Port().Offers()
-				_, ended := cam.Port().Ended(offers[0].SessionID)
+				offers := port.Offers()
+				_, ended := port.Ended(offers[0].SessionID)
 				return ended
 			})
 			if n := e.api.RawSessions(); n != 0 {
 				t.Errorf("%d sessions left to end", n)
+			}
+		})
+	}
+}
+
+// refusingProvider is a camera's WebRTC Transport Provider that fails every
+// EndSession while refuse is set, as one out of reach does, and counts them.
+type refusingProvider struct {
+	contract.ClusterServer
+	refuse atomic.Bool
+	failed atomic.Int32
+}
+
+func (p *refusingProvider) MatterInvoke(ctx context.Context, id datatype.CommandID, fields any) (any, error) {
+	if id == wpdef.CmdEndSession && p.refuse.Load() {
+		p.failed.Add(1)
+		return nil, errors.New("out of reach")
+	}
+	return p.ClusterServer.MatterInvoke(ctx, id, fields)
+}
+
+// TestCameraRawEndIsRetried: the EndSession of a raw session whose client went
+// is tried again after the camera's next reports, three times at most.
+func TestCameraRawEndIsRetried(t *testing.T) {
+	t.Cleanup(controllerapi.SetRawEndRetryDelay(0))
+	for command, more := range rawRoutes {
+		t.Run(command, func(t *testing.T) {
+			p := &refusingProvider{}
+			e, port, at := providerSite(t, func(own contract.ClusterServer) contract.ClusterServer {
+				p.ClusterServer = own
+				return p
+			})
+			b := e.raw()
+			on := false
+			report := func() {
+				t.Helper()
+				on = !on
+				name := map[bool]string{true: "On", false: "Off"}[on]
+				f := b.call("device_command", map[string]any{"node_id": at["node_id"], "endpoint_id": e.lightEndpoint(), "cluster_id": 6, "command_name": name, "payload": map[string]any{}})
+				if f.ErrorCode != nil {
+					t.Fatalf("%s: %s", name, f.Details)
+				}
+			}
+			open := func() (session uint16) {
+				t.Helper()
+				a := e.raw()
+				if f := a.call(command, rawOffer(at, more)); f.ErrorCode != nil {
+					t.Fatalf("offer: %s", f.Details)
+				}
+				p.failed.Store(0)
+				p.refuse.Store(true)
+				_ = a.ws.Close(websocket.StatusNormalClosure, "")
+				waitFor(t, func() bool { return p.failed.Load() == 1 && e.api.RawLeftovers() == 1 })
+				return port.LastOffer().SessionID
+			}
+
+			back := open()
+			p.refuse.Store(false)
+			report()
+			waitFor(t, func() bool { _, ended := port.Ended(back); return ended })
+			waitFor(t, func() bool { return e.api.RawLeftovers() == 0 })
+
+			open()
+			for retries := int32(1); retries <= 3; retries++ {
+				waitFor(t, func() bool { return p.failed.Load() > retries || e.api.RawLeftovers() == 1 })
+				report()
+				waitFor(t, func() bool { return p.failed.Load() > retries })
+			}
+			waitFor(t, func() bool { return e.api.RawLeftovers() == 0 })
+			report()
+			time.Sleep(200 * time.Millisecond)
+			if n := p.failed.Load(); n != 4 {
+				t.Errorf("%d EndSessions, want the first and three more", n)
 			}
 		})
 	}

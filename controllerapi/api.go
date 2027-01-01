@@ -220,6 +220,9 @@ type Server struct {
 	// device_command opened, by the connection each ends with (rawOpened); camMu guards
 	// them.
 	rawSessions map[sessionAt]*wsConn
+	// rawLeftovers are the sessions of that kind whose connection went and
+	// whose EndSession failed (retryRawEnds); camMu guards them.
+	rawLeftovers map[sessionAt]rawLeftover
 	// iceSends is the last camera_provide_ice_candidates of each open
 	// session, closed when its sends are done (inSessionOrder); iceMu guards
 	// it.
@@ -315,7 +318,7 @@ func New(opts Options) (*Server, error) {
 	return &Server{
 		life: life, endOfLife: endOfLife,
 		opts: opts, matter: matter, log: log, meter: protocol.NewMeter(opts.Metrics), cfg: cfg,
-		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{}, rawSessions: map[sessionAt]*wsConn{}, iceSends: map[sessionAt]chan struct{}{},
+		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{}, rawSessions: map[sessionAt]*wsConn{}, rawLeftovers: map[sessionAt]rawLeftover{}, iceSends: map[sessionAt]chan struct{}{},
 		dirty: map[string]bool{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}),
 	}, nil
 }
@@ -328,18 +331,28 @@ func New(opts Options) (*Server, error) {
 // registry's Close ends them too.
 func (s *Server) Observe(reg *client.Registry) (stop func()) {
 	mark := func(_ context.Context, n *client.Node) { s.markDirty(n.ID()) }
+	heard := func(ctx context.Context, n *client.Node) {
+		mark(ctx, n)
+		s.retryRawEnds(ctx, n)
+	}
 	stops := []func(){
 		reg.OnNodeEndpointInstalled(func(ctx context.Context, n *client.Node, _ *client.Endpoint) { mark(ctx, n) }),
 		reg.OnNodeClusterInstalled(func(ctx context.Context, n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(ctx, n) }),
 		reg.OnNodeClusterReplaced(func(ctx context.Context, n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(ctx, n) }),
 		reg.OnNodeClusterDeleted(func(ctx context.Context, n *client.Node, _ *client.Endpoint, _ *client.Cluster) { mark(ctx, n) }),
-		reg.OnNodeChanged(mark),
-		reg.OnNodeConnectionStateChanged(func(ctx context.Context, n *client.Node, _ client.ConnectionState) { mark(ctx, n) }),
+		reg.OnNodeChanged(heard),
+		reg.OnNodeConnectionStateChanged(func(ctx context.Context, n *client.Node, _ client.ConnectionState) { heard(ctx, n) }),
 		reg.OnNodeSeeded(mark),
 		reg.OnNodeCommissioned(mark),
-		reg.OnNodeDecommissioned(func(_ context.Context, n *client.Node) { s.decommissioned(n.ID()) }),
+		reg.OnNodeDecommissioned(func(_ context.Context, n *client.Node) {
+			s.dropRawLeftovers(n.ID())
+			s.decommissioned(n.ID())
+		}),
 		// A node forgotten on the web UI's pages is deleted, not decommissioned.
-		reg.OnNodeDeleted(mark),
+		reg.OnNodeDeleted(func(ctx context.Context, n *client.Node) {
+			s.dropRawLeftovers(n.ID())
+			mark(ctx, n)
+		}),
 		reg.OnNodeEvent(func(_ context.Context, n *client.Node, e client.RecordedEvent) {
 			s.nodeEvent(n.Version(), n.ID(), e.EventData)
 		}),
@@ -468,7 +481,8 @@ func (s *Server) Health() (healthy bool, nodes int) {
 // caller's cancellation (go-fabric PairOptions.CommissionTimeout's doc):
 // go-fabric expires the device's fail-safe, waiting at most 2 s, so the
 // device rolls back and can be commissioned again; one past
-// CommissioningComplete finishes.
+// CommissioningComplete finishes. A removal in flight goes on until the registry
+// closes, so the node's record says that it is unfinished.
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
 	if s.closing {
@@ -588,6 +602,13 @@ func (s *Server) newConn(ctx context.Context, ws *websocket.Conn, remote string)
 	}
 	s.conns[c] = struct{}{}
 	return c
+}
+
+// lingering is ctx's values on a context that ends d after ctx does.
+func lingering(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	lctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(d, cancel) })
+	return lctx, func() { stop(); cancel() }
 }
 
 // detachedFrom is ctx's values on a context that ends after timeout or

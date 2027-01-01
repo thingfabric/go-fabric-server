@@ -236,8 +236,9 @@ func isHex(s string) bool {
 // The first connection that sets it owns it until it disconnects; a pinned
 // --default-fabric-label ignores every request. The label is stored for the next
 // start, set on our fabric, and pushed to every connected node in the background
-// (client.Registry.SetFabricLabel, go-fabric v0.12.1; a node offline gets it at
-// its next connection), as matterjs-server pushes it
+// (client.Registry.SetFabricLabel; a node that is not connected then keeps the
+// old label until this server starts again: go-fabric compares it once per start,
+// controller/client/label.go:16-27 at v0.52.0), as matterjs-server pushes it
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1704-1773 at
 // 8e5c5ea4); a newer label cancels the push of an older one, and the answer does
 // not wait for it. A label the store and the fabric already hold tells no node
@@ -351,6 +352,18 @@ func (s *Server) endLabelPush() {
 	<-done
 }
 
+// beginBackground counts work Shutdown waits for, which ends with bg.Done; false
+// once Shutdown began.
+func (s *Server) beginBackground() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return false
+	}
+	s.bg.Add(1)
+	return true
+}
+
 // pushLabel sets our fabric's label and brings it in the background to the nodes
 // that are connected, ending a push still running first ([Server.endLabelPush]);
 // the caller holds applyMu. Once Shutdown began it starts none and returns
@@ -361,13 +374,9 @@ func (s *Server) pushLabel(parent context.Context, label string) error {
 	if b == nil {
 		return nil
 	}
-	s.mu.Lock()
-	if s.closing {
-		s.mu.Unlock()
+	if !s.beginBackground() {
 		return ErrServerClosed
 	}
-	s.bg.Add(1)
-	s.mu.Unlock()
 	s.endLabelPush()
 	s.labelPushes.Add(1)
 	ctx, cancel := context.WithTimeout(parent, labelPushTimeout)

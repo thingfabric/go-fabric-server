@@ -9,11 +9,14 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
 	"time"
 
+	"thingfabric.dev/go-fabric/cluster/spec"
+	acldef "thingfabric.dev/go-fabric/cluster/spec/accesscontrol"
 	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/dcl/snapshot"
@@ -71,6 +74,9 @@ func (s *Server) writeList(ctx context.Context, command string, n *client.Node, 
 	if err != nil {
 		return nil, invalidArgs(command, "%v", err)
 	}
+	if s.locksUsOut(datatype.ClusterID(cl.ID), datatype.AttributeID(a.ID), value) {
+		return nil, invalidArgs(command, lockOutRefusal)
+	}
 	path := client.AttributePath{Endpoint: ep, Cluster: datatype.ClusterID(cl.ID), Attribute: datatype.AttributeID(a.ID), HasEndpoint: true, HasCluster: true, HasAttribute: true}
 	statuses, err := writeToNode(n, ctx, []client.WriteRequest{{Path: path, Value: value}}, client.WriteOptions{Timed: timed})
 	failed, err := writeFailure(statuses, err)
@@ -83,10 +89,40 @@ func (s *Server) writeList(ctx context.Context, command string, n *client.Node, 
 	return []listWriteResult{r}, nil
 }
 
+// lockOutRefusal is the refusal of an access control list without an entry for
+// our own node.
+const lockOutRefusal = "the list has no entry that gives this controller (controller_node_id) Administer (5) through CASE (2) without targets; " +
+	"with it the device would refuse this controller everything, its own removal too, until a factory reset"
+
+// locksUsOut reports whether value, written to the attribute, is an access
+// control list that takes our node's administration of the device away: none of
+// its entries has the privilege Administer, the auth mode CASE, our node id
+// among its subjects or none at all, which is every node of the fabric, and no
+// target. What does not decode as such a list is the device's to refuse.
+func (s *Server) locksUsOut(cluster datatype.ClusterID, attribute datatype.AttributeID, value client.Encodable) bool {
+	if cluster != acldef.ClusterID || attribute != acldef.AttrAcl {
+		return false
+	}
+	v, err := client.ValueOf(value)
+	if err != nil {
+		return false
+	}
+	entries, err := spec.DecodeList(spec.DecodeStruct[acldef.AccessControlEntryStruct])(v)
+	if err != nil {
+		return false
+	}
+	us := uint64(s.b().Fabric().RootNodeID)
+	return !slices.ContainsFunc(entries, func(e acldef.AccessControlEntryStruct) bool {
+		return e.Privilege == acldef.AccessControlEntryPrivilegeAdminister && e.AuthMode == acldef.AccessControlEntryAuthModeCase &&
+			len(e.Targets.Value) == 0 && (len(e.Subjects.Value) == 0 || slices.Contains(e.Subjects.Value, us))
+	})
+}
+
 // cmdSetACLEntry replaces our fabric's ACL entries on the node
 // (ControllerCommandHandler.ts:3095-3144): the node's own id is taken out of the
 // subjects, since a node needs no entry for itself; an entry that then has none
-// is dropped, and the call still succeeds.
+// is dropped, and the call still succeeds. A list that would lock this
+// controller out is refused, which matterjs-server sends (locksUsOut).
 func cmdSetACLEntry(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		nodeArg
