@@ -6,18 +6,44 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `remove_node` takes `forget`: with `true` a node is removed here even when its
+  device does not answer, because it broke or was reset. A device that still
+  holds the fabric needs a factory reset before it can be commissioned again.
+  Without it nothing changes, and the error names it.
+- Go client: `ForgetNode`; `ErrUnanswered`, which tells a request that was sent
+  and has no answer from one that was never sent; `Err`, the reason a connection
+  ended. The package documentation says what a host does after the end.
+
 ### Changed
 
 - **The matterjs-server pin of the `/ws` contract is 1.6.2** (`8e5c5ea4`, was
   1.6.1). The schema version stays 15, and no command, argument or event is new.
   Three things about WebRTC signalling wait on go-fabric (`docs/protocol.md`,
   "Not yet adopted").
+- `set_acl_entry`, `write_attribute`: an access control list that leaves this
+  controller without administration of the device is refused. The device would
+  refuse its removal too, until a factory reset.
+- **Go client, breaking:** `Events` is closed when the connection ends; a receive
+  outside a `range` needs the second value. `OpenBasicCommissioningWindow` fails
+  on a server that does not know the basic window instead of opening another one.
 - `device_command`, `batched_device_commands`: `command_name` is taken with
   separators too (`move_to_level`), as matterjs-server takes it. It was refused
   with error 8.
 
 ### Fixed
 
+- A removal that the client's end or the daemon's stop cut short stays known as
+  unfinished, so its node can be removed after the restart.
+- A device that joined the fabric is answered as commissioned although a later
+  step failed; the log has the failure. It was answered as failed while the node
+  was in the list.
+- A command to a sleeping device that does not wake ends with `NodeNotResolving`.
+- Camera sessions of a client that went end, also one that was being opened and
+  one whose first end failed.
+- A client whose own subscription lost a report gets `subscription_ended`; it was
+  not told that a value was missing.
 - **Sealing: a key file is forced to the disk before anything is sealed under
   it.** The add-on's start script, or a user, writes the key a moment before the
   databases are sealed; a power cut in that moment could leave sealed databases
