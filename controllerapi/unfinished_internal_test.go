@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"time"
 
 	"thingfabric.dev/go-fabric/client/exchange"
 	"thingfabric.dev/go-fabric/controller/client"
+
+	"thingfabric.dev/go-fabric-server/protocol"
 )
 
 // fakeRemover ends a decommission with err and counts what it forgets.
@@ -23,11 +26,11 @@ type fakeRemover struct {
 func (f *fakeRemover) Decommission(context.Context, *client.Node) error { return f.err }
 func (f *fakeRemover) Forget(context.Context, *client.Node) error       { f.forgotten++; return nil }
 
-// TestRemoveNodeForgetsOnlyAnInterruptedRemoval: a node is forgotten without its
-// device only when an earlier removal of it was cut short and the device is not
-// reached. A device that refuses, or that no removal was sent to before, keeps
-// its node.
-func TestRemoveNodeForgetsOnlyAnInterruptedRemoval(t *testing.T) {
+// TestRemoveNodeForgets: a node is forgotten without its device when an earlier
+// removal of it was cut short and the device is not reached, or when the client
+// asked for that. Otherwise a device that refuses or is not reached keeps its
+// node, and so does a failure that is not the device's.
+func TestRemoveNodeForgets(t *testing.T) {
 	silent := fmt.Errorf("peer: %w", exchange.ErrRetransmissionLimit)
 	refused := errors.New("removing the node failed with status 11")
 	for name, c := range map[string]struct {
@@ -68,5 +71,14 @@ func TestRemoveNodeForgetsOnlyAnInterruptedRemoval(t *testing.T) {
 				t.Errorf("error %v, forgotten %d; want %v, %d", err, reg.forgotten, want, c.forgotten)
 			}
 		})
+	}
+}
+
+// TestNodeErrorOfASleepingDevice: a device that did not wake for a command is a
+// node not reached.
+func TestNodeErrorOfASleepingDevice(t *testing.T) {
+	err := nodeError("device_command", fmt.Errorf("invoke: %w", &client.ICDPeerAsleepError{Timeout: time.Hour}))
+	if err.ErrorCode != protocol.NodeNotResolving {
+		t.Errorf("code %d (%s), want %d", err.ErrorCode, err.Details, protocol.NodeNotResolving)
 	}
 }

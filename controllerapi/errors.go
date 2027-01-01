@@ -34,9 +34,12 @@ func statusOf(err error) (status int, cluster *int, ok bool) {
 }
 
 // unreachable reports whether err says the node could not be reached:
-// a timeout or a failure of the exchange layer.
+// a timeout, a failure of the exchange layer, or a sleeping device that did not
+// wake while the interaction was held for it.
 func unreachable(err error) bool {
-	return errors.Is(err, context.DeadlineExceeded) ||
+	var asleep *client.ICDPeerAsleepError
+	return errors.As(err, &asleep) ||
+		errors.Is(err, context.DeadlineExceeded) ||
 		errors.Is(err, exchange.ErrRetransmissionLimit) ||
 		errors.Is(err, exchange.ErrNetwork) ||
 		errors.Is(err, exchange.ErrTransient) ||

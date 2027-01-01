@@ -65,7 +65,7 @@ exactly; send ids as integer literals, never in exponent form.
 | 1 | NodeCommissionFailed | a failed commissioning, with `reason`, and `report_id` when go-fabric kept a pairing report of it ([Diagnostic reports](#diagnostic-reports)); `terms` with reason `terms-required` ([Terms and conditions](#terms-and-conditions)) |
 | 2 | NodeInterviewFailed | `interview_node` failing |
 | 3 | NodeNotReady | a node not commissioned, disabled or closed; a camera command after the server's camera service closed (`<command>: the camera service is closed`, go-fabric `camera.ErrClosed`); `/bridge` `surface` without a bound node |
-| 4 | NodeNotResolving | a node not reached (timeout, network failure) |
+| 4 | NodeNotResolving | a node not reached (timeout, network failure), or a sleeping one that did not wake for the command |
 | 5 | NodeNotExists | a `node_id` the controller does not hold |
 | 7 | SDKStackError | `read_attribute` without any value |
 | 8 | InvalidArguments | malformed or missing arguments; `reason: "invalid-payload"` for a pairing code of the wrong form; on `/bridge`, a `host` statement go-fabric refuses with `device.ErrNotBridged` (`host: <go-fabric's text>`), a declaration the kit or the node's surface policies refuse (an ahead-of-matter.js feature not enabled, naming the register IDs and `--bridge-extensions`) — a device type the specification level withholds is no refusal, `declare` names it in `withheld` |
@@ -149,6 +149,17 @@ decommission is `remove_node`, and their credential list is the store of
 the credential commands ([operations.md](operations.md#the-pages)).
 
 A command the server does not answer is absent from `capabilities`.
+
+A command to a registered long-idle-time device (LIT ICD) that sleeps is held
+until the device checks in, and sent then: a read, a write or an invoke that a
+client asked for long before can switch something late. It waits for one idle
+period of the device at most, longer when the next check-in is known to be later
+(go-fabric `icd/peer_wakefulness.go:219-231` at v0.52.0), which can be hours; a
+device that did not wake by then is `NodeNotResolving` (4), and nothing was sent.
+A client that does not want to wait closes its connection: that ends the command
+unsent. matterjs-server answers `UnknownError` (0) for such a device, as for every
+error that is not its own (`WebSocketControllerHandler.ts:1153-1168` at
+`8e5c5ea4`).
 
 The search of `commission_with_code` and `commission_on_network`, and the
 attempts to open a session with the passcode, end when the client that asked
