@@ -277,6 +277,12 @@ const (
 	eraseFailedCode   = "node_erase_failed"
 	restartFailedCode = "node_restart_failed"
 	startFailedCode   = "node_start_failed"
+	// eraseIncompleteCode: the node is erased and runs again, and the erase
+	// left something undone (resetOwed).
+	eraseIncompleteCode = "node_erase_incomplete"
+	// startIncompleteCode: the node runs, and a step of its start failed
+	// closed (node.ErrStartIncomplete).
+	startIncompleteCode = "node_start_incomplete"
 )
 
 // nodeLifecycle starts, erases and ends the device nodes — the default
@@ -408,7 +414,8 @@ func (l *nodeLifecycle) startHalf(s nodeSpec) (*bridgeHalf, error) {
 func (l *nodeLifecycle) launch(ctx context.Context, h *bridgeHalf, run *liveNode) error {
 	fabrics, err := run.node.FabricInfos(ctx)
 	if err != nil || len(fabrics) == 0 {
-		if err := startNode(run.node, ctx); err != nil {
+		err := startNode(run.node, ctx)
+		if err != nil && !errors.Is(err, node.ErrStartIncomplete) {
 			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), halfShutdownBudget)
 			run.srv.Shutdown(sctx)
 			_ = stopNode(run.node, sctx)
@@ -420,7 +427,7 @@ func (l *nodeLifecycle) launch(ctx context.Context, h *bridgeHalf, run *liveNode
 		h.enter(phaseRunning)
 		h.show(run.node)
 		h.ph.Unlock()
-		l.ready(h)
+		l.ready(h, err)
 		return nil
 	}
 	l.pend(h, run, len(fabrics)) //nolint:contextcheck // the wait ends with the daemon's stop (l.done), which ends before ctx
@@ -461,11 +468,18 @@ func (h *bridgeHalf) show(n *node.Node) {
 
 // ready logs a started node. The pairing codes carry the passcode: never
 // in the log. A client reads them with
-// pairing_codes on /bridge, an admin on the node pages.
-func (l *nodeLifecycle) ready(h *bridgeHalf) {
+// pairing_codes on /bridge, an admin on the node pages. incomplete is the
+// node.ErrStartIncomplete of its start, if any: the node runs and is its
+// warning.
+func (l *nodeLifecycle) ready(h *bridgeHalf, incomplete error) {
 	log := l.log
 	if h.spec.Key != fabricui.DefaultNodeKey {
 		log = log.With(slog.String("node", h.spec.Key))
+	}
+	if incomplete != nil {
+		h.fail(startIncompleteCode, incomplete, time.Now())
+		log.Error("fabricserver.node.start_incomplete", slog.Any("error", incomplete),
+			slog.String("hint", "the node runs without what failed; a restart of the daemon tries it again"))
 	}
 	log.Info("fabricserver.bridge.ready")
 }
@@ -519,11 +533,11 @@ func (l *nodeLifecycle) primed(ctx context.Context, h *bridgeHalf) {
 		h.ph.Unlock()
 		return
 	}
-	if err == nil {
+	if err == nil || errors.Is(err, node.ErrStartIncomplete) {
 		h.enter(phaseRunning)
 		h.show(run.node)
 		h.ph.Unlock()
-		l.ready(h)
+		l.ready(h, err)
 		return
 	}
 	// The pages read what the stopped node answers, beside the warning;
@@ -540,6 +554,36 @@ func (l *nodeLifecycle) primed(ctx context.Context, h *bridgeHalf) {
 	cancel()
 	l.log.Error("fabricserver.node.start_failed", slog.String("node", h.spec.Key), slog.Any("error", err),
 		slog.String("hint", "the node did not start after its pending; the daemon runs on: Erase the node, or restart the daemon"))
+}
+
+// resetNodeFor is the factory reset of h's current node. owed is what a
+// completed reset left undone (resetOwed): the fabrics and the store are gone,
+// and nothing is to be retried for them.
+func resetNodeFor(ctx context.Context, h *bridgeHalf) (owed, err error) {
+	if err = resetNode(h.live().node, ctx); err != nil && resetOwed(err) {
+		return err, nil
+	}
+	return nil, err
+}
+
+// resetOwed reports whether every error a FactoryReset joined is one that
+// undoes nothing: the Wi-Fi driver did not leave its network, or the erased
+// bytes may remain in the file (node.ErrWiFiNotLeft, node.ErrScrubIncomplete;
+// go-fabric node/factory_reset.go:32-44 at v0.52.0).
+func resetOwed(err error) bool {
+	sentinel := func(err error) bool { return err == node.ErrWiFiNotLeft || err == node.ErrScrubIncomplete } //nolint:errorlint // the error itself, not one that wraps it beside others
+	if sentinel(err) {
+		return true
+	}
+	switch e := err.(type) { //nolint:errorlint // the walk looks at each level
+	case interface{ Unwrap() error }:
+		return e.Unwrap() != nil && resetOwed(e.Unwrap())
+	case interface{ Unwrap() []error }:
+		errs := e.Unwrap()
+		// A sentinel wrapped beside its cause says what the cause did.
+		return slices.ContainsFunc(errs, sentinel) || !slices.ContainsFunc(errs, func(err error) bool { return !resetOwed(err) })
+	}
+	return false
 }
 
 // shutdownHalf ends a node's bridge half within halfShutdownBudget of ctx: a
@@ -571,8 +615,11 @@ func (l *nodeLifecycle) end(ctx context.Context, h *bridgeHalf, reset bool) erro
 	shutdownHalf(ctx, run.srv)
 	var resetErr error
 	if reset {
-		resetErr = resetNode(run.node, ctx)
-		if resetErr == nil {
+		var owed error
+		if owed, resetErr = resetNodeFor(ctx, h); resetErr == nil {
+			if owed != nil {
+				l.log.Warn("fabricserver.registry.reset_incomplete", slog.String("node", h.spec.Key), slog.Any("error", owed))
+			}
 			return nil
 		}
 		l.log.Warn("fabricserver.registry.reset_failed", slog.String("node", h.spec.Key), slog.Any("error", resetErr))
@@ -614,7 +661,7 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 	log := l.log.With(slog.String("node", key))
 	old := h.live()
 	shutdownHalf(ctx, old.srv)
-	err := resetNode(old.node, ctx)
+	owed, err := resetNodeFor(ctx, h)
 	if err == nil {
 		// The store's snapshot, if a backup left one, goes with the
 		// erase: its fabrics and keys would survive it.
@@ -636,6 +683,7 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 		return fmt.Errorf("%s: erase: %w", nodeName(key), err)
 	}
 	h.leave()
+	prev := h.failed.Swap(nil)
 	// The node lives as long as the daemon, not as the request that
 	// erased it. On the erased store it holds no fabric, so it starts at
 	// once (launch).
@@ -644,12 +692,16 @@ func (l *nodeLifecycle) erase(ctx context.Context, h *bridgeHalf) error {
 		err = l.launch(l.ctx, h, &run) //nolint:contextcheck // as above
 	}
 	if err != nil {
+		h.failed.Store(prev)
 		h.fail(restartFailedCode, err, time.Now())
 		log.Error("fabricserver.node.restart_failed", slog.Any("error", err))
 		return fmt.Errorf("%s: erased, not restarted: %w", nodeName(key), err)
 	}
 	l.routes.replace(key, run.srv)
-	h.failed.Store(nil)
+	if owed != nil {
+		h.fail(eraseIncompleteCode, owed, time.Now())
+		log.Warn("fabricserver.node.erase_incomplete", slog.Any("error", owed))
+	}
 	log.Info("fabricserver.node.erased")
 	return nil
 }

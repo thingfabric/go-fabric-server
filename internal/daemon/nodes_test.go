@@ -6,6 +6,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -284,6 +285,55 @@ func TestEraseRestartFailed(t *testing.T) {
 	def.stop(ctx, log)
 	if err := life.erase(ctx, def); err == nil {
 		t.Fatal("erase of a stopped half")
+	}
+}
+
+// TestResetThatLeftSomethingOwed: a factory reset that removed every fabric and
+// erased the store, with the Wi-Fi not left or the scrub owed, is a reset: an
+// erase brings the node back with a warning, a Delete removes the node. One
+// that failed beside that is a failure.
+func TestResetThatLeftSomethingOwed(t *testing.T) {
+	wifi := fmt.Errorf("node: factory reset: %w: %w", node.ErrWiFiNotLeft, context.DeadlineExceeded)
+	scrub := fmt.Errorf("node: factory reset: erase the store: %w", fmt.Errorf("%w: busy", node.ErrScrubIncomplete))
+	for name, tc := range map[string]struct {
+		err  error
+		done bool
+	}{
+		"wifi":               {errors.Join(wifi), true},
+		"scrub":              {errors.Join(errors.Join(scrub), nil), true},
+		"both":               {errors.Join(errors.Join(scrub), wifi), true},
+		"wifi and a fabric":  {errors.Join(errors.New("remove fabric 1"), wifi), false},
+		"a fabric":           {errors.New("remove fabric 1"), false},
+		"the stop timed out": {errors.Join(context.DeadlineExceeded), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, ctx := lifeRegistry(t)
+			for _, label := range []string{"erased", "deleted"} {
+				if _, err := r.Create(ctx, fabricui.NodeSpec{Label: label}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			saved := resetNode
+			t.Cleanup(func() { resetNode = saved })
+			resetNode = func(n *node.Node, ctx context.Context) error { return errors.Join(saved(n, ctx), tc.err) }
+			h := r.running["erased"]
+			before := h.live()
+			err := r.erase(ctx, h)
+			ws := r.warnings(ctx)
+			if tc.done && (err != nil || h.live() == before || len(ws) != 1 || ws[0].Code != eraseIncompleteCode) {
+				t.Errorf("erase: %v, a new run %v, warnings %+v", err, h.live() != before, ws)
+			}
+			if !tc.done && (err == nil || h.live() != before || len(ws) != 1 || ws[0].Code != eraseFailedCode) {
+				t.Errorf("erase: %v, a new run %v, warnings %+v", err, h.live() != before, ws)
+			}
+			if err := r.Delete(ctx, "deleted"); (err == nil) != tc.done || (r.index("deleted") < 0) != tc.done {
+				t.Errorf("Delete: %v, listed %v", err, r.index("deleted") >= 0)
+			}
+			resetNode = saved
+			if err := r.erase(ctx, h); err != nil || len(r.warnings(ctx)) != 0 {
+				t.Errorf("the next erase: %v, warnings %+v", err, r.warnings(ctx))
+			}
+		})
 	}
 }
 

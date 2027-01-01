@@ -412,7 +412,7 @@ func (r *nodeRegistry) Create(ctx context.Context, spec fabricui.NodeSpec) (fabr
 	// created it (startHalf starts it on the daemon's context).
 	h, err := r.startHalf(registrySpec(r.primary, &e))
 	if err != nil {
-		_ = r.removeRecorded(e.Key, false)
+		r.dropNewStore(e.Key)
 		return fabricui.NodeEntry{}, err
 	}
 	entries := append(slices.Clone(r.entries), e)
@@ -509,7 +509,7 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 		}
 		closed = true
 	} else if h := r.unreset[key]; h != nil {
-		if err := resetNode(h.live().node, ctx); err != nil {
+		if _, err := resetNodeFor(ctx, h); err != nil {
 			return fmt.Errorf("node registry: %s: reset: %w", key, err)
 		}
 		closed = true
@@ -588,6 +588,22 @@ func (r *nodeRegistry) removeRecorded(key string, closed bool) error {
 	}
 	r.clearTombstone(key)
 	return nil
+}
+
+// dropNewStore removes the store of a Create whose node did not start. The
+// key had no store before (allocKey) and no entry names it, so its files are
+// this Create's and need no tombstone: on a full disk none could be saved.
+// What cannot be removed is logged and, if that can be saved, left to the next
+// start. r.mu held.
+func (r *nodeRegistry) dropNewStore(key string) {
+	err := r.removeStore(key, false)
+	if err == nil {
+		return
+	}
+	r.log.Warn("fabricserver.registry.removal_failed", slog.String("node", key), slog.Any("error", err))
+	if err := r.tombstone(key); err != nil {
+		r.log.Warn("fabricserver.registry.tombstone_failed", slog.String("node", key), slog.Any("error", err))
+	}
 }
 
 // finishRemovals removes the stores nodes.json's tombstones name — the

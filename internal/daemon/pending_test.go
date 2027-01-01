@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,6 +19,26 @@ import (
 
 	"thingfabric.dev/go-fabric-server/bridgeapi"
 )
+
+// TestStartIncompleteRuns: a node without a fabric that started with a step
+// that failed closed runs, with a warning; it is not stopped.
+func TestStartIncompleteRuns(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	stops := countStops(t)
+	saved := startNode
+	t.Cleanup(func() { startNode = saved })
+	startNode = func(n *node.Node, ctx context.Context) error {
+		return errors.Join(node.ErrStartIncomplete, errors.New("the stored fabrics could not be listed"), saved(n, ctx))
+	}
+	e, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := r.running[e.Key]
+	if ws := r.warnings(ctx); stops.count(h.live().node) != 0 || len(ws) != 1 || ws[0].Code != startIncompleteCode {
+		t.Errorf("stopped %d times, warnings %+v", stops.count(h.live().node), ws)
+	}
+}
 
 // pendingFixture is a lifecycle with one half made pending (pend) over a
 // site node, whose start is the test's: startErr is what it answers and
@@ -92,6 +113,18 @@ func TestPendingNode(t *testing.T) {
 		}
 		if _, pending := f.h.sw.Pending(); pending || f.h.pending() {
 			t.Fatal("a node whose start failed is still pending")
+		}
+	})
+	t.Run("a start with a step that failed closed", func(t *testing.T) {
+		f := newPendingFixture(t, errors.Join(node.ErrStartIncomplete, errors.New("fabric 1: no identity")))
+		stops := countStops(t)
+		f.run.srv.Prime()
+		ws := f.life.warnings(f.ctx)
+		if len(ws) != 1 || ws[0].Code != startIncompleteCode || !strings.Contains(ws[0].Message, "fabric 1") {
+			t.Errorf("warnings of a node that runs: %+v", ws)
+		}
+		if f.h.sw.Current() != fabricui.NodeSource(f.run.node) || stops.count(f.run.node) != 0 || f.h.phase != phaseRunning {
+			t.Errorf("the running node was stopped %d times, phase %d", stops.count(f.run.node), f.h.phase)
 		}
 	})
 	t.Run("a stopped half does not start", func(t *testing.T) {

@@ -276,6 +276,10 @@ removed (go-fabric#754, #132). So a device node waits for its client:
 - A start that fails after the pending keeps the daemon running: the
   node is stopped, the pages carry the warning `node_start_failed`, and
   **Erase** or a restart of the daemon brings it back.
+- A start of which a step failed closed, for example one fabric whose
+  identity did not load, leaves the node running with the rest: it is not
+  stopped, and the pages carry the warning `node_start_incomplete`
+  (`fabricserver.node.start_incomplete`).
 - A pending node is not erased or deleted (the pages answer that it has not
   started yet); `/health` stays `200` while a node is pending, because the
   daemon serves.
@@ -378,7 +382,11 @@ restarted; when the new node does not start
 (`fabricserver.node.restart_failed`, warning `node_restart_failed`) the
 pages read the stopped node. **Erase** again retries both, and after a
 failed restart a restart of the daemon also brings the node back (its
-store is erased).
+store is erased). An erase that removed every fabric and erased the store, but
+could not have the node's Wi-Fi left or the erased bytes overwritten, counts
+as an erase: the node comes back, with the warning `node_erase_incomplete`
+naming what is left. Deleting a node takes it the same way
+(`fabricserver.registry.reset_incomplete`).
 
 The registry is `nodes.json` under `--storage-path` ([Files](#files)).
 The Home Assistant add-on runs the one `--bridge-*` node only.
