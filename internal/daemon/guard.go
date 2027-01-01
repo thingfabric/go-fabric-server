@@ -45,7 +45,8 @@ const tokenSize = 32
 // create, a missing token file is created with a new random token, mode
 // 0600 (created reports it); a probe (--health-check) only reads. A token
 // file readable by group or others, an empty token, one shorter than
-// protocol.MinTokenLength, or both flags are refused.
+// protocol.MinTokenLength, or both flags are refused; a blank file (blank) is
+// drawn again with create.
 func apiToken(c Config, create bool, log *slog.Logger) (token string, created bool, err error) {
 	if c.TokenFile == "" {
 		if c.Token == "" {
@@ -64,6 +65,17 @@ func apiToken(c Config, create bool, log *slog.Logger) (token string, created bo
 		return "", false, errors.New("--token and --token-file: one credential, not both")
 	}
 	b, fi, err := readSecretFile(c.TokenFile)
+	if err == nil && create && blank(b) {
+		// Nobody holds a token of a blank file: no client was told one.
+		switch removed, rerr := removeBlank(c.TokenFile); {
+		case rerr != nil:
+			return "", false, fmt.Errorf("--token-file: %w", rerr)
+		case removed:
+			log.Warn("fabricserver.token.blank", slog.String("file", c.TokenFile),
+				slog.String("reason", "the token file has no content, as a power cut during its creation leaves it: a new token is drawn"))
+			err = fs.ErrNotExist
+		}
+	}
 	if errors.Is(err, fs.ErrNotExist) && create {
 		raw := make([]byte, tokenSize)
 		if _, err := rand.Read(raw); err != nil {
@@ -85,7 +97,7 @@ func apiToken(c Config, create bool, log *slog.Logger) (token string, created bo
 	}
 	warnForeignOwner(c.TokenFile, fi, "fabricserver.token.foreign_owner", log)
 	token = string(bytes.TrimSpace(b))
-	if token == "" {
+	if token == "" || blank(b) {
 		return "", false, fmt.Errorf("--token-file: %s is empty", c.TokenFile)
 	}
 	if err := protocol.CheckToken(token); err != nil {
@@ -98,28 +110,87 @@ func apiToken(c Config, create bool, log *slog.Logger) (token string, created bo
 // file first, as a concurrent start would.
 var createSecret = createSecretFile
 
-// createSecretFile writes b to path, which must not exist, mode 0600,
-// synced.
+// createSecretFile writes b to path, which must not exist, mode 0600: a
+// temporary file beside it, synced, linked to path, and the directory synced.
+// A power cut leaves no file or the whole one. A file system without hard
+// links gets the file under its name at once, where a cut can leave it blank
+// (blank).
 func createSecretFile(path string, b []byte) error {
+	dir := filepath.Dir(path)
+	tmp, err := writeTemp(dir, filepath.Base(path), b)
+	if err != nil {
+		return err
+	}
+	err = linkSecret(tmp, path)
+	_ = os.Remove(tmp)
+	if err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		if err := writeExclusive(path, b); err != nil {
+			return err
+		}
+	}
+	return syncDir(dir)
+}
+
+// linkSecret is os.Link; a variable so a test can stand in a file system
+// without hard links.
+var linkSecret = os.Link
+
+// writeExclusive writes b to path, which must not exist, mode 0600, synced.
+func writeExclusive(path string, b []byte) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the operator names the file
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-		return err
+	return writeSynced(f, b)
+}
+
+// writeSynced writes b to f, syncs and closes it; a file that did not take it
+// whole is removed.
+func writeSynced(f *os.File, b []byte) error {
+	_, err := f.Write(b)
+	if err == nil {
+		err = f.Sync()
 	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-		return err
+	if cerr := f.Close(); err == nil {
+		err = cerr
 	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(path)
-		return err
+	if err != nil {
+		_ = os.Remove(f.Name())
 	}
-	return syncDir(filepath.Dir(path))
+	return err
+}
+
+// writeTemp writes b to a new temporary file for name in dir (os.CreateTemp:
+// mode 0600, never an existing file or a symlink), synced, and returns its
+// path.
+func writeTemp(dir, name string, b []byte) (string, error) {
+	f, err := os.CreateTemp(dir, name+".tmp-*")
+	if err != nil {
+		return "", err
+	}
+	return f.Name(), writeSynced(f, b)
+}
+
+// blank reports whether a secret file's content is nothing anybody wrote: no
+// byte, or zeros only, what a power cut leaves of a file whose content had not
+// reached the disk.
+func blank(b []byte) bool { return len(bytes.Trim(b, "\x00")) == 0 }
+
+// removeBlank removes the blank secret file at path so that a new one can be
+// created; a link or anything else that is no plain file stays, and false is
+// returned.
+func removeBlank(path string) (bool, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return false, err
+	}
+	if !fi.Mode().IsRegular() {
+		return false, nil
+	}
+	return true, os.Remove(path)
 }
 
 // checkBridgeListen refuses --bridge on a TCP listener without a token:
@@ -395,29 +466,12 @@ func prepareStorage(dir string, log *slog.Logger) error {
 	return nil
 }
 
-// writeFileAtomic replaces dir/name with b: a new temporary file in dir
-// (os.CreateTemp: mode 0600, never an existing file or a symlink),
-// synced, renamed over name, and the directory synced, so a crash leaves
+// writeFileAtomic replaces dir/name with b: a temporary file in dir
+// (writeTemp), renamed over name, and the directory synced, so a crash leaves
 // the old content or the new one.
 func writeFileAtomic(dir, name string, b []byte) error {
-	f, err := os.CreateTemp(dir, name+".tmp-*")
+	tmp, err := writeTemp(dir, name, b)
 	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	fail := func(err error) error {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		return fail(err)
-	}
-	if err := f.Sync(); err != nil {
-		return fail(err)
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {

@@ -83,6 +83,11 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 		return nil, nil
 	}
 	key, err := readSealKey(c.SealKeyFile, log)
+	if errors.Is(err, errBlankKey) {
+		if err = dropBlankKey(c, log); err == nil {
+			err = fs.ErrNotExist
+		}
+	}
 	created := false
 	if errors.Is(err, fs.ErrNotExist) {
 		key, err = createSealKey(c.SealKeyFile)
@@ -131,11 +136,64 @@ func readSealKey(path string, log *slog.Logger) ([]byte, error) {
 		return nil, err
 	}
 	warnForeignOwner(path, fi, "fabricserver.seal.key_foreign_owner", log)
+	if blank(b) {
+		return nil, fmt.Errorf("%s: %w", path, errBlankKey)
+	}
 	key, err := hex.DecodeString(string(bytes.TrimSpace(b)))
 	if err != nil || len(key) != sealKeySize {
 		return nil, fmt.Errorf("%s: want %d bytes as %d hex digits", path, sealKeySize, 2*sealKeySize)
 	}
 	return key, nil
+}
+
+// errBlankKey is readSealKey's answer to a file without content.
+var errBlankKey = errors.New("the key file has no content")
+
+// dropBlankKey removes a blank --seal-key-file, so that a new key is created,
+// when nothing in --storage-path can be sealed under the key it held; else the
+// file stays and the error names the way out.
+func dropBlankKey(c Config, log *slog.Logger) error {
+	at, err := maybeSealed(c.StoragePath)
+	if err != nil {
+		return err
+	}
+	if at != "" {
+		return fmt.Errorf("%s: %w, and %s may be sealed under the key it held: put the copy of the key there; if it never held one (a power cut during its creation), remove the file and the next start creates a key", c.SealKeyFile, errBlankKey, filepath.Join(c.StoragePath, at))
+	}
+	removed, err := removeBlank(c.SealKeyFile)
+	if err == nil && !removed {
+		err = fmt.Errorf("%s: %w", c.SealKeyFile, errBlankKey)
+	}
+	if err != nil {
+		return err
+	}
+	log.Warn("fabricserver.seal.key_blank", slog.String("path", c.SealKeyFile),
+		slog.String("reason", "the key file has no content, as a power cut during its creation leaves it, and nothing is stored that it could have sealed: a new key is created"))
+	return nil
+}
+
+// maybeSealed names a file of the storage directory dir that can hold
+// something sealed: a database or its snapshot with any content, or a sealed
+// settings file; "" when there is none.
+func maybeSealed(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	for _, e := range entries {
+		name := e.Name()
+		switch {
+		case strings.HasSuffix(strings.TrimSuffix(name, snapshotSuffix), ".db"):
+			if fi, err := e.Info(); err != nil || fi.Size() > 0 {
+				return name, nil //nolint:nilerr // a file whose size is unknown may hold something
+			}
+		case slices.Contains(settingsFiles, name):
+			if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || sealfile.IsSealed(b) { //nolint:gosec // the operator's --storage-path
+				return name, nil //nolint:nilerr // as above
+			}
+		}
+	}
+	return "", nil
 }
 
 // syncSecret is syncSecretFile; a variable so a test can watch it and make it
