@@ -21,7 +21,7 @@ python-matter-server / matterjs-server contract, schema 15), and a
 > `POST /ota-upload/<id>`, on go-fabric's OTA push) and the two Thread border
 > router commands. The bridge half (`/bridge`,
 > `--bridge`) lets a host declare devices by name;
-> [`examples/bridge-python/`](examples/bridge-python/) is a host in 71 lines
+> [`examples/bridge-python/`](examples/bridge-python/) is a host in 140 lines
 > of Python, and `--web` serves the controller's and the bridge nodes' pages, where
 > an admin creates further device nodes beside the `--bridge-*` one; that
 > first node can be commissioned over Bluetooth and onto Wi-Fi
