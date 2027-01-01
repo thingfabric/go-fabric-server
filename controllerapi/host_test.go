@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"thingfabric.dev/go-fabric/controller"
+	"thingfabric.dev/go-fabric/controller/ble"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/surface"
 
@@ -219,5 +220,33 @@ func TestStoredLabelCut(t *testing.T) {
 	})
 	if got := e.api.FabricLabel(); got != cut {
 		t.Fatalf("the label at the start %q", got)
+	}
+}
+
+// TestBluetoothComesLater: a central brought after the server's start is what
+// the commissionings use, and every connection is told.
+func TestBluetoothComesLater(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	info := func() bool {
+		var i struct {
+			BluetoothEnabled bool `json:"bluetooth_enabled"`
+		}
+		if err := e.client.Call(e.ctx, "server_info", nil, &i); err != nil {
+			t.Fatal(err)
+		}
+		return i.BluetoothEnabled
+	}
+	if info() || e.api.PairOptions().BLE != nil {
+		t.Fatal("Bluetooth without a central")
+	}
+	central := struct{ ble.Central }{}
+	e.api.SetBLE(central)
+	e.waitEvent(e.client, "server_info_updated", nil)
+	if !info() || e.api.PairOptions().BLE != central {
+		t.Fatal("the central is not used")
+	}
+	e.api.SetBLE(nil)
+	if info() || e.api.PairOptions().BLE != nil {
+		t.Fatal("the central is still used")
 	}
 }

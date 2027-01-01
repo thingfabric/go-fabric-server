@@ -122,7 +122,7 @@ type Options struct {
 	RegulatoryCountryCode string
 	// BLE is the Bluetooth LE central commission_with_code finds a device on
 	// BLE through (--bluetooth-adapter or --bluetooth-proxy); nil commissions
-	// over DNS-SD only.
+	// over DNS-SD only, until SetBLE brings one.
 	BLE ble.Central
 	// Connections hears every /ws connection open and end, for the
 	// server's own diagnostic report (kind server); nil hears none.
@@ -139,6 +139,8 @@ type Server struct {
 	cfg    *settingsStore
 
 	backend atomic.Pointer[backendRef]
+	// central is the BLE central in use (Options.BLE, SetBLE).
+	central atomic.Pointer[ble.Central]
 
 	// mu guards the node cache, the connections and their listening
 	// flags; every event is emitted under it, so a start_listening that
@@ -312,13 +314,28 @@ func New(opts Options) (*Server, error) {
 		return nil, err
 	}
 	life, endOfLife := context.WithCancel(context.Background())
-	return &Server{
+	s := &Server{
 		life: life, endOfLife: endOfLife,
 		opts: opts, matter: matter, log: log, meter: protocol.NewMeter(opts.Metrics), cfg: cfg,
 		nodes: map[string]*nodeState{}, left: map[string]bool{}, conns: map[*wsConn]struct{}{}, testNodes: map[uint64]*testNode{}, camConns: map[string]*wsConn{}, rawSessions: map[sessionAt]*wsConn{}, iceSends: map[sessionAt]chan struct{}{},
 		dirty: map[string]bool{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), loopDone: make(chan struct{}),
-	}, nil
+	}
+	s.central.Store(&opts.BLE)
+	return s, nil
 }
+
+// SetBLE replaces the BLE central of the commissionings that start from now
+// on, for a host whose radio comes up after the server: nil commissions over
+// DNS-SD only. Every connection is told (server_info_updated,
+// bluetooth_enabled). The central stays the caller's to close, once no
+// commissioning uses it.
+func (s *Server) SetBLE(central ble.Central) {
+	s.central.Store(&central)
+	s.broadcastServerInfo()
+}
+
+// ble is the BLE central in use; nil without one.
+func (s *Server) ble() ble.Central { return *s.central.Load() }
 
 // Observe registers the server's observers on the controller's node
 // registry, one per event (go-fabric v0.36.0 replaced the per-node hook
