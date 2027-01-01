@@ -34,8 +34,8 @@ init: false
 # API listens on loopback only and, as every process with host networking
 # reaches loopback, behind a token the daemon creates in /data/api_token
 # (script/run.sh, DOCS.md), copied into the add-on config folder below. The pages (the controller's, and the bridge
-# node's with `bridge`) listen on the hassio gateway 172.30.32.1 only, and are
-# not served on a host without it; the daemon answers only the Ingress
+# node's with `bridge`) listen on the hassio gateway 172.30.32.1 only, from
+# when the host has that address; the daemon answers only the Ingress
 # proxy (172.30.32.2).
 host_network: true
 
@@ -53,7 +53,7 @@ apparmor: true
 # (supervisor apps/app.py lines 1104-1145, docker/app.py lines 191-194,
 # misc/tasks.py lines 47, 94 and 338-365 at 35a0ef4). The API listens on
 # loopback only, so the probe lands on the pages' listener, which
-# run.sh binds to that gateway. The daemon answers 200 there whenever the
+# the daemon binds to that gateway. The daemon answers 200 there whenever the
 # pages' server serves, whatever the controller and the nodes report
 # (internal/daemon/web.go, livez): a restart does not heal a device the
 # controller cannot reach. GET /health on the API keeps its meaning.
@@ -107,9 +107,7 @@ backup_exclude:
 # It bounds Docker's wait for s6's /init, not the daemon's: the daemon gets
 # the TERM at once because addon/Dockerfile sets S6_CMD_RECEIVE_SIGNALS=1
 # (without it s6 sent TERM to the CMD last and KILL 3 s later). The daemon
-# shuts the API halves down within 5 s each, at once, then stops the
-# camera, the controller and the device nodes within a 30 s budget
-# (docs/operations.md, Stopping); s6's own kill grace keeps its 3 s default
+# ends its whole stop within 50 s (docs/operations.md, Stopping); s6's own kill grace keeps its 3 s default
 # after the daemon's exit, and 60 is the outer bound. CI stops the built image
 # and checks the daemon's end line (ci.yml, build).
 timeout: 60

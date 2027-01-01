@@ -87,9 +87,10 @@ add-on a new token at its next start (`addon/DOCS.md`, *The API token*). The map
 (the folder was `addon_configs` before it). The pages
 (go-fabric-ui: the controller's, and the bridge node's with **bridge** on)
 are on the Ingress port 8099, bound to the hassio gateway `172.30.32.1`, the
-address the Supervisor's proxy dials. `run.sh` waits up to 10 s for it; on a
-host without it the pages are not served and the log warns, as the proxy could
-not reach them either. A device on the LAN that routes the gateway's address
+address the Supervisor's proxy dials. While the host does not have that
+address yet, the daemon says so and opens the listener once it is there
+([operations.md](operations.md#what-a-start-does)); it puts the pages on no
+other address. A device on the LAN that routes the gateway's address
 through the host may still reach the listener, so the daemon answers only the
 Ingress proxy (`172.30.32.2`, `--web-admin-source`), which authenticates the
 user.

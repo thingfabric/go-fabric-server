@@ -100,13 +100,6 @@ EOF
 env | grep '^FABRIC_SERVER_' | sort >"$T/daemon.env"
 EOF
 	chmod +x "$T/bin/fabric-server"
-	# The hassio gateway, as on a Home Assistant host.
-	printf '#!/bin/sh\necho "    inet 172.30.32.1/23 brd 172.30.33.255 scope global hassio"\n' >"$T/path/ip"
-	chmod +x "$T/path/ip"
-	# The waits of run.sh pass at once and are counted.
-	# shellcheck disable=SC2016 # $1 is the stub's
-	printf '#!/bin/sh\necho "$1" >>"%s"\n' "$T/sleeps" >"$T/path/sleep"
-	chmod +x "$T/path/sleep"
 }
 # run runs run.sh with the options bashio sets for it (/usr/bin/bashio of the
 # base image): a failure inside a pipe or a subshell ends the script.
@@ -120,7 +113,6 @@ hex64() { grep -qxE '[0-9a-f]{64}' "$1"; }
 # 1. First start: the token is drawn, kept private, copied, and the daemon
 # gets the environment.
 new_case first
-printf '#!/bin/sh\nexit 0\n' >"$T/path/ip" # a host without the hassio gateway
 printf 'surface_extensions=BD-chip-Thermostat-Events\nsurface_extensions=BD-chip-Valve-RulesInServer\nbluetooth_proxies=10.0.0.5,key1\nbluetooth_proxies=10.0.0.6\n' >>"$T/options"
 run
 [[ $status -eq 0 ]] || fail "first start: status $status: $(cat "$T/out")"
@@ -148,11 +140,9 @@ grep -qxF 'FABRIC_SERVER_THREAD_REST_PROBE_PORT=8080' "$T/daemon.env" || fail "f
 grep -qxF 'FABRIC_SERVER_ISSUE_URL=off' "$T/daemon.env" || fail "first start: FABRIC_SERVER_ISSUE_URL without issue_url"
 grep -qxF 'FABRIC_SERVER_BRIDGE_EXTENSIONS=BD-chip-Thermostat-Events,BD-chip-Valve-RulesInServer' "$T/daemon.env" ||
 	fail "first start: the last list entry is lost (#45): $(grep EXTENSIONS "$T/daemon.env")"
-# Without the hassio gateway, where alone the Ingress reaches the pages, they
-# are left out and the log says so; the daemon runs.
-grep -q '^FABRIC_SERVER_WEB=' "$T/daemon.env" && fail "first start: the pages are served without the hassio gateway: $(grep '^FABRIC_SERVER_WEB=' "$T/daemon.env")"
-grep -q '^WARN: .*172\.30\.32\.1.*web UI' "$T/out" || fail "first start: no warning that the web UI is not served"
-[[ -s "$T/sleeps" ]] || fail "first start: run.sh did not wait for the hassio gateway"
+# The pages listen on the hassio gateway alone, whether the address is there
+# yet or not: the daemon waits for it.
+grep -qxF 'FABRIC_SERVER_WEB=172.30.32.1:8099' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB: $(cat "$T/out")"
 # Only a Home Assistant administrator is the pages' admin: the daemon is told
 # whose proxy it is, and the manifest says the same of the panel.
 grep -qxF 'FABRIC_SERVER_WEB_ADMIN_SOURCE=172.30.32.2' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB_ADMIN_SOURCE"
@@ -513,18 +503,6 @@ run
 [[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "trustsets: status $status: $(cat "$T/out")"
 grep -qxF "FABRIC_SERVER_REVOCATION_SETS_DIR=$T/config/revocation-sets" "$T/daemon.env" || fail "trustsets: FABRIC_SERVER_REVOCATION_SETS_DIR not passed"
 grep -q '^FABRIC_SERVER_CERTIFICATES_DIR=' "$T/daemon.env" && fail "trustsets: a certificates folder passed that is not there"
-
-# 28. The hassio gateway there, at once or a little later: the pages listen on
-# it alone.
-new_case gateway
-run
-grep -qxF 'FABRIC_SERVER_WEB=172.30.32.1:8099' "$T/daemon.env" || fail "gateway: FABRIC_SERVER_WEB: $(cat "$T/out")"
-[[ ! -e "$T/sleeps" ]] || fail "gateway: run.sh waited for an address that is there"
-grep -q '^WARN:' "$T/out" && fail "gateway: a warning: $(cat "$T/out")"
-new_case gatewaylate
-printf '#!/bin/sh\n[ ! -e "%s" ] || echo "    inet 172.30.32.1/23 scope global hassio"\n' "$T/sleeps" >"$T/path/ip"
-run
-grep -qxF 'FABRIC_SERVER_WEB=172.30.32.1:8099' "$T/daemon.env" || fail "gatewaylate: FABRIC_SERVER_WEB: $(cat "$T/out")"
 
 # 29. A new API token on request, /config/api_token.new: empty, the add-on draws
 # one; with 64 hex digits, that one. The request is gone afterwards, the copy is
