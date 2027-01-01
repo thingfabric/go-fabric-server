@@ -46,6 +46,10 @@ type bridged struct {
 	records *lockRecords
 	rebuild func(ctx context.Context) (*bridged, error)
 
+	// wiped is set once no lock records are left under the key of a device
+	// that is no lock (wipeUnlocked); declMu guards it.
+	wiped bool
+
 	// setMu serialises the sets of the device, whose sizes it guards;
 	// stateBytes is their total, guarded by the server's lock.
 	setMu      sync.Mutex

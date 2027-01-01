@@ -203,10 +203,8 @@ func (s *Server) wipeLock(ctx context.Context, key string) error {
 
 // handOver moves the lock records from the devices served to those declared,
 // before the batch: a replaced lock saves no more, and its successor is built
-// again when it saved meanwhile; a key that is dropped, or declares no lock now,
-// loses its records. Deleting before the node forgets the key means a crash
-// between the two leaves a key without codes, never codes for the key's next
-// device. An error leaves the served devices as they were.
+// again when it saved meanwhile; the lock of a key that is dropped saves no
+// more. An error leaves the served devices as they were.
 func (s *Server) handOver(ctx context.Context, devs []*bridged, old map[string]*bridged) (err error) {
 	named := map[string]bool{}
 	var undo []func()
@@ -228,9 +226,6 @@ func (s *Server) handOver(ctx context.Context, devs []*bridged, old map[string]*
 			undo = append(undo, func() { prev.records.serve(true) })
 		}
 		if b.records == nil {
-			if err := s.wipeLock(ctx, b.key); err != nil {
-				return err
-			}
 			continue
 		}
 		if b.records.stale() {
@@ -254,9 +249,29 @@ func (s *Server) handOver(ctx context.Context, devs []*bridged, old map[string]*
 		}
 		prev.records.serve(false)
 		undo = append(undo, func() { prev.records.serve(true) })
-		if err := s.wipeLock(ctx, key); err != nil {
-			return err
-		}
 	}
 	return nil
+}
+
+// wipeUnlocked deletes the lock records of every declared key whose device is
+// no lock, so a lock declared under it later starts without codes. It follows
+// the batch, since a lock the node did not let go keeps its codes, and a device
+// it failed for is tried again by the next declaration, as after a crash in
+// between by the first one of the next run.
+func (s *Server) wipeUnlocked(ctx context.Context) error {
+	var open []*bridged
+	s.mu.Lock()
+	for _, key := range s.order {
+		if b := s.devices[key]; b.records == nil && !b.wiped {
+			open = append(open, b)
+		}
+	}
+	s.mu.Unlock()
+	var errs []error
+	for _, b := range open {
+		err := s.wipeLock(ctx, b.key)
+		b.wiped = err == nil
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }

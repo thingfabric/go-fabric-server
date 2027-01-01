@@ -119,17 +119,16 @@ type withheldDevice struct {
 // batchAdd is node.Batch.Add; a variable so a test can make an add fail.
 var batchAdd = func(bt *node.Batch, ep node.Endpoint) error { return bt.Add(ep) }
 
-// batchForget is node.Batch.Forget; a variable so a test can make a
-// forget fail at its call.
-var batchForget = func(bt *node.Batch, key device.SourceKey) error { return bt.Forget(key) }
-
-// aggregatorRetained and aggregatorForget are node.Aggregator's Retained
-// and Forget as forgetRetained calls them; variables so a test can make
-// the listing or a Forget fail.
+// batchRemove and batchForget are node.Batch.Remove and Forget; variables so a
+// test can make one fail at its call.
 var (
-	aggregatorRetained = func(ctx context.Context, a *node.Aggregator) ([]node.RetainedEndpoint, error) { return a.Retained(ctx) }
-	aggregatorForget   = func(ctx context.Context, a *node.Aggregator, key device.SourceKey) error { return a.Forget(ctx, key) }
+	batchRemove = func(bt *node.Batch, key device.SourceKey) error { return bt.Remove(key) }
+	batchForget = func(bt *node.Batch, key device.SourceKey) error { return bt.Forget(key) }
 )
+
+// aggregatorForget is node.Aggregator.Forget as forget calls it; a variable so
+// a test can make it fail.
+var aggregatorForget = func(ctx context.Context, a *node.Aggregator, key device.SourceKey) error { return a.Forget(ctx, key) }
 
 // batchReplace is node.Batch.Replace; a variable so a test can make a
 // replacement fail.
@@ -221,15 +220,15 @@ func commitErrors(err error) (withheld map[string]*surface.WithheldError, refusa
 
 // cmdDeclare applies the declaration document as one Aggregator.Batch: a
 // new key is added, a changed device replaced, an unchanged one left as it
-// is, a key the document no longer names removed and its endpoint number
-// forgotten (Batch.Forget). A device the specification level withholds is
+// is, a key the document no longer names removed (Batch.Remove); what the node
+// keeps of it stays for its retention (undeclare). A device the specification level withholds is
 // declared like any other and named in the answer's withheld list.
 //
 // The half's devices follow what the node serves once the batch
 // committed: a call the batch held and refused at its commit leaves its
 // device undeclared (an Add) or the replaced device declared (a Replace),
 // with the refusal as that device's error. A key the batch could not
-// forget (at the call or at the commit) stays declared and answers
+// remove (at the call or at the commit) stays declared and answers
 // UnknownError, as does an error of the commit that is no key refusal or
 // a key refusal no device carries. A device refused at the commit carries
 // every key refusal of the batch, as before go-fabric v0.28.0, which names
@@ -268,9 +267,9 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	results := make([]declared, len(devs))
 	named := map[string]bool{}
 	var removed []string
-	// forgetErrs are the Forgets that failed at their call: their keys
+	// removeErrs are the Removes that failed at their call: their keys
 	// stay declared.
-	var forgetErrs []error
+	var removeErrs []error
 	batchErr := n.Aggregator().Batch(ctx, func(bt *node.Batch) error {
 		for i, b := range devs {
 			named[b.key] = true
@@ -292,14 +291,8 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 			if named[key] {
 				continue
 			}
-			// Forget, not Remove: a key the document no longer names is gone
-			// for good, so its endpoint number is freed (go-fabric v0.13.0
-			// removed Batch.MarkComplete; a stored number is kept until
-			// Forget erases it, as matter.js keeps it until its store is
-			// erased, eraseDescendant in matter.js v0.18.0
-			// packages/node/src/node/server/ServerEndpointInitializer.ts:59-65).
-			if err := batchForget(bt, device.StringKey(key)); err != nil {
-				forgetErrs = append(forgetErrs, fmt.Errorf("forget %s: %w", key, err))
+			if err := batchRemove(bt, device.StringKey(key)); err != nil && !errors.Is(err, node.ErrUnknownKey) {
+				removeErrs = append(removeErrs, fmt.Errorf("remove %s: %w", key, err))
 				continue
 			}
 			removed = append(removed, key)
@@ -311,16 +304,8 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	// numbers the start assigns.
 	s.primeLocked()
 	withheldAtCommit, refusals, other := commitErrors(batchErr)
-	other = append(forgetErrs, other...)
-	// served by the device, not by the node.Endpoint: a host's endpoint
-	// on the same Aggregator may be a value Go cannot compare (go-fabric
-	// CHANGELOG.md:171 at v0.26.0), which a map key would panic on.
-	served := map[*device.Device]bool{}
-	for _, ep := range n.Aggregator().Endpoints() {
-		if d, ok := ep.(*device.Device); ok {
-			served[d] = true
-		}
-	}
+	other = append(removeErrs, other...)
+	served := serving(n)
 	// taken reports whether the node took b's declaration: served, or
 	// recorded withheld at the call or at the commit.
 	taken := func(r *declared, b *bridged) bool {
@@ -373,14 +358,13 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 			r.Endpoint = new(uint16(ep))
 		}
 	}
-	// A key the document no longer names that the batch did not forget
-	// (its Forget failed at the call, or was held and refused at the
-	// commit: the node still serves the device) stays declared.
+	// A key the document no longer names that the node still serves stays
+	// declared.
 	gone := removed[:0]
-	forgetRefused := false
+	removeRefused := false
 	for _, key := range removed {
 		if prev := old[key]; prev.withheld == nil && served[prev.dev] {
-			forgetRefused = true
+			removeRefused = true
 			continue
 		}
 		prev := old[key]
@@ -389,7 +373,6 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		s.recountLocked()
 		gone = append(gone, key)
 	}
-	removed = gone
 	kept := make([]string, 0, len(old))
 	for key := range old {
 		if _, ok := s.devices[key]; ok && !named[key] {
@@ -408,17 +391,17 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 		}
 	}
 	s.mu.Unlock()
-	if batchErr == nil && len(forgetErrs) == 0 {
-		forgot, err := s.forgetRetained(ctx, n, named)
-		removed = append(removed, forgot...)
-		if err != nil {
-			other = append(other, err)
-		}
+	if err := s.wipeUnlocked(ctx); err != nil {
+		other = append(other, err)
 	}
-	sort.Strings(removed)
+	for _, key := range kept {
+		named[key] = true
+	}
+	// With the devices this half knew go those an earlier run declared.
+	removed = s.undeclare(ctx, n, named, gone)
 	// A key refusal is claimed by the devices refused at the commit; a
-	// refused Forget has no device entry to carry it.
-	if unclaimed := refusal != nil && (!refusedAtCommit || forgetRefused); len(other) > 0 || unclaimed {
+	// refused Remove has no device entry to carry it.
+	if unclaimed := refusal != nil && (!refusedAtCommit || removeRefused); len(other) > 0 || unclaimed {
 		var errs []error
 		if unclaimed {
 			errs = append(errs, refusal)
@@ -435,39 +418,18 @@ func cmdDeclare(ctx context.Context, s *Server, c *call) (any, *protocol.Error) 
 	return out, nil
 }
 
-// forgetRetained forgets the keys the node retains a stored endpoint
-// number for (node.Aggregator.Retained, go-fabric v0.33.0,
-// thingfabric/go-fabric#668) that the document does not name, compared by
-// Key.String(), and returns them. cmdDeclare runs it after every
-// declaration whose batch committed whole — after the document's Adds, as
-// go-fabric requires: a Forget of a part key still under a reservation
-// frees its parent's whole reserved tree. It frees what an earlier run's
-// declarations kept for keys the document has dropped and the numbers remove
-// kept for keys the document does not name, so the keys held by remove never
-// outnumber the last document's devices.
-func (s *Server) forgetRetained(ctx context.Context, n *node.Node, named map[string]bool) ([]string, error) {
-	retained, err := aggregatorRetained(ctx, n.Aggregator())
-	if err != nil {
-		return nil, fmt.Errorf("the node's retained endpoint numbers: %w", err)
+// serving are the devices the node serves, by the device and not by the
+// node.Endpoint: a host's endpoint on the same Aggregator may be a value Go
+// cannot compare (go-fabric CHANGELOG.md:171 at v0.26.0), which a map key would
+// panic on.
+func serving(n *node.Node) map[*device.Device]bool {
+	devs := map[*device.Device]bool{}
+	for _, ep := range n.Aggregator().Endpoints() {
+		if d, ok := ep.(*device.Device); ok {
+			devs[d] = true
+		}
 	}
-	var forgot []string
-	var errs []error
-	for _, r := range retained {
-		key := r.Key.String()
-		if named[key] {
-			continue
-		}
-		if err := s.wipeLock(ctx, key); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if err := aggregatorForget(ctx, n.Aggregator(), r.Key); err != nil {
-			errs = append(errs, fmt.Errorf("forget %s: %w", key, err))
-			continue
-		}
-		forgot = append(forgot, key)
-	}
-	return forgot, errors.Join(errs...)
+	return devs
 }
 
 // device is the declared device with key.
@@ -603,7 +565,8 @@ func refusedStatement(command string, err error) *protocol.Error {
 
 // cmdRemove removes one device (Aggregator.Remove); its endpoint number
 // stays stored under its key, so a later declare of the key gets it back
-// (go-fabric v0.13.0: a stored number is kept until Forget).
+// (go-fabric v0.13.0: a stored number is kept until Forget), until its
+// retention ends (undeclare).
 func cmdRemove(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	var a struct {
 		Device string `json:"device"`
@@ -617,9 +580,11 @@ func cmdRemove(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if perr != nil {
 		return nil, perr
 	}
+	ctx = context.WithoutCancel(ctx)
+	n := s.node.Load()
 	// The records stay for the key's return, as its endpoint number does.
 	b.records.serve(false)
-	err := s.node.Load().Aggregator().Remove(ctx, device.StringKey(a.Device))
+	err := n.Aggregator().Remove(ctx, device.StringKey(a.Device))
 	if err != nil && !errors.Is(err, node.ErrUnknownKey) {
 		b.records.serve(true)
 		return nil, protocol.Errorf(protocol.UnknownError, "remove: %v", err)
@@ -628,11 +593,13 @@ func cmdRemove(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	s.drop(a.Device)
 	s.mu.Unlock()
 	b.release()
+	s.undeclare(ctx, n, s.declaredKeys(), []string{a.Device})
 	return struct{}{}, nil
 }
 
-// cmdForget removes one device if it is still declared and frees the
-// endpoint number stored under its key (Aggregator.Forget): a later
+// cmdForget removes one device if it is still declared and frees what the node
+// keeps under its key (Aggregator.Forget), the endpoint number and a lock's
+// records (go-fabric node/reserve.go:269-293 at v0.52.0): a later
 // declare of the key gets a fresh number, as a new device would. It is
 // idempotent: a key that is not declared (one remove dropped, one a past
 // run knew, or none at all) is forgotten too and answers the same, since
@@ -653,30 +620,47 @@ func cmdForget(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
 	if a.Device == "" {
 		return nil, invalidArgs(c.req.Command, "device is required")
 	}
+	ctx = context.WithoutCancel(ctx)
+	n := s.node.Load()
 	s.mu.Lock()
 	b := s.devices[a.Device]
 	s.mu.Unlock()
-	served := func(bool) {}
 	if b != nil {
-		served = b.records.serve
+		b.records.serve(false)
 	}
-	served(false)
-	// Before the key is free (handOver).
-	if err := s.wipeLock(ctx, a.Device); err != nil {
-		served(true)
-		return nil, protocol.Errorf(protocol.UnknownError, "forget: %v", err)
-	}
-	if err := s.node.Load().Aggregator().Forget(ctx, device.StringKey(a.Device)); err != nil {
-		served(true)
-		return nil, protocol.Errorf(protocol.UnknownError, "forget: %v", err)
-	}
-	s.mu.Lock()
-	s.drop(a.Device)
-	s.mu.Unlock()
+	err := aggregatorForget(ctx, n.Aggregator(), device.StringKey(a.Device))
 	if b != nil {
+		if err != nil && (b.withheld != nil || serving(n)[b.dev]) {
+			// Refused: the device stays as it was, its records with it.
+			b.records.serve(true)
+			return nil, protocol.Errorf(protocol.UnknownError, "forget: %v", err)
+		}
+		s.mu.Lock()
+		s.drop(a.Device)
+		s.mu.Unlock()
 		b.release()
 	}
+	if err != nil {
+		return nil, protocol.Errorf(protocol.UnknownError, "forget: %v", err)
+	}
+	s.loadRetention(ctx, n)
+	if _, kept := s.retention.steps[a.Device]; kept {
+		delete(s.retention.steps, a.Device)
+		s.saveRetention(ctx, n)
+	}
+	s.logKeys("fabricserver.bridge.freed", []string{a.Device}, slog.String("reason", "forget"))
 	return map[string]any{"device": a.Device}, nil
+}
+
+// declaredKeys are the keys of the declared devices.
+func (s *Server) declaredKeys() map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	keys := make(map[string]bool, len(s.devices))
+	for key := range s.devices {
+		keys[key] = true
+	}
+	return keys
 }
 
 // drop deletes key from the declared devices and their order; s.mu is

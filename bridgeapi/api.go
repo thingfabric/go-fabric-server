@@ -29,8 +29,9 @@ import (
 // channel_address (go-fabric v0.37.0); 3 since 0.25.0, whose node opens its
 // window on request and whose pairing_codes are null while none is open; 4
 // since a result without ok, error or response is refused and the server checks
-// a lock's PIN codes itself (hostLock).
-const BridgeSchemaVersion = 4
+// a lock's PIN codes itself (hostLock); 5 since a declaration keeps what the
+// node stores of the keys it leaves out.
+const BridgeSchemaVersion = 5
 
 // StatusBusy is the WebSocket close status of a second bridge client: the
 // daemon's node has one author.
@@ -47,6 +48,9 @@ type Options struct {
 	// SubscriptionPoll is how often the node's subscription count is
 	// read for the subscriptions event; 0 is 5 seconds.
 	SubscriptionPoll time.Duration
+	// Clock times what the server does on its own: the retention of keys
+	// no longer declared. Nil is the system's clock.
+	Clock node.Clock
 	// Logger receives the server's logs; nil discards them.
 	Logger *slog.Logger
 	// Metrics receives the send path's metrics.
@@ -143,8 +147,14 @@ type Server struct {
 	// primed is set once Options.Primed ran or was due; declMu
 	// (write-locked) guards it.
 	primed bool
-	stop   chan struct{}
-	done   chan struct{}
+	// retention is what the node keeps of the keys no longer declared.
+	retention retention
+	stop      chan struct{}
+	done      chan struct{}
+	// timers are the pending runs of after, guarded by mu; timed counts the
+	// ones in progress.
+	timers map[*timer]struct{}
+	timed  sync.WaitGroup
 
 	// reports is Options.Reports of the bound node, set by Start before
 	// started; unreport ends its subscription at Shutdown.
@@ -169,7 +179,7 @@ func New(opts Options) *Server {
 	}
 	s := &Server{
 		opts: opts, log: log, meter: protocol.NewMeter(opts.Metrics),
-		devices: map[string]*bridged{}, pending: map[uint64]*pending{},
+		devices: map[string]*bridged{}, pending: map[uint64]*pending{}, timers: map[*timer]struct{}{},
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	if s.matter, s.noVersion = opts.Surface.Version.Profile(); s.noVersion == nil {
@@ -214,7 +224,61 @@ func (s *Server) Start(_ context.Context, n *node.Node) error {
 	}
 	s.started.Store(true)
 	go s.poll()
+	s.every(retainStep, s.age)
 	return nil
+}
+
+// every runs f each d until Shutdown, which waits for a run in progress.
+func (s *Server) every(d time.Duration, f func(context.Context)) {
+	s.after(d, func(ctx context.Context) {
+		f(ctx)
+		s.every(d, f)
+	})
+}
+
+// timer is one pending run of after.
+type timer struct{ stop func() bool }
+
+// after runs f once d has passed, unless Shutdown begins before, which waits
+// for a run in progress. d is time that passed, not a date: a clock that is set
+// does not move it.
+func (s *Server) after(d time.Duration, f func(context.Context)) *timer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := &timer{stop: func() bool { return false }}
+	if s.closing {
+		return t
+	}
+	run := func() {
+		s.mu.Lock()
+		_, due := s.timers[t]
+		delete(s.timers, t)
+		if due {
+			s.timed.Add(1)
+		}
+		s.mu.Unlock()
+		if !due {
+			return
+		}
+		defer s.timed.Done()
+		f(context.Background())
+	}
+	if c := s.opts.Clock; c != nil {
+		t.stop = c.AfterFunc(d, run).Stop
+	} else {
+		t.stop = time.AfterFunc(d, run).Stop
+	}
+	s.timers[t] = struct{}{}
+	return t
+}
+
+// cancelLocked ends t before its run; s.mu is held.
+func (s *Server) cancelLocked(t *timer) {
+	if t == nil {
+		return
+	}
+	t.stop()
+	delete(s.timers, t)
 }
 
 // Prime calls Options.Primed now unless it ran: the node starts without
@@ -294,6 +358,9 @@ func (s *Server) Shutdown(ctx context.Context) {
 		return
 	}
 	s.closing = true
+	for t := range s.timers {
+		s.cancelLocked(t)
+	}
 	c := s.conn
 	if c != nil {
 		c.send.SendReliable(protocol.MustEncode(protocol.Event{Event: "server_shutdown", Data: struct{}{}}))
@@ -314,6 +381,12 @@ func (s *Server) Shutdown(ctx context.Context) {
 		case <-c.done:
 		case <-ctx.Done():
 		}
+	}
+	timed := make(chan struct{})
+	go func() { s.timed.Wait(); close(timed) }()
+	select {
+	case <-timed:
+	case <-ctx.Done():
 	}
 	if s.started.Load() {
 		close(s.stop)

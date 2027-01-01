@@ -415,22 +415,22 @@ func TestDeclareBesideNonComparableEndpoint(t *testing.T) {
 	}
 }
 
-// TestDeclareForgetRefusedAtCall: a key the document no longer names whose
-// Forget fails at its call stays declared — in the next listening
+// TestDeclareRemoveRefusedAtCall: a key the document no longer names whose
+// Remove fails at its call stays declared — in the next listening
 // client's dump — and the declare answers UnknownError naming the
-// failure; a later declare forgets it.
-func TestDeclareForgetRefusedAtCall(t *testing.T) {
+// failure; a later declare removes it.
+func TestDeclareRemoveRefusedAtCall(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	if _, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	refused := errors.New("the forget is refused")
-	restore := bridgeapi.SetBatchForget(func(*node.Batch, device.SourceKey) error { return refused })
+	refused := errors.New("the remove is refused")
+	restore := bridgeapi.SetBatchRemove(func(*node.Batch, device.SourceKey) error { return refused })
 	_, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"a","type":"OnOffLight"}]}`))
 	restore()
 	var perr *protocol.Error
 	if !errors.As(err, &perr) || perr.ErrorCode != protocol.UnknownError || !strings.Contains(perr.Details, refused.Error()) {
-		t.Fatalf("declare with the refused forget: %v", err)
+		t.Fatalf("declare with the refused remove: %v", err)
 	}
 	e.host.Close()
 	h := e.redialBridge(fsclient.Options{})

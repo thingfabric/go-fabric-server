@@ -135,7 +135,7 @@ var facade = map[string]bool{
 // bridgeapi's cluster/spec exception. test/cert/dut's is no gap: a test tool's.
 var exceptions = map[string]map[string]string{
 	"bridgeapi": {
-		"store": "the port doorlockdef.AuthStore names store.DoorLockAuth and store.SettingKey in its methods, and node has no aliases for them",
+		"store": "the port doorlockdef.AuthStore names store.DoorLockAuth and store.SettingKey in its methods, and node has no aliases for them; the settings of node.Node.Store take a store.Setting",
 	},
 	"test/cert/dut": {
 		"icd/checkin": "the certification suite reads a Check-In's payload, which the launcher encodes again from the counter go-fabric logs",

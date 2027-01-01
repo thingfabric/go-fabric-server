@@ -206,8 +206,8 @@ func TestLockRecordsPersist(t *testing.T) {
 	}
 }
 
-// TestLockRecordsDeleted: forget, a declaration without the key or without its
-// lock, and an erase of the node delete a lock's records, so the next lock
+// TestLockRecordsDeleted: forget, a declaration of the key without its lock, and
+// an erase of the node delete a lock's records, so the next lock
 // under the key starts without codes; a restart between the two does not bring
 // them back.
 func TestLockRecordsDeleted(t *testing.T) {
@@ -218,7 +218,6 @@ func TestLockRecordsDeleted(t *testing.T) {
 			e.restart()
 			e.must("forget", `{"device":"l"}`)
 		},
-		"key dropped":     func(e *storeEnv) { e.must("declare", devices(lamp)) },
 		"cluster dropped": func(e *storeEnv) { e.must("declare", devices(lamp, `{"key":"l","type":"OnOffLight"}`)) },
 		"restart then cluster dropped": func(e *storeEnv) {
 			e.restart()
@@ -259,45 +258,25 @@ func TestLockRecordsDeleted(t *testing.T) {
 	}
 }
 
-// TestLockRecordsDeletedOnARunningNode: a declaration that leaves out a key of
-// an earlier run, or one remove dropped, deletes its lock records with its
-// endpoint number, and an erase of the running node deletes them all.
-func TestLockRecordsDeletedOnARunningNode(t *testing.T) {
-	for name, gone := range map[string]func(e *storeEnv, dev *fabrictest.Device){
-		"restart then key dropped": func(e *storeEnv, dev *fabrictest.Device) {
-			if err := dev.Restart(e.t.Context()); err != nil {
-				e.t.Fatal(err)
-			}
-			e.bind(dev.Node())
-			e.must("declare", devices(lamp))
-		},
-		"remove then key dropped": func(e *storeEnv, _ *fabrictest.Device) {
-			e.must("remove", `{"device":"l"}`)
-			e.must("declare", devices(lamp))
-		},
-		"erase": func(e *storeEnv, dev *fabrictest.Device) {
-			if err := dev.FactoryReset(e.t.Context()); err != nil {
-				e.t.Fatal(err)
-			}
-			e.bind(dev.Node())
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dev := fabrictest.NewSite(t, fabrictest.Options{Logger: slog.New(slog.DiscardHandler)}).AddDevice(fabrictest.Topology{})
-			e := &storeEnv{t: t}
-			e.bind(dev.Node())
-			e.must("declare", devices(lamp, lockDevice("l", "")))
-			if err := e.addPIN("l", lockPIN); err != nil {
-				t.Fatal(err)
-			}
-			gone(e, dev)
-			if auth := e.stored("l"); len(auth.Users)+len(auth.Credentials) != 0 {
-				t.Fatalf("still stored: %d users, %d credentials", len(auth.Users), len(auth.Credentials))
-			}
-			e.must("declare", devices(lamp, lockDevice("l", "")))
-			e.want("the key's next lock", false, "l", lockPIN)
-		})
+// TestLockRecordsDeletedByErase: an erase of the running node deletes the lock
+// records of its devices.
+func TestLockRecordsDeletedByErase(t *testing.T) {
+	dev := fabrictest.NewSite(t, fabrictest.Options{Logger: slog.New(slog.DiscardHandler)}).AddDevice(fabrictest.Topology{})
+	e := &storeEnv{t: t}
+	e.bind(dev.Node())
+	e.must("declare", devices(lamp, lockDevice("l", "")))
+	if err := e.addPIN("l", lockPIN); err != nil {
+		t.Fatal(err)
 	}
+	if err := dev.FactoryReset(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.bind(dev.Node())
+	if auth := e.stored("l"); len(auth.Users)+len(auth.Credentials) != 0 {
+		t.Fatalf("still stored: %d users, %d credentials", len(auth.Users), len(auth.Credentials))
+	}
+	e.must("declare", devices(lamp, lockDevice("l", "")))
+	e.want("the key's next lock", false, "l", lockPIN)
 }
 
 // TestLockForgetIsPerDevice: a forgotten lock leaves its neighbour's codes.
@@ -432,27 +411,47 @@ func TestLockSavedDuringDeclaration(t *testing.T) {
 	}
 }
 
-// failingForget makes the node refuse to forget the key l.
-func failingForget(t *testing.T) {
-	t.Helper()
-	prev := batchForget
-	batchForget = func(*node.Batch, device.SourceKey) error { return errors.New("refused by the test") }
-	t.Cleanup(func() { batchForget = prev })
-}
-
-// TestLockForgetRefused: a lock the node does not let go is still the one that
-// saves.
-func TestLockForgetRefused(t *testing.T) {
-	e := newStoreEnv(t, nil)
-	e.must("declare", devices(lockDevice("l", "")))
-	failingForget(t)
-	if _, err := e.run("declare", devices(lamp)); err == nil {
-		t.Fatal("the refusal is no error")
+// TestLockNotLetGo: a lock the node does not let go keeps its codes, in the
+// store too, and is still the one that saves: dropped by a declaration,
+// forgotten, or declared as another device.
+func TestLockNotLetGo(t *testing.T) {
+	refused := errors.New("refused by the test")
+	for name, c := range map[string]struct {
+		refuse        func() (restore func())
+		command, args string
+	}{
+		"dropped": {func() func() { return SetBatchRemove(func(*node.Batch, device.SourceKey) error { return refused }) }, "declare", devices(lamp)},
+		"forget": {func() func() {
+			return SetAggregatorForget(func(context.Context, *node.Aggregator, device.SourceKey) error { return refused })
+		}, "forget", `{"device":"l"}`},
+		"another type": {func() func() {
+			return SetBatchReplace(func(*node.Batch, device.SourceKey, node.Endpoint) error { return refused })
+		}, "declare", devices(`{"key":"l","type":"OnOffLight"}`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newStoreEnv(t, nil)
+			e.must("declare", devices(lockDevice("l", "")))
+			if err := e.addPIN("l", lockPIN); err != nil {
+				t.Fatal(err)
+			}
+			restore := c.refuse()
+			res, perr := e.run(c.command, c.args)
+			restore()
+			if text, _ := json.Marshal(res); perr == nil && !strings.Contains(string(text), refused.Error()) {
+				t.Fatalf("the refusal is no error: %s", text)
+			}
+			if auth := e.stored("l"); len(auth.Credentials) != 1 {
+				t.Errorf("%d codes stored", len(auth.Credentials))
+			}
+			if err := e.addPIN("l", "7777"); err != nil {
+				t.Fatal(err)
+			}
+			e.want("still served", true, "l", lockPIN, "7777")
+			e.restart()
+			e.must("declare", devices(lockDevice("l", "")))
+			e.want("after a restart", true, "l", lockPIN, "7777")
+		})
 	}
-	if err := e.addPIN("l", lockPIN); err != nil {
-		t.Fatal(err)
-	}
-	e.want("still served", true, "l", lockPIN)
 }
 
 // TestLockCodesStayInside: a stored code is in no answer, no log line and, in

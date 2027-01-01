@@ -423,12 +423,15 @@ OTA images may take 1 GiB in all: nothing removes them by itself, and they lie
 on the disk of the databases. What was stored before stays usable.
 
 **B13 — a declaration is the whole topology.** `declare` replaces the
-topology: a key the document no longer names is removed and its endpoint
-number forgotten (go-fabric `node/reserve.go`, `Batch.Forget`): a host
-that restarts declares what it has, and the node
-forgets the endpoint numbers of what it no longer has without a second
-command; an unchanged device is left as it is, so its subscriptions and
-endpoint stay.
+topology: a key the document no longer names is removed, so a host that
+restarts declares what it has and needs no second command for what it no
+longer has; an unchanged device is left as it is, so its subscriptions and
+endpoint stay. What the node keeps of a key — its endpoint number, a lock's
+codes — is not the document's to delete: a host that declares before its
+devices are loaded looks like one that lost them, and a deleted number or code
+does not come back. It is kept for 30 days of the daemon's running time
+(protocol.md, *What stays of a device that is no longer declared*), which
+bounds it, and freed at once only by `forget`.
 
 **B23 — a device node's key is its registry name.** The `--bridge-*`
 node is `default`, a registry node's key is allocated once from its label
