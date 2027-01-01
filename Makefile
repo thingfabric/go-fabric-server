@@ -219,7 +219,7 @@ addon-image: ## build the add-on image for amd64 (addon/Dockerfile on ADDON_BASE
 
 # The README's status line names the release and the go.mod pins of
 # go-fabric and go-fabric-ui.
-version-check: ## fail when internal/version, addon/config.yaml, changelog.md and the README status line disagree
+version-check: ## fail when internal/version, addon/config.yaml, changelog.md, the README status line and the commands of docs/operations.md disagree
 	@v=$(RELEASE_VERSION); a=$$(awk -F'"' '/^version:/{print $$2; exit}' addon/config.yaml); \
 	test "$$v" = "$$a" || { echo "internal/version $$v, addon/config.yaml $$a"; exit 1; }; \
 	grep -q "^## \[$$v\]" changelog.md || { echo "changelog.md has no ## [$$v] section"; exit 1; }; \
@@ -228,7 +228,9 @@ version-check: ## fail when internal/version, addon/config.yaml, changelog.md an
 	case "$$st" in *"Status: v$$v "*) ;; *) echo "README status line does not name v$$v: $$st"; exit 1;; esac; \
 	case "$$st" in *"go-fabric $$gf "*) ;; *) echo "README status line does not name go-fabric $$gf (go.mod)"; exit 1;; esac; \
 	case "$$st" in *"go-fabric-ui $$ui "*) ;; *) echo "README status line does not name go-fabric-ui $$ui (go.mod)"; exit 1;; esac; \
-	echo "version $$v: internal/version, addon/config.yaml, changelog.md and the README status line agree"
+	old=$$(grep -noE 'go-fabric-server(-addon-amd64)?[:-][0-9]+\.[0-9]+\.[0-9]+' docs/operations.md | grep -vF -e ":$$v" -e "-$$v" || true); \
+	test -z "$$old" || { echo "docs/operations.md names a version other than $$v: $$old"; exit 1; }; \
+	echo "version $$v: internal/version, addon/config.yaml, changelog.md, the README status line and docs/operations.md agree"
 
 docker: ## build the container image (deploy/Dockerfile)
 	$(DOCKER) build -f deploy/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -t $(DOCKER_IMAGE):$(VERSION) .

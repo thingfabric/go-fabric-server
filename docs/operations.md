@@ -18,9 +18,9 @@ passed every required check there).
 Verify one with the GitHub CLI before installing it:
 
 ```sh
-gh attestation verify go-fabric-server-0.11.0-linux-amd64.tar.gz --repo thingfabric/go-fabric-server
-gh attestation verify oci://ghcr.io/thingfabric/go-fabric-server:0.11.0 --repo thingfabric/go-fabric-server
-gh attestation verify oci://ghcr.io/thingfabric/go-fabric-server-addon-amd64:0.11.0 --repo thingfabric/go-fabric-server
+gh attestation verify go-fabric-server-0.28.0-linux-amd64.tar.gz --repo thingfabric/go-fabric-server
+gh attestation verify oci://ghcr.io/thingfabric/go-fabric-server:0.28.0 --repo thingfabric/go-fabric-server
+gh attestation verify oci://ghcr.io/thingfabric/go-fabric-server-addon-amd64:0.28.0 --repo thingfabric/go-fabric-server
 ```
 
 A pass names the workflow (`release.yml` or `addon-image.yml`) and the
@@ -148,7 +148,7 @@ belongs to: with another half serving, the daemon runs on and names the part as
 | `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:333-343` at v0.17.0). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights; a loopback, unspecified or host address stops the start, with no override |
 | `--issue-url` | `https://github.com/thingfabric/go-fabric-server/issues/new?template=bug_report.yml&title={title}&report={body}` | where the pages' **Open issue** files an issue about a diagnostic report (go-fabric-ui `Options.IssueURL`): an `http` or `https` URL with a host and no credentials, `{title}` and `{body}` its placeholders, filled with the report's public variant; `off` offers only **Copy issue text**. The default opens the bug form with the text in its report field, since the issue guard closes an issue with a free body and the form's report field stands in for the raw log and report uploads; the former default (`…/issues/new?title={title}&body={body}`), which an add-on's stored options keep, is read as the new one. Another scheme, a URL without a host or with credentials stops the start, the value named in its redacted form ([Diagnostic reports](#diagnostic-reports)); add-on option `issue_url` |
 | `--web-allowed-hosts` | — | the DNS names the pages answer under, `name[,name…]`, host names only (no scheme, port, path or wildcard; go-fabric-ui refuses one and the start stops naming the flag). Loopback names and IP addresses always pass; any other `Host` is 403 `host_not_allowed` |
-| `--health-check URL` | — | probe a `/health` URL and exit 0 when healthy, instead of running |
+| `--health-check` | — | with the value `listen`, probe the `/health` of `--listen` (a Unix socket too; an unspecified address on loopback), else of the URL given, and exit 0 when healthy, instead of running; the token settings give the token |
 | `--version` | — | print the version and exit |
 | `--backup` | — | `snapshot` or `remove`: a host's pre- or post-backup hook instead of running — asks the daemon running on `--backup-socket` for the stores' snapshots, or to remove them ([Hot backup](#hot-backup)); `snapshot` waits up to 90 s for the socket and exits 1 on any failure, `remove` exits 0 also when the daemon does not answer |
 | `--backup-socket` | — | the hot backup's Unix socket: the daemon serves the stores' snapshots on it (its directory created 0700, the socket 0600, a socket a former run left replaced; a running daemon's socket, any other file there and a directory group or others may write are refused: the daemon then runs without a hot backup and logs `fabricserver.backup.listen_failed`), `--backup` asks it; empty serves none ([Hot backup](#hot-backup)) |
@@ -924,22 +924,47 @@ paired device.
 
 ```sh
 docker run -d --name fabric-server --network host \
-  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.10.0
+  --restart unless-stopped --stop-timeout 60 \
+  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.28.0
 ```
+
+`--restart unless-stopped` brings the daemon back after a reboot of the host
+and after an end on an error; `--stop-timeout 60` gives it the time its stop
+needs ([Stopping](#stopping)). In Compose:
+
+```yaml
+services:
+  fabric-server:
+    image: ghcr.io/thingfabric/go-fabric-server:0.28.0
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 60s
+    volumes:
+      - fabric-server:/data
+volumes:
+  fabric-server:
+```
+
+A directory of the host in place of the volume has to belong to the image's
+user, 65532: `install -d -m 0700 -o 65532 -g 65532 /srv/fabric-server`, then
+`-v /srv/fabric-server:/data`. A volume gets that owner from the image.
 
 Host networking is what the device nodes advertise on; on a dual-homed
 host, name the LAN interface beside it:
 
 ```sh
 docker run -d --name fabric-server --network host \
+  --restart unless-stopped --stop-timeout 60 \
   -e FABRIC_SERVER_BRIDGE=true -e FABRIC_SERVER_BRIDGE_MDNS_INTERFACES=enp1s0 \
   -e FABRIC_SERVER_TOKEN_FILE=/data/api_token \
-  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.10.0
+  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.28.0
 ```
 
 The image (`deploy/Dockerfile`) is distroless and runs as `nonroot`; it
 listens on `127.0.0.1:5580` (`FABRIC_SERVER_LISTEN`), keeps its state in
-`/data` and checks itself with `--health-check`. `--bridge` on that TCP
+`/data` and checks itself with `--health-check listen`, which follows
+`FABRIC_SERVER_LISTEN` and the token settings of the environment; a `--listen`
+or `--token-file` given as an argument instead is not seen by the check. `--bridge` on that TCP
 listener needs a token, as in the example above:
 `-e FABRIC_SERVER_TOKEN_FILE=/data/api_token` (created on the first start;
 the health check reads it too). Without a

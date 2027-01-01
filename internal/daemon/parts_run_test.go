@@ -484,6 +484,45 @@ func TestStopHasOneDeadline(t *testing.T) {
 	}
 }
 
+// TestHealthCheckFollowsTheListener: --health-check listen asks the address of
+// --listen, whatever it is.
+func TestHealthCheckFollowsTheListener(t *testing.T) {
+	dir, err := os.MkdirTemp("", "fsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	_, port, err := net.SplitHostPort(freeTCP(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, listen := range []string{freeTCP(t), "0.0.0.0:" + port, "unix:" + filepath.Join(dir, "api.sock")} {
+		ctx, cancel := context.WithCancel(context.Background())
+		cfg := Config{Listen: listen, Token: testToken, LogLevel: "info", Trust: "production", Controller: true, DCLOffline: true, StoragePath: t.TempDir()}
+		ready, done := make(chan struct{}), make(chan error, 1)
+		cfg.Ready = func(net.Addr) { close(ready) }
+		probe := Config{HealthCheck: "listen", Listen: listen, Token: testToken}
+		if err := Run(ctx, probe, io.Discard); err == nil {
+			t.Errorf("%s: healthy before the daemon runs", listen)
+		}
+		go func() { done <- Run(ctx, cfg, io.Discard) }()
+		select {
+		case <-ready:
+		case err := <-done:
+			t.Fatalf("%s: %v", listen, err)
+		}
+		if err := Run(ctx, probe, io.Discard); err != nil {
+			t.Errorf("%s: %v", listen, err)
+		}
+		probe.Token = "another"
+		if err := Run(ctx, probe, io.Discard); err == nil {
+			t.Errorf("%s: healthy with a wrong token", listen)
+		}
+		cancel()
+		<-done
+	}
+}
+
 // TestRegistryNodesFollow: a registry node whose port the default node takes,
 // or whose port is busy, costs that node alone; the busy one starts once the
 // port is free.

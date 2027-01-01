@@ -13,6 +13,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -164,7 +165,8 @@ type Config struct {
 	// daemon serves; without it the file is never removed.
 	SealKeyPreviousRemove bool
 	ShowVersion           bool
-	// HealthCheck, when set, is a URL to probe instead of running: exit 0
+	// HealthCheck, when set, is a URL to probe instead of running, or "listen"
+	// for the /health of Listen: exit 0
 	// when it answers 200 (the image's HEALTHCHECK; distroless has no
 	// shell or curl).
 	HealthCheck string
@@ -355,7 +357,7 @@ func ParseFlags(args []string, stderr io.Writer) (Config, error) {
 	fs.StringVar(&c.SealKeyPreviousFile, "seal-key-previous-file", "", "rotate: reseal every store from the key in this file to --seal-key-file's at start; a store already under the new key is left as it is")
 	fs.BoolVar(&c.SealKeyPreviousRemove, "seal-key-previous-remove", false, "remove the --seal-key-previous-file file once everything in --storage-path is under --seal-key-file's key (every store file opened in this start, every sealed settings file opens under the key), before serving; kept otherwise, with the reasons logged; needs --seal-key-previous-file")
 	fs.BoolVar(&c.ShowVersion, "version", false, "print the version and exit")
-	fs.StringVar(&c.HealthCheck, "health-check", "", "probe this /health URL and exit 0 when healthy, instead of running")
+	fs.StringVar(&c.HealthCheck, "health-check", "", "probe this /health URL, or with the value listen the /health of --listen, and exit 0 when healthy, instead of running")
 	fs.StringVar(&c.Backup, "backup", "", "snapshot or remove: ask the daemon running on --backup-socket for the hot backup's store snapshots, or to remove them, and exit instead of running (a host's pre- and post-backup hook); remove exits 0 also when the daemon does not answer")
 	fs.StringVar(&c.BackupSocket, "backup-socket", "", "the hot backup's Unix socket (directory created 0700, socket 0600): the daemon serves the store snapshots on it, --backup asks it; empty serves none")
 	fs.BoolVar(&c.SnapshotOnStop, "snapshot-on-stop", false, "copy every store to its backup snapshot (<store>.snapshot) when the daemon stops, for a host that backs up a stopped daemon's directory without its live stores; the next start removes them")
@@ -477,6 +479,9 @@ func run(ctx context.Context, c Config, stderr io.Writer) error {
 		token, _, err := apiToken(c, false, slog.New(slog.DiscardHandler))
 		if err != nil {
 			return err
+		}
+		if c.HealthCheck == healthCheckListen {
+			return probeListen(ctx, c.Listen, token)
 		}
 		return probe(ctx, c.HealthCheck, token)
 	}
@@ -1143,6 +1148,10 @@ var probeClient = &http.Client{Transport: &http.Transport{DisableKeepAlives: tru
 
 // probe is --health-check: GET url (with the token) and want 200.
 func probe(ctx context.Context, url, token string) error {
+	return probeWith(ctx, probeClient, url, token)
+}
+
+func probeWith(ctx context.Context, cl *http.Client, url, token string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
@@ -1152,7 +1161,7 @@ func probe(ctx context.Context, url, token string) error {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := probeClient.Do(req)
+	resp, err := cl.Do(req)
 	if err != nil {
 		return err
 	}
@@ -1161,6 +1170,38 @@ func probe(ctx context.Context, url, token string) error {
 		return fmt.Errorf("health: %s", resp.Status)
 	}
 	return nil
+}
+
+// healthCheckListen is --health-check's value for the daemon's own listener.
+const healthCheckListen = "listen"
+
+// probeListen is probe of the /health of the listener named by --listen, on
+// this host: an unspecified address is asked on loopback, a Unix socket by its
+// path.
+func probeListen(ctx context.Context, listen, token string) error {
+	l, err := protocol.ParseListen(listen)
+	if err != nil {
+		return err
+	}
+	host := l.Address
+	if l.Network == "unix" {
+		host = "localhost"
+	} else if h, port, err := net.SplitHostPort(l.Address); err == nil {
+		if a, aerr := netip.ParseAddr(h); h == "" || aerr == nil && a.IsUnspecified() {
+			h = "127.0.0.1"
+			if a.Is6() {
+				h = "::1"
+			}
+		}
+		host = net.JoinHostPort(h, port)
+	}
+	cl := &http.Client{CheckRedirect: noRedirect, Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if l.Network == "unix" {
+			network, addr = l.Network, l.Address
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}}}
+	return probeWith(ctx, cl, "http://"+host+"/health", token)
 }
 
 // checkBridgeConfig is the start check of the default node's configuration
