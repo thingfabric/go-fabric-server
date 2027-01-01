@@ -29,8 +29,10 @@ import (
 // channel_address (go-fabric v0.37.0); 3 since 0.25.0, whose node opens its
 // window on request and whose pairing_codes are null while none is open; 4
 // since a result without ok, error or response is refused and the server checks
-// a lock's PIN codes itself (hostLock).
-const BridgeSchemaVersion = 4
+// a lock's PIN codes itself (hostLock); 5 since a declaration keeps what the
+// node stores of the keys it leaves out and refuses a device it cannot build
+// alone, and the values of one equal to the last apply.
+const BridgeSchemaVersion = 5
 
 // StatusBusy is the WebSocket close status of a second bridge client: the
 // daemon's node has one author.
@@ -47,6 +49,9 @@ type Options struct {
 	// SubscriptionPoll is how often the node's subscription count is
 	// read for the subscriptions event; 0 is 5 seconds.
 	SubscriptionPoll time.Duration
+	// Clock times what the server does on its own: the retention of keys
+	// no longer declared, and how long the devices stay without a client. Nil is the system's clock.
+	Clock node.Clock
 	// Logger receives the server's logs; nil discards them.
 	Logger *slog.Logger
 	// Metrics receives the send path's metrics.
@@ -143,8 +148,18 @@ type Server struct {
 	// primed is set once Options.Primed ran or was due; declMu
 	// (write-locked) guards it.
 	primed bool
-	stop   chan struct{}
-	done   chan struct{}
+	// retention is what the node keeps of the keys no longer declared.
+	retention retention
+	stop      chan struct{}
+	done      chan struct{}
+	// away is set while no client speaks for the devices (leave); leaving is
+	// the run that will set it. mu guards both.
+	away    bool
+	leaving *timer
+	// timers are the pending runs of afterLocked, guarded by mu; timed counts the
+	// ones in progress.
+	timers map[*timer]struct{}
+	timed  sync.WaitGroup
 
 	// reports is Options.Reports of the bound node, set by Start before
 	// started; unreport ends its subscription at Shutdown.
@@ -169,7 +184,7 @@ func New(opts Options) *Server {
 	}
 	s := &Server{
 		opts: opts, log: log, meter: protocol.NewMeter(opts.Metrics),
-		devices: map[string]*bridged{}, pending: map[uint64]*pending{},
+		devices: map[string]*bridged{}, pending: map[uint64]*pending{}, timers: map[*timer]struct{}{},
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	if s.matter, s.noVersion = opts.Surface.Version.Profile(); s.noVersion == nil {
@@ -192,7 +207,7 @@ func (s *Server) Observers() node.Observers {
 // Start binds the server to its node, which must have an Aggregator (no
 // node.Config.Topology of the host's own); the node may be started before
 // or after.
-func (s *Server) Start(_ context.Context, n *node.Node) error {
+func (s *Server) Start(ctx context.Context, n *node.Node) error {
 	if n == nil || n.Aggregator() == nil {
 		return errors.New("bridgeapi: Start needs a node with an Aggregator")
 	}
@@ -214,7 +229,65 @@ func (s *Server) Start(_ context.Context, n *node.Node) error {
 	}
 	s.started.Store(true)
 	go s.poll()
+	s.every(ctx, retainStep, s.age)
+	s.mu.Lock()
+	s.expectLocked(ctx)
+	s.mu.Unlock()
 	return nil
+}
+
+// every runs f each d until Shutdown, which waits for a run in progress.
+func (s *Server) every(ctx context.Context, d time.Duration, f func(context.Context)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.afterLocked(ctx, d, func(ctx context.Context) {
+		f(ctx)
+		s.every(ctx, d, f)
+	})
+}
+
+// timer is one pending run of afterLocked.
+type timer struct{ stop func() bool }
+
+// afterLocked runs f once d has passed, unless Shutdown begins before, which waits
+// for a run in progress. d is time that passed, not a date: a clock that is set
+// does not move it. f gets ctx without its end.
+// s.mu is held.
+func (s *Server) afterLocked(ctx context.Context, d time.Duration, f func(context.Context)) *timer {
+	t := &timer{stop: func() bool { return false }}
+	if s.closing {
+		return t
+	}
+	run := func() {
+		s.mu.Lock()
+		_, due := s.timers[t]
+		delete(s.timers, t)
+		if due {
+			s.timed.Add(1)
+		}
+		s.mu.Unlock()
+		if !due {
+			return
+		}
+		defer s.timed.Done()
+		f(context.WithoutCancel(ctx))
+	}
+	if c := s.opts.Clock; c != nil {
+		t.stop = c.AfterFunc(d, run).Stop
+	} else {
+		t.stop = time.AfterFunc(d, run).Stop
+	}
+	s.timers[t] = struct{}{}
+	return t
+}
+
+// cancelLocked ends t before its run; s.mu is held.
+func (s *Server) cancelLocked(t *timer) {
+	if t == nil {
+		return
+	}
+	t.stop()
+	delete(s.timers, t)
 }
 
 // Prime calls Options.Primed now unless it ran: the node starts without
@@ -294,6 +367,9 @@ func (s *Server) Shutdown(ctx context.Context) {
 		return
 	}
 	s.closing = true
+	for t := range s.timers {
+		s.cancelLocked(t)
+	}
 	c := s.conn
 	if c != nil {
 		c.send.SendReliable(protocol.MustEncode(protocol.Event{Event: "server_shutdown", Data: struct{}{}}))
@@ -309,11 +385,17 @@ func (s *Server) Shutdown(ctx context.Context) {
 		flush, cancel := context.WithTimeout(ctx, shutdownFlush)
 		_ = c.send.Flush(flush)
 		cancel()
-		c.close(websocket.StatusGoingAway, "server shutting down")
+		c.close(ctx, websocket.StatusGoingAway, "server shutting down")
 		select {
 		case <-c.done:
 		case <-ctx.Done():
 		}
+	}
+	timed := make(chan struct{})
+	go func() { s.timed.Wait(); close(timed) }()
+	select {
+	case <-timed:
+	case <-ctx.Done():
 	}
 	if s.started.Load() {
 		close(s.stop)
@@ -393,7 +475,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	release()
 	s.log.Info("fabricserver.bridge.connected", slog.String("conn", id), slog.String("remote", r.RemoteAddr))
-	defer c.close(websocket.StatusNormalClosure, "")
+	defer c.close(r.Context(), websocket.StatusNormalClosure, "")
 	rec := protocol.ConnRecord{Half: "/bridge/" + s.nodeKey(), ID: id, Remote: r.RemoteAddr, UserAgent: protocol.UserAgentOf(r.Header.Get("User-Agent")), Opened: c.since}
 	if obs := s.opts.Connections; obs != nil {
 		obs.ConnOpened(r.Context(), rec)

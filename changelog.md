@@ -28,12 +28,27 @@ All notable changes to this project are documented here. The format follows
 - **Go client, breaking:** `Events` is closed when the connection ends; a receive
   outside a `range` needs the second value. `OpenBasicCommissioningWindow` fails
   on a server that does not know the basic window instead of opening another one.
+- **`/bridge`: `bridge_schema_version` is 5.** A device a declaration leaves out
+  keeps its endpoint number and, as a lock, its users, codes and schedules for 30
+  days of running time; they were deleted at once. `forget` deletes them at once.
+  Forget a key before you give it to another device.
+- `/bridge`: a device that cannot be built is refused alone, in the `error` of its
+  entry; the others are declared. The whole declaration was refused before.
+- `/bridge`: two minutes without a client, the devices are not reachable and
+  refuse commands and writes. They looked reachable and did nothing.
 - `device_command`, `batched_device_commands`: `command_name` is taken with
   separators too (`move_to_level`), as matterjs-server takes it. It was refused
   with error 8.
 
 ### Fixed
 
+- `/bridge`: a repeated declaration applies the values it states. A device that a
+  controller had changed meanwhile kept the other value.
+- `/bridge`: the commands of one connection take effect in the order sent.
+- `/bridge`: a lock whose stored codes could not be read gets them back at the
+  next declaration once they can; a `forget` that was refused no longer deletes
+  them.
+- The Python example for `/bridge` connects again after a lost connection.
 - A removal that the client's end or the daemon's stop cut short stays known as
   unfinished, so its node can be removed after the restart.
 - A device that joined the fabric is answered as commissioned although a later

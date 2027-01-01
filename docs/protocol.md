@@ -1345,7 +1345,7 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   answers again once the new node runs (uncommissioned, its endpoints
   assigned anew on the next `declare`). Which bridged device goes to which
   node is the client's decision.
-- On connect the bare `server_info`: `{bridge_schema_version: 4,
+- On connect the bare `server_info`: `{bridge_schema_version: 5,
   sdk_version, capabilities, node}`; `node` is the key of the node the
   connection feeds (additive, so it did not move the number). The bridge
   half's schema number counts on its own, from 1, and moves on a change a
@@ -1353,12 +1353,19 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   `device_address` and `channel_address`), 3 since 0.25.0 (a node opens its
   pairing window on request, and `pairing_codes` is `null` while none is open),
   4 since a `result` has to say what it answers and the server checks a
-  lock's PIN codes before it asks the host (below).
+  lock's PIN codes before it asks the host (below), 5 since a declaration no
+  longer frees what is kept of the keys it leaves out, and refuses a device it
+  cannot build in that device's entry instead of whole; its values apply also
+  when it is the same as the last one.
 - **One bridge client at a time, per node.** A node has one author. A second
   connection gets one error frame, `{"error_code": 200, "details": "the
   bridge half has a client; one bridge client at a time"}`, and the close
   status 4409; the holder's connection id, address and connect time are
-  logged server side only (`fabricserver.bridge.refused`). The next client is served once the holder is gone.
+  logged server side only (`fabricserver.bridge.refused`). The next client is
+  served once the holder is gone: at once when its connection was closed, within
+  2 minutes when it died without a close (a ping every 30 seconds, closed once
+  three in a row go unanswered), and within 5 when more than 1 MiB waited to be
+  sent to it.
   Clients of different nodes do not exclude each other. At most four such
   refusals run at once; a further second client gets HTTP 503 before the
   upgrade (`fabricserver.bridge.refused`, logged at most once per 10
@@ -1374,7 +1381,58 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   node serves no topology before its start). Without a `declare` the node
   starts after 2 minutes.
 
+- **Without a client for 2 minutes** the devices are not reachable: no one
+  would switch anything. `reachable` is served false, and what the server
+  would otherwise answer itself, a controller's command or write of a device's
+  cluster, fails with FAILURE, as what the host answers does at once without a
+  client. The time starts when the last client that spoke for the devices is
+  gone, or with the daemon, and ends with the next `start_listening`, `declare`,
+  `set` or `host`; a connection alone does not end it. From then on the devices
+  are served as their client states them (`reachable` as last stated), after a
+  `declare` with the values it states. The log says
+  `fabricserver.bridge.client_away` and `client_back`. What go-fabric serves
+  beside the device's own clusters goes on: NodeLabel, Identify, group
+  membership and scenes.
+
+### What a host does after a lost connection
+
+The daemon restarts, a network drops, a container is updated: a host's
+connection ends sooner or later, and the devices depend on the host coming back.
+
+1. **Connect again, with a growing pause.** Start at a second, double up to a
+   minute, and shorten each pause by a random part, so many hosts do not come
+   back at once. Start over at a second after a `declare` was answered. Notice a
+   dead connection too: send pings, or take the daemon's (every 30 seconds) as
+   the sign of life.
+2. **A refused second connection is no fatal error.** The error frame with code
+   200 and the close status 4409, or HTTP 503 before the upgrade, mean that the
+   node has a client. It is often the host's own former connection, which the
+   daemon has not yet given up (above). Wait and connect again. If it lasts
+   longer than five minutes, another host feeds the same node: tell the user.
+3. **Listen, then declare.** `start_listening` answers what the daemon serves,
+   including what controllers changed while the host was away and the daemon ran
+   on; no `changed` event comes for that later. The host decides what it takes
+   over and switches its devices. After a restart of the daemon the list is
+   empty.
+4. **Declare every device with its current values**, `reachable` included, not
+   with those of the host's own start: what a declaration states wins over what
+   the daemon holds, also when the declaration is the same as before. Declare
+   once the devices are known; what is missing leaves the node (below).
+5. **Read the `error` of every entry**, and go on with `changed`, `write` and
+   `command` events as before. A call unanswered when the connection ended may
+   or may not have taken effect; the declaration settles it.
+
+[`examples/bridge-python/`](../examples/bridge-python/) does this.
+
 ## Commands (host → node)
+
+`declare`, `set`, `host`, `remove` and `forget` take effect in the order a
+connection sent them, whether or not the client waits for each answer: the
+commands of one device one after the other, and a `declare` after everything
+before it and before everything behind it. The commands of different devices
+run beside each other, so one slow device holds up only its own. Every other
+command is answered as it comes and may overtake them: a `start_listening`
+sent behind an unanswered `set` need not show its value.
 
 | Command | Args | Result |
 | --- | --- | --- |
@@ -1396,9 +1454,14 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 ### `declare`
 
 Names, not ids; every name is matched without regard to case. A device
-whose declaration states the same as the served one — members in any
-order, names in any case — is `unchanged`; a member given twice in an
-object is refused:
+whose declaration states the same as the last one — members in any
+order, names in any case — is `unchanged`: it stays in place, with its
+subscriptions. A declaration states current values, so those of an `unchanged`
+device are applied as well: the attributes in `initial`, `name` and `reachable`
+win over what a `set`, `host` or a controller left since, and only what differs
+is reported. What the declaration does not state stays as it is. A device that
+does not take the values (a limit changed since) is `replaced`. A member given
+twice in an object is refused:
 
 ```json
 {"devices": [
@@ -1432,8 +1495,7 @@ object is refused:
   and no other bridged endpoint of the node may have it. A stated empty
   string is served as one; leave the member out for "not stated". A
   declaration holds at most 8192
-  devices; beyond either cap it is refused with `InvalidArguments` naming
-  the cap. The state a host states is bounded as well, counted as the JSON
+  devices. The state a host states is bounded as well, counted as the JSON
   text each attribute was last given in, by `initial` or by `set`: 256 KiB
   per device, and 16 MiB for the devices of a node together, which only a
   `set` that grows the state can meet. A `name` (and `host`'s `label`) is at
@@ -1446,40 +1508,62 @@ object is refused:
   type does not mandate is mounted by being declared.
 - The document is the whole topology and is applied as one
   `Aggregator.Batch`: a new key is added, a changed device replaced, an
-  unchanged one (the same declaration) left as it is, a key the document no
-  longer names removed (`{"devices": []}` removes every device) and its
-  endpoint number forgotten (`Batch.Forget`), across restarts too, see
-  below.
-- The endpoint number's lifetime: `declare` assigns a key its number and
-  keeps it across restarts; `remove` drops the device and keeps the number
-  stored under the key, so a later `declare` of the key gets it back;
-  `forget` drops the device if it is still declared and frees the number
-  (`Aggregator.Forget`), as does `declare` for a key it no longer names, so
-  a later `declare` of the key gets a fresh one. `forget` is idempotent and
-  may name a key the daemon has never seen in this run (one `remove`
-  dropped before a restart, or one already forgotten): it frees whatever is
-  stored under the key and answers the same whether a number was stored or
-  not; only an empty `device` is `InvalidArguments`.
-- Every `declare` whose batch commits whole, after applying the document,
-  forgets every key the node still holds a stored endpoint number for that
-  the document does not name (`Aggregator.Retained`, go-fabric v0.33.0,
-  thingfabric/go-fabric#668): a key of the last run it leaves out (the
-  half knows no earlier declaration after a restart) and a number `remove`
-  kept. Those keys are listed in `removed`; a listing or a Forget that
-  fails answers `UnknownError`, and the next `declare` tries again. So a
-  number `remove` kept survives only until the next `declare`: it comes
-  back when that declaration names the key and is forgotten when it does
-  not, which bounds the keys `remove` holds by the last document's devices.
-- Validation at the door: a malformed document is `InvalidArguments` naming
-  the path (`devices[0].clusters.OnOff.initial.nope: the OnOff cluster has no
-  attribute "nope"`); nothing is applied. The kit's own refusal of a device
-  (a cluster the type does not allow, a missing mandatory server, a feature
-  selection it refuses) is the error too, with the kit's message
-  (`devices[1] (light-1): device: configuration refused: …`).
+  unchanged one (the same declaration) left in place, a key the document no
+  longer names removed (`{"devices": []}` removes every device).
+- **What stays of a device that is no longer declared.** A key a declaration
+  names no more, and one `remove` dropped, leaves the node at once. Its
+  endpoint number, the values stored under it and, for a lock, its users, codes
+  and schedules stay for 30 days: declared again in that time, the device is
+  the one the controllers knew. After a restart this holds for the keys of the
+  earlier run too, so a client that declares before it has loaded all its
+  devices costs no number and no code. It does cost a removal: every controller
+  sees the missing devices leave and return, and may drop their rooms and
+  automations. A client declares once it knows its devices.
+  - The 30 days count the time the daemon ran, in hours, from the moment the
+    key was no longer declared; no date is stored. A clock that is set, or a
+    daemon that was off for weeks, frees nothing early. Declared in between,
+    the key starts anew.
+  - At most 32768 such keys are kept per node; beyond that the ones longest
+    undeclared are freed early. With the 8192 devices of a declaration they
+    stay below the 65533 endpoint numbers of a node, so a new device gets one;
+    only devices of several endpoints, which take a number each, could still
+    use them up, and then a new device is refused until `forget` frees some.
+  - `forget` frees everything kept under a key at once, and drops the device if
+    it is still declared; a later `declare` of the key gets a fresh number. It
+    is idempotent and may name a key the daemon has not seen in this run: it
+    answers the same whether anything was stored or not; only an empty `device`
+    is `InvalidArguments`. A host that gives a key to another physical device
+    forgets it first: a declaration that leaves the key out does not free it.
+  - The log names the keys at level Info: `fabricserver.bridge.undeclared` when
+    they are no longer declared, `fabricserver.bridge.freed` with the reason
+    when what was kept of them is deleted.
+- `removed` lists the keys this declaration took away: devices that were
+  declared, and keys of an earlier run it does not name. A key `remove` dropped
+  before is not among them.
+- **A device that cannot be built is refused alone**; the others are applied.
+  Its entry in `devices` carries the `error`, and `action` says what was tried
+  (`added`, or `replaced` for a key that is served). The error names the path
+  (`devices[0].clusters.OnOff.initial.nope: the OnOff cluster has no attribute
+  "nope"`) or is the kit's own refusal with its message (a cluster the type
+  does not allow, a missing mandatory server, a feature selection it refuses:
+  `devices[1] (light-1): device: configuration refused: …`), and the daemon
+  logs it without the client's values as the warning
+  `fabricserver.bridge.device_refused`. A client reads the `error` of every
+  entry: an answered `declare` does not say that all devices are served.
+  - A refused device that is served stays served as it was declared before.
+  - After a restart a refused device is not served, and the controllers see it
+    leave; its endpoint number and a lock's codes stay, without a limit of time
+    as long as the declarations name its key.
+  - When every device of the first declaration is refused, a node that waits
+    for its client goes on waiting (operations, *A device node's start*).
+- A document whose devices cannot be told apart is refused whole with
+  `InvalidArguments`, and nothing is applied: one that does not parse, a member
+  given twice, a list beyond the cap, a device without a `key`, with one
+  beyond the cap, or with the key of another.
 - A declaration or a patch nested deeper than 32 levels (the outer object
   is level 1) is refused with `InvalidArguments` naming the cap
   (`declare.x.…: nested deeper than 32 levels`), before any other check.
-- A refusal by the node's surface policies is `InvalidArguments` as well,
+- A refusal by the node's surface policies is such a device's `error` as well,
   with how the operator lifts it: a feature go-fabric implements ahead of
   matter.js whose register row the node does not enable
   (`surface.ErrExtensionNotEnabled`) gains `; the node does not enable
@@ -1498,7 +1582,7 @@ object is refused:
   UTF-16 code units (`:787`); an `initial` struct value whose fields break
   their conformance (`:731`); and Thermostat's MatterScheduleConfiguration
   schedules held to the content rules a controller's write is held to
-  (`:148`). Each is the kit's refusal above, `InvalidArguments`.
+  (`:148`). Each is the kit's refusal above.
 - A device whose type or mandated cluster the node's specification level
   (`--bridge-spec-level`) does not know is **withheld**, not refused: a
   node never dies of an operator choice (go-fabric ADR 0030,
@@ -1532,9 +1616,9 @@ object is refused:
   declared, a replaced one leaves the device it replaced declared, and the
   other devices' results stand. What the half lists afterwards is what the
   node serves or records withheld. A commit error that is no key refusal
-  (the node's store, its reassembly), and a key the node could not forget,
+  (the node's store, its reassembly), and a key the node could not remove,
   answer `UnknownError` (`declare: the node's batch: …`), the devices —
-  the unforgotten key included — listed as the node holds them.
+  that key included — listed as the node holds them.
 - `GET /schema/declaration` serves the JSON Schema of the document
   (`protocol/schema/declaration.schema.json`, generated from go-fabric's
   snapshot and its typed cluster packages): `$defs/patch.<Cluster>` is a
@@ -1668,17 +1752,19 @@ schedule — and only then asks the host. A refused one sends no event.
 - The server keeps users, codes and schedules in the node's store under the
   device's key, for every declared lock, whether or not the host operates it.
   They survive a restart, a declaration that replaces the device, and a `remove`
-  whose key comes back. They are deleted by `forget`, by a declaration that
-  names the key no more or without DoorLock, and by an erase of the node, so
-  another lock under the key starts without codes. A host that gives a key to
-  another physical lock therefore forgets it first. No event and no answer
-  carries a code.
+  whose key comes back. They are deleted by `forget`, by a declaration of the
+  key without DoorLock, when the key was not declared for 30 days (above), and
+  by an erase of the node, so another lock under the key starts without codes.
+  A host that gives a key to another physical lock therefore forgets it first.
+  No event and no answer carries a code.
 - Records that do not load (damaged, sealed under another key, or with a value
   the model does not know) leave the lock
   without users: no code opens it and none is taken, the log says
   `fabricserver.bridge.lock_records`, and the other devices are served. The
-  records are kept, so they come back when the cause passes; `forget` and a new
-  `declare` start anew. When the node's one credential key is what is damaged,
+  records are kept and read again at every `declare`, one that states the same
+  included, and at a restart: once they load, the lock is `replaced` and has its
+  codes back. Only for records that are damaged for good: `forget` deletes the
+  lock's users, codes and schedules, and a new `declare` starts anew. When the node's one credential key is what is damaged,
   every lock is so until the node is erased.
 
 Correlation and deadline are mandatory: the host answers before

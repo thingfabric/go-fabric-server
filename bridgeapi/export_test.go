@@ -35,6 +35,14 @@ func SetBatchReplace(f func(bt *node.Batch, key device.SourceKey, ep node.Endpoi
 	return func() { batchReplace = prev }
 }
 
+// SetBatchRemove replaces node.Batch.Remove for one test; the returned
+// function restores it.
+func SetBatchRemove(f func(bt *node.Batch, key device.SourceKey) error) (restore func()) {
+	prev := batchRemove
+	batchRemove = f
+	return func() { batchRemove = prev }
+}
+
 // SetBatchForget replaces node.Batch.Forget for one test; the returned
 // function restores it.
 func SetBatchForget(f func(bt *node.Batch, key device.SourceKey) error) (restore func()) {
@@ -50,16 +58,16 @@ func (s *Server) HoldDeclarations() (release func()) {
 	return s.declMu.Unlock
 }
 
-// SetAggregatorRetained replaces node.Aggregator.Retained as declare's
-// forgetting of retained keys calls it; the returned function restores it.
+// SetAggregatorRetained replaces node.Aggregator.Retained for one test; the
+// returned function restores it.
 func SetAggregatorRetained(f func(ctx context.Context, a *node.Aggregator) ([]node.RetainedEndpoint, error)) (restore func()) {
 	prev := aggregatorRetained
 	aggregatorRetained = f
 	return func() { aggregatorRetained = prev }
 }
 
-// SetAggregatorForget replaces node.Aggregator.Forget as declare's
-// forgetting of retained keys calls it; the returned function restores it.
+// SetAggregatorForget replaces node.Aggregator.Forget as forget calls it; the
+// returned function restores it.
 func SetAggregatorForget(f func(ctx context.Context, a *node.Aggregator, key device.SourceKey) error) (restore func()) {
 	prev := aggregatorForget
 	aggregatorForget = f

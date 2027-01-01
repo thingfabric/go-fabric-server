@@ -64,19 +64,16 @@ var newestLevel = func() model.Level {
 }()
 
 // TestSurfaceExtensionRefused: under the zero policies a declaration that
-// selects an ahead-of-matter.js feature is refused with InvalidArguments
+// selects an ahead-of-matter.js feature is refused,
 // naming the device, the register ID and the flag that enables it; the
 // surface command reports the pin's level and no extension.
 func TestSurfaceExtensionRefused(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
-	_, err := e.host.Declare(e.ctx, doc(eventsDecl))
-	var perr *protocol.Error
-	if !errors.As(err, &perr) || perr.ErrorCode != protocol.InvalidArguments {
-		t.Fatalf("declare: %v", err)
-	}
+	res, err := e.host.Declare(e.ctx, doc(eventsDecl))
+	got := refusal(res, err)
 	for _, want := range []string{"devices[0] (t)", eventsRow, "enable them with --bridge-extensions " + eventsRow + " (", "Ahead-of-matter.js register"} {
-		if !strings.Contains(perr.Details, want) {
-			t.Errorf("details %q lack %q", perr.Details, want)
+		if !strings.Contains(got, want) {
+			t.Errorf("the refusal %q lacks %q", got, want)
 		}
 	}
 	rep := surfaceReport(t, e)
@@ -415,22 +412,22 @@ func TestDeclareBesideNonComparableEndpoint(t *testing.T) {
 	}
 }
 
-// TestDeclareForgetRefusedAtCall: a key the document no longer names whose
-// Forget fails at its call stays declared — in the next listening
+// TestDeclareRemoveRefusedAtCall: a key the document no longer names whose
+// Remove fails at its call stays declared — in the next listening
 // client's dump — and the declare answers UnknownError naming the
-// failure; a later declare forgets it.
-func TestDeclareForgetRefusedAtCall(t *testing.T) {
+// failure; a later declare removes it.
+func TestDeclareRemoveRefusedAtCall(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
 	if _, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"a","type":"OnOffLight"},{"key":"b","type":"OnOffLight"}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	refused := errors.New("the forget is refused")
-	restore := bridgeapi.SetBatchForget(func(*node.Batch, device.SourceKey) error { return refused })
+	refused := errors.New("the remove is refused")
+	restore := bridgeapi.SetBatchRemove(func(*node.Batch, device.SourceKey) error { return refused })
 	_, err := e.host.Declare(e.ctx, doc(`{"devices":[{"key":"a","type":"OnOffLight"}]}`))
 	restore()
 	var perr *protocol.Error
 	if !errors.As(err, &perr) || perr.ErrorCode != protocol.UnknownError || !strings.Contains(perr.Details, refused.Error()) {
-		t.Fatalf("declare with the refused forget: %v", err)
+		t.Fatalf("declare with the refused remove: %v", err)
 	}
 	e.host.Close()
 	h := e.redialBridge(fsclient.Options{})

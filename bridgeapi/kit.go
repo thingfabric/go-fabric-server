@@ -52,6 +52,11 @@ type clusterKit interface {
 	// set applies a patch through the typed server's Set, the typed
 	// server of d's cluster.
 	set(ctx context.Context, d *device.Device, patch any) error
+	// guard makes d's server of the cluster refuse with refusal what it
+	// answers itself, a controller's writes and commands; hooked are the
+	// hooks of the host's, which stay. nil ends it. A server that takes no
+	// write veto keeps taking writes.
+	guard(d *device.Device, hooked canonCluster, refusal error) error
 	// state is the typed server's state in wire form: served attributes
 	// by property name; an attribute that does not encode is null there
 	// and named in the error.
@@ -76,7 +81,14 @@ type clusterKit interface {
 type typedServer[P, S any] interface {
 	Set(ctx context.Context, p P) error
 	Get(ctx context.Context) S
+	OnWrite(fn func(ctx context.Context, next S, attrID datatype.AttributeID) error) error
 }
+
+// setters are the methods of a <cluster>def.Server that set a command's handler
+// at run time, by name, each as func(*Server, handler) error. They are
+// generated: looked up by reflection, they would keep every exported method of
+// the program in the binary.
+type setters map[string]any
 
 // kit is the [clusterKit] of one package: P its Patch, S its State, D its
 // Declare, T its *Server. The layout of P, S and D is read once, by
@@ -92,7 +104,9 @@ type kit[P, S any, D device.Declaration, T typedServer[P, S]] struct {
 	// typed is the generated device.ServerOf[<cluster>def.Server]: a
 	// typed server comes from its device only.
 	typed func(*device.Device) (T, error)
-	bad   error
+	// setters are the server's Handle<Command> methods.
+	setters setters
+	bad     error
 
 	patchField map[datatype.AttributeID]int    // attribute → Patch field index
 	stateField map[datatype.AttributeID]int    // attribute → State field index
@@ -105,9 +119,9 @@ type kit[P, S any, D device.Declaration, T typedServer[P, S]] struct {
 	handlers      map[datatype.CommandID]int
 }
 
-func newKit[P, S any, D device.Declaration, T typedServer[P, S]](at kitVersion, name string, typed func(*device.Device) (T, error)) clusterKit {
+func newKit[P, S any, D device.Declaration, T typedServer[P, S]](at kitVersion, name string, typed func(*device.Device) (T, error), set setters) clusterKit {
 	k := &kit[P, S, D, T]{
-		version: at.version, defs: at.defs, typed: typed, patchField: map[datatype.AttributeID]int{}, stateField: map[datatype.AttributeID]int{}, byKey: map[string]datatype.AttributeID{},
+		version: at.version, defs: at.defs, typed: typed, setters: set, patchField: map[datatype.AttributeID]int{}, stateField: map[datatype.AttributeID]int{}, byKey: map[string]datatype.AttributeID{},
 		initialField: -1, featuresField: -1, onWriteField: -1, handlers: map[datatype.CommandID]int{},
 	}
 	k.cl = schema.ClusterByName(name)
@@ -183,6 +197,9 @@ func (k *kit[P, S, D, T]) read() error {
 			// request of this cluster (one its conformance disallows,
 			// MicrowaveOvenMode's ChangeToMode) is not offered.
 			if cmd := commandNamed(k.cl, strings.TrimPrefix(f.Name, "Handle")); cmd != nil {
+				if k.setters[f.Name] == nil {
+					return fmt.Errorf("%s: the Server has no %s", k.cl.Name, f.Name)
+				}
 				k.handlers[datatype.CommandID(cmd.ID)] = i
 			}
 		}
@@ -407,6 +424,40 @@ func (k *kit[P, S, D, T]) declare(patch any, features uint32, h *hooks) (device.
 		dv.Field(idx).Set(fn)
 	}
 	return d, nil
+}
+
+func (k *kit[P, S, D, T]) guard(d *device.Device, hooked canonCluster, refusal error) error {
+	srv, err := k.typed(d)
+	if err != nil {
+		return err
+	}
+	if k.onWriteField >= 0 && !hooked.HandleWrites {
+		var veto func(context.Context, S, datatype.AttributeID) error
+		if refusal != nil {
+			veto = func(context.Context, S, datatype.AttributeID) error { return refusal }
+		}
+		if err := srv.OnWrite(veto); err != nil {
+			return fmt.Errorf("%s: %w", k.cl.Name, err)
+		}
+	}
+	accepted := d.Server(datatype.ClusterID(k.cl.ID)).MatterDescribe().AcceptedCommands
+	dt := reflect.TypeFor[D]()
+	for cmd, idx := range k.handlers {
+		if slices.Contains(hooked.HandleCommands, cmd) || !slices.Contains(accepted, cmd) {
+			continue
+		}
+		f := dt.Field(idx)
+		fn := reflect.Zero(f.Type)
+		if refusal != nil {
+			answer := []reflect.Value{reflect.Zero(f.Type.Out(0)), reflect.ValueOf(&refusal).Elem()}
+			fn = reflect.MakeFunc(f.Type, func([]reflect.Value) []reflect.Value { return answer })
+		}
+		set := reflect.ValueOf(k.setters[f.Name])
+		if err, _ := set.Call([]reflect.Value{reflect.ValueOf(srv), fn})[0].Interface().(error); err != nil {
+			return fmt.Errorf("%s: %w", k.cl.Name, err)
+		}
+	}
+	return nil
 }
 
 func (k *kit[P, S, D, T]) responseDecoder(cmd datatype.CommandID) func(json.RawMessage) (any, error) {

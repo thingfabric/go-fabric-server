@@ -28,6 +28,9 @@ type bconn struct {
 	// listening is set once start_listening has answered; the server's
 	// lock guards it.
 	listening bool
+	// speaks is set once it spoke for the devices (present), under the
+	// server's lock too.
+	speaks bool
 	// silence is what the client left unanswered; the server's lock guards
 	// it.
 	silence silence
@@ -36,6 +39,9 @@ type bconn struct {
 	// done is closed once run returned: no call of the client runs any
 	// more.
 	done chan struct{}
+
+	// turns are the places of the commands that state something.
+	turns turns
 
 	// reports is set once the client issued a report command: it gets
 	// diagnostic_report from then on (reports.go).
@@ -47,7 +53,8 @@ type bconn struct {
 
 // run sends server_info, then reads requests until the connection ends
 // (protocol.Conn.Serve): each request runs on its own goroutine, at most
-// MaxInFlight at once and within the connection's request budget. A
+// MaxInFlight at once and within the connection's request budget; the ones
+// that state something take effect in arrival order (turns). A
 // result is small, so when long calls — sets behind a running declare —
 // hold the slots or the budget it goes into Serve's small-frame lane and
 // is answered all the same. The lane is keyed on size, so small sets fill
@@ -58,10 +65,22 @@ type bconn struct {
 func (c *bconn) run(ctx context.Context) {
 	defer close(c.done)
 	c.send.SendReliable(protocol.MustEncode(c.s.serverInfo()))
-	c.send.Serve(ctx, c.read, c.s.opts.MaxInFlight, func(ctx context.Context, frame []byte, ready func()) {
-		ready()
-		c.s.handle(ctx, c, frame)
-	})
+	c.send.Serve(ctx, c.read, c.s.opts.MaxInFlight, c.answer)
+}
+
+// answer answers one frame. It is decoded before ready lets the next one be
+// read, so a command that states something takes its turn in arrival order.
+func (c *bconn) answer(ctx context.Context, frame []byte, ready func()) {
+	req, perr := protocol.DecodeRequest(frame)
+	if perr != nil {
+		c.reply(perr.MessageID, perr)
+		return
+	}
+	t := c.turns.take(&req)
+	defer t.end()
+	ready()
+	t.wait()
+	c.s.handle(ctx, c, req)
 }
 
 func (c *bconn) read(ctx context.Context) ([]byte, error) {
@@ -96,7 +115,7 @@ func (c *bconn) reply(id protocol.MessageID, v any) {
 
 // close ends the connection; its pending results are answered, so the
 // controllers waiting on them get their answer at once.
-func (c *bconn) close(code websocket.StatusCode, reason string) {
+func (c *bconn) close(ctx context.Context, code websocket.StatusCode, reason string) {
 	if !c.closed.CompareAndSwap(false, true) {
 		return
 	}
@@ -104,6 +123,10 @@ func (c *bconn) close(code websocket.StatusCode, reason string) {
 	if c.s.conn == c {
 		c.s.conn = nil
 		c.s.failPendingLocked()
+	}
+	if c.speaks {
+		c.speaks = false
+		c.s.expectLocked(ctx)
 	}
 	c.s.mu.Unlock()
 	c.s.log.Info("fabricserver.bridge.disconnected", slog.String("conn", c.id))
@@ -175,13 +198,11 @@ func Capabilities() []string {
 	return out
 }
 
-func (s *Server) handle(ctx context.Context, conn *bconn, frame []byte) {
-	req, perr := protocol.DecodeRequest(frame)
-	if perr != nil {
-		conn.reply(perr.MessageID, perr)
-		return
-	}
+func (s *Server) handle(ctx context.Context, conn *bconn, req protocol.Request) {
 	s.log.Debug("fabricserver.bridge.request", slog.String("conn", conn.id), slog.String("command", protocol.Clip(req.Command, protocol.LoggedInputBytes)), slog.String("message_id", protocol.Clip(req.MessageID.String(), protocol.LoggedInputBytes)))
+	if statesDevices(req.Command) {
+		s.present(ctx, conn, req.Command)
+	}
 	if req.Command == "start_listening" {
 		s.startListening(ctx, conn, req)
 		return
