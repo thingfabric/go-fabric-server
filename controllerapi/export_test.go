@@ -81,6 +81,21 @@ func SetForgetAttempt(d time.Duration) (restore func()) {
 	return func() { forgetAttempt = prev }
 }
 
+// SetRawEndRetryDelay sets the least time between two retries of a failed
+// EndSession of the raw route; the returned function restores it.
+func SetRawEndRetryDelay(d time.Duration) (restore func()) {
+	prev := rawEndRetryDelay
+	rawEndRetryDelay = d
+	return func() { rawEndRetryDelay = prev }
+}
+
+// RawLeftovers is the number of sessions whose end is to be tried again.
+func (s *Server) RawLeftovers() int {
+	s.camMu.Lock()
+	defer s.camMu.Unlock()
+	return len(s.rawLeftovers)
+}
+
 // RawSessions is the number of sessions of send_webrtc_provider_command that
 // end with their connection.
 func (s *Server) RawSessions() int {

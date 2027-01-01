@@ -150,6 +150,14 @@ the credential commands ([operations.md](operations.md#the-pages)).
 
 A command the server does not answer is absent from `capabilities`.
 
+`camera_start_stream` has no time limit of its own. It is several commands to the
+camera in a row (allocations, perhaps with retries, then the offer), and each
+fails when the camera does not answer it, a silent offer after about 35 seconds
+(measured on a simulated camera). A second start on the same camera endpoint
+waits for the first (go-fabric `controller/camera/manager_session.go:126-133` at
+v0.52.0); other cameras and commands do not. `camera_stop_stream` with the
+start's `client_session_key` ends a running one.
+
 A command to a registered long-idle-time device (LIT ICD) that sleeps is held
 until the device checks in, and sent then: a read, a write or an invoke that a
 client asked for long before can switch something late. It waits for one idle

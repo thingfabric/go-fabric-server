@@ -8,6 +8,7 @@ package controllerapi
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,6 +64,13 @@ const maxQueuedCandidates = 64
 // releaseTimeout bounds the EndSessions of a closing connection's
 // sessions.
 const releaseTimeout = 10 * time.Second
+
+// The retries of an EndSession of the raw route that failed after its client
+// went: go-fabric's own for a camera_start_stream (camera.Service.Release). The
+// first follows the camera's next sign of life, the others keep the delay.
+const maxRawEndRetries = 3
+
+var rawEndRetryDelay = 30 * time.Second
 
 // connCamera is one connection's part of the camera: its opt-ins, the
 // sessions its starts were answered with, its starts not yet done.
@@ -192,26 +200,26 @@ func (s *Server) cameraReleased(ctx context.Context, conn *wsConn) {
 		var ends sync.WaitGroup
 		defer ends.Wait()
 		for _, k := range raw {
-			ends.Go(func() { s.endRawSession(ctx, svc, conn, k) })
+			ends.Go(func() { s.endRawSession(ctx, svc, k, rawLeftover{conn: conn.id}) })
 		}
 		// The EndSessions that failed come back joined. A session whose
 		// EndSession failed may be open on the camera still, and in
 		// go-fabric's registry (controller/camera/service.go:534-546 at
-		// v0.51.0). Another try is the library's, which hears when the camera
-		// answers again; here the failure is logged.
+		// v0.51.0). Another try is the library's for these, which hears when the
+		// camera answers again (for the raw ones: retryRawEnds); here the
+		// failure is logged.
 		if err := svc.Release(ctx, camera.OwnerOf(conn.id)); err != nil {
 			s.log.Warn("fabricserver.camera.release_failed", slog.String("connection", conn.id), slog.Any("error", err))
 		}
 	}
 }
 
-// openingContext is the context of a command that opens a session on the raw
-// route. The camera may have opened it when its client goes, and only the
+// openingContext is the context of a command that opens a session. The camera may have opened it when its client goes, and only the
 // response tells the id to end it by: so the command goes on for at most
 // releaseTimeout after ctx, the client's, and no longer than the server.
 func (s *Server) openingContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	octx, cancel := s.commissionContext(ctx)
-	stop := context.AfterFunc(ctx, func() { time.AfterFunc(releaseTimeout, cancel) })
+	octx, cancel := lingering(ctx, releaseTimeout)
+	stop := context.AfterFunc(s.life, cancel)
 	return octx, func() { stop(); cancel() }
 }
 
@@ -260,11 +268,12 @@ func (s *Server) rawOpened(ctx context.Context, svc *camera.Service, conn *wsCon
 		// The camera gives an id out anew only once its session is over.
 		s.rawSessions[k] = conn
 	}
+	delete(s.rawLeftovers, k)
 	s.camMu.Unlock()
 	if gone {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 		defer cancel()
-		s.endRawSession(ctx, svc, conn, k)
+		s.endRawSession(ctx, svc, k, rawLeftover{conn: conn.id})
 	}
 }
 
@@ -273,13 +282,25 @@ func (s *Server) rawOpened(ctx context.Context, svc *camera.Service, conn *wsCon
 func (s *Server) rawEnded(k sessionAt) {
 	s.camMu.Lock()
 	delete(s.rawSessions, k)
+	delete(s.rawLeftovers, k)
 	s.camMu.Unlock()
 }
 
-// endRawSession ends a session conn opened on the raw route. The end is
-// announced as any other of a session nobody owns, but not when the server
-// shuts down.
-func (s *Server) endRawSession(ctx context.Context, svc *camera.Service, conn *wsConn, k sessionAt) {
+// rawLeftover is a session of the raw route whose connection went and whose
+// EndSession failed.
+type rawLeftover struct {
+	// conn is the id of the connection that opened it.
+	conn string
+	// retries counts the further attempts made; the next is due at retryAt.
+	retries int
+	retryAt time.Time
+}
+
+// endRawSession ends the session k of a connection that went, opened on the raw
+// route. The end is announced as any other of a session nobody owns, but not
+// when the server shuts down. One that fails is left to retryRawEnds, unless l
+// says that the retries are used up.
+func (s *Server) endRawSession(ctx context.Context, svc *camera.Service, k sessionAt, l rawLeftover) {
 	if s.b() == nil {
 		return
 	}
@@ -288,13 +309,75 @@ func (s *Server) endRawSession(ctx context.Context, svc *camera.Service, conn *w
 	if perr != nil {
 		return // the node left, its sessions with it
 	}
-	by := camera.OwnerOf(conn.id)
+	by := camera.OwnerOf(l.conn)
 	if s.life.Err() != nil {
 		by = camera.Owner{}
 	}
-	if _, err := svc.StopSession(ctx, n, k.endpoint, k.id, by); err != nil {
-		s.log.Warn("fabricserver.camera.release_failed", slog.String("connection", conn.id), slog.Any("error", err))
+	_, err := svc.StopSession(ctx, n, k.endpoint, k.id, by)
+	if err == nil {
+		return
 	}
+	again := l.retries < maxRawEndRetries && s.life.Err() == nil
+	s.log.Warn("fabricserver.camera.release_failed", slog.String("connection", l.conn), slog.Uint64("node_id", uint64(k.node)),
+		slog.Int("endpoint", int(k.endpoint)), slog.Int("webrtc_session_id", int(k.id)), slog.Bool("retry", again), slog.Any("error", err))
+	if !again {
+		return
+	}
+	s.camMu.Lock()
+	// The camera can have ended it meanwhile and given the id to a session of
+	// another connection.
+	if s.rawSessions[k] == nil {
+		s.rawLeftovers[k] = l
+	}
+	s.camMu.Unlock()
+}
+
+// retryRawEnds tries the EndSessions again that failed for a client that went.
+// It runs when a node reported or came back: a camera that was out of reach
+// answers from then on.
+func (s *Server) retryRawEnds(ctx context.Context, n *client.Node) {
+	addr, ok := n.PeerAddress()
+	svc := s.cameraService()
+	if !ok || svc == nil || n.ConnectionState() != client.Connected {
+		return
+	}
+	now := time.Now()
+	due := map[sessionAt]rawLeftover{}
+	s.camMu.Lock()
+	for k, l := range s.rawLeftovers {
+		if k.node == addr.NodeID && !now.Before(l.retryAt) {
+			due[k] = l
+			delete(s.rawLeftovers, k)
+		}
+	}
+	s.camMu.Unlock()
+	for k, l := range due {
+		if !s.beginBackground() {
+			return
+		}
+		l.retries++
+		l.retryAt = now.Add(rawEndRetryDelay)
+		go func() {
+			defer s.bg.Done()
+			ctx, cancel := detachedFrom(ctx, s.life, releaseTimeout)
+			defer cancel()
+			s.endRawSession(ctx, svc, k, l)
+		}()
+	}
+}
+
+// dropRawLeftovers forgets the leftovers of a node that leaves, by its local id.
+func (s *Server) dropRawLeftovers(id string) {
+	s.mu.Lock()
+	st := s.nodes[id]
+	s.mu.Unlock()
+	if st == nil {
+		return
+	}
+	node := st.nodeID
+	s.camMu.Lock()
+	defer s.camMu.Unlock()
+	maps.DeleteFunc(s.rawLeftovers, func(k sessionAt, _ rawLeftover) bool { return k.node == node })
 }
 
 // cameraSignal is a signal of a session nobody owns (the raw route): to every

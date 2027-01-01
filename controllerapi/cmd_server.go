@@ -352,6 +352,18 @@ func (s *Server) endLabelPush() {
 	<-done
 }
 
+// beginBackground counts work Shutdown waits for, which ends with bg.Done; false
+// once Shutdown began.
+func (s *Server) beginBackground() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return false
+	}
+	s.bg.Add(1)
+	return true
+}
+
 // pushLabel sets our fabric's label and brings it in the background to the nodes
 // that are connected, ending a push still running first ([Server.endLabelPush]);
 // the caller holds applyMu. Once Shutdown began it starts none and returns
@@ -362,13 +374,9 @@ func (s *Server) pushLabel(parent context.Context, label string) error {
 	if b == nil {
 		return nil
 	}
-	s.mu.Lock()
-	if s.closing {
-		s.mu.Unlock()
+	if !s.beginBackground() {
 		return ErrServerClosed
 	}
-	s.bg.Add(1)
-	s.mu.Unlock()
 	s.endLabelPush()
 	s.labelPushes.Add(1)
 	ctx, cancel := context.WithTimeout(parent, labelPushTimeout)
