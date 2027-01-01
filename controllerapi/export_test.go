@@ -6,6 +6,7 @@ package controllerapi
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
@@ -70,6 +71,14 @@ func SetWriteToNode(f func(*client.Node, context.Context, []client.WriteRequest,
 	prev := writeToNode
 	writeToNode = f
 	return func() { writeToNode = prev }
+}
+
+// SetForgetAttempt sets how long remove_node with forget tries the device; the
+// returned function restores it.
+func SetForgetAttempt(d time.Duration) (restore func()) {
+	prev := forgetAttempt
+	forgetAttempt = d
+	return func() { forgetAttempt = prev }
 }
 
 // RawSessions is the number of sessions of send_webrtc_provider_command that

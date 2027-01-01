@@ -202,9 +202,20 @@ func (c *Client) Unsubscribe(ctx context.Context, nodeID uint64, subscriptionID 
 	return c.Call(ctx, "unsubscribe", map[string]any{"node_id": nodeID, "subscription_id": subscriptionID}, nil)
 }
 
-// RemoveNode is remove_node.
+// RemoveNode is remove_node: the device leaves the fabric and the server drops
+// its node. A device that is not reached or refuses keeps its node, and the
+// call fails; [Client.ForgetNode] removes such a one.
 func (c *Client) RemoveNode(ctx context.Context, nodeID uint64) error {
 	return c.Call(ctx, "remove_node", map[string]any{"node_id": nodeID}, nil)
+}
+
+// ForgetNode is remove_node with forget: the server asks the device once more to
+// leave, for 30 s at most, and drops its node whatever comes of it. For a device
+// that is broken, gone or was reset. One that did not leave keeps the fabric and
+// needs a factory reset before it can be commissioned again. A server that does
+// not know forget answers as for [Client.RemoveNode].
+func (c *Client) ForgetNode(ctx context.Context, nodeID uint64) error {
+	return c.Call(ctx, "remove_node", map[string]any{"node_id": nodeID, "forget": true}, nil)
 }
 
 // UpdateOperationalCertificate is update_operational_certificate: the node

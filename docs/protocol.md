@@ -115,7 +115,7 @@ The camera citations on this page are matterjs-server at `8e5c5ea4`:
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node; a subscription that ends while `subscribe` is still being set up is its error, one that ends after that is a `subscription_ended` behind the answer |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
-| `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences) |
+| `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences); `forget: true`, our extension, drops the node without its device |
 | `interview_node` | implemented | a full read without version filters |
 | `update_operational_certificate` | implemented | our extension: a new operational certificate for the node ([Renewing a node's certificate](#renewing-a-nodes-certificate)) |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
@@ -941,6 +941,10 @@ Ignorable by a client that does not know them:
   `terms` on their error ([Terms and conditions](#terms-and-conditions));
 - `basic` on `open_commissioning_window`
   ([Basic commissioning window](#basic-commissioning-window));
+- `forget: true` on `remove_node`: the node is removed even when its device
+  does not answer or refuses (see the
+  [differences](#deliberate-differences-from-matterjs-server); Go client:
+  `ForgetNode`);
 - the command `update_operational_certificate`, and `certificate` on its error
   ([Renewing a node's certificate](#renewing-a-nodes-certificate));
 - `ip_addresses` on a commissioned `matter` node of
@@ -1035,8 +1039,16 @@ on go-fabric ([#215](https://github.com/thingfabric/go-fabric-server/issues/215)
   a failed attempt for any other; with `--disable-auto-subscription` it
   always makes the attempt first
   (`ControllerCommandHandler.ts:2789-2820` at `8e5c5ea4`). The device keeps
-  the fabric there until a factory reset.
-- A removal the server's stop cut short is not forgotten: after the restart
+  the fabric there until a factory reset. Here a client asks for that with
+  `forget: true`, which the `details` of the failed command name: for a device
+  that is broken, gone or was reset. The server tries the device once more, for
+  30 seconds at most, and then drops the node whether the device was not reached
+  or refused, with a warning in the log. A device that still holds the fabric
+  needs a factory reset before it can be commissioned again. Without the
+  argument nothing changes.
+- A removal goes on without the client that asked for it, for two minutes at
+  most after it disconnected. One the server's stop cut short is not forgotten:
+  after the restart
   the node is listed with `available: false` and not connected
   (go-fabric `client.Node.DecommissionUnfinished`), because its device may
   have left the fabric. Another `remove_node` removes it from the device or,

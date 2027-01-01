@@ -468,7 +468,8 @@ func (s *Server) Health() (healthy bool, nodes int) {
 // caller's cancellation (go-fabric PairOptions.CommissionTimeout's doc):
 // go-fabric expires the device's fail-safe, waiting at most 2 s, so the
 // device rolls back and can be commissioned again; one past
-// CommissioningComplete finishes.
+// CommissioningComplete finishes. A removal in flight goes on until the registry
+// closes, so the node's record says that it is unfinished.
 func (s *Server) Shutdown(ctx context.Context) {
 	s.mu.Lock()
 	if s.closing {
@@ -588,6 +589,13 @@ func (s *Server) newConn(ctx context.Context, ws *websocket.Conn, remote string)
 	}
 	s.conns[c] = struct{}{}
 	return c
+}
+
+// lingering is ctx's values on a context that ends d after ctx does.
+func lingering(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	lctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(d, cancel) })
+	return lctx, func() { stop(); cancel() }
 }
 
 // detachedFrom is ctx's values on a context that ends after timeout or

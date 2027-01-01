@@ -33,14 +33,23 @@ func TestRemoveNodeForgetsOnlyAnInterruptedRemoval(t *testing.T) {
 	for name, c := range map[string]struct {
 		err        error
 		unfinished bool
+		forget     bool
 		ended      bool // the request's context ended
 		forgotten  int
 	}{
-		"cut short before, not reached":       {err: silent, unfinished: true, forgotten: 1},
-		"cut short before, refused":           {err: refused, unfinished: true},
-		"cut short before, the request ended": {err: silent, unfinished: true, ended: true},
-		"cut short before, removed":           {unfinished: true},
-		"not reached":                         {err: silent},
+		"cut short before, not reached":         {err: silent, unfinished: true, forgotten: 1},
+		"cut short before, refused":             {err: refused, unfinished: true},
+		"cut short before, the request ended":   {err: silent, unfinished: true, ended: true},
+		"cut short before, removed":             {unfinished: true},
+		"cut short before, the registry closed": {err: fmt.Errorf("%w: %w", client.ErrClosed, silent), unfinished: true},
+		"not reached":                           {err: silent},
+		"forget, not reached":                   {err: silent, forget: true, forgotten: 1},
+		"forget, asleep":                        {err: &client.ICDPeerAsleepError{}, forget: true, forgotten: 1},
+		"forget, refused":                       {err: refused, forget: true, forgotten: 1},
+		"forget, removed":                       {forget: true},
+		"forget, the registry closed":           {err: client.ErrClosed, forget: true},
+		"forget, another removal under way":     {err: client.ErrFabricOperationInProgress, forget: true},
+		"forget, the store refuses":             {err: client.ErrNotPersisted, forget: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -50,7 +59,7 @@ func TestRemoveNodeForgetsOnlyAnInterruptedRemoval(t *testing.T) {
 			}
 			s := &Server{log: slog.New(slog.DiscardHandler)}
 			reg := &fakeRemover{err: c.err}
-			err := s.removeNode(ctx, reg, new(client.Node), c.unfinished)
+			err := s.removeNode(ctx, reg, new(client.Node), c.unfinished, c.forget)
 			want := c.err
 			if c.forgotten > 0 {
 				want = nil
