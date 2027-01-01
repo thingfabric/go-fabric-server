@@ -210,6 +210,7 @@ var layers = map[string][]string{
 	}, // the rule for Eve's plug (refresh.go)
 	"cmd/fabric-server":  {"internal/daemon"},
 	"test/cert/dut":      {"client", "internal/daemon", "protocol/schema"},
+	"test/soak":          {},
 	"script/certline":    {},
 	"script/coverfloor":  {},
 	"script/citecheck":   {},
@@ -226,6 +227,8 @@ var testLayers = map[string][]string{
 	"protocol/schema": {vendorRoot},
 	"bridgeapi":       {"client", "internal/daemon", "controllerapi"},
 	"internal/daemon": {"client"},
+	// Both halves on the daemon's mux, as bridgeapi's tests.
+	"test/soak": {"client", "internal/daemon", "controllerapi", "bridgeapi"},
 }
 
 // uiUsers are the packages that may import go-fabric-ui: the daemon,
