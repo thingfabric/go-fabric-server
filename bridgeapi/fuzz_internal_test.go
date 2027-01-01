@@ -26,12 +26,17 @@ func FuzzDecodeDeclaration(f *testing.F) {
 		`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"initial":{"onOff":true,"onOff":false}}}}]}`,
 		`{"devices":[{"key":"a","KEY":"b","type":"OnOffLight"}]}`,
 		`{"devices":[{"key":"a","type":"OnOffLight"}],"Devices":[]}`,
+		`10{"":[{"0":"0","0":1}]}`,
+		`{"devices":[]}{"devices":[],"devices":[]}`,
 	} {
 		f.Add([]byte(seed))
 	}
 	s := New(Options{Surface: matter16})
 	f.Fuzz(func(t *testing.T, data []byte) {
-		if uniqueKeys(json.RawMessage(data), "declare") == nil {
+		// A document that is not JSON passes uniqueKeys, whose walk ends with
+		// the first value; the decoder refuses it, held below.
+		valid := json.Valid(data)
+		if valid && uniqueKeys(json.RawMessage(data), "declare") == nil {
 			if a, b, ok := foldedTwice(data); ok {
 				t.Fatalf("uniqueKeys accepted %s: members %q and %q of one object are equal without regard to case", data, a, b)
 			}
@@ -39,6 +44,9 @@ func FuzzDecodeDeclaration(f *testing.F) {
 		devs, err := s.decodeDeclaration(context.Background(), json.RawMessage(data))
 		if err != nil {
 			return
+		}
+		if !valid {
+			t.Fatalf("accepted a declaration that is not JSON: %s", data)
 		}
 		if d := depth(data); d > MaxNesting {
 			t.Fatalf("accepted a declaration nested %d levels deep", d)
