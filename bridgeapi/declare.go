@@ -46,7 +46,7 @@ type bridged struct {
 	records *lockRecords
 	rebuild func(ctx context.Context) (*bridged, error)
 
-	// setMu orders the sets of the device, whose sizes it guards;
+	// setMu serialises the sets of the device, whose sizes it guards;
 	// stateBytes is their total, guarded by the server's lock.
 	setMu      sync.Mutex
 	sizes      stateSizes

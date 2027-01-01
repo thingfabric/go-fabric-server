@@ -1319,6 +1319,14 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 
 ## Commands (host → node)
 
+`declare`, `set`, `host`, `remove` and `forget` take effect in the order a
+connection sent them, whether or not the client waits for each answer: the
+commands of one device one after the other, and a `declare` after everything
+before it and before everything behind it. The commands of different devices
+run beside each other, so one slow device holds up only its own. Every other
+command is answered as it comes and may overtake them: a `start_listening`
+sent behind an unanswered `set` need not show its value.
+
 | Command | Args | Result |
 | --- | --- | --- |
 | `server_info` | — | the `server_info` object |

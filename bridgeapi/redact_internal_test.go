@@ -50,7 +50,7 @@ func TestRefusedValuesNotLogged(t *testing.T) {
 				perr = cl.refuse(err)
 				logs.WriteString(loggedDetails(perr.Details, cl.cause))
 			} else {
-				s.handle(t.Context(), s.conn, []byte(`{"message_id":"m","command":"`+c.command+`","args":`+c.args+`}`))
+				s.conn.answer(t.Context(), []byte(`{"message_id":"m","command":"`+c.command+`","args":`+c.args+`}`), func() {})
 				synctest.Wait()
 				perr = &protocol.Error{}
 				if err := json.Unmarshal([]byte(<-k.frames), perr); err != nil {
