@@ -66,9 +66,10 @@ func TestWebHosts(t *testing.T) {
 	if _, err := webHandler(Config{WebAllowedHosts: "fabric.example:8080"}, nil, nil, nil, nil, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "--web-allowed-hosts") {
 		t.Fatalf("an entry with a port: %v", err)
 	}
-	err = Run(context.Background(), Config{Listen: "127.0.0.1:0", LogLevel: "info", StoragePath: t.TempDir(), Web: freeTCP(t), WebAllowedHosts: "fabric.example:8080"}, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "--web-allowed-hosts") {
-		t.Fatalf("Run with an entry with a port: %v", err)
+	// The API serves without the pages, which say why nowhere but there.
+	r := startDaemon(t, Config{Web: freeTCP(t), WebAllowedHosts: "fabric.example:8080"})
+	if p := r.part(partPages); p.State != partFailed || !strings.Contains(p.Reason, "--web-allowed-hosts") {
+		t.Fatalf("Run with an entry with a port: %+v", p)
 	}
 }
 
@@ -124,13 +125,25 @@ func TestWebRights(t *testing.T) {
 	}
 }
 
-// TestWebStreamEndsAtStop: an open event stream ends when serveWeb's
+// testPages are the pages of c alone, with a starter that ends with the test.
+func testPages(t *testing.T, c Config, ops operations, log *slog.Logger) *pages {
+	t.Helper()
+	starts := newStarter(context.Background(), newPartLedger(log))
+	t.Cleanup(func() { _ = starts.stop(context.Background()) })
+	p := &pages{web: c.Web, limits: webLimits(c), starts: starts, log: log, build: func(done <-chan struct{}) (http.Handler, error) {
+		return webHandler(c, nil, nil, nil, nil, ops, log, done)
+	}}
+	t.Cleanup(func() { _ = p.stop(context.Background()) })
+	return p
+}
+
+// TestWebStreamEndsAtStop: an open event stream ends when the pages'
 // stop runs, and stop does not wait out its shutdown budget for it.
 func TestWebStreamEndsAtStop(t *testing.T) {
 	ops, log := testOps()
 	addr := freeTCP(t)
-	stop, err := serveWeb(context.Background(), Config{Web: addr, WebAdminSource: "127.0.0.1"}, nil, nil, nil, nil, ops, log)
-	if err != nil {
+	web := testPages(t, Config{Web: addr, WebAdminSource: "127.0.0.1"}, ops, log)
+	if err := web.open(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	var resp *http.Response
@@ -158,7 +171,9 @@ func TestWebStreamEndsAtStop(t *testing.T) {
 		close(ended)
 	}()
 	start := time.Now()
-	stop()
+	if err := web.stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if d := time.Since(start); d > 3*time.Second {
 		t.Fatalf("stop took %v", d)
 	}

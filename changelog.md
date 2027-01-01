@@ -15,9 +15,21 @@ All notable changes to this project are documented here. The format follows
 - Go client: `ForgetNode`; `ErrUnanswered`, which tells a request that was sent
   and has no answer from one that was never sent; `Err`, the reason a connection
   ended. The package documentation says what a host does after the end.
+- `--require-existing-store` (add-on: `require_existing_store`): the daemon does
+  not start on a storage directory without its databases, instead of beginning a
+  new fabric. For an installation whose disk may not be there at the start.
+- `--health-check listen` asks the address of `--listen`; the image uses it.
 
 ### Changed
 
+- **A part that cannot start no longer stops the others.** The controller, each
+  bridge node, the web UI, Bluetooth, updates over the air and the backup start on
+  their own. What can pass, such as a port in use, an interface that is not there
+  yet or a full disk, is tried again in the background. `/health` answers 200
+  while the controller or a bridge node serves, with `"status": "degraded"` and
+  the `missing` parts; `/ws`, `/bridge` and `/ota-upload` answer 503 while theirs
+  does not. The daemon ends only when nothing can serve.
+- The whole stop has one deadline, 50 seconds.
 - **The matterjs-server pin of the `/ws` contract is 1.6.2** (`8e5c5ea4`, was
   1.6.1). The schema version stays 15, and no command, argument or event is new.
   Three things about WebRTC signalling wait on go-fabric (`docs/protocol.md`,
@@ -42,6 +54,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An update no longer keeps the daemon from starting because of a
+  `--bridge-extensions` id that go-fabric has removed; the log names it.
+- An update together with a new sealing key works in one start.
+- A power cut while a token or key file is created no longer leaves an empty one
+  that stops the next start.
+- A database that is gone although the installation had one is reported, in the
+  log, `/health` and the web UI.
+- The fabric label survives the loss of `server.json`.
+- A deletion of a bridge node that was cut short is finished at the next start.
+- A bridge node whose start did not complete keeps running and is tried again.
+- Add-on: the web UI opens as soon as the Supervisor's gateway address exists.
+- Container and systemd: the restart policy, the stop timeout and the health check
+  fit the daemon's stop and `--listen`.
 - `/bridge`: a repeated declaration applies the values it states. A device that a
   controller had changed meanwhile kept the other value.
 - `/bridge`: the commands of one connection take effect in the order sent.

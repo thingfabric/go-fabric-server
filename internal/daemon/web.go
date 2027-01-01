@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
+	"sync/atomic"
 
 	"thingfabric.dev/go-fabric-ui/fabricui"
 
@@ -76,7 +76,7 @@ func webHandler(c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistr
 		}
 	}
 	o.Warnings = func(ctx context.Context) []fabricui.Warning {
-		out := c.supervisor.warnings()
+		out := append(c.supervisor.warnings(), c.parts.warnings(life.has)...)
 		if life != nil {
 			out = append(out, life.warnings(ctx)...)
 		}
@@ -274,33 +274,115 @@ func fromAddr(r *http.Request, src netip.Addr) bool {
 	return ap.Addr().Unmap() == src.Unmap()
 }
 
-// serveWeb serves the pages on --web until the returned stop, which ends
-// the event streams first (Options.Done), so the server's shutdown does
-// not wait for them.
-func serveWeb(ctx context.Context, c Config, life *nodeLifecycle, def *bridgeHalf, reg *nodeRegistry, ctrl fabricui.ControllerSource, ops fabricui.Operations, log *slog.Logger) (func(), error) {
+// pages serve go-fabric-ui on --web. The listener is a part of its own: an
+// address that is not there yet, or a listener that fails while it serves, is
+// opened again, always on exactly --web. The handler is built anew when what it
+// shows came up later (rebuild).
+type pages struct {
+	web   string
+	admin bool
+	// build makes the handler of the state now; done ends its event streams.
+	build  func(done <-chan struct{}) (http.Handler, error)
+	limits connLimits
+	starts *starter
+	log    *slog.Logger
+
+	cur atomic.Pointer[builtPages]
+	// mu guards srv and ended, and serialises the builds.
+	mu    sync.Mutex
+	srv   *http.Server
+	ended bool
+}
+
+// builtPages is one build of the pages' handler; end ends its event streams.
+type builtPages struct {
+	http.Handler
+	end func()
+}
+
+func (p *pages) ServeHTTP(w http.ResponseWriter, r *http.Request) { p.cur.Load().ServeHTTP(w, r) }
+
+// rebuild replaces the handler by one of the state now. The open event streams
+// end, and a page that follows one connects again.
+func (p *pages) rebuild() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.rebuildLocked()
+}
+
+// refresh is rebuild for a handler that stands already.
+func (p *pages) refresh() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cur.Load() == nil {
+		return
+	}
+	if err := p.rebuildLocked(); err != nil {
+		p.log.Error("fabricserver.web.rebuild_failed", slog.Any("error", err))
+	}
+}
+
+func (p *pages) rebuildLocked() error {
+	if p.ended {
+		return nil
+	}
 	done := make(chan struct{})
-	var once sync.Once
-	end := func() { once.Do(func() { close(done) }) }
-	h, err := webHandler(c, life, def, reg, ctrl, ops, log, done)
+	h, err := p.build(done)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", c.Web)
+	if old := p.cur.Swap(&builtPages{Handler: h, end: sync.OnceFunc(func() { close(done) })}); old != nil {
+		old.end()
+	}
+	return nil
+}
+
+// open builds the handler, opens the listener and serves: the part's attempt.
+func (p *pages) open(ctx context.Context) error {
+	if p.cur.Load() == nil {
+		if err := p.rebuild(); err != nil {
+			return err
+		}
+	}
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", p.web)
 	if err != nil {
-		return nil, fmt.Errorf("--web: %w", err)
+		return fmt.Errorf("--web: %w", err)
 	}
-	srv := newHTTPServer(h)
-	limited := limitConns(ln, webLimits(c), log)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ended {
+		_ = ln.Close()
+		return errPartGone
+	}
+	srv := newHTTPServer(p)
+	p.srv = srv
+	limited := limitConns(ln, p.limits, p.log)
 	go func() {
-		if err := srv.Serve(limited); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Error("fabricserver.web.serve", slog.Any("error", err))
+		if err := servePages(srv, limited); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			_ = srv.Close()
+			_ = ln.Close()
+			p.starts.settle(partPages, passingError{fmt.Errorf("--web: the listener ended: %w", err)}, p.open)
 		}
 	}()
-	log.Info("fabricserver.web.listening", slog.String("listen", ln.Addr().String()), slog.Bool("admin", c.WebAdmin || c.WebAdminSource != ""), slog.Bool("node", def != nil), slog.Bool("registry", reg != nil), slog.Bool("controller", ctrl != nil))
-	return func() {
-		end()
-		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(sctx)
-	}, nil
+	p.log.Info("fabricserver.web.listening", slog.String("listen", ln.Addr().String()), slog.Bool("admin", p.admin))
+	return nil
+}
+
+// servePages is the pages' server's Serve; a variable so a test can make the
+// listener fail.
+var servePages = func(srv *http.Server, ln net.Listener) error { return srv.Serve(ln) }
+
+// stop ends the event streams first (Options.Done), so the server's shutdown
+// does not wait for them, and then the server.
+func (p *pages) stop(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ended = true
+	if b := p.cur.Load(); b != nil {
+		b.end()
+	}
+	if p.srv == nil {
+		return nil
+	}
+	return p.srv.Shutdown(ctx)
 }

@@ -18,9 +18,9 @@ passed every required check there).
 Verify one with the GitHub CLI before installing it:
 
 ```sh
-gh attestation verify go-fabric-server-0.11.0-linux-amd64.tar.gz --repo thingfabric/go-fabric-server
-gh attestation verify oci://ghcr.io/thingfabric/go-fabric-server:0.11.0 --repo thingfabric/go-fabric-server
-gh attestation verify oci://ghcr.io/thingfabric/go-fabric-server-addon-amd64:0.11.0 --repo thingfabric/go-fabric-server
+gh attestation verify go-fabric-server-0.28.0-linux-amd64.tar.gz --repo thingfabric/go-fabric-server
+gh attestation verify oci://ghcr.io/thingfabric/go-fabric-server:0.28.0 --repo thingfabric/go-fabric-server
+gh attestation verify oci://ghcr.io/thingfabric/go-fabric-server-addon-amd64:0.28.0 --repo thingfabric/go-fabric-server
 ```
 
 A pass names the workflow (`release.yml` or `addon-image.yml`) and the
@@ -28,6 +28,66 @@ commit it built; `sha256sum -c SHA256SUMS` then checks the other archives
 against the attested list. The archives and both images also carry the
 licence texts of every linked module (`licenses/`,
 `THIRD-PARTY-NOTICES.md`; in the images under `/usr/share/doc/fabric-server/`).
+
+### What a start does
+
+The daemon consists of parts that start on their own, and one that does not
+start takes no other down:
+
+| Part | What it is |
+| --- | --- |
+| `controller` | the controller half, `/ws` |
+| `bridge` | the default device node, `/bridge` |
+| `bridge/<key>` | a device node of the registry, `/bridge/<key>` |
+| `nodes` | the node registry, `nodes.json`: without it the registry's nodes do not run and the pages create none |
+| `bridge-files` | what is written once the default node's store opened: the drawn passcode, `nodes.json` sealed, a deletion finished |
+| `bluetooth` | the controller's Bluetooth (`--bluetooth-adapter`, `--bluetooth-proxy`) |
+| `ota` | the OTA image store |
+| `web` | the pages |
+| `backup` | the backup socket |
+
+A part that did not start is in one of two states:
+
+- **`retrying`**: the reason can pass — a port in use, an interface, an
+  address or an adapter the host does not have yet, a Bluetooth proxy that
+  does not answer, a full or read-only file system, a locked database. The
+  daemon tries again in the background, after a pause that grows from a second
+  to a minute, until it works (`fabricserver.part.recovered`).
+- **`failed`**: a further try would change nothing — a damaged file, a wrong
+  key, a setting the daemon refuses. The reason says what to do, and the part
+  starts with the daemon's next start.
+
+Each is logged once per reason, at error level
+(`fabricserver.part.retrying`, `fabricserver.part.failed`, with `part`,
+`error` and a `hint`), and is in `GET /health` ([HTTP routes](#http-routes)),
+on the pages' status page (`part_retrying`, `part_failed`) and in the
+server's diagnostic report. The daemon ends with the error when no half that
+it was asked to run can start.
+
+What every part needs is waited for before any of them starts: the storage
+directory, its lock and the API's listener (`fabricserver.start.waiting`). A
+setting that is wrong for the whole daemon, such as an unusable token file,
+still stops the start.
+
+### A missing database
+
+A database that is missing, or empty, beside other files of an installation
+— after a partial restore, a file system repair, or with a storage that is
+not mounted — does not come back by itself: the half starts as a new one,
+without the devices and fabrics it held. The daemon says so in the log
+(`fabricserver.store.missing`), on the status page (`store_missing`) and in
+the server's diagnostic report. Stop it, and restore a backup, before
+anything is paired again.
+
+`--require-existing-store` refuses such a start: a half or a device node
+whose database is missing or empty is `failed` and creates nothing. It holds
+for `fabric-server.db`, `bridge.db` and every registry node's store. Set it
+once the installation runs; the first start, the first one with `--bridge`
+and a new beginning on purpose need it off.
+
+With the database there and `server.json` gone, the controller keeps its
+fabric's label (`fabricserver.label.adopted`); the Wi-Fi and Thread
+credentials have to be stored again.
 
 ## Flags
 
@@ -42,16 +102,21 @@ A `FABRIC_SERVER_` variable that belongs to no flag, a mistyped one for
 example, is named in the log at the start (`fabricserver.env.unknown`, never
 its value).
 
+Where a row says that a value stops the start, it does so for the part the flag
+belongs to: with another half serving, the daemon runs on and names the part as
+`failed` ([What a start does](#what-a-start-does)).
+
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--listen` | `unix:$XDG_RUNTIME_DIR/fabric-server.sock` | the API listener: `host:port` or `unix:/path`; without `--listen` and without `$XDG_RUNTIME_DIR` the start stops (no default in a shared directory such as `/tmp`), and so it does when `$XDG_RUNTIME_DIR` is not a directory of the daemon's user (a symlink is not followed) or others, or a group other than the daemon user's, may write it. A runtime directory the daemon user's own group may write is accepted: that group may connect to the socket (mode 0660) anyway, and it can also remove and replace the socket, so a local client then talks to whatever a member bound there; keep it 0700 (a login session's is). A socket already at the path is dialled first: a live one (another instance) stops the start, a stale one is replaced |
 | `--token` | — | the bearer token every HTTP request must carry, white space trimmed, at least 16 bytes (empty, white space only, or a shorter token, stops the start: leave the flag and its variable out for an API without a token); required on a TCP listener beyond loopback, and with `--bridge` on any TCP listener. Prefer `--token-file` or `FABRIC_SERVER_TOKEN`: a flag is on the command line every local user can read |
-| `--token-file` | — | read the token from this file instead (white space trimmed); created with a new random token (64 hex digits, mode 0600) when missing, refused when group or others may read it, when empty, larger than 64 KiB or when shorter than 16 bytes; one of another user logs `fabricserver.token.foreign_owner`; not with `--token` |
+| `--token-file` | — | read the token from this file instead (white space trimmed); created with a new random token (64 hex digits, mode 0600) when missing, refused when group or others may read it, when it holds white space only, when larger than 64 KiB or when shorter than 16 bytes; one without any content, which a power cut during its creation leaves, is drawn again (`fabricserver.token.blank`); one of another user logs `fabricserver.token.foreign_owner`; not with `--token` |
 | `--max-connections` | `0` (32) | the `/ws` clients served at once (`controllerapi.Options.MaxConnections`); one more is answered 503 before the upgrade; negative stops the start |
 | `--listen-allowed-hosts` | — | the DNS names a TCP `--listen` without a token answers under, `name[,name…]` (host names only); loopback IP literals, `localhost` and names under `.localhost` always pass, any other `Host` is 403 on every route ([Authentication](#authentication)) |
 | `--storage-path` | `$STATE_DIRECTORY`, else `$XDG_STATE_HOME/fabric-server`, else `./data` | the controller's database and the server's settings |
+| `--require-existing-store` | `false` | start no half and no device node whose database is missing or empty ([A missing database](#a-missing-database)); add-on option `require_existing_store` |
 | `--matter-listen` | `[::]:0` | the controller's UDP address for Matter; the controller also opens outgoing TCP to a peer that serves it (a camera's offers need it) and serves a Camera Controller endpoint (endpoint 1) |
-| `--primary-interface` | — | the host interfaces the controller finds devices on, `name[,name…]` (`eth0`); empty is every interface; an empty or repeated name, or one the host does not have, stops the start ([Ports and network](#ports-and-network)); add-on option `primary_interface` |
+| `--primary-interface` | — | the host interfaces the controller finds devices on, `name[,name…]` (`eth0`); empty is every interface; an empty or repeated name is refused, and with one the host does not have the controller waits for it ([What a start does](#what-a-start-does), [Ports and network](#ports-and-network)); add-on option `primary_interface` |
 | `--vendor-id` | `0xFFF1` | our fabric's vendor id, on the first run |
 | `--trust` | `production` | attestation roots: `production` (the DCL snapshot go-fabric embeds) or `development` (plus the CSA test roots) |
 | `--log-level` | `info` | `critical`, `error`, `warning`, `notice`, `info`, `debug`; `set_loglevel` changes it until the next start |
@@ -75,7 +140,7 @@ its value).
 | `--bridge-label` | `fabric-server bridge` | the bridge node's NodeLabel, at most 32 bytes: a longer one stops the start with `--bridge` (naming the byte count). A registry node's label holds the pages' 64 characters and the node serves it cut to 32 bytes on a rune boundary |
 | `--bridge-mdns-interfaces` | — | the host interfaces every device node (the bridge node and each registry node) announces and answers mDNS on, `name[,name…]`; empty is every multicast-capable interface ([Ports and network](#ports-and-network)); an empty or repeated name stops the start |
 | `--bridge-result-timeout` | `5s` | how long a `write` or `command` event waits for the bridge client's `result` |
-| `--bridge-extensions` | — | the features go-fabric implements ahead of matter.js that the bridge node serves, by register ID, `id[,id…]`: `BD-Thread-NetComm-ThreadVariant`, `BD-chip-ClosureControl-RulesInServer`, `BD-chip-GeneralCommissioning-TermsAndConditions`, `BD-chip-Thermostat-Events`, `BD-chip-TimeSynchronization-Features`, `BD-chip-Valve-RulesInServer` (go-fabric's `node.AheadRows`; `--help` lists the binary's) ([Surface policies](#surface-policies)); an unknown ID stops the start with the known ones (since go-fabric v0.36.0 also the retired BD-chip-Thermostat-Schedules, which selected nothing since v0.29.0) |
+| `--bridge-extensions` | — | the features go-fabric implements ahead of matter.js that the bridge node serves, by register ID, `id[,id…]`: `BD-Thread-NetComm-ThreadVariant`, `BD-chip-ClosureControl-RulesInServer`, `BD-chip-GeneralCommissioning-TermsAndConditions`, `BD-chip-Thermostat-Events`, `BD-chip-TimeSynchronization-Features`, `BD-chip-Valve-RulesInServer` (go-fabric's `node.AheadRows`; `--help` lists the binary's) ([Surface policies](#surface-policies)); an ID that never existed stops the bridge node's start with the known ones; one an earlier release took and go-fabric has removed since (BD-chip-Thermostat-Schedules, BD-chip-Thermostat-Suggestions) has no effect and is named in the log (`fabricserver.bridge.extension_dropped`) |
 | `--bridge-spec-level` | `1.6.1` | the Matter specification level the bridge node composes at: `1.4`, `1.4.1`, `1.4.2`, `1.5.1`, `1.6.0`, `1.6.1`; another value, one of a later Matter version included, stops the start with the list |
 | `--bridge-profile` | — | the controller profiles the bridge node composes for, `name[,name…]`: `alexa`, `apple-home`, `google-home`, `home-assistant`, `smartthings` at go-fabric v0.32.0; an unknown name, or two whose levels differ without `--bridge-spec-level`, stops the start |
 | `--bridge-bluetooth-adapter` | — | the BLE adapter of the first device node (the `--bridge-*` one): `0` is `hci0`, an adapter name is taken as it is. While that node has no fabric and its pairing window is open it is commissioned over Bluetooth LE; a node without a network at first boot, which nobody can ask to open the window, needs `--bridge-window-while-unpaired`. Needs `--bridge`, a `--bridge-passcode` other than the public test passcode `20202021` (refused: anyone in Bluetooth range could commission the node), and with `--controller` an adapter other than `--bluetooth-adapter`'s; the host runs bluetoothd and lets the daemon use `org.bluez` on the system bus; the start fails when the adapter cannot be opened. Registry nodes never get it. Standalone daemon only, no add-on option ([A node without a network](#a-node-without-a-network-bluetooth-and-wi-fi-on-the-daemons-host)) |
@@ -94,7 +159,7 @@ its value).
 | `--certificates-dir` | — | trust the PAA certificates in this directory, `*.paa.der` and `*.paa.pem` as test roots, `*.prod.paa.der` and `*.prod.paa.pem` as production roots; read at every start, the files stay ([Revocation sets and own PAA certificates](#revocation-sets-and-own-paa-certificates)); the add-on passes its folder `/config/certificates` when it is there |
 | `--ota-upload-max-in-flight` | `5` | the upload ids `initiate_ota_upload` has issued and not yet finished at once; `0` is the default, negative stops the start |
 | `--ota-upload-max-size-mb` | `64` | the largest image `POST /ota-upload/<id>` accepts, in MiB; `0` is the default, negative stops the start |
-| `--bluetooth-adapter` | — | the BLE adapter `commission_with_code` may commission over, an HCI id or an adapter name (matterjs-server's flag; `0` is `hci0`, `hci1` is taken as it is): go-fabric's BlueZ central over the system bus, which needs rights to `org.bluez` (the `bluetooth` group or a polkit rule); the start fails when the adapter cannot be opened; the BTP segment size follows the ATT_MTU BlueZ reports (BlueZ 5.62 and later; an older BlueZ settles at the minimum, 23) |
+| `--bluetooth-adapter` | — | the BLE adapter `commission_with_code` may commission over, an HCI id or an adapter name (matterjs-server's flag; `0` is `hci0`, `hci1` is taken as it is): go-fabric's BlueZ central over the system bus, which needs rights to `org.bluez` (the `bluetooth` group or a polkit rule); while the adapter cannot be opened, commissioning over Bluetooth is off and it is tried again; the BTP segment size follows the ATT_MTU BlueZ reports (BlueZ 5.62 and later; an older BlueZ settles at the minimum, 23) |
 | `--bluetooth-proxy` | — | an ESPHome Bluetooth proxy `commission_with_code` may commission through, `host[:port][,key]` (port 6053; `key` the base64 API encryption key, none for a plaintext API); repeatable; the environment variable gives a list, one entry per line (an entry keeps its spaces), which keeps the keys off the command line; not with `--bluetooth-adapter`. go-fabric's `ble/esphome` central, pure Go, no adapter or D-Bus; the start fails when a proxy refuses (wrong or missing key, no active connections) or none answers ([Bluetooth through ESPHome proxies](#bluetooth-through-esphome-proxies)) |
 | `--web` | — | serve go-fabric-ui's pages on this address: the device nodes' with `--bridge`, the controller's with `--controller`, the Operation page always; without `--web-admin` or `--web-admin-source` the status only ([The pages](#the-pages)) |
 | `--web-admin` | `false` | the pages may write, show the pairing code and use the controller's admin routes (the page's token mode): with an API token (`--token-file`, `--token`) the pages ask for it and an admin request carries it; without one the start stops unless `--web-admin-unauthenticated` accepts a token mode without a credential; a token with a byte outside visible ASCII stops the start; not with `--web-admin-source` |
@@ -104,7 +169,7 @@ its value).
 | `--web-proxy-source` | — | the IP address of a proxy that forwards the browser's `Host` unchanged and authenticates the user (the Ingress proxy, `172.30.32.2`): its requests pass the pages' host check under any name (go-fabric-ui `Options.AllowHost`, which hands the check to such a proxy, `fabricui/options.go:333-343` at v0.17.0). Never an address a browser connects from itself: every name would pass, and a page of another site under a name that resolves to it would get the pages' rights; a loopback, unspecified or host address stops the start, with no override |
 | `--issue-url` | `https://github.com/thingfabric/go-fabric-server/issues/new?template=bug_report.yml&title={title}&report={body}` | where the pages' **Open issue** files an issue about a diagnostic report (go-fabric-ui `Options.IssueURL`): an `http` or `https` URL with a host and no credentials, `{title}` and `{body}` its placeholders, filled with the report's public variant; `off` offers only **Copy issue text**. The default opens the bug form with the text in its report field, since the issue guard closes an issue with a free body and the form's report field stands in for the raw log and report uploads; the former default (`…/issues/new?title={title}&body={body}`), which an add-on's stored options keep, is read as the new one. Another scheme, a URL without a host or with credentials stops the start, the value named in its redacted form ([Diagnostic reports](#diagnostic-reports)); add-on option `issue_url` |
 | `--web-allowed-hosts` | — | the DNS names the pages answer under, `name[,name…]`, host names only (no scheme, port, path or wildcard; go-fabric-ui refuses one and the start stops naming the flag). Loopback names and IP addresses always pass; any other `Host` is 403 `host_not_allowed` |
-| `--health-check URL` | — | probe a `/health` URL and exit 0 when healthy, instead of running |
+| `--health-check` | — | with the value `listen`, probe the `/health` of `--listen` (a Unix socket too; an unspecified address on loopback), else of the URL given, and exit 0 when healthy, instead of running; the token settings give the token |
 | `--version` | — | print the version and exit |
 | `--backup` | — | `snapshot` or `remove`: a host's pre- or post-backup hook instead of running — asks the daemon running on `--backup-socket` for the stores' snapshots, or to remove them ([Hot backup](#hot-backup)); `snapshot` waits up to 90 s for the socket and exits 1 on any failure, `remove` exits 0 also when the daemon does not answer |
 | `--backup-socket` | — | the hot backup's Unix socket: the daemon serves the stores' snapshots on it (its directory created 0700, the socket 0600, a socket a former run left replaced; a running daemon's socket, any other file there and a directory group or others may write are refused: the daemon then runs without a hot backup and logs `fabricserver.backup.listen_failed`), `--backup` asks it; empty serves none ([Hot backup](#hot-backup)) |
@@ -262,8 +327,8 @@ device, which a controller such as Apple Home may take as every device
 removed (go-fabric#754, #132). So a device node waits for its client:
 
 - **Without a fabric** it starts with the daemon, as nothing of it is held
-  by a controller. A default node that fails to start then fails the
-  daemon's start; a registry node is listed not enabled.
+  by a controller. One that fails to start is listed not enabled, with the
+  reason ([What a start does](#what-a-start-does)).
 - **With a fabric** it is **pending** from the daemon's start on: its
   `/bridge` path serves the client, the pages show the node pending with
   the reason (its node routes answer `503 node_pending`), and
@@ -273,9 +338,15 @@ removed (go-fabric#754, #132). So a device node waits for its client:
   minutes** does not hold the node back: it starts without the devices
   (`fabricserver.node.start_undeclared`), and the controllers then see the
   Aggregator without them until the client declares, as before.
-- A start that fails after the pending keeps the daemon running: the
-  node is stopped, the pages carry the warning `node_start_failed`, and
-  **Erase** or a restart of the daemon brings it back.
+- A start that fails keeps the daemon and the other nodes running: the
+  pages carry the warning `node_start_failed` with the reason. The node is
+  started again in the background when the reason can pass, a port in use
+  for example; otherwise correct what the message names and restart the
+  daemon. Its fabrics stay in its store.
+- A start of which a step failed closed, for example one fabric whose
+  identity did not load, leaves the node running with the rest: it is not
+  stopped, and the pages carry the warning `node_start_incomplete`
+  (`fabricserver.node.start_incomplete`).
 - A pending node is not erased or deleted (the pages answer that it has not
   started yet); `/health` stays `200` while a node is pending, because the
   daemon serves.
@@ -312,8 +383,9 @@ node's. The surface policies (`--bridge-extensions`, `--bridge-spec-level`,
 node); which bridged device goes to which node is the client's decision,
 and `server_info` names the node it feeds (`node`). Every registry node
 starts with the daemon; one that fails to start is logged
-(`fabricserver.registry.start_failed`) and listed as not enabled, so the
-pages can still delete it. `--node-limit` (8) caps the registry; above it
+(`fabricserver.part.failed` or `.retrying`, `part=bridge/<key>`) and listed
+as not enabled, so the pages can still delete it. One that holds the default
+node's port or discriminator fails alone. `--node-limit` (8) caps the registry; above it
 the pages answer `node_limit`.
 
 The key is the node's identity (`docs/by_design.md` B23): a rename changes
@@ -331,7 +403,11 @@ and its backup snapshot). The entry's removal and a tombstone for the store (`re
 saved together before the files go, and the tombstone is cleared once
 they are gone; a removal that failed is finished by the next start,
 before the registry nodes start (`fabricserver.registry.removal_finished`;
-`removal_failed` while it cannot be). The start removes a tombstone's
+`removal_failed` while it cannot be). The deletion itself is recorded in
+`nodes.json` (`deleting`) before the first fabric is removed: one the daemon
+did not survive is finished by the next start, which does not start the node
+again (`fabricserver.registry.deletion_finished`). A controller that was not
+told by then still shows the node; remove it there. The start removes a tombstone's
 files only if none was modified after the tombstone's time: a newer file
 is a later node's of the same key (an older `nodes.json` copy restored
 alone after the key was used again) and is kept, as are the files of a
@@ -378,7 +454,11 @@ restarted; when the new node does not start
 (`fabricserver.node.restart_failed`, warning `node_restart_failed`) the
 pages read the stopped node. **Erase** again retries both, and after a
 failed restart a restart of the daemon also brings the node back (its
-store is erased).
+store is erased). An erase that removed every fabric and erased the store, but
+could not have the node's Wi-Fi left or the erased bytes overwritten, counts
+as an erase: the node comes back, with the warning `node_erase_incomplete`
+naming what is left. Deleting a node takes it the same way
+(`fabricserver.registry.reset_incomplete`).
 
 The registry is `nodes.json` under `--storage-path` ([Files](#files)).
 The Home Assistant add-on runs the one `--bridge-*` node only.
@@ -450,7 +530,8 @@ second one, whichever halves it runs, stops before it touches a file there.
 `server.json`, `nodes.json` and `bridge-credentials.json` are written through a
 new temporary file (`<name>.tmp-…`), synced, renamed into place and the
 directory synced; one a crash left is removed at the next start
-(`fabricserver.storage.leftover_removed`). One of the three that group or
+(`fabricserver.storage.leftover_removed`; `leftover_kept` where it cannot be,
+which does not stop the start). One of the three that group or
 others may read, a restored copy for example, is tightened to 0600 at start
 (`fabricserver.storage.tightened`).
 
@@ -460,7 +541,7 @@ others may read, a restored copy for example, is tightened to 0600 at start
 | `fabric-server.db` (+ `-wal`, `-shm`) | the controller's SQLite database: our fabric and its CA, the paired nodes and their attribute images, the groups of `set_group` with their keys (go-fabric's stores) |
 | `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs, the endpoint numbers of the declared keys and the users, codes and schedules of the declared locks; an erase in the pages empties it and keeps the file |
-| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
+| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at", "deleting"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
 | `<store>.lock`, `<store>.pid` | beside every store (`fabric-server.db`, `bridge.db`, `bridge-<key>.db`): go-fabric's instance lock (`flock`) and the pid of its holder; a second process on the same store fails at start (go-fabric v0.40.0). They stay after a stop; deleting a node removes them with its store |
 | `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
@@ -526,8 +607,10 @@ the upgraded files (this server has no downgrade). The same holds for
 registry in `fabric-server.db` from schema v3 to v4 (go-fabric
 `controller/client/sqlstore`, `matter_client_entries`), which 0.13 does
 not read; back up `fabric-server.db` before the update. 0.22.0 (go-fabric
-v0.47.0) moves the device stores to schema v13, and an older version refuses
-them (`store.ErrSchemaNewer`): back up `bridge*.db` before the update.
+v0.47.0) moves the device stores to schema v13. 0.16.0 to 0.21.0 refuse such
+a store (`store.ErrSchemaNewer`); 0.15.0 and older do not look at the schema
+version and open it: never start them on it. Back up `bridge*.db` before the
+update.
 
 A fabric label of 0.9.3 beyond 32 bytes in `server.json` is cut to 32
 bytes on a rune boundary at the first start, logged at Warn
@@ -589,7 +672,10 @@ created with a new random key, mode 0600, and the start logs
 `fabricserver.seal.key_created` at Warn; a file readable by group or
 others stops the start. Each key file is synced to the disk before anything
 is sealed under it; where the file system refuses that, the start goes on and
-logs `fabricserver.seal.key_unsynced`. Keep a copy of the key outside the storage
+logs `fabricserver.seal.key_unsynced`. A key file without any content, which a
+power cut during its creation leaves, is replaced by a new key
+(`fabricserver.seal.key_blank`) only while `--storage-path` holds no database
+and no sealed file; else the start ends and asks for the copy of the key. Keep a copy of the key outside the storage
 directory's backup: a backup that carries its key protects nothing, and
 the sealed controller's database and a commissioned node's sealed store do
 not open without it (an uncommissioned node's store opens and reads its
@@ -847,10 +933,10 @@ paired device.
 
 | Route | Answer |
 | --- | --- |
-| `/ws` | the controller half (WebSocket); at most `--max-connections` clients at once (32 by default), one more is answered 503 before the upgrade |
-| `/bridge` | the bridge half (WebSocket), with `--bridge`; one client at a time |
+| `/ws` | the controller half (WebSocket), 503 while it does not run; at most `--max-connections` clients at once (32 by default), one more is answered 503 before the upgrade |
+| `/bridge` | the bridge half (WebSocket), with `--bridge`; one client at a time; 503 while the node does not run |
 | `POST /ota-upload/<upload_id>` | the controller half's OTA upload, the raw image for an id of `initiate_ota_upload` ([protocol.md](protocol.md#ota)); not served with `--disable-ota` |
-| `GET /health` | `{"version", "node_count", "healthy"}`, with `--bridge` also `"device_count"`; 503 while a half is not healthy |
+| `GET /health` | `{"version", "healthy", "status", "node_count"}`, with `--bridge` also `"device_count"`. 200 while the controller or a device node serves: `status` is `ok`, or `degraded` when a part does not, and `missing` lists each with `part`, `state` (`pending`, `retrying`, `failed`), `reason` and `since` ([What a start does](#what-a-start-does)). 503 while nothing serves (`unavailable`) and during the stop (`stopping`): a restart does not repair a half that cannot start, so a health check does not ask for one |
 | `GET /metrics` | the daemon's expvar variables — those under `fabricserver.` and the Go runtime's `memstats`, nothing else (not expvar's `cmdline`, which would publish `--token` and `--bridge-passcode` given as flags): `fabricserver.ws.connections`, `fabricserver.ws.queued_bytes`, `fabricserver.ws.dropped`, `fabricserver.ws.closed_overflow`; the controller's (go-fabric `controller.Config.Metrics`) under `fabricserver.controller.`: `sessions.open` (a gauge), `mrp.retransmits`, `pair.failures`, `case.unresponsive`, `reachability.probes`, `icd.checkins_missed` (counters) — the expvar adapter publishes every go-fabric metric name under the prefix, the others stay `0` on the controller; the bridge nodes' under `fabricserver.bridge.`; the Go runtime's `memstats` |
 | `GET /schema` | the JSON Schema of the node data values; header `X-Go-Fabric-Version` |
 | `GET /schema/declaration` | the JSON Schema of the bridge half's declaration and patches |
@@ -859,22 +945,47 @@ paired device.
 
 ```sh
 docker run -d --name fabric-server --network host \
-  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.10.0
+  --restart unless-stopped --stop-timeout 60 \
+  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.28.0
 ```
+
+`--restart unless-stopped` brings the daemon back after a reboot of the host
+and after an end on an error; `--stop-timeout 60` gives it the time its stop
+needs ([Stopping](#stopping)). In Compose:
+
+```yaml
+services:
+  fabric-server:
+    image: ghcr.io/thingfabric/go-fabric-server:0.28.0
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 60s
+    volumes:
+      - fabric-server:/data
+volumes:
+  fabric-server:
+```
+
+A directory of the host in place of the volume has to belong to the image's
+user, 65532: `install -d -m 0700 -o 65532 -g 65532 /srv/fabric-server`, then
+`-v /srv/fabric-server:/data`. A volume gets that owner from the image.
 
 Host networking is what the device nodes advertise on; on a dual-homed
 host, name the LAN interface beside it:
 
 ```sh
 docker run -d --name fabric-server --network host \
+  --restart unless-stopped --stop-timeout 60 \
   -e FABRIC_SERVER_BRIDGE=true -e FABRIC_SERVER_BRIDGE_MDNS_INTERFACES=enp1s0 \
   -e FABRIC_SERVER_TOKEN_FILE=/data/api_token \
-  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.10.0
+  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.28.0
 ```
 
 The image (`deploy/Dockerfile`) is distroless and runs as `nonroot`; it
 listens on `127.0.0.1:5580` (`FABRIC_SERVER_LISTEN`), keeps its state in
-`/data` and checks itself with `--health-check`. `--bridge` on that TCP
+`/data` and checks itself with `--health-check listen`, which follows
+`FABRIC_SERVER_LISTEN` and the token settings of the environment; a `--listen`
+or `--token-file` given as an argument instead is not seen by the check. `--bridge` on that TCP
 listener needs a token, as in the example above:
 `-e FABRIC_SERVER_TOKEN_FILE=/data/api_token` (created on the first start;
 the health check reads it too). Without a
@@ -887,29 +998,23 @@ On SIGTERM or SIGINT — or when the API's listener fails — the daemon
 cancels an erase or a node deletion a page started, shuts the API down —
 every half at once, each within 5 s: `server_shutdown` to its clients, the
 clients closed, the calls in flight ended — and the API's server within
-5 s more, then stops the pages' server (a request in flight gets 5 s), and
-then the camera service, the controller and the device nodes within one
-30 s budget (a stop that outlasts it is logged as
-`fabricserver.teardown.budget_exceeded`, and the stops that take the
-budget's context give up waiting for it — an erase or a deletion still
-running among them; a few closes without a context, the Bluetooth radio's
-and the databases', still run to their end); a second signal ends the
+5 s more, then stops the pages' server (a request in flight gets 5 s), the
+camera service, the controller and the device nodes, and closes the radios
+and the databases. All of it has one deadline of **50 s**. After 40 s
+`fabricserver.teardown.budget_exceeded` is logged and the stops still running
+give up waiting, an erase or a deletion among them; one that does not return
+even then is left behind and named (`fabricserver.stop.failed`), so that the
+last ten seconds stay for the stores' snapshots. A second signal ends the
 process at once. A clean stop logs `fabricserver.stopped` when the API is
-down and `fabricserver.teardown.done` as the daemon's last line, after
-the last stop of the teardown (an exit on an error, a failed listener's
-included, logs it too, without `fabricserver.stopped`, and the process
-exits 1); a supervisor or a test reads the pair as "the shutdown
-finished". A stop therefore needs up to about 45 s. Docker's default stop timeout is 10 s,
-after which it kills the process in the middle of the teardown; give the
-container more:
+down and `fabricserver.teardown.done` as the daemon's last line (an exit on an
+error, a failed listener's included, logs it too, without
+`fabricserver.stopped`, and the process exits 1); a supervisor or a test reads
+the pair as "the shutdown finished". Docker's default stop timeout is 10 s,
+after which it kills the process in the middle of the teardown: the container
+needs the `--stop-timeout 60` of the commands above, or `docker stop -t 60
+fabric-server` where it was started without.
 
-```sh
-docker run -d --name fabric-server --network host --stop-timeout 60 \
-  -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server:0.10.0
-docker stop -t 60 fabric-server   # for a container started without it
-```
-
-Compose: `stop_grace_period: 60s`. The add-on sets `timeout: 60` for the
+Compose: `stop_grace_period: 60s`.the
 Supervisor (its default is 10 s) and lets s6-overlay, the add-on image's
 PID 1, hand the signal to the daemon at once (`S6_CMD_RECEIVE_SIGNALS=1`;
 without it s6 signalled the daemon last and killed it 3 s later); the
@@ -1238,11 +1343,11 @@ needs neither an adapter nor system-bus rights. go-fabric's guide
 is the full description.
 
 - **The proxy needs `bluetooth_proxy: active: true`.** Without it the proxy
-  only forwards advertisements and the start fails ("the proxy has no
-  active connections").
+  only forwards advertisements and Bluetooth stays off ("the proxy has no
+  active connections"), until the daemon's next start.
 - **The API key.** `api: encryption: key:` is the `key` after the comma;
-  a wrong key, a key at a plaintext proxy or none at an encrypted one fail
-  the start, naming the proxy.
+  with a wrong key, a key at a plaintext proxy or none at an encrypted one
+  Bluetooth stays off; the message names the proxy.
 - **One API subscriber per proxy.** A proxy serves its Bluetooth to the
   last API client that subscribed — usually Home Assistant's Bluetooth
   integration. While the daemon scans or pairs it takes the proxy over
@@ -1253,9 +1358,11 @@ is the full description.
   client", which `commission_with_code` reports as it is.
 - **Several proxies** are scanned together; the connect goes through the
   one that saw the device with the strongest signal. One that is only
-  unreachable at start is retried in the background.
+  unreachable at start is retried in the background; while none answers,
+  commissioning over Bluetooth is off and everything else runs
+  ([What a start does](#what-a-start-does), part `bluetooth`).
 - `server_info.bluetooth_enabled` and the pages' `capabilities.ble` are
-  true; commissioning over BLE still needs a stored Wi-Fi or Thread
+  true once a proxy answers (`server_info_updated` tells the clients); commissioning over BLE still needs a stored Wi-Fi or Thread
   credential ([by_design.md](by_design.md) B20, B22).
 - **The log says whether a pairing used BLE** (with a proxy or an adapter
   alike). `commission_with_code` logs `fabricserver.commission.ble` when
@@ -1344,7 +1451,7 @@ fabric-server --bridge --bridge-window-while-unpaired --bridge-bluetooth-adapter
   rejoins it at every start.
 - **One adapter per role.** With `--controller` (the default),
   `--bridge-bluetooth-adapter` and `--bluetooth-adapter` naming the same
-  adapter (`0` and `hci0` alike) stop the start: the node's peripheral and the controller's central on one
+  adapter (`0` and `hci0` alike) keep the device nodes from starting: the node's peripheral and the controller's central on one
   adapter are not proven, so the daemon refuses it until they are
   ([by_design.md](by_design.md) B26). Use two adapters, or commission
   through ESPHome proxies (`--bluetooth-proxy`).
@@ -1362,8 +1469,9 @@ fabric-server --bridge --bridge-window-while-unpaired --bridge-bluetooth-adapter
   [`docs/security.md`](https://github.com/thingfabric/go-fabric/blob/main/docs/security.md),
   [ADR 0031](https://github.com/thingfabric/go-fabric/blob/main/docs/adr/0031-ble-and-wifi-provisioning-on-the-device-side.md)).
 - **The log.** One line per port at start: `fabricserver.node_ble`
-  (`adapter`) and `fabricserver.node_wifi` (`interface`). A port that cannot
-  be opened stops the start, naming its flag.
+  (`adapter`) and `fabricserver.node_wifi` (`interface`). While a port cannot
+  be opened the node does not start, and is tried again; the message names
+  the flag.
 - **Not in the add-on.** The Home Assistant add-on has no option for either
   flag and no `host_dbus`: its host already has a network, and the add-on
   keeps no system-bus access ([by_design.md](by_design.md) B25).

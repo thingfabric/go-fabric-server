@@ -8,7 +8,7 @@
 # Run it with host networking — Matter needs the host's IPv6 link and
 # mDNS — and a volume for the state:
 #
-#   docker run -d --network host -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server
+#   docker run -d --network host --restart unless-stopped --stop-timeout 60 -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server
 #
 # The default listener is 127.0.0.1:5580, the URL Home Assistant's Matter
 # integration connects to on the same host (ws://localhost:5580/ws). A
@@ -49,5 +49,5 @@ VOLUME ["/data"]
 ENV FABRIC_SERVER_STORAGE_PATH=/data \
     FABRIC_SERVER_LISTEN=127.0.0.1:5580
 EXPOSE 5580
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["/usr/local/bin/fabric-server", "--health-check", "http://127.0.0.1:5580/health"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["/usr/local/bin/fabric-server", "--health-check", "listen"]
 ENTRYPOINT ["/usr/local/bin/fabric-server"]

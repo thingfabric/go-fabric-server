@@ -54,8 +54,8 @@ fabric-server --listen 127.0.0.1:5580 --storage-path ./data --token-file ./data-
 Point Home Assistant's Matter integration at
 `ws://localhost:5580/ws?token=<the token in ./data-token>`
 (answer "No" to the official add-on, [`docs/home-assistant.md`](docs/home-assistant.md)). A
-container: `docker run -d --network host -v fabric-server:/data
-ghcr.io/thingfabric/go-fabric-server`. Flags, files, ports and the token:
+container: `docker run -d --network host --restart unless-stopped
+--stop-timeout 60 -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server`. Flags, files, ports and the token:
 [`docs/operations.md`](docs/operations.md).
 
 ## Why "Matter" is not in the name

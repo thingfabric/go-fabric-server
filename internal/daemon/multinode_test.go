@@ -120,7 +120,7 @@ func TestTwoNodes(t *testing.T) {
 	if err := ctrl.Registry().Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(muxRoutes(api, routes, "", "test", nil))
+	srv := httptest.NewServer(muxRoutes(newAPISurface(api, routes), "", "test", nil))
 	pagesH, err := webHandler(Config{WebAdmin: true}, life, def, reg, nil, nil, log, nil)
 	if err != nil {
 		t.Fatal(err)

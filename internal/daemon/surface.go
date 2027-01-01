@@ -5,6 +5,7 @@ package daemon
 
 import (
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -31,10 +32,10 @@ func matterProfile() *schema.VersionProfile {
 // surfacePolicies are the bridge node's surface policies
 // (node.Config.Surface, go-fabric ADR 0030) at matterVersion, from --bridge-extensions,
 // --bridge-spec-level and --bridge-profile. Mirrors go-fabric
-// examples/reference-bridge/surface.go:33 surfacePolicies (its
+// examples/reference-bridge/surface.go:33 at v0.36.0 surfacePolicies (its
 // --extensions, --spec-level and --profile): every register ID must be
-// one go-fabric declares (node.AheadRows; go-fabric v0.36.0 removed the
-// retired BD-chip-Thermostat-Schedules, which is now unknown), the level
+// one go-fabric declares (node.AheadRows) or one it declared before
+// (formerExtensions, which selects nothing), the level
 // one of schema.Levels up to matterVersion's newest patch and every profile one of surface.Profiles; a typo
 // stops the daemon with the list of the known ones.
 func surfacePolicies(c Config) (surface.Policies, error) {
@@ -44,6 +45,9 @@ func surfacePolicies(c Config) (surface.Policies, error) {
 	for id := range strings.SplitSeq(c.BridgeExtensions, ",") {
 		if id = strings.TrimSpace(id); id == "" {
 			continue
+		}
+		if formerExtensions[id] != "" && !slices.Contains(known, id) {
+			continue // warnFormerExtensions names it
 		}
 		if !slices.Contains(known, id) {
 			return surface.Policies{}, fmt.Errorf("--bridge-extensions: %q is no extension go-fabric declares; known: %s", id, strings.Join(known, ", "))
@@ -71,6 +75,31 @@ func surfacePolicies(c Config) (surface.Policies, error) {
 		return surface.Policies{}, fmt.Errorf("--bridge-profile: %w (profiles: %s)", err, profileList())
 	}
 	return p, nil
+}
+
+// formerExtensions are the register IDs an earlier release of this server
+// took for --bridge-extensions and go-fabric has removed since, with what
+// became of them: a configuration that names one still starts.
+//
+// Schedules was taken by 0.4.5 to 0.12.0; go-fabric removed it with v0.36.0
+// (CHANGELOG.md:1985 at v0.52.0). Suggestions was taken by 0.6.1 to 0.9.3,
+// with go-fabric v0.18.0 to v0.22.2; its rows are gone since v0.24.0.
+var formerExtensions = map[string]string{
+	"BD-chip-Thermostat-Schedules":   "go-fabric v0.36.0 removed it",
+	"BD-chip-Thermostat-Suggestions": "go-fabric v0.24.0 removed it",
+}
+
+// warnFormerExtensions names each of --bridge-extensions' former IDs, which
+// surfacePolicies leaves out.
+func warnFormerExtensions(c Config, log *slog.Logger) {
+	known := extensionList()
+	for id := range strings.SplitSeq(c.BridgeExtensions, ",") {
+		id = strings.TrimSpace(id)
+		if why := formerExtensions[id]; why != "" && !slices.Contains(known, id) {
+			log.Warn("fabricserver.bridge.extension_dropped", slog.String("id", id),
+				slog.String("reason", why+": it has no effect, remove it from --bridge-extensions ("+env("bridge-extensions")+")"))
+		}
+	}
 }
 
 // extensionHelp is --bridge-extensions' list for the help, from

@@ -57,6 +57,8 @@ const tempPrefix = ".tmp-"
 // whole transfer.
 type Store struct {
 	dir string
+	// orphans is why leftovers of an earlier run are still there (Orphans).
+	orphans error
 	// commitMu serialises the commits' renames (Commit).
 	commitMu sync.Mutex
 }
@@ -69,7 +71,8 @@ var (
 // Open opens the store under dir: the directory and its staging directory
 // are created owner-only (0700) when missing and must be directories of
 // this process's user; the temporary files a crash left behind, and the
-// staged uploads of an earlier run, are removed.
+// staged uploads of an earlier run, are removed; one that cannot be removed is
+// no error ([Store.Orphans]).
 func Open(dir string) (*Store, error) {
 	if err := PrepareDir(dir); err != nil {
 		return nil, err
@@ -78,11 +81,13 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{dir: dir}
-	if err := s.removeOrphans(); err != nil {
-		return nil, err
-	}
+	s.orphans = s.removeOrphans()
 	return s, nil
 }
+
+// Orphans is why files of an earlier run could not be removed at Open; nil when
+// none is left.
+func (s *Store) Orphans() error { return s.orphans }
 
 // Dir is the store's directory.
 func (s *Store) Dir() string { return s.dir }

@@ -237,10 +237,11 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 	}
 	opts := s.pairOptions()
 	opts.TermsAndConditions = terms
-	use, reason := bleChoice(s.opts.BLE != nil, pc, a.NetworkOnly, wifi, thread)
+	central := s.ble()
+	use, reason := bleChoice(central != nil, pc, a.NetworkOnly, wifi, thread)
 	switch {
 	case use:
-		opts.BLE, opts.WiFi, opts.Thread = s.opts.BLE, wifi, thread
+		opts.BLE, opts.WiFi, opts.Thread = central, wifi, thread
 		attrs := bleUsed(wifi, thread, a.WifiCredentialsID, a.ThreadDatasetID)
 		var stale *staleDataset
 		if thread != nil {
@@ -250,7 +251,7 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 		}
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble", attrs...)
 		s.logStale(ctx, "commission", stale)
-	case s.opts.BLE != nil:
+	case central != nil:
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble_skipped", bleSkipped(reason)...)
 	}
 	opts.SearchTimeout = s.searchTimeout(timeout)

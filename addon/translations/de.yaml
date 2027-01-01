@@ -95,6 +95,14 @@ configuration:
     description: >-
       Der TCP-Port, auf dem die Thread-Border-Router nach der Diagnose gefragt
       werden. Üblich ist 8081.
+  require_existing_store:
+    name: Ohne vorhandene Datenbank nicht starten
+    description: >-
+      Einschalten, sobald das Add-on einmal gelaufen ist. Fehlt dann eine
+      Datenbank oder ist sie leer, startet die Hälfte, zu der sie gehört,
+      nicht, statt neu und ohne ihre Geräte zu beginnen. Ausschalten für
+      den ersten Start, nach dem Einschalten der Bridge oder um absichtlich
+      neu zu beginnen.
   keep_onboarding_codes:
     name: Kopplungscodes aufbewahren
     description: >-

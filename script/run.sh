@@ -315,6 +315,12 @@ if bashio::config.has_value 'surface_profiles'; then
     export FABRIC_SERVER_BRIDGE_PROFILE
 fi
 
+# --- A missing database ---
+if bashio::config.has_value 'require_existing_store'; then
+    FABRIC_SERVER_REQUIRE_EXISTING_STORE="$(bashio::config 'require_existing_store')"
+    export FABRIC_SERVER_REQUIRE_EXISTING_STORE
+fi
+
 # --- Diagnostic reports ---
 # The web UI's "Open issue" target (--issue-url); a removed option offers
 # only "Copy issue text".
@@ -337,20 +343,9 @@ export FABRIC_SERVER_ISSUE_URL
 #
 # The Supervisor's Ingress proxy dials the add-on on the hassio network's
 # gateway, 172.30.32.1, and nowhere else: the pages listen there. The address
-# may come a little after the add-on at the host's start, so it is waited for;
-# without it the proxy has no way to the pages, and they are not served rather
-# than put on the LAN.
-gateway_there() { ip -4 addr show 2>/dev/null | grep -q 'inet 172\.30\.32\.1/'; }
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if gateway_there; then
-        export FABRIC_SERVER_WEB="172.30.32.1:8099"
-        break
-    fi
-    sleep 1
-done
-if [ -z "${FABRIC_SERVER_WEB:-}" ]; then
-    bashio::log.warning "The host has no address 172.30.32.1, the Supervisor's network where Home Assistant's Ingress reaches this add-on: the web UI is not served in this run, and the add-on's Watchdog, if it is on, restarts the add-on. The API and Matter work. Restart the add-on once 'ip addr' on the host shows the address."
-fi
+# may come after the add-on at the host's start: the daemon opens the listener
+# once it is there, and never on another address.
+export FABRIC_SERVER_WEB="172.30.32.1:8099"
 export FABRIC_SERVER_WEB_ADMIN_SOURCE="172.30.32.2"
 export FABRIC_SERVER_WEB_ADMIN_HOMEASSISTANT=true
 export FABRIC_SERVER_WEB_PROXY_SOURCE="172.30.32.2"

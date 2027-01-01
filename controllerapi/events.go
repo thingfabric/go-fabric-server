@@ -137,7 +137,7 @@ func (s *Server) serverInfo() serverInfoData {
 		// (packages/ws-controller/src/server/WebSocketControllerHandler.ts:1187).
 		// ble_proxy_enabled stays false: it is matterjs-server's /ble
 		// endpoint, not ours.
-		BluetoothEnabled: s.opts.BLE != nil,
+		BluetoothEnabled: s.ble() != nil,
 	}
 	if b := s.b(); b != nil {
 		if f := b.Fabric(); f != nil {
