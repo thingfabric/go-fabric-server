@@ -91,6 +91,61 @@ func TestSetACLEntryAndBinding(t *testing.T) {
 	}
 }
 
+// TestACLKeepsThisController: a list that takes this controller's administration
+// away is refused before it is sent, by set_acl_entry and by write_attribute.
+func TestACLKeepsThisController(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	n := e.commission()
+	us := *e.client.ServerInfo().ControllerNodeID
+	light := []any{map[string]any{"cluster": 6, "endpoint": nil, "device_type": nil}}
+	entry := func(privilege, mode int, subjects, targets any) map[string]any {
+		return map[string]any{"privilege": privilege, "auth_mode": mode, "subjects": subjects, "targets": targets}
+	}
+	ours := entry(5, 2, []uint64{us}, nil)
+	for name, c := range map[string]struct {
+		list []any
+		kept bool
+	}{
+		"ours":                      {[]any{ours}, true},
+		"ours among others":         {[]any{entry(3, 2, []uint64{4711}, light), entry(5, 2, []uint64{4711, us}, []any{})}, true},
+		"every node of the fabric":  {[]any{entry(5, 2, nil, nil)}, true},
+		"empty":                     {[]any{}, false},
+		"another administrator":     {[]any{entry(5, 2, []uint64{4711}, nil)}, false},
+		"only Manage":               {[]any{entry(4, 2, []uint64{us}, nil)}, false},
+		"on a target":               {[]any{entry(5, 2, []uint64{us}, light)}, false},
+		"through a group, not CASE": {[]any{entry(5, 3, []uint64{us}, nil)}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			check := func(command string, err error) {
+				t.Helper()
+				if c.kept && err != nil {
+					t.Errorf("%s: %v", command, err)
+				}
+				if !c.kept {
+					wantCode(t, err, protocol.InvalidArguments, "Administer")
+				}
+			}
+			check("set_acl_entry", e.client.Call(e.ctx, "set_acl_entry", map[string]any{"node_id": n.NodeID, "entry": c.list}, nil))
+			raw := make([]any, 0, len(c.list))
+			for _, m := range c.list {
+				m := m.(map[string]any)
+				targets := m["targets"]
+				if l, ok := targets.([]any); ok && len(l) > 0 {
+					targets = []any{map[string]any{"0": 6, "1": nil, "2": nil}}
+				}
+				raw = append(raw, map[string]any{"1": m["privilege"], "2": m["auth_mode"], "3": m["subjects"], "4": targets})
+			}
+			for _, path := range []string{"0/31/0", "*/31/0"} {
+				_, err := writeACL(t, e, n.NodeID, path, raw, nil)
+				check("write_attribute "+path, err)
+			}
+			if _, err := e.client.ReadAttribute(e.ctx, n.NodeID, "0/31/0"); err != nil {
+				t.Errorf("the device refuses this controller: %v", err)
+			}
+		})
+	}
+}
+
 func TestGetVendorNames(t *testing.T) {
 	fail := errors.New("offline")
 	var down atomic.Bool

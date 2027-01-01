@@ -128,7 +128,7 @@ The camera citations on this page are matterjs-server at `8e5c5ea4`:
 | `get_matter_fabrics`, `remove_matter_fabric` | implemented | a removal the node refuses in its NOCResponse is `UnknownError` with the status's name, `InvalidFabricIndex` for an index the node does not have ([by_design.md](by_design.md) B42); `device_command` `RemoveFabric`, which the Home Assistant integration sends, answers with the NOCResponse as before |
 | `diagnostics` | implemented | `{info, nodes, events}`, the last 25 node events |
 | `get_loglevel`, `set_loglevel` | implemented | console level — the daemon's one level source, shared with the pages' Operation page (`PUT /api/v1/operation/log/level`); `file_loglevel` stays `null`: no log file, the pages' log ring is in memory |
-| `set_acl_entry` | implemented | the whole ACL of our fabric in one write, the entries without a FabricIndex; a subject naming the node itself is left out; result `[{path: {endpoint_id, cluster_id, attribute_id}, status}]`; `135` while the node's index for our fabric is not recorded ([Fabric-scoped lists](#fabric-scoped-lists)) |
+| `set_acl_entry` | implemented | the whole ACL of our fabric in one write, the entries without a FabricIndex; a subject naming the node itself is left out; a list without an administrator entry for this controller is `InvalidArguments` (see the differences); result `[{path: {endpoint_id, cluster_id, attribute_id}, status}]`; `135` while the node's index for our fabric is not recorded ([Fabric-scoped lists](#fabric-scoped-lists)) |
 | `set_node_binding` | implemented | the whole Binding list of `endpoint`, the entries without a FabricIndex; the same result shape and `135` |
 | `get_vendor_names` | implemented | the production DCL's vendor records, kept for a day; `filter_vendors` narrows them |
 | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd` | implemented | go-fabric's ICD client; `IcdStateData` with every key; a multi-admin refusal is `IcdMultiAdmin` (100) with matterjs-server's JSON details |
@@ -1065,6 +1065,13 @@ on go-fabric ([#215](https://github.com/thingfabric/go-fabric-server/issues/215)
   when the device is not reached, forgets it locally with a warning in the
   log. A device that was only switched off then still holds the fabric and
   needs a factory reset. A device that refuses keeps its node.
+- `set_acl_entry`, and `write_attribute` to the same list (`0/31/0`), refuse a
+  list that would lock this controller out of the device, with
+  `InvalidArguments` and before anything is sent. One entry has to give
+  `controller_node_id`, or with no subjects every node of the fabric,
+  `Administer` (5) through `CASE` (2) without targets. matterjs-server writes
+  such a list (`ControllerCommandHandler.ts:3095-3144` at `8e5c5ea4`); the
+  device then refuses it everything, `remove_node` too, until a factory reset.
 - A connection that leaves more than 16 MiB of responses unread (twice its
   largest response when that is larger) is closed; matterjs-server sends
   responses without a bound until its 5-minute watchdog
