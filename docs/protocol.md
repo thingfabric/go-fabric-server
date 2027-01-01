@@ -156,6 +156,12 @@ disconnects; matterjs-server searches on (`docs/by_design.md` B44). From the
 moment a device took the passcode its commissioning runs to its end without the
 client, and the new node is announced to the others as ever.
 
+A commissioning that fails after the device joined the fabric, in the node's
+first read or in a save, answers the node all the same: the device no longer
+takes its code. The node can be unavailable until it is reached. The log has
+what failed (`fabricserver.commission.incomplete`): a node the store refused is
+unknown after a restart unless a later save succeeds.
+
 ### Terms and conditions
 
 Our extension. A device can require that its user accepts terms and conditions
@@ -1026,6 +1032,10 @@ on go-fabric ([#215](https://github.com/thingfabric/go-fabric-server/issues/215)
   `DataModelRevision`, up to `attempts` times, and its outcome answers
   every address (with `details`, the read's round trip, or its error). A
   closed or uncommissioned node keeps its errors.
+- `commission_with_code` and `commission_on_network` answer the node when
+  something fails after the device joined ([Commands](#commands)).
+  matterjs-server answers `NodeCommissionFailed` then
+  (`ControllerCommandHandler.ts:2549-2553`, `:2593-2598` at `8e5c5ea4`).
 - `remove_node` of a node that failed to load forgets it locally (go-fabric
   `client.Registry.Forget`: its rows and its peer go, no fabric operation
   reaches it) and answers success, without `node_removed` (no `node_added`
