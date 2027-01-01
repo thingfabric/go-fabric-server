@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -564,6 +565,37 @@ func TestRotationOverAnUpdate(t *testing.T) {
 	c.SealKeyPreviousFile, c.SealKeyPreviousRemove = "", false
 	if code, _ := startDaemon(t, c).health(); code != http.StatusOK {
 		t.Fatalf("under the new key alone: %d", code)
+	}
+}
+
+// TestInterruptedDeletionFinished: a node whose deletion the daemon did not
+// survive does not come back.
+func TestInterruptedDeletionFinished(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the daemon's bridge node on the host network: linux only")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, registryFile), []byte(`{"nodes":[{"key":"old","label":"Old","listen":"[::1]:0","discriminator":11,"passcode":20202022,"deleting":true},{"key":"kept","label":"Kept","listen":"[::1]:0","discriminator":12,"passcode":20202022}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, registryStore("old")), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := startDaemon(t, Config{Bridge: true, StoragePath: dir})
+	if code, _ := r.get("/bridge/old"); code != http.StatusNotFound {
+		t.Fatalf("/bridge/old: %d", code)
+	}
+	if code, _ := r.get("/bridge/kept"); code == http.StatusNotFound {
+		t.Fatal("the other node is gone")
+	}
+	if err := r.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if stores, err := storeFiles(dir); err != nil || slices.Contains(stores, registryStore("old")) {
+		t.Fatalf("the stores: %v %v", stores, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, registryFile)); err != nil || strings.Contains(string(b), `"old"`) {
+		t.Fatalf("nodes.json: %s %v", b, err)
 	}
 }
 

@@ -52,6 +52,8 @@ type registryEntry struct {
 	Discriminator uint16    `json:"discriminator"`
 	Passcode      uint32    `json:"passcode"`
 	CreatedAt     time.Time `json:"created_at"`
+	// Deleting: a Delete of the node began and did not end (finishDeletions).
+	Deleting bool `json:"deleting,omitempty"`
 }
 
 // registryData is nodes.json. Removing holds the tombstones: the
@@ -338,6 +340,9 @@ func (r *nodeRegistry) startAll() (failed []string) {
 		h := r.newHalf(registrySpec(r.primary, e))
 		r.running[e.Key] = h
 		err := r.clash(e)
+		if e.Deleting {
+			err = errDeleting
+		}
 		if err != nil {
 			r.refuse(h, err)
 		} else {
@@ -542,6 +547,39 @@ func (r *nodeRegistry) Delete(ctx context.Context, key string) error {
 	if h := r.running[key]; h != nil && h.pending() {
 		return fmt.Errorf("node registry: %s: %w", key, errNodePending)
 	}
+	// The decision is durable before the reset: a deletion the process did not
+	// survive is finished by the next start (finishRemovals).
+	if err := r.mark(i, true); err != nil {
+		return err
+	}
+	if err := r.deleteMarked(ctx, i); err != nil {
+		// Told to the user, who decides again. A deletion the daemon's stop
+		// cut short keeps its mark.
+		if i = r.index(key); i >= 0 && !r.stopped() {
+			if merr := r.mark(i, false); merr != nil {
+				r.log.Warn("fabricserver.registry.mark_kept", slog.String("node", key), slog.Any("error", merr),
+					slog.String("reason", "the deletion failed and could not be taken back in nodes.json: the next start finishes it"))
+			}
+		}
+		return err
+	}
+	return nil
+}
+
+// mark records in nodes.json whether the entry i is being deleted; r.mu held.
+func (r *nodeRegistry) mark(i int, deleting bool) error {
+	entries := slices.Clone(r.entries)
+	entries[i].Deleting = deleting
+	if err := r.save(entries, r.removing); err != nil {
+		return err
+	}
+	r.entries = entries
+	return nil
+}
+
+// deleteMarked is Delete of the entry i, marked; r.mu held.
+func (r *nodeRegistry) deleteMarked(ctx context.Context, i int) error {
+	key := r.entries[i].Key
 	// closed: the node's store is known closed, so its instance lock is
 	// free and its files go with it. A FactoryReset that returns nil has
 	// stopped the node and closed the store it opened (go-fabric v0.41.0
@@ -671,6 +709,7 @@ func (r *nodeRegistry) dropNewStore(key string) {
 func (r *nodeRegistry) finishRemovals() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.finishDeletions()
 	for _, m := range slices.Clone(r.removing) {
 		key := m.Key
 		if r.stranded[key] != nil {
@@ -700,6 +739,45 @@ func (r *nodeRegistry) finishRemovals() {
 		r.clearTombstone(key)
 		r.log.Info("fabricserver.registry.removal_finished", slog.String("node", key), slog.String("file", registryStore(key)))
 	}
+}
+
+// errDeleting is why an entry marked Deleting does not start.
+var errDeleting = errors.New("its deletion was cut short: it is finished once the first device node runs, or by deleting the node again")
+
+// finishDeletions turns the entries whose deletion an earlier run began into
+// tombstones, whose stores finishRemovals removes: the node held its fabrics
+// when the run ended, or its reset was under way, so a controller that did not
+// get the Leave event keeps it until the user removes it there. r.mu held.
+func (r *nodeRegistry) finishDeletions() {
+	entries, removing := []registryEntry{}, r.removing
+	var gone []string
+	for i := range r.entries {
+		e := &r.entries[i]
+		// A Delete of this run that failed is the user's to repeat.
+		if h := r.running[e.Key]; !e.Deleting || h != nil && h.live() != nil || r.unreset[e.Key] != nil {
+			entries = append(entries, *e)
+			continue
+		}
+		gone = append(gone, e.Key)
+		removing = withRemoval(removing, e.Key)
+	}
+	if len(gone) == 0 {
+		return
+	}
+	if err := r.save(entries, removing); err != nil {
+		r.log.Warn("fabricserver.registry.deletion_unfinished", slog.Any("nodes", gone), slog.Any("error", err))
+		return
+	}
+	r.entries, r.removing = entries, removing
+	for _, key := range gone {
+		if h := r.running[key]; h != nil {
+			_ = r.end(context.Background(), h, false) // without a run there is nothing to fail
+			delete(r.running, key)
+		}
+		r.log.Warn("fabricserver.registry.deletion_finished", slog.String("node", key),
+			slog.String("reason", "the daemon ended while the node was being deleted: a controller that still shows it was not told, remove it there"))
+	}
+	r.publish()
 }
 
 // storeFile is one store file of a node that exists, by name, with its

@@ -140,7 +140,7 @@ func (b *bridgePart) files(context.Context) error {
 		if err := b.reg.sealAtRest(); err != nil {
 			return err
 		}
-		b.reg.finishRemovals()
+		b.reg.finishRemovals() //nolint:contextcheck // nothing of it waits
 	}
 	if !b.named {
 		b.named = true

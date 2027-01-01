@@ -382,7 +382,11 @@ and its backup snapshot). The entry's removal and a tombstone for the store (`re
 saved together before the files go, and the tombstone is cleared once
 they are gone; a removal that failed is finished by the next start,
 before the registry nodes start (`fabricserver.registry.removal_finished`;
-`removal_failed` while it cannot be). The start removes a tombstone's
+`removal_failed` while it cannot be). The deletion itself is recorded in
+`nodes.json` (`deleting`) before the first fabric is removed: one the daemon
+did not survive is finished by the next start, which does not start the node
+again (`fabricserver.registry.deletion_finished`). A controller that was not
+told by then still shows the node; remove it there. The start removes a tombstone's
 files only if none was modified after the tombstone's time: a newer file
 is a later node's of the same key (an older `nodes.json` copy restored
 alone after the key was used again) and is kept, as are the files of a
@@ -515,7 +519,7 @@ others may read, a restored copy for example, is tightened to 0600 at start
 | `fabric-server.db` (+ `-wal`, `-shm`) | the controller's SQLite database: our fabric and its CA, the paired nodes and their attribute images, the groups of `set_group` with their keys (go-fabric's stores) |
 | `server.json` (mode 0600) | the server's settings: the fabric label, the stored Wi-Fi credentials and Thread datasets; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge.db` | with `--bridge`: the bridge node's SQLite store — its fabrics, ACLs, the endpoint numbers of the declared keys and the users, codes and schedules of the declared locks; an erase in the pages empties it and keeps the file |
-| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
+| `nodes.json` (mode 0600) | with `--bridge`: the node registry, `{"nodes": [{"key", "label", "listen", "discriminator", "passcode", "created_at", "deleting"}], "removing": [{"key", "at"}, …]}` — the nodes created in the pages, in their order, and the tombstones of the stores being removed, with the time each was saved (left out when none; a file without it, or with a plain key as a tombstone, loads); it holds their passcodes; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
 | `bridge-<key>.db` | per registry node: that node's store, the same content |
 | `<store>.lock`, `<store>.pid` | beside every store (`fabric-server.db`, `bridge.db`, `bridge-<key>.db`): go-fabric's instance lock (`flock`) and the pid of its holder; a second process on the same store fails at start (go-fabric v0.40.0). They stay after a stop; deleting a node removes them with its store |
 | `bridge-credentials.json` (mode 0600) | with `--bridge` and no `--bridge-passcode`: `{"passcode"}`, the default node's drawn passcode; sealed whole with `--seal-key-file` ([Sealing at rest](#sealing-at-rest)) |
