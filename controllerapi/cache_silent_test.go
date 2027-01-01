@@ -20,19 +20,18 @@ import (
 	"thingfabric.dev/go-fabric/datatype"
 	"thingfabric.dev/go-fabric/device"
 
-	"thingfabric.dev/go-fabric-server/cluster/custom/eve"
+	"thingfabric.dev/go-fabric-server/cluster/custom/heimansound"
 )
 
-// silentPlug serves Eve's cluster and changes Watt without telling, as the
-// plug does.
+// silentPlug serves a vendor cluster and changes its volume without telling.
 type silentPlug struct {
 	*specserver.Server
-	watt atomic.Int32
+	volume atomic.Uint32
 }
 
 func (s *silentPlug) MatterRead(ctx context.Context, id datatype.AttributeID) (any, bool) {
-	if id == eve.AttrWatt {
-		return float32(s.watt.Load()), true
+	if id == heimansound.AttrVolumePercent {
+		return uint8(s.volume.Load()), true //nolint:gosec // the test stores small values
 	}
 	return s.Server.MatterRead(ctx, id)
 }
@@ -42,15 +41,13 @@ func (s *silentPlug) MatterRead(ctx context.Context, id datatype.AttributeID) (a
 // reaches the clients all the same (docs/operations.md, "Values a device does
 // not report").
 func TestSilentValueReachesWS(t *testing.T) {
-	def := *eve.Definition
-	def.Revision = 1
-	srv, err := specserver.New(&def, specserver.Selection{Attributes: []datatype.AttributeID{eve.AttrWatt, eve.AttrVoltage}},
-		specserver.Config{Unimplemented: true, Initial: map[datatype.AttributeID]any{eve.AttrWatt: float32(1), eve.AttrVoltage: float32(230)}})
+	srv, err := specserver.New(heimansound.Definition, specserver.Selection{Attributes: []datatype.AttributeID{heimansound.AttrVolumePercent}},
+		specserver.Config{Unimplemented: true, Initial: map[datatype.AttributeID]any{heimansound.AttrVolumePercent: uint8(1)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	served := &silentPlug{Server: srv}
-	served.watt.Store(1)
+	served.volume.Store(1)
 	plug, err := device.NewOnOffPlugInUnit(t.Context(), device.Options{Surface: matter16, StableKey: device.StringKey("silent plug"), Name: "Plug"}, device.HostServer(served))
 	if err != nil {
 		t.Fatal(err)
@@ -64,19 +61,19 @@ func TestSilentValueReachesWS(t *testing.T) {
 	n := e.ctrl.Registry().GetByAddress(e.ctrl.Fabric().AddressOf(datatype.NodeID(nd.NodeID)))
 	fake := clocktest.New(time.Unix(0, 0))
 	svc := refresh.New(e.ctrl, refresh.Config{Clock: fake, Rules: []refresh.Rule{{
-		Name: "watt", Interval: time.Minute, First: 30 * time.Second,
+		Name: "volume", Interval: time.Minute, First: 30 * time.Second,
 		Select: func(*client.Node) []client.AttributePath {
-			return []client.AttributePath{client.AttributeAt(epn, eve.ClusterID, eve.AttrWatt)}
+			return []client.AttributePath{client.AttributeAt(epn, heimansound.ClusterID, heimansound.AttrVolumePercent)}
 		},
 	}}})
 	defer func() { _ = svc.Close(context.Background()) }()
-	before, hasBefore := n.Endpoint(epn).Cluster(eve.ClusterID).Version()
-	image := func() float32 {
-		v, _ := n.Endpoint(epn).Cluster(eve.ClusterID).Value(eve.AttrWatt)
-		f, _ := spec.DecodeFloat32(v)
+	before, hasBefore := n.Endpoint(epn).Cluster(heimansound.ClusterID).Version()
+	image := func() uint8 {
+		v, _ := n.Endpoint(epn).Cluster(heimansound.ClusterID).Value(heimansound.AttrVolumePercent)
+		f, _ := spec.DecodeUint[uint8](8)(v)
 		return f
 	}
-	served.watt.Store(20)
+	served.volume.Store(20)
 	for i := 0; i < 50 && image() != 20; i++ {
 		if next, ok := fake.Next(); ok {
 			fake.Advance(next.Sub(fake.Now()))
@@ -86,11 +83,11 @@ func TestSilentValueReachesWS(t *testing.T) {
 	if image() != 20 {
 		t.Fatalf("precondition: the image holds %v, want 20", image())
 	}
-	if after, hasAfter := n.Endpoint(epn).Cluster(eve.ClusterID).Version(); !hasBefore || !hasAfter || before != after {
+	if after, hasAfter := n.Endpoint(epn).Cluster(heimansound.ClusterID).Version(); !hasBefore || !hasAfter || before != after {
 		t.Fatalf("precondition: the data version moved from %d (%v) to %d (%v)", before, hasBefore, after, hasAfter)
 	}
 
-	key := attrPath(uint16(epn), uint32(eve.ClusterID), uint32(eve.AttrWatt))
+	key := attrPath(uint16(epn), uint32(heimansound.ClusterID), uint32(heimansound.AttrVolumePercent))
 	var event json.RawMessage
 	deadline := time.After(5 * time.Second)
 wait:
@@ -112,7 +109,7 @@ wait:
 	if event == nil {
 		t.Errorf("no attribute_updated for %s within 5 s", key)
 	}
-	if s := fmt.Sprint(got.Attributes[key]); s != "20" && s != "20.0" {
+	if s := fmt.Sprint(got.Attributes[key]); s != "20" {
 		t.Errorf("get_node has %s, want 20", s)
 	}
 }
