@@ -254,21 +254,31 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble_skipped", bleSkipped(reason)...)
 	}
 	opts.SearchTimeout = s.searchTimeout(timeout)
+	known := s.onFabric()
 	n, err := s.pair(ctx, controller.ByCode(*a.Code), opts)
-	return s.commissioned(ctx, n, err)
+	return s.commissioned(ctx, known, n, err)
+}
+
+// onFabric are the nodes commissioned now.
+func (s *Server) onFabric() map[*client.Node]bool {
+	nodes := map[*client.Node]bool{}
+	for _, n := range s.b().Registry().Commissioned() {
+		nodes[n] = true
+	}
+	return nodes
 }
 
 // commissioned is the answer of a commissioning that ended with n and err: the
 // new node's data when the device joined our fabric, whatever failed after that
 // — the node's first read, a save —, for a client told of a failure would pair a
 // device that no longer takes its code. The failure is logged, with the report
-// that holds it. An error of a node that was on our fabric before is the
-// command's: nothing was commissioned. matterjs-server answers such a failure
+// that holds it. An error of a node that was on our fabric before (known), or
+// that another command commissions, is this command's: it commissioned nothing.
+// matterjs-server answers such a failure
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2549-2553,
 // :2593-2598 at 8e5c5ea4; docs/protocol.md).
-func (s *Server) commissioned(ctx context.Context, n *client.Node, err error) (any, *protocol.Error) {
-	before := errors.Is(err, client.ErrAlreadyCommissioned) || errors.Is(err, client.ErrFabricOperationInProgress)
-	if err != nil && (before || !joined(n)) {
+func (s *Server) commissioned(ctx context.Context, known map[*client.Node]bool, n *client.Node, err error) (any, *protocol.Error) {
+	if err != nil && (!joined(n) || known[n] || errors.Is(err, client.ErrFabricOperationInProgress)) {
 		return nil, commissionError(err)
 	}
 	d, ok := s.nodeDataOf(n)
@@ -344,8 +354,9 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	opts := s.pairOptions()
 	opts.TermsAndConditions = terms
+	known := s.onFabric()
 	n, err := s.pairOnNetwork(ctx, controller.ByPasscode(id, *a.SetupPinCode), want, s.searchTimeout(timeout), opts)
-	return s.commissioned(ctx, n, err)
+	return s.commissioned(ctx, known, n, err)
 }
 
 // commissionFilter is the discovery filter of commission_on_network

@@ -124,7 +124,7 @@ The camera citations on this page are matterjs-server at `8e5c5ea4`:
 | `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only; an SSID of 1 to 32 bytes, a password of at most 64, an id of at most 64 and 100 entries, else `InvalidArguments` ([B46](by_design.md)) |
 | `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs of at most 254 bytes, with the bounds of the Wi-Fi entries' id and count; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
 | `set_group`, `remove_group`, `get_groups` | our extension | the groups the controller sends to; keys are write-only ([Groups](#groups)) |
-| `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background; a node that is not connected then shows the old label until the server starts again |
+| `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background; a node that is not connected then, but was since the server started, shows the old label until the server starts again |
 | `get_matter_fabrics`, `remove_matter_fabric` | implemented | a removal the node refuses in its NOCResponse is `UnknownError` with the status's name, `InvalidFabricIndex` for an index the node does not have ([by_design.md](by_design.md) B42); `device_command` `RemoveFabric`, which the Home Assistant integration sends, answers with the NOCResponse as before |
 | `diagnostics` | implemented | `{info, nodes, events}`, the last 25 node events |
 | `get_loglevel`, `set_loglevel` | implemented | console level — the daemon's one level source, shared with the pages' Operation page (`PUT /api/v1/operation/log/level`); `file_loglevel` stays `null`: no log file, the pages' log ring is in memory |
@@ -165,7 +165,7 @@ period of the device at most, longer when the next check-in is known to be later
 (go-fabric `icd/peer_wakefulness.go:219-231` at v0.52.0), which can be hours; a
 device that did not wake by then is `NodeNotResolving` (4), and nothing was sent.
 A client that does not want to wait closes its connection: that ends the command
-unsent. matterjs-server answers `UnknownError` (0) for such a device, as for every
+unsent, `remove_node` within two minutes. matterjs-server answers `UnknownError` (0) for such a device, as for every
 error that is not its own (`WebSocketControllerHandler.ts:1153-1168` at
 `8e5c5ea4`).
 

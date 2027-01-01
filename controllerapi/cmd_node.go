@@ -135,9 +135,9 @@ func cmdRemoveNode(ctx context.Context, s *Server, c *call) (any, *protocol.Erro
 const forgetHint = "; the node stays. With \"forget\": true it is removed here without its device, which then needs a factory reset"
 
 // removalGrace is how long a removal goes on after the client that asked for it
-// went: longer than the 90 s go-fabric waits for a device
-// (client/peer/timing.go:103 at v0.52.0), so the answer to a RemoveFabric that
-// went out is waited for. A removal held for a sleeping device ends with it,
+// went: longer than the 90 s go-fabric tries to connect to a device
+// (client/peer/timing.go:103 at v0.52.0), so a device that is found late still
+// hears of it. An answer slower than the rest of it is not waited for. A removal held for a sleeping device ends with it,
 // unsent.
 const removalGrace = 2 * time.Minute
 

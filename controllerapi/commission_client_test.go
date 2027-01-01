@@ -204,7 +204,7 @@ func TestCommissionedAllTheSame(t *testing.T) {
 		e := newEnv(t, backend(p))
 		n := e.commission()
 		node := e.ctrl.Registry().GetByAddress(e.ctrl.Fabric().AddressOf(datatype.NodeID(n.NodeID)))
-		for _, fail := range []error{client.ErrAlreadyCommissioned, client.ErrFabricOperationInProgress} {
+		for _, fail := range []error{client.ErrAlreadyCommissioned, client.ErrFabricOperationInProgress, client.ErrClosed, context.Canceled} {
 			p.instead = func() (*client.Node, error) { return node, fail }
 			if _, err := e.client.CommissionWithCode(e.ctx, "MT:Y.K90Q1212-10648G00", true); err == nil {
 				t.Errorf("%v: answered as commissioned", fail)
