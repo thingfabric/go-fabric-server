@@ -12,6 +12,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -280,9 +281,21 @@ type BasicWindow struct {
 
 // OpenBasicCommissioningWindow is open_commissioning_window with basic: the
 // node takes its own code for timeout seconds. A node without this kind of
-// window is refused with [protocol.InvalidArguments].
+// window is refused with [protocol.InvalidArguments]. A server that does not
+// know basic opens an enhanced window, with a code of its own: that is an error
+// here, and the window stays open until its timeout.
 func (c *Client) OpenBasicCommissioningWindow(ctx context.Context, nodeID uint64, timeout int) (BasicWindow, error) {
-	return call[BasicWindow](ctx, c, "open_commissioning_window", map[string]any{"node_id": nodeID, "timeout": timeout, "basic": true})
+	w, err := call[struct {
+		BasicWindow
+		SetupPinCode *uint32 `json:"setup_pin_code"`
+	}](ctx, c, "open_commissioning_window", map[string]any{"node_id": nodeID, "timeout": timeout, "basic": true})
+	if err != nil {
+		return BasicWindow{}, err
+	}
+	if w.SetupPinCode != nil {
+		return BasicWindow{}, fmt.Errorf("client: the server (%s) does not know the basic commissioning window and opened an enhanced one, which the node's own code does not open", c.info.SDKVersion)
+	}
+	return w.BasicWindow, nil
 }
 
 // GetMatterFabrics is get_matter_fabrics.

@@ -9,10 +9,38 @@
 // [Client.Events]. The tests of this repository use it; a Go program that
 // wants Matter embeds go-fabric instead.
 //
+// # Calls
+//
 // A call waits for its answer as long as its context allows, so give it a
 // deadline: a command may take minutes (a commissioning), and only the caller
-// knows how long is too long. A connection whose server falls silent, or sends
-// what the protocol does not allow, ends on its own, and every call with it.
+// knows how long is too long. A deadline that passes while the request itself is
+// being written, to a server that does not read, ends the connection and with
+// it every other call: a frame cut in half cannot be continued.
+//
+// What the server refused is a [*protocol.Error]. Any other error tells whether
+// the command may have run: one that is [ErrUnanswered] was sent and has no
+// answer, one that is not was never sent. A command that states what is to be
+// (a [Bridge.Declare], a [Bridge.Set]) is then simply sent again. Before
+// another one is repeated, look at what it did: the server goes on with a
+// commissioning whose client went, so the node may be in [Client.GetNodes].
+//
+// # The end of a connection
+//
+// A connection ends with the server, with the network, when the server falls
+// silent or when it sends what the protocol does not allow. [Client.Done] and
+// [Client.Events] are closed then, [Client.Err] says why, and calls fail with
+// [ErrClosed]. The client does not connect again: a host dials anew, with a
+// growing pause, and starts from what the new connection tells it, as the
+// example does. On /bridge it declares its devices again after every connect.
+//
+// # Dropped events
+//
+// A host that reads [Client.Events] too slowly misses the newest ones;
+// [Client.Dropped] counts them. Its picture is then out of date: on /ws it reads
+// the nodes again ([Client.GetNodes]), on /bridge it sends start_listening again
+// ([Client.Call]), whose answer has every device with its values. A write or
+// command that was among them is refused to its controller when the host's time
+// to answer is over.
 package client
 
 import (
@@ -109,6 +137,8 @@ type Client struct {
 	// both.
 	waiting      []int
 	waitingBytes int
+	// writing is held by the one request being written.
+	writing chan struct{}
 
 	seq     atomic.Uint64
 	mu      sync.Mutex
@@ -189,7 +219,7 @@ func open(ctx context.Context, url, path string, opts Options) (*Client, []byte,
 	if n <= 0 {
 		n = 1024
 	}
-	c := &Client{events: make(chan Event, n), pending: map[string]chan frame{}, done: make(chan struct{})}
+	c := &Client{events: make(chan Event, n), writing: make(chan struct{}, 1), pending: map[string]chan frame{}, done: make(chan struct{})}
 	rctx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	c.cancel = cancel
 	// Armed by the first sign of life: until then ctx is the bound.
@@ -236,16 +266,29 @@ func (c *Client) ServerInfo() ServerInfo { return c.info }
 // Nodes is the start_listening dump.
 func (c *Client) Nodes() []Node { return c.nodes }
 
-// Events are the server's pushes, in arrival order.
+// Events are the server's pushes, in arrival order. The channel is closed once
+// the connection ended, after the last of them.
 func (c *Client) Events() <-chan Event { return c.events }
 
-// Dropped is the number of events dropped because Events was full.
+// Dropped is the number of events dropped because Events was full. A host that
+// sees it grow reads the state again (see the package comment).
 func (c *Client) Dropped() uint64 { return c.dropped.Load() }
 
 // Done is closed when the connection ended.
 func (c *Client) Done() <-chan struct{} { return c.done }
 
-// Close closes the connection.
+// Err is why the connection ended, an [ErrClosed]; nil while it is open.
+func (c *Client) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err == nil {
+		return nil
+	}
+	return c.closedLocked()
+}
+
+// Close closes the connection. It waits up to 5 s for a server that does not
+// answer the close; calls in flight end with it.
 func (c *Client) Close() error {
 	err := c.ws.Close(websocket.StatusNormalClosure, "")
 	c.end()
@@ -287,6 +330,7 @@ func (c *Client) frame(ctx context.Context) ([]byte, error) {
 
 func (c *Client) read(ctx context.Context) {
 	defer close(c.done)
+	defer close(c.events)
 	defer c.end()
 	for {
 		data, err := c.frame(ctx)
@@ -368,21 +412,29 @@ func (c *Client) fail(err error) {
 	}
 }
 
-// ErrClosed is a call on a connection that ended; the error wraps it together
-// with why the connection ended.
-var ErrClosed = errors.New("client: connection closed")
+var (
+	// ErrClosed is a call on a connection that ended, before the call or during
+	// it; the error wraps it together with why the connection ended.
+	ErrClosed = errors.New("client: connection closed")
+	// ErrUnanswered is a call whose request went out, or may have, and whose
+	// answer did not come: the connection ended (the error is an ErrClosed too)
+	// or the call's context did. The server may have carried the command out. An
+	// error that is neither this nor a [*protocol.Error] is of a command the
+	// server never got.
+	ErrUnanswered = errors.New("client: the request was sent and has no answer")
+)
 
 var (
 	errSilent    = fmt.Errorf("the server sent nothing for %s", maxSilence)
 	errMalformed = errors.New("the server sent a frame that is no message of the protocol")
 )
 
-// closedLocked is a call's error once the connection ended; c.mu is held.
+// closedLocked is the error of a connection that ended; c.mu is held.
 func (c *Client) closedLocked() error { return fmt.Errorf("%w: %w", ErrClosed, c.err) }
 
 // Call sends command with args (nil for none) and decodes the result into
 // result (nil to discard). A failure the server answered is a
-// *protocol.Error.
+// *protocol.Error; for the others see [ErrUnanswered].
 func (c *Client) Call(ctx context.Context, command string, args, result any) error {
 	raw, err := c.CallRaw(ctx, command, args)
 	if err != nil || result == nil {
@@ -418,7 +470,7 @@ func (c *Client) SendRaw(ctx context.Context, id string, b []byte) (json.RawMess
 	}
 	c.pending[id] = ch
 	c.mu.Unlock()
-	if err := c.ws.Write(ctx, websocket.MessageText, b); err != nil {
+	if err := c.write(ctx, b); err != nil {
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
@@ -427,9 +479,7 @@ func (c *Client) SendRaw(ctx context.Context, id string, b []byte) (json.RawMess
 	select {
 	case f, ok := <-ch:
 		if !ok {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			return nil, c.closedLocked()
+			return nil, fmt.Errorf("%w: %w", ErrUnanswered, c.Err())
 		}
 		if f.err != nil {
 			return nil, f.err
@@ -439,6 +489,34 @@ func (c *Client) SendRaw(ctx context.Context, id string, b []byte) (json.RawMess
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("%w: %w", ErrUnanswered, ctx.Err())
 	}
+}
+
+// write sends one request, after those before it. An error without
+// [ErrUnanswered] is of a request that did not begin to go out.
+func (c *Client) write(ctx context.Context, b []byte) error {
+	select {
+	case c.writing <- struct{}{}:
+		defer func() { <-c.writing }()
+	case <-c.done:
+		return c.Err()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	// A select with several ready cases takes any.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := c.Err(); err != nil {
+		return err
+	}
+	err := c.ws.Write(ctx, websocket.MessageText, b)
+	if err == nil {
+		return nil
+	}
+	// The frame is not whole, so nothing can follow it.
+	_ = c.ws.CloseNow()
+	<-c.done
+	return fmt.Errorf("%w: %w: %w", ErrUnanswered, ErrClosed, err)
 }
