@@ -82,7 +82,7 @@ func surfacePolicies(c Config) (surface.Policies, error) {
 // became of them: a configuration that names one still starts.
 //
 // Schedules was taken by 0.4.5 to 0.12.0; go-fabric removed it with v0.36.0
-// (CHANGELOG.md:1985 at v0.52.0). Suggestions was taken by 0.6.1 to 0.9.3,
+// (CHANGELOG.md:1981 at v0.52.0). Suggestions was taken by 0.6.1 to 0.9.3,
 // with go-fabric v0.18.0 to v0.22.2; its rows are gone since v0.24.0.
 var formerExtensions = map[string]string{
 	"BD-chip-Thermostat-Schedules":   "go-fabric v0.36.0 removed it",

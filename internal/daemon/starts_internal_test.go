@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -162,7 +163,7 @@ func TestLedgerHopeless(t *testing.T) {
 	l.expect(partController, partBridge)
 	l.set(partController, partFailed, bad)
 	l.set(partBridge, partRetrying, bad)
-	l.settle()
+	l.settle(nil)
 	if hopeless(l) || l.lasting() != nil {
 		t.Fatal("hopeless while a half is tried again")
 	}
@@ -172,15 +173,101 @@ func TestLedgerHopeless(t *testing.T) {
 	}
 	l = newPartLedger(discard())
 	l.set(partBridge, partServing, nil)
-	l.settle()
+	l.settle(nil)
 	l.set(partBridge, partFailed, bad)
 	if hopeless(l) {
 		t.Fatal("hopeless although the half served: its pages say why it does not now")
 	}
 	l = newPartLedger(discard())
 	l.set(partBluetooth, partFailed, bad)
-	l.settle()
+	l.settle(nil)
 	if hopeless(l) {
 		t.Fatal("hopeless without a half")
+	}
+}
+
+// TestDeletedNodeLeavesTheLedger: a node deleted while it is being started, or
+// between two tries, is no missing part afterwards.
+func TestDeletedNodeLeavesTheLedger(t *testing.T) {
+	quickRetries(t)
+	l := newPartLedger(discard())
+	s := newStarter(t.Context(), l)
+	id := nodePart("kitchen")
+	in, out := make(chan struct{}), make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = s.start(id, func(context.Context) error { close(in); <-out; return passingError{errors.New("port in use")} })
+	}()
+	<-in
+	s.end(id)
+	close(out)
+	<-done
+	if m := l.missing(); len(m) != 0 {
+		t.Fatalf("missing after the deletion: %+v", m)
+	}
+	// A new node of the same key is its own.
+	if err := s.start(id, func(context.Context) error { return errors.New("damaged") }); err == nil || l.state(id) != partFailed {
+		t.Fatalf("the next node of the key: %v, %s", err, l.state(id))
+	}
+	if err := s.stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestPagesStopBounded: a page's request in flight, a commissioning of minutes,
+// does not take the time of the stops after it.
+func TestPagesStopBounded(t *testing.T) {
+	saved := halfShutdownBudget
+	halfShutdownBudget = 50 * time.Millisecond
+	t.Cleanup(func() { halfShutdownBudget = saved })
+	in, cut := make(chan struct{}), make(chan struct{})
+	addr := freeTCP(t)
+	p := &pages{
+		web: addr, limits: webLimits(Config{}), starts: newStarter(t.Context(), newPartLedger(discard())), log: discard(),
+		build: func(<-chan struct{}) (http.Handler, error) {
+			return http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { close(in); <-r.Context().Done(); close(cut) }), nil
+		},
+	}
+	if err := p.open(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/", http.NoBody)
+		if res, err := http.DefaultClient.Do(req); err == nil {
+			_ = res.Body.Close()
+		}
+	}()
+	<-in
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if err := p.stop(ctx); err != nil || ctx.Err() != nil {
+		t.Fatalf("the stop: %v, its budget after it: %v", err, ctx.Err())
+	}
+	select {
+	case <-cut:
+	case <-ctx.Done():
+		t.Fatal("the request goes on after the stop")
+	}
+}
+
+// TestRegistryReadAgain: a read of nodes.json that fails for a passing reason is
+// made again; one that lasts is not.
+func TestRegistryReadAgain(t *testing.T) {
+	quickRetries(t)
+	saved := registryRead
+	t.Cleanup(func() { registryRead = saved })
+	for fail, want := range map[error]int{syscall.EMFILE: 3, syscall.EACCES: 1} {
+		n := 0
+		registryRead = func(string) ([]byte, error) {
+			n++
+			if n < 3 {
+				return nil, fail
+			}
+			return []byte(`{}`), nil
+		}
+		if _, err := registryBytes("nodes.json"); n != want || (err == nil) != (want == 3) {
+			t.Errorf("%v: %d reads, %v", fail, n, err)
+		}
 	}
 }

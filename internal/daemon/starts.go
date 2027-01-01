@@ -219,12 +219,11 @@ func (l *partLedger) found() []fabricui.Warning {
 
 // settle ends the first round of starts: from now on no half that serves, is
 // tried again or is pending closes hopeless, and every part that does not
-// serve is told to trouble.
-func (l *partLedger) settle() {
+// serve is told to trouble, nil for nobody.
+func (l *partLedger) settle(trouble func()) {
 	l.mu.Lock()
-	l.settled = true
+	l.settled, l.trouble = true, trouble
 	l.checkLocked()
-	trouble := l.trouble
 	if len(l.notes) == 0 && !slices.ContainsFunc(l.parts, func(p part) bool { return p.State == partRetrying || p.State == partFailed }) {
 		trouble = nil
 	}
@@ -329,6 +328,9 @@ type starter struct {
 	// late counts the failures of parts that had come up (settle), which an
 	// attempt that is just ending must not overwrite with its success.
 	late map[string]int
+	// ended counts how often a part was taken out (end): an attempt or a
+	// retry from before says nothing about a part of the same name since.
+	ended map[string]int
 }
 
 type tries struct {
@@ -340,7 +342,7 @@ const triedFor = 10 * time.Minute
 
 func newStarter(ctx context.Context, parts *partLedger) *starter {
 	ctx, halt := context.WithCancel(ctx)
-	return &starter{ctx: ctx, halt: halt, parts: parts, running: map[string]bool{}, tried: map[string]tries{}, late: map[string]int{}}
+	return &starter{ctx: ctx, halt: halt, parts: parts, running: map[string]bool{}, tried: map[string]tries{}, late: map[string]int{}, ended: map[string]int{}}
 }
 
 // errPartGone is an attempt's answer when its part is wanted no more: a
@@ -350,6 +352,20 @@ var errPartGone = errors.New("no longer wanted")
 // errPartWaits is an attempt's answer when its part came up and has yet to
 // start for good (partLedger.waits): a device node that waits for its client.
 var errPartWaits = errors.New("waits")
+
+// end takes the part id out, a deleted node's: an attempt still under way
+// records nothing any more.
+func (s *starter) end(id string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ended[id]++
+	delete(s.running, id)
+	delete(s.tried, id)
+	s.parts.drop(id)
+}
 
 // start makes the first attempt at the part id and, when it fails for a reason
 // that can pass, leaves the rest to the background. The error is the first
@@ -367,11 +383,14 @@ func (s *starter) start(id string, attempt func(context.Context) error) error {
 // to be tried again.
 func (s *starter) try(id string, attempt func(context.Context) error) (err error, again bool) { //nolint:revive // err is the attempt's
 	s.mu.Lock()
-	before := s.late[id]
+	before, ended := s.late[id], s.ended[id]
 	s.mu.Unlock()
 	err = attempt(s.ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.ended[id] != ended {
+		return err, false
+	}
 	if s.late[id] != before && (err == nil || errors.Is(err, errPartWaits)) {
 		// It came up and failed at once: settle recorded that.
 		err, again = nil, s.running[id] && s.parts.state(id) == partRetrying
@@ -438,13 +457,15 @@ func (s *starter) record(id string, err error, attempt func(context.Context) err
 	s.parts.set(id, partRetrying, err)
 	if !s.running[id] {
 		s.running[id] = true
-		s.wg.Go(func() { s.retry(id, attempt) })
+		ended := s.ended[id]
+		s.wg.Go(func() { s.retry(id, ended, attempt) })
 	}
 	return true
 }
 
-// retry tries the part id until it needs no further try.
-func (s *starter) retry(id string, attempt func(context.Context) error) {
+// retry tries the part id until it needs no further try; ended is its count when
+// the retries began.
+func (s *starter) retry(id string, ended int, attempt func(context.Context) error) {
 	for {
 		t := time.NewTimer(retryPause(s.count(id)))
 		select {
@@ -452,6 +473,12 @@ func (s *starter) retry(id string, attempt func(context.Context) error) {
 			t.Stop()
 			return
 		case <-t.C:
+		}
+		s.mu.Lock()
+		gone := s.ended[id] != ended
+		s.mu.Unlock()
+		if gone {
+			return
 		}
 		if _, again := s.try(id, attempt); !again {
 			return

@@ -4,6 +4,7 @@
 package bridgeapi
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,5 +80,18 @@ func TestAllRefusedStartsNothing(t *testing.T) {
 	e.must("declare", devices())
 	if primed != 1 {
 		t.Errorf("primed %d times, want once", primed)
+	}
+}
+
+// TestRemoveLeavesTheRefused: the removal of one device starts no retention of a
+// key the declaration names, though this run never built its device.
+func TestRemoveLeavesTheRefused(t *testing.T) {
+	e := newKeepEnv(t)
+	e.declare(lamp, lockDevice("l", ""))
+	e.restart(time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC))
+	e.declare(lamp, `{"key":"l","type":"NoSuchType"}`, `{"key":"x","type":"OnOffLight"}`)
+	e.must("remove", `{"device":"x"}`)
+	if kept := e.kept(); !slices.Equal(kept, []string{"x"}) {
+		t.Errorf("the retention runs for %v, want the removed device alone", kept)
 	}
 }

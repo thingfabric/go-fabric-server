@@ -373,7 +373,9 @@ func (p *pages) open(ctx context.Context) error {
 var servePages = func(srv *http.Server, ln net.Listener) error { return srv.Serve(ln) }
 
 // stop ends the event streams first (Options.Done), so the server's shutdown
-// does not wait for them, and then the server.
+// does not wait for them, and then the server: a request in flight, which may be
+// a commissioning of minutes, gets halfShutdownBudget before its connection is
+// closed and its context ends with it.
 func (p *pages) stop(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -384,5 +386,12 @@ func (p *pages) stop(ctx context.Context) error {
 	if p.srv == nil {
 		return nil
 	}
-	return p.srv.Shutdown(ctx)
+	sctx, cancel := context.WithTimeout(ctx, halfShutdownBudget)
+	defer cancel()
+	err := p.srv.Shutdown(sctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		p.log.Warn("fabricserver.web.request_cut", slog.String("reason", "a request of a page did not end within "+halfShutdownBudget.String()+" of the stop"))
+		return p.srv.Close()
+	}
+	return err
 }

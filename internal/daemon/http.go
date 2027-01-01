@@ -52,9 +52,12 @@ type apiSurface struct {
 	// controller: the controller half was asked for, so its routes exist;
 	// api is nil until it is up.
 	controller bool
-	api        atomic.Pointer[controllerapi.Server]
-	bridges    *bridgeRoutes
-	parts      *partLedger
+	// bridge: so was the bridge half; its routes exist though it may have no
+	// node (a setting that refuses it).
+	bridge  bool
+	api     atomic.Pointer[controllerapi.Server]
+	bridges *bridgeRoutes
+	parts   *partLedger
 	// stopping: the daemon's stop began.
 	stopping atomic.Bool
 }
@@ -62,7 +65,7 @@ type apiSurface struct {
 // newAPISurface is the surface of the halves given; a nil api serves no
 // controller half.
 func newAPISurface(api *controllerapi.Server, bridges *bridgeRoutes) *apiSurface {
-	s := &apiSurface{controller: api != nil, bridges: bridges}
+	s := &apiSurface{controller: api != nil, bridge: len(bridges.all()) > 0, bridges: bridges}
 	if api != nil {
 		s.api.Store(api)
 	}
@@ -139,7 +142,7 @@ func apiRoutes(s *apiSurface, version string) []route {
 		routes = append(routes, route{"/ws", s.ofController(func(api *controllerapi.Server) http.Handler { return api })},
 			route{"/ota-upload", upload}, route{"/ota-upload/", upload})
 	}
-	if len(s.bridges.all()) > 0 {
+	if s.bridge {
 		routes = append(routes, route{"/bridge", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			s.ofBridge(w, r, "")
 		})}, route{"/bridge/{key}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +205,7 @@ func (s *apiSurface) health() health {
 	if api := s.api.Load(); api != nil {
 		h.Healthy, h.NodeCount = api.Health()
 	}
-	if len(s.bridges.all()) > 0 {
+	if s.bridge {
 		devices := 0
 		for _, srv := range s.bridges.servers() {
 			ok, n := srv.Health()

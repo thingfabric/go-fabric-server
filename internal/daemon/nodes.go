@@ -440,9 +440,7 @@ func (l *nodeLifecycle) forget(h *bridgeHalf) {
 	l.halves = slices.DeleteFunc(l.halves, func(o *bridgeHalf) bool { return o == h })
 	l.mu.Unlock()
 	l.routes.remove(h.spec.Key)
-	if l.starts != nil {
-		l.starts.parts.drop(nodePart(h.spec.Key))
-	}
+	l.starts.end(nodePart(h.spec.Key))
 }
 
 // startHalf starts the node of s once; one that fails leaves no half behind.

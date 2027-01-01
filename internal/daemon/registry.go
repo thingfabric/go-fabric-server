@@ -183,7 +183,7 @@ func openRegistry(o registryOptions) (*nodeRegistry, error) {
 		probe: udpFree, running: map[string]*bridgeHalf{}, unreset: map[string]*bridgeHalf{}, stranded: map[string]*bridgeHalf{},
 	}
 	path := filepath.Join(o.dir, registryFile)
-	b, err := os.ReadFile(path) //nolint:gosec // the operator's --storage-path
+	b, err := registryBytes(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
@@ -199,6 +199,24 @@ func openRegistry(o registryOptions) (*nodeRegistry, error) {
 	r.publish()
 	return r, nil
 }
+
+// registryBytes reads nodes.json, a few times when the reason of a failure can
+// pass (no free descriptor, a disk that answers again): its nodes are down for
+// the whole run otherwise.
+func registryBytes(path string) (b []byte, err error) {
+	for n := range 4 {
+		if n > 0 {
+			time.Sleep(retryPause(n - 1))
+		}
+		if b, err = registryRead(path); err == nil || !passing(err) {
+			break
+		}
+	}
+	return b, err
+}
+
+// registryRead is os.ReadFile; a variable so a test can make it fail.
+var registryRead = os.ReadFile
 
 // closeRegistry is the registry over a nodes.json that cannot be taken, for
 // err: it has no node, and nothing writes the file, which still names them.

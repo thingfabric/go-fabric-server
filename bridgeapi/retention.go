@@ -121,19 +121,31 @@ var maxRetainedKeys = MaxRetainedKeys
 // the listing fail.
 var aggregatorRetained = func(ctx context.Context, a *node.Aggregator) ([]node.RetainedEndpoint, error) { return a.Retained(ctx) }
 
-// undeclare starts the retention of gone and of every key the node holds a
-// number for that neither this declaration nor an earlier one of this half
-// names: what an earlier run declared. It ends that of named, and returns the
-// keys whose retention began. The caller holds declMu.
-//
-// A store that refuses leaves the keys kept, so nothing here fails the
-// declaration.
-func (s *Server) undeclare(ctx context.Context, n *node.Node, named map[string]bool, gone []string) (began []string) {
-	s.loadRetention(ctx, n)
+// unnamed are the keys the node holds a number for that neither this
+// declaration nor an earlier one of this half names: what an earlier run
+// declared. The caller holds declMu.
+func (s *Server) unnamed(ctx context.Context, n *node.Node, named map[string]bool) []string {
 	retained, err := aggregatorRetained(ctx, n.Aggregator())
 	if err != nil {
 		s.log.Warn("fabricserver.bridge.retention", slog.String("step", "list"), slog.Any("error", err))
 	}
+	var keys []string
+	for _, r := range retained {
+		if key := r.Key.String(); !named[key] {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// undeclare starts the retention of gone, which named does not hold, ends that
+// of named, and returns the keys whose retention began. The caller holds
+// declMu.
+//
+// A store that refuses leaves the keys kept, so nothing here fails the
+// command.
+func (s *Server) undeclare(ctx context.Context, n *node.Node, named map[string]bool, gone []string) (began []string) {
+	s.loadRetention(ctx, n)
 	changed := false
 	for key := range named {
 		if _, ok := s.retention.steps[key]; ok {
@@ -141,18 +153,11 @@ func (s *Server) undeclare(ctx context.Context, n *node.Node, named map[string]b
 			changed = true
 		}
 	}
-	begin := func(key string) {
-		if _, ok := s.retention.steps[key]; ok || named[key] {
-			return
-		}
-		s.retention.steps[key] = 0
-		began = append(began, key)
-	}
 	for _, key := range gone {
-		begin(key)
-	}
-	for _, r := range retained {
-		begin(r.Key.String())
+		if _, ok := s.retention.steps[key]; !ok {
+			s.retention.steps[key] = 0
+			began = append(began, key)
+		}
 	}
 	slices.Sort(began)
 	s.logKeys(ctx, "fabricserver.bridge.undeclared", began, slog.Duration("retained_for", RetainFor))

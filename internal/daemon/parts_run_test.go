@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -284,7 +285,7 @@ func TestBridgeWithoutTokenLeavesTheController(t *testing.T) {
 	if p := r.part(partBridge); p.State != partFailed || !strings.Contains(p.Reason, "needs --token") {
 		t.Fatalf("the bridge: %+v", p)
 	}
-	if code, _ := r.get("/bridge"); code != http.StatusNotFound && code != http.StatusServiceUnavailable {
+	if code, _ := r.get("/bridge"); code != http.StatusServiceUnavailable {
 		t.Fatalf("/bridge without a token: %d", code)
 	}
 	if !strings.Contains(r.log.String(), "level=ERROR msg=fabricserver.part.failed") {
@@ -615,17 +616,45 @@ func TestRegistryNodesFollow(t *testing.T) {
 }
 
 // TestRotationOverAnUpdate: a database an older release sealed, without the
-// schema the reseal needs, is rotated in the same start that updates it.
+// schema the reseal needs, is rotated in the same start that updates it, and one
+// that was rotated before, with the previous key still given, starts.
 func TestRotationOverAnUpdate(t *testing.T) {
-	dir := t.TempDir()
-	oldKey, newKey := writeKeyFile(t, 1), writeKeyFile(t, 2)
-	c := Config{Controller: true, StoragePath: dir, SealKeyFile: oldKey}
-	if err := startDaemon(t, c).stop(); err != nil {
-		t.Fatal(err)
+	for _, rotated := range []bool{false, true} {
+		t.Run(fmt.Sprintf("rotated before %v", rotated), func(t *testing.T) {
+			dir := t.TempDir()
+			oldKey, newKey := writeKeyFile(t, 1), writeKeyFile(t, 2)
+			c := Config{Controller: true, StoragePath: dir, SealKeyFile: oldKey}
+			if rotated {
+				c.SealKeyFile = newKey
+			}
+			if err := startDaemon(t, c).stop(); err != nil {
+				t.Fatal(err)
+			}
+			dropSchemaV4(t, filepath.Join(dir, controllerStore))
+			c.SealKeyFile, c.SealKeyPreviousFile, c.SealKeyPreviousRemove = newKey, oldKey, true
+			r := startDaemon(t, c)
+			if code, h := r.health(); code != http.StatusOK || h.Status != healthOK {
+				t.Fatalf("/health: %d %+v\n%s", code, h, r.log.String())
+			}
+			if err := r.stop(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(oldKey); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("the previous key after the rotation: %v", err)
+			}
+			c.SealKeyPreviousFile, c.SealKeyPreviousRemove = "", false
+			if code, _ := startDaemon(t, c).health(); code != http.StatusOK {
+				t.Fatalf("under the new key alone: %d", code)
+			}
+		})
 	}
-	// What go-fabric's registry schema v4 added (controller/client/sqlstore/
-	// migrations/v4.up.sql at v0.52.0) is taken away again.
-	db, err := sql.Open("sqlite", filepath.Join(dir, controllerStore))
+}
+
+// dropSchemaV4 takes away again what go-fabric's registry schema v4 added
+// (controller/client/sqlstore/migrations/v4.up.sql at v0.52.0).
+func dropSchemaV4(t *testing.T, path string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,21 +665,6 @@ func TestRotationOverAnUpdate(t *testing.T) {
 	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
-	}
-	c.SealKeyFile, c.SealKeyPreviousFile, c.SealKeyPreviousRemove = newKey, oldKey, true
-	r := startDaemon(t, c)
-	if code, h := r.health(); code != http.StatusOK || h.Status != healthOK {
-		t.Fatalf("/health: %d %+v\n%s", code, h, r.log.String())
-	}
-	if err := r.stop(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(oldKey); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the previous key after the rotation: %v", err)
-	}
-	c.SealKeyPreviousFile, c.SealKeyPreviousRemove = "", false
-	if code, _ := startDaemon(t, c).health(); code != http.StatusOK {
-		t.Fatalf("under the new key alone: %d", code)
 	}
 }
 
