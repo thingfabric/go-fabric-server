@@ -13,8 +13,10 @@
 #
 # Enforcement can only be tested on a real Supervisor with AppArmor: off
 # one, the file can only be parsed (apparmor_parser -QK -T, syntax only).
-# A denial shows in the host's kernel log as `apparmor="DENIED"` with the
-# profile's name.
+# A denial shows in the add-on's log as `permission denied`. The kernel's
+# `apparmor="DENIED"` line, with the profile's name, goes to the host's audit
+# daemon where one runs, as on Home Assistant OS, and may then be missing from
+# the host log; without one it is in the kernel log.
 #
 # What the add-on does, and so what the profile allows:
 # - s6-overlay as PID 1 (/init, /package, /command, /etc/s6-overlay, its
