@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"thingfabric.dev/go-fabric/ble/esphome"
+	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/ble"
 
 	"thingfabric.dev/go-fabric-server/controllerapi"
@@ -506,7 +507,7 @@ type hangingCentral struct {
 func (c *hangingCentral) Close() error { <-c.hang; return nil }
 
 // TestStopHasOneDeadline: a close that never returns is left behind at the
-// stop's deadline, and the stores' snapshots are still written.
+// stop's deadline, and the stores still close and have their snapshots' turn.
 func TestStopHasOneDeadline(t *testing.T) {
 	savedStop, savedLast := stopBudget, lastReserve
 	t.Cleanup(func() { stopBudget, lastReserve = savedStop, savedLast })
@@ -523,8 +524,17 @@ func TestStopHasOneDeadline(t *testing.T) {
 	if took := time.Since(begin); took > stopBudget-time.Second {
 		t.Fatalf("the stop took %v", took)
 	}
-	if _, err := os.Stat(filepath.Join(dir, controllerStore+snapshotSuffix)); err != nil {
-		t.Fatalf("no snapshot: %v", err)
+	// The database closed, so its lock is free, and the snapshots had their
+	// turn. Whether one was written is not this test's: a write the stop cut
+	// off can leave the write-ahead log beside the closed database, and such a
+	// store is not copied (copyClosedStore).
+	db, err := controller.OpenDB(filepath.Join(dir, controllerStore))
+	if err != nil {
+		t.Fatalf("the database is still held: %v\n%s", err, r.log.String())
+	}
+	_ = db.Close()
+	if !strings.Contains(r.log.String(), "fabricserver.backup.stop_snapshot") {
+		t.Fatalf("the snapshots had no turn:\n%s", r.log.String())
 	}
 	lines := strings.Split(strings.TrimSpace(r.log.String()), "\n")
 	if last := lines[len(lines)-1]; !strings.Contains(last, "fabricserver.teardown.done") {

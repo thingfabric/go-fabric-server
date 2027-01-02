@@ -69,8 +69,9 @@ func (t *teardown) within(d time.Duration) (context.Context, context.CancelFunc)
 
 // step runs one stop and waits for it: for at most half of the budget that is
 // left, so that one which hangs leaves the stores' closes after it time, then
-// another stepGrace, and never past the end of the whole stop. One that does not return by then, a close that takes no context, is
-// left behind and logged: the process ends without it.
+// another stepGrace, and never past the end of the whole stop. One that does
+// not return by then, a close that takes no context, is left behind and logged:
+// the process ends without it.
 func (t *teardown) step(name string, stop func(context.Context) error) {
 	ctx, cancel := t.context(), context.CancelFunc(func() {})
 	if end, ok := ctx.Deadline(); ok {
