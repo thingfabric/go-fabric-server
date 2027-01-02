@@ -72,6 +72,9 @@ func openOTA(c Config, ledger *dcl.Client, log *slog.Logger) (*otaWiring, error)
 	if err != nil {
 		return nil, fmt.Errorf("OTA image store: %w", err)
 	}
+	if err := store.Orphans(); err != nil {
+		log.Warn("fabricserver.ota.leftover_kept", slog.Any("error", err), slog.String("reason", "files of an earlier run take up space there: remove them"))
+	}
 	icfg := softwareupdate.ImagesConfig{Blobs: store, Logger: log}
 	if !c.DCLOffline {
 		v := &dcl.OTAVersions{Client: ledger, Logger: log}

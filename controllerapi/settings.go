@@ -87,6 +87,9 @@ type settingsStore struct {
 	mu     sync.Mutex
 	data   settingsData
 	reseal bool
+	// unset: no server.json was found and none is written yet, so the
+	// label is the default nobody chose.
+	unset bool
 }
 
 // SettingsFile is the name of the server's settings file under
@@ -111,6 +114,7 @@ func openSettings(dir string, log *slog.Logger, keys sealfile.Keys) (*settingsSt
 	b, err := os.ReadFile(s.path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
+		s.unset = true
 		return s, nil
 	case err != nil:
 		return nil, fmt.Errorf("settings: %w", err)
@@ -314,8 +318,16 @@ func (s *settingsStore) update(change func(d *settingsData) error) error {
 		}
 		s.log.Warn("fabricserver.settings.sync", slog.String("path", s.path), slog.Any("err", nd.err))
 	}
-	s.data = d
+	s.data, s.unset = d, false
 	return nil
+}
+
+// labelUnset reports that the label is the default of a store without a
+// server.json.
+func (s *settingsStore) labelUnset() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unset
 }
 
 // defaults are the default entries, nil when unset.

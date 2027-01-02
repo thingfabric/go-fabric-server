@@ -155,7 +155,6 @@ func TestPrimaryInterface(t *testing.T) {
 
 func TestRunRefuses(t *testing.T) {
 	ctx := context.Background()
-	stubCentral(t, nil, errors.New("bluez: no such adapter"))
 	for _, c := range []struct {
 		cfg  Config
 		want string
@@ -171,7 +170,6 @@ func TestRunRefuses(t *testing.T) {
 		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, BridgeProfile: "nope", StoragePath: t.TempDir()}, "--bridge-profile: "},
 		{Config{Listen: "127.0.0.1:0", Token: "token-of-the-test", LogLevel: "info", Bridge: true, NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", ControllerDiagnosticsCapacity: -1, StoragePath: t.TempDir()}, "--controller-diagnostics-capacity -1 is negative"},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", PrimaryInterface: "no-such-if0", StoragePath: t.TempDir()}, `--primary-interface (FABRIC_SERVER_PRIMARY_INTERFACE) "no-such-if0": the host has no interface "no-such-if0"`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", PrimaryInterface: loopback(t) + ",", StoragePath: t.TempDir()}, `--primary-interface (FABRIC_SERVER_PRIMARY_INTERFACE)`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", PrimaryInterface: loopback(t) + ", " + loopback(t), StoragePath: t.TempDir()}, `stands twice`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "none", StoragePath: t.TempDir()}, "--trust"},
@@ -187,7 +185,6 @@ func TestRunRefuses(t *testing.T) {
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", CountryCode: "DEU", StoragePath: t.TempDir()}, `--country-code`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", CountryCode: "Ü", StoragePath: t.TempDir()}, `--country-code`},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", MaxConnections: -1, StoragePath: t.TempDir()}, "--max-connections -1 is negative"},
-		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", BluetoothAdapter: "0", StoragePath: t.TempDir()}, "--bluetooth-adapter 0: bluez: no such adapter"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", Web: "127.0.0.1:0", WebAdminSource: "nope", StoragePath: t.TempDir()}, "--web-admin-source"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", SealKeyPreviousFile: "old.key", StoragePath: t.TempDir()}, "--seal-key-previous-file needs --seal-key-file"},
 		{Config{Listen: "127.0.0.1:0", LogLevel: "info", SealKeyFile: filepath.Join(t.TempDir(), "none", "seal.key"), StoragePath: t.TempDir()}, "--seal-key-file: "},
@@ -215,7 +212,7 @@ func TestRegulatorySettings(t *testing.T) {
 		if err := checkRegulatory(c); err != nil {
 			t.Fatal(err)
 		}
-		return controllerOptions(c, slog.New(slog.DiscardHandler), new(slog.LevelVar), nil, nil, nil)
+		return controllerOptions(c, slog.New(slog.DiscardHandler), new(slog.LevelVar), nil, nil)
 	}
 	for value, want := range map[string]controller.RegulatoryLocation{"indoor": node.RegulatoryIndoor, "outdoor": node.RegulatoryOutdoor, "indoor-outdoor": node.RegulatoryIndoorOutdoor} {
 		if o := options("--regulatory-location", value, "--country-code", "DE"); o.RegulatoryLocation == nil || *o.RegulatoryLocation != want || o.RegulatoryCountryCode != "DE" {
@@ -233,7 +230,7 @@ func TestRegulatorySettings(t *testing.T) {
 }
 
 func TestMuxRoutes(t *testing.T) {
-	srv := httptest.NewServer(muxRoutes(nil, newBridgeRoutes(), "", "v-test", nil))
+	srv := httptest.NewServer(muxRoutes(newAPISurface(nil, newBridgeRoutes()), "", "v-test", nil))
 	defer srv.Close()
 	get := func(path string) (int, http.Header, []byte) {
 		t.Helper()
@@ -283,7 +280,7 @@ func TestMuxRoutes(t *testing.T) {
 	if err := Run(context.Background(), Config{HealthCheck: srv.URL + "/metrics"}, io.Discard); err != nil {
 		t.Fatalf("a 200 passes the probe: %v", err)
 	}
-	guarded := httptest.NewServer(muxRoutes(nil, newBridgeRoutes(), "t", "v-test", nil))
+	guarded := httptest.NewServer(muxRoutes(newAPISurface(nil, newBridgeRoutes()), "t", "v-test", nil))
 	defer guarded.Close()
 	r, err := http.Get(guarded.URL + "/health") //nolint:noctx // a test
 	if err != nil {
@@ -433,12 +430,18 @@ func TestRunRegistry(t *testing.T) {
 	}
 	stop()
 
-	// A registry file the daemon cannot read stops the start, naming it.
+	// A registry file the daemon cannot read costs the registry's nodes: it is
+	// named in the log and stays as it is, and no node is created over it.
 	if err := os.WriteFile(filepath.Join(dir, registryFile), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := Run(rctx, cfg, io.Discard); err == nil || !strings.Contains(err.Error(), "node registry") {
-		t.Fatalf("a malformed %s: %v", registryFile, err)
+	_, stop = run()
+	if code := pageWrite(t, http.MethodPost, pages+"/nodes", "", `{"label":"Third"}`, nil); code < 400 {
+		t.Fatalf("a node created over a malformed %s: %d", registryFile, code)
+	}
+	stop()
+	if raw, err := os.ReadFile(filepath.Join(dir, registryFile)); err != nil || string(raw) != "{" {
+		t.Fatalf("the malformed %s: %q %v", registryFile, raw, err)
 	}
 }
 
@@ -497,39 +500,32 @@ func TestRunReportsTheBoundAddress(t *testing.T) {
 	}
 }
 
-// TestRunChecksBeforeTheController pins the order of the start checks:
-// a device node's configuration, --node-limit and a
-// malformed nodes.json refuse the start before the controller's database
-// is created.
-func TestRunChecksBeforeTheController(t *testing.T) {
+// TestRunChecksBeforeTheStores: what a half's settings refuse ends the start
+// of a daemon with that half alone before any store is created.
+func TestRunChecksBeforeTheStores(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	badRegistry := t.TempDir()
-	if err := os.WriteFile(filepath.Join(badRegistry, registryFile), []byte(`[]`), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	for _, c := range []struct {
 		cfg  Config
 		want string
 	}{
-		{Config{BridgeExtensions: "NOPE-typo", StoragePath: t.TempDir()}, "--bridge-extensions"},
-		{Config{BridgeProfile: "nope", StoragePath: t.TempDir()}, "--bridge-profile"},
-		{Config{BridgeSpecLevel: "1.5", StoragePath: t.TempDir()}, "--bridge-spec-level"},
-		{Config{NodeLimit: -1, StoragePath: t.TempDir()}, "--node-limit -1 is negative"},
-		{Config{BridgeMDNSInterfaces: "eth0,", StoragePath: t.TempDir()}, "MDNSResponder.Interfaces[1] is empty"},
-		{Config{StoragePath: badRegistry}, registryFile},
-		{Config{RevocationSetsDir: filepath.Join(badRegistry, "none"), StoragePath: t.TempDir()}, "--revocation-sets-dir: "},
+		{Config{Bridge: true, BridgeExtensions: "NOPE-typo"}, "--bridge-extensions"},
+		{Config{Bridge: true, BridgeProfile: "nope"}, "--bridge-profile"},
+		{Config{Bridge: true, BridgeSpecLevel: "1.5"}, "--bridge-spec-level"},
+		{Config{Bridge: true, NodeLimit: -1}, "--node-limit -1 is negative"},
+		{Config{Bridge: true, BridgeMDNSInterfaces: "eth0,"}, "MDNSResponder.Interfaces[1] is empty"},
+		{Config{Controller: true, RevocationSetsDir: filepath.Join(t.TempDir(), "none")}, "--revocation-sets-dir: "},
 	} {
 		cfg := c.cfg
+		cfg.StoragePath = t.TempDir()
 		cfg.Listen, cfg.Token, cfg.LogLevel, cfg.Trust = "127.0.0.1:0", "token-of-the-test", "info", "production"
-		cfg.Controller, cfg.Bridge = true, true
 		cfg.BridgePasscode, cfg.BridgeDiscriminator, cfg.BridgeVendorID, cfg.BridgeProductID = 20202021, 3840, 0xFFF1, 0x8001
 		err := Run(ctx, cfg, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%+v: %v, want %q", c.cfg, err, c.want)
 		}
-		if _, err := os.Stat(filepath.Join(cfg.StoragePath, "fabric-server.db")); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("%+v: the controller's database was created before the refusal: %v", c.cfg, err)
+		if stores, err := storeFiles(cfg.StoragePath); err != nil || len(stores) != 0 {
+			t.Fatalf("%+v: stores created before the refusal: %v %v", c.cfg, stores, err)
 		}
 	}
 }

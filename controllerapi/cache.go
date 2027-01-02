@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -33,10 +34,9 @@ type nodeState struct {
 	attrs  map[string]json.RawMessage
 	// matter is the Matter version attrs were rendered by, the node's then.
 	matter *model.VersionProfile
-	// clusters are the rendered attribute keys and the data version of
-	// each "endpoint/cluster", so a report re-renders only the clusters it
-	// changed.
-	clusters  map[string]clusterState
+	// rendered is each of attrs with the value it was rendered from, so a
+	// report re-renders only the values it changed.
+	rendered  map[string]rendering
 	endpoints map[datatype.EndpointNumber]bool
 	parents   map[datatype.EndpointNumber]datatype.EndpointNumber
 	available bool
@@ -63,10 +63,10 @@ type nodeState struct {
 	lastInterview time.Time
 }
 
-type clusterState struct {
-	version    datatype.DataVersion
-	hasVersion bool
-	keys       []string
+// rendering is a value of the node's image and what it is on /ws.
+type rendering struct {
+	value client.Value
+	json  json.RawMessage
 }
 
 // The ids the node data derives fields from, by the snapshot's names.
@@ -82,8 +82,9 @@ var (
 )
 
 // snapshot renders a node's image; prev, when not nil, lends the rendered
-// values of the clusters whose data version did not change, while the node
-// stays at its Matter version, and carries
+// values that did not change, while the node stays at its Matter version: the
+// values are compared and not the clusters' data versions, because a read of
+// single attributes changes a value and leaves the version. It also carries
 // primed and restored (Start passes an empty entry with restored set).
 // nil for a node
 // that is not commissioned — Node.IsCommissioned, not PeerAddress, which
@@ -100,7 +101,7 @@ func (s *Server) snapshot(n *client.Node, prev *nodeState) *nodeState {
 	matter := n.Version()
 	st := &nodeState{
 		nodeID: addr.NodeID, local: n.ID(),
-		attrs: map[string]json.RawMessage{}, clusters: map[string]clusterState{},
+		attrs: map[string]json.RawMessage{}, rendered: map[string]rendering{},
 		endpoints: map[datatype.EndpointNumber]bool{}, parents: map[datatype.EndpointNumber]datatype.EndpointNumber{},
 		commissioned: n.Record().CommissionedAt, matter: matter,
 	}
@@ -126,33 +127,24 @@ func (s *Server) snapshot(n *client.Node, prev *nodeState) *nodeState {
 			}
 		}
 		for _, c := range ep.Clusters() {
-			key := clusterKey(num, c.ID())
-			version, hasVersion := c.Version()
-			if prev != nil && prev.matter == matter {
-				if pc, ok := prev.clusters[key]; ok && hasVersion && pc.hasVersion && pc.version == version {
-					for _, k := range pc.keys {
-						if v, ok := prev.attrs[k]; ok {
-							st.attrs[k] = v
-						}
-					}
-					st.clusters[key] = pc
-					continue
-				}
-			}
-			cs := clusterState{version: version, hasVersion: hasVersion}
 			for _, id := range c.AttributeList() {
 				v, ok := c.Value(id)
 				if !ok {
 					continue
 				}
 				k := attrKey(num, c.ID(), id)
-				st.attrs[k] = attributeJSON(matter, c.ID(), id, v)
+				if prev != nil && prev.matter == matter {
+					if r, ok := prev.rendered[k]; ok && reflect.DeepEqual(r.value, v) {
+						st.attrs[k], st.rendered[k] = r.json, r
+						continue
+					}
+				}
+				r := rendering{value: v, json: attributeJSON(matter, c.ID(), id, v)}
 				if !renderable(v) {
 					s.warnNested(st, slog.String("attribute", k))
 				}
-				cs.keys = append(cs.keys, k)
+				st.attrs[k], st.rendered[k] = r.json, r
 			}
-			st.clusters[key] = cs
 		}
 	}
 	return st

@@ -21,7 +21,7 @@ python-matter-server / matterjs-server contract, schema 15), and a
 > `POST /ota-upload/<id>`, on go-fabric's OTA push) and the two Thread border
 > router commands. The bridge half (`/bridge`,
 > `--bridge`) lets a host declare devices by name;
-> [`examples/bridge-python/`](examples/bridge-python/) is a host in 71 lines
+> [`examples/bridge-python/`](examples/bridge-python/) is a host in 140 lines
 > of Python, and `--web` serves the controller's and the bridge nodes' pages, where
 > an admin creates further device nodes beside the `--bridge-*` one; that
 > first node can be commissioned over Bluetooth and onto Wi-Fi
@@ -54,8 +54,8 @@ fabric-server --listen 127.0.0.1:5580 --storage-path ./data --token-file ./data-
 Point Home Assistant's Matter integration at
 `ws://localhost:5580/ws?token=<the token in ./data-token>`
 (answer "No" to the official add-on, [`docs/home-assistant.md`](docs/home-assistant.md)). A
-container: `docker run -d --network host -v fabric-server:/data
-ghcr.io/thingfabric/go-fabric-server`. Flags, files, ports and the token:
+container: `docker run -d --network host --restart unless-stopped
+--stop-timeout 60 -v fabric-server:/data ghcr.io/thingfabric/go-fabric-server`. Flags, files, ports and the token:
 [`docs/operations.md`](docs/operations.md).
 
 ## Why "Matter" is not in the name
@@ -90,6 +90,7 @@ make fuzz-smoke   # the fuzz targets of the decoders, iteration-budgeted
 make generate     # regenerate protocol/schema and bridgeapi/clusters_gen.go from go-fabric
 make release      # the release matrix into dist/ (dry run; runs version-check)
 make compat-python # the python client against the daemon (docs/compat.md)
+make soak          # what the server keeps over many cycles, about 20 minutes (SOAK_INTERVAL=5s: one); every night in nightly.yml
 make addon-image  # the add-on image for amd64
 make ci           # build vet test lint
 ```
@@ -97,6 +98,27 @@ make ci           # build vet test lint
 The tests run the server in process against go-fabric's `fabrictest` site:
 a real controller stack commissions a simulated light over an in-memory
 network, and the Go client of this repository drives the API.
+
+### Installations of earlier releases
+
+`TestUpgrade` and `TestUpgradeSeals` (`internal/daemon`, on Linux) start the
+daemon on storage directories that releases wrote, in
+`internal/daemon/testdata/upgrade`: `<release>.tar.gz` is the directory,
+`<release>.json` where it is from (commit, Go version, commands) and what the
+release said of its state. A release that changes a store's schema or the form of
+a file gets a fixture:
+
+1. Add its recipe to `recipes` in `testdata/upgrade/write/main.go`: the flags it
+   needs and what it can hold.
+2. Run `internal/daemon/testdata/upgrade/write.sh <tag>` (`<tag> sealed` for a
+   sealed one). It needs Docker and the tag. It builds the release and go-fabric's
+   reference bridge of the version the tag names, and gives the running release
+   its state through `/ws`, `/bridge` and the pages, in a container with made-up
+   addresses and names.
+3. Add the fixture to the table of `TestUpgrade`.
+
+A fixture is never edited, and never written by the code under test. Its keys and
+passwords belong to nothing but the fixture.
 
 ## Acknowledgements
 

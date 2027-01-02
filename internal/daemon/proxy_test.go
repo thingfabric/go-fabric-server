@@ -87,12 +87,16 @@ func TestBluetoothProxyWired(t *testing.T) {
 	if len(*asked) != 1 || len((*asked)[0]) != 2 || (*asked)[0][0] != proxies[0] || len(*adapters) != 0 {
 		t.Fatalf("asked %v, adapters %v", *asked, *adapters)
 	}
-	opts := controllerOptions(Config{StoragePath: t.TempDir()}, log, new(slog.LevelVar), c, nil, nil)
-	if opts.BLE != fake {
-		t.Fatalf("Options.BLE = %v, want the proxies' central", opts.BLE)
-	}
-	if _, err := controllerapi.New(opts); err != nil {
+	api, err := controllerapi.New(controllerOptions(Config{StoragePath: t.TempDir()}, log, new(slog.LevelVar), nil, nil))
+	if err != nil {
 		t.Fatal(err)
+	}
+	if got := api.PairOptions().BLE; got != nil {
+		t.Fatalf("a central before one opened: %v", got)
+	}
+	api.SetBLE(c)
+	if api.PairOptions().BLE != fake {
+		t.Fatalf("the pairings' central %v, want the proxies'", api.PairOptions().BLE)
 	}
 
 	if _, err := bleCentral(t.Context(), Config{BluetoothProxies: proxies, BluetoothAdapter: "0"}, log); err == nil || !strings.Contains(err.Error(), "one BLE backend") {
@@ -108,16 +112,13 @@ func TestBluetoothProxyWired(t *testing.T) {
 	}
 }
 
-// TestRunRefusesBothBackends: Run stops before it opens anything when both
-// BLE backends are given.
-func TestRunRefusesBothBackends(t *testing.T) {
+// TestRunWithBothBackends: with both BLE backends given neither opens, and the
+// controller serves without Bluetooth.
+func TestRunWithBothBackends(t *testing.T) {
 	asked := stubProxyCentral(t, &fakeCentral{}, nil)
-	err := Run(context.Background(), Config{
-		Listen: "127.0.0.1:0", LogLevel: "info", Controller: true, Trust: "production", StoragePath: t.TempDir(),
-		BluetoothAdapter: "0", BluetoothProxies: []esphome.Proxy{{Addr: "a.local"}},
-	}, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "one BLE backend") || len(*asked) != 0 {
-		t.Fatalf("%v (opened %v)", err, *asked)
+	r := startDaemon(t, Config{Controller: true, BluetoothAdapter: "0", BluetoothProxies: []esphome.Proxy{{Addr: "a.local"}}})
+	if p := r.part(partBluetooth); p.State != partFailed || !strings.Contains(p.Reason, "one BLE backend") || len(*asked) != 0 {
+		t.Fatalf("%+v (opened %v)", p, *asked)
 	}
 }
 

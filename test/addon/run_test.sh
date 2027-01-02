@@ -53,6 +53,11 @@ bashio::log.warning() { echo "WARN: $*"; }
 bashio::exit.nok() { echo "NOK: $*"; exit 1; }
 bashio::config() {
 	local v
+	if [[ -s "$T/api_down" ]]; then # one line per request that fails
+		sed -i 1d "$T/api_down"
+		echo "ERROR: Something went wrong contacting the API" >&2
+		return 1
+	fi
 	v=$(sed -n "s/^$1=//p" "$T/options")
 	[[ -n "$v" ]] || v=null
 	printf '%s' "$v"
@@ -95,17 +100,12 @@ EOF
 env | grep '^FABRIC_SERVER_' | sort >"$T/daemon.env"
 EOF
 	chmod +x "$T/bin/fabric-server"
-	# The hassio gateway, as on a Home Assistant host.
-	printf '#!/bin/sh\necho "    inet 172.30.32.1/23 brd 172.30.33.255 scope global hassio"\n' >"$T/path/ip"
-	chmod +x "$T/path/ip"
-	# The waits of run.sh pass at once and are counted.
-	# shellcheck disable=SC2016 # $1 is the stub's
-	printf '#!/bin/sh\necho "$1" >>"%s"\n' "$T/sleeps" >"$T/path/sleep"
-	chmod +x "$T/path/sleep"
 }
+# run runs run.sh with the options bashio sets for it (/usr/bin/bashio of the
+# base image): a failure inside a pipe or a subshell ends the script.
 run() {
 	status=0
-	PATH="$T/path:$PATH" bash -c 'set -e; source "$1"; source "$2"' _ "$work/bashio.sh" "$work/run.sh" >"$T/out" 2>&1 || status=$?
+	PATH="$T/path:$PATH" bash -c 'set -o errexit -o errtrace -o nounset -o pipefail; shopt -s inherit_errexit; source "$1"; source "$2"' _ "$work/bashio.sh" "$work/run.sh" >"$T/out" 2>&1 || status=$?
 }
 mode() { stat -c %a "$1"; }
 hex64() { grep -qxE '[0-9a-f]{64}' "$1"; }
@@ -113,7 +113,6 @@ hex64() { grep -qxE '[0-9a-f]{64}' "$1"; }
 # 1. First start: the token is drawn, kept private, copied, and the daemon
 # gets the environment.
 new_case first
-printf '#!/bin/sh\nexit 0\n' >"$T/path/ip" # a host without the hassio gateway
 printf 'surface_extensions=BD-chip-Thermostat-Events\nsurface_extensions=BD-chip-Valve-RulesInServer\nbluetooth_proxies=10.0.0.5,key1\nbluetooth_proxies=10.0.0.6\n' >>"$T/options"
 run
 [[ $status -eq 0 ]] || fail "first start: status $status: $(cat "$T/out")"
@@ -141,11 +140,10 @@ grep -qxF 'FABRIC_SERVER_THREAD_REST_PROBE_PORT=8080' "$T/daemon.env" || fail "f
 grep -qxF 'FABRIC_SERVER_ISSUE_URL=off' "$T/daemon.env" || fail "first start: FABRIC_SERVER_ISSUE_URL without issue_url"
 grep -qxF 'FABRIC_SERVER_BRIDGE_EXTENSIONS=BD-chip-Thermostat-Events,BD-chip-Valve-RulesInServer' "$T/daemon.env" ||
 	fail "first start: the last list entry is lost (#45): $(grep EXTENSIONS "$T/daemon.env")"
-# Without the hassio gateway, where alone the Ingress reaches the pages, they
-# are left out and the log says so; the daemon runs.
-grep -q '^FABRIC_SERVER_WEB=' "$T/daemon.env" && fail "first start: the pages are served without the hassio gateway: $(grep '^FABRIC_SERVER_WEB=' "$T/daemon.env")"
-grep -q '^WARN: .*172\.30\.32\.1.*web UI' "$T/out" || fail "first start: no warning that the web UI is not served"
-[[ -s "$T/sleeps" ]] || fail "first start: run.sh did not wait for the hassio gateway"
+# The pages listen on the hassio gateway alone, whether the address is there
+# yet or not: the daemon waits for it.
+grep -qxF 'FABRIC_SERVER_WEB=172.30.32.1:8099' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB: $(cat "$T/out")"
+grep -q '^FABRIC_SERVER_REQUIRE_EXISTING_STORE=' "$T/daemon.env" && fail "first start: FABRIC_SERVER_REQUIRE_EXISTING_STORE without the option"
 # Only a Home Assistant administrator is the pages' admin: the daemon is told
 # whose proxy it is, and the manifest says the same of the panel.
 grep -qxF 'FABRIC_SERVER_WEB_ADMIN_SOURCE=172.30.32.2' "$T/daemon.env" || fail "first start: FABRIC_SERVER_WEB_ADMIN_SOURCE"
@@ -272,14 +270,18 @@ grep -q 'NOK: The databases are sealed, but the seal key .* is missing' "$T/out"
 [[ ! -e "$T/config/seal.key" && ! -e "$T/config/seal.key.new" && ! -e "$T/config/seal.key.draw" ]] || fail "sealnokey: a key was drawn over sealed stores"
 [[ ! -e "$T/daemon.env" ]] || fail "sealnokey: the daemon was started"
 
-# 10. Sealed stores, option turned off: refused, no daemon.
+# 10. The mark there, option turned off: the daemon decides, which refuses
+# sealed stores without their key and opens those a failed first sealed start
+# left in clear. The log says what to do; no reset is advised.
 new_case sealturnedoff
 echo mark >"$T/data/sealed"
 printf '%064d\n' 0 | tr 0 b >"$T/config/seal.key"
 run
-[[ $status -ne 0 ]] || fail "sealturnedoff: run.sh went on unsealed"
-grep -q 'NOK: The databases are sealed: seal_databases cannot be turned off' "$T/out" || fail "sealturnedoff: no refusal line: $(cat "$T/out")"
-[[ ! -e "$T/daemon.env" ]] || fail "sealturnedoff: the daemon was started"
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealturnedoff: the daemon was not asked: status $status: $(cat "$T/out")"
+grep -q '^FABRIC_SERVER_SEAL_KEY_FILE=' "$T/daemon.env" && fail "sealturnedoff: a key file passed"
+grep -q '^WARN: .*seal_databases.*on' "$T/out" || fail "sealturnedoff: no warning: $(cat "$T/out")"
+grep -qi 'reset' "$T/out" && fail "sealturnedoff: a reset is advised: $(cat "$T/out")"
+[[ -e "$T/data/sealed" ]] || fail "sealturnedoff: the mark is gone"
 
 # 11. A malformed key file is refused, not replaced.
 new_case sealbadkey
@@ -503,17 +505,11 @@ run
 grep -qxF "FABRIC_SERVER_REVOCATION_SETS_DIR=$T/config/revocation-sets" "$T/daemon.env" || fail "trustsets: FABRIC_SERVER_REVOCATION_SETS_DIR not passed"
 grep -q '^FABRIC_SERVER_CERTIFICATES_DIR=' "$T/daemon.env" && fail "trustsets: a certificates folder passed that is not there"
 
-# 28. The hassio gateway there, at once or a little later: the pages listen on
-# it alone.
-new_case gateway
+# 28. A database that has to exist.
+new_case requirestore
+printf 'require_existing_store=true\n' >>"$T/options"
 run
-grep -qxF 'FABRIC_SERVER_WEB=172.30.32.1:8099' "$T/daemon.env" || fail "gateway: FABRIC_SERVER_WEB: $(cat "$T/out")"
-[[ ! -e "$T/sleeps" ]] || fail "gateway: run.sh waited for an address that is there"
-grep -q '^WARN:' "$T/out" && fail "gateway: a warning: $(cat "$T/out")"
-new_case gatewaylate
-printf '#!/bin/sh\n[ ! -e "%s" ] || echo "    inet 172.30.32.1/23 scope global hassio"\n' "$T/sleeps" >"$T/path/ip"
-run
-grep -qxF 'FABRIC_SERVER_WEB=172.30.32.1:8099' "$T/daemon.env" || fail "gatewaylate: FABRIC_SERVER_WEB: $(cat "$T/out")"
+grep -qxF 'FABRIC_SERVER_REQUIRE_EXISTING_STORE=true' "$T/daemon.env" || fail "requirestore: FABRIC_SERVER_REQUIRE_EXISTING_STORE: $(cat "$T/out")"
 
 # 29. A new API token on request, /config/api_token.new: empty, the add-on draws
 # one; with 64 hex digits, that one. The request is gone afterwards, the copy is
@@ -546,8 +542,65 @@ token_case tokenbad 'my new token'
 grep -q aaaaaaaa "$T/data/api_token" || fail "tokenbad: the token changed"
 grep -q '^WARN: .*api_token.new' "$T/out" || fail "tokenbad: no warning"
 
+# 30. An empty api_token.new beside a copy that is not the token is no request:
+# 0.27.0 and older left one when the copy's writing was cut short, and a start
+# that could not finish a request leaves one. The token stays.
+for copy in none stale; do
+	new_case "tokenleft$copy"
+	printf '%064d\n' 0 | tr 0 a >"$T/data/api_token"
+	chmod 600 "$T/data/api_token"
+	[[ $copy == none ]] || printf '%064d\n' 0 | tr 0 c >"$T/config/api_token"
+	: >"$T/config/api_token.new"
+	run
+	[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "tokenleft$copy: status $status: $(cat "$T/out")"
+	grep -q aaaaaaaa "$T/data/api_token" || fail "tokenleft$copy: the token changed"
+	cmp -s "$T/data/api_token" "$T/config/api_token" || fail "tokenleft$copy: the copy is not the token"
+	[[ ! -e "$T/config/api_token.new" ]] || fail "tokenleft$copy: the leftover is still there"
+	grep -q '^WARN: .*api_token.new' "$T/out" || fail "tokenleft$copy: no warning"
+done
+
+# 31. The config folder cannot be written: the copy is a convenience, and the
+# add-on starts without it. A request made before is honoured once, not at
+# every start.
+new_case tokennocopy
+printf '#!/bin/sh\necho "cp: read-only" >&2\nexit 1\n' >"$T/path/cp"
+# shellcheck disable=SC2016 # the script's own expansions
+printf '#!/bin/sh\nfor a in "$@"; do case "$a" in */config/*) exit 1 ;; esac; done\nexec /bin/rm "$@"\n' >"$T/path/rm"
+chmod +x "$T/path/cp" "$T/path/rm"
+printf '%064d\n' 0 | tr 0 a | tee "$T/data/api_token" >"$T/config/api_token"
+chmod 600 "$T/data/api_token"
+: >"$T/config/api_token.new"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "tokennocopy: status $status: $(cat "$T/out")"
+grep -q '^WARN: .*config folder' "$T/out" || fail "tokennocopy: no warning: $(cat "$T/out")"
+first=$(cat "$T/data/api_token")
+[[ $first != a* ]] || fail "tokennocopy: the request was not honoured"
+run
+[[ $status -eq 0 && $(cat "$T/data/api_token") == "$first" ]] || fail "tokennocopy: a second token was drawn: status $status"
+
+# 32. The mark cannot be written: the key is there, the start goes on.
+new_case sealnomark
+seal_on
+mkdir "$T/data/sealed.d" && ln -s "$T/data/sealed.d/none/mark" "$T/data/sealed"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "sealnomark: status $status: $(cat "$T/out")"
+grep -q '^WARN: .*sealed' "$T/out" || fail "sealnomark: no warning: $(cat "$T/out")"
+
+# 33. The Supervisor does not answer at first: asked again; never: the stop
+# says what it is.
+new_case apilate
+printf 'x\nx\nx\n' >"$T/api_down"
+run
+[[ $status -eq 0 && -f "$T/daemon.env" ]] || fail "apilate: status $status: $(cat "$T/out")"
+grep -qxF 'FABRIC_SERVER_LISTEN=127.0.0.1:5580' "$T/daemon.env" || fail "apilate: FABRIC_SERVER_LISTEN"
+new_case apidown
+yes x | head -100 >"$T/api_down" || true
+run
+[[ $status -ne 0 && ! -e "$T/daemon.env" ]] || fail "apidown: run.sh went on without options"
+grep -q 'NOK: .*Supervisor' "$T/out" || fail "apidown: no refusal line: $(cat "$T/out")"
+
 if [[ $failures -ne 0 ]]; then
 	echo "run.sh: $failures failure(s)"
 	exit 1
 fi
-echo "run.sh: token drawn, kept, redrawn, replaced on request and refused; options mapped; trust folders passed; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (29 cases)"
+echo "run.sh: token drawn, kept, redrawn, replaced on request and refused; options mapped; trust folders passed; seal key drawn, kept, rotated by seal.key.new and refused over a kept seal.key.previous (33 cases)"

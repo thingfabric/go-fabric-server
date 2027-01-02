@@ -4,7 +4,7 @@
 # Copyright (C) 2026 The go-fabric-server Authors.
 #
 # Home Assistant add-on entrypoint for go-fabric-server: maps the add-on
-# options (/data/options.json, read with bashio) onto the daemon's
+# options (asked of the Supervisor's API by bashio) onto the daemon's
 # environment (FABRIC_SERVER_<FLAG>) and exec's the daemon in this process.
 #
 # The daemon is not PID 1: the base image's s6-overlay /init is, and this
@@ -21,6 +21,15 @@
 set -e
 
 bashio::log.info "Starting go-fabric-server add-on..."
+
+# The first question to the Supervisor is asked again for a while: one that
+# restarts beside the add-on does not answer, and bashio then ends the script
+# without a word on what to do.
+for try in 1 2 3 4 5 6 7 8 9 10; do
+    if (bashio::config 'port') >/dev/null 2>&1; then break; fi
+    [ "${try}" != 10 ] || bashio::exit.nok "The Supervisor does not answer, so the add-on's options cannot be read. Start the add-on again once Home Assistant's Supervisor runs."
+    sleep 2
+done
 
 # --- The controller half (/ws) and the bridge half (/bridge) ---
 # Loopback only, behind a token: with host networking every process in the
@@ -48,10 +57,19 @@ export FABRIC_SERVER_TOKEN_FILE="/data/api_token"
 # written; the old token is refused from then on. Anything else in the file is
 # named in a warning and changes nothing, so a typo does not cut Home Assistant
 # off.
+#
+# An empty api_token.new beside a copy that is not the token is no request but a
+# leftover: 0.27.0 and older wrote the copy through that name, and a start that
+# could not write into the folder leaves a request it has already honoured.
+# Drawing again would cut Home Assistant off at every such start.
+#
+# The copy is a convenience: a folder that cannot be written is named in a
+# warning, and the add-on starts.
 token_valid() { grep -qxE '[0-9a-f]{64}' "$1" 2>/dev/null; }
 draw_token() {
+    # || true: bashio sets pipefail, and the check below has the message.
     (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"${FABRIC_SERVER_TOKEN_FILE}.new" \
-        && echo >>"${FABRIC_SERVER_TOKEN_FILE}.new")
+        && echo >>"${FABRIC_SERVER_TOKEN_FILE}.new") || true
     if ! token_valid "${FABRIC_SERVER_TOKEN_FILE}.new"; then
         rm -f "${FABRIC_SERVER_TOKEN_FILE}.new"
         bashio::exit.nok "Could not draw an API token (od /dev/urandom failed)."
@@ -61,8 +79,13 @@ token_request=/config/api_token.new
 token_done=false
 if [ -e "${token_request}" ]; then
     if [ -z "$(tr -d '[:space:]' <"${token_request}")" ]; then
-        draw_token
-        token_done=true
+        if token_valid "${FABRIC_SERVER_TOKEN_FILE}" && ! cmp -s "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token; then
+            bashio::log.warning "app_configs/<slug>/api_token.new is a leftover of an earlier start: it is removed, and the API token stays as it is. For a new token, create the empty file again and restart the add-on."
+            rm -f "${token_request}" || bashio::log.warning "app_configs/<slug>/api_token.new could not be removed: remove it by hand."
+        else
+            draw_token
+            token_done=true
+        fi
     else
         (umask 077 && { tr -d '[:space:]' <"${token_request}" && echo; } >"${FABRIC_SERVER_TOKEN_FILE}.new")
         if token_valid "${FABRIC_SERVER_TOKEN_FILE}.new"; then
@@ -83,11 +106,14 @@ if ! token_valid "${FABRIC_SERVER_TOKEN_FILE}"; then
     bashio::log.info "Created a new API token in ${FABRIC_SERVER_TOKEN_FILE}."
 fi
 if [ -d /config ] && ! cmp -s "${FABRIC_SERVER_TOKEN_FILE}" /config/api_token; then
-    (umask 077 && cp "${FABRIC_SERVER_TOKEN_FILE}" /config/.api_token.copy \
-        && chmod 600 /config/.api_token.copy && mv /config/.api_token.copy /config/api_token)
-    bashio::log.info "Copied the API token to the add-on config folder (app_configs/<slug>/api_token)."
+    if (umask 077 && cp "${FABRIC_SERVER_TOKEN_FILE}" /config/.api_token.copy \
+        && chmod 600 /config/.api_token.copy && mv /config/.api_token.copy /config/api_token); then
+        bashio::log.info "Copied the API token to the add-on config folder (app_configs/<slug>/api_token)."
+    else
+        bashio::log.warning "The API token could not be copied to the add-on config folder (app_configs/<slug>/api_token): the folder cannot be written, or the disk is full. The add-on starts without the copy; the web UI's status page shows the API URL."
+    fi
 fi
-[ "${token_done}" = false ] || rm -f "${token_request}"
+[ "${token_done}" = false ] || rm -f "${token_request}" || bashio::log.warning "app_configs/<slug>/api_token.new could not be removed: remove it by hand."
 export FABRIC_SERVER_STORAGE_PATH="/data"
 # The hot backup (#134, addon/config.yaml backup: hot): backup_pre and
 # backup_post reach the daemon on this socket, inside the container, with
@@ -108,10 +134,12 @@ export FABRIC_SERVER_SNAPSHOT_ON_STOP="true"
 # backup in (Supervisor 2026.12.0), then brings the key back with the stores;
 # a leaked backup carries it too (DOCS.md).
 #
-# /data/sealed marks that the stores were opened sealed; sealing is
-# one-way, so with the mark the start is refused when the option is off
-# (the daemon would not open the stores) or when the key is missing (a
-# new key would not open them either: never draw one over sealed stores).
+# /data/sealed marks that a start was given the key, so the stores may be
+# sealed: with the mark a missing key is refused (a new key would not open
+# them: never draw one over sealed stores). It does not say that they are
+# sealed, as that start may have failed before. With the option off the daemon
+# is asked: it refuses sealed stores without their key and opens those still in
+# clear.
 # A key file is never overwritten; its mode is set to 0600, as the daemon
 # refuses one readable by others (a key copied back through Samba).
 #
@@ -165,7 +193,7 @@ if [ "$(bashio::config 'seal_databases')" = true ]; then
     fi
     if [ -e "${seal_prev}" ]; then
         key_valid "${seal_prev}" || bashio::exit.nok "The previous seal key app_configs/<slug>/seal.key.previous is not 64 hex digits: put the old key there, or remove the file."
-        chmod 600 "${seal_prev}"
+        chmod 600 "${seal_prev}" || bashio::log.warning "The mode of app_configs/<slug>/seal.key.previous could not be set."
         [ -e "${seal_key}" ] || bashio::exit.nok "The seal key app_configs/<slug>/seal.key is missing beside seal.key.previous: put the saved key back there and start again. A new key is not drawn (the databases already rotated are under the missing key); a rotation is started with seal.key.new."
         if [ "${rotated}" = false ]; then
             bashio::log.warning "app_configs/<slug>/seal.key.previous is still there: the last rotation has not finished (the last start's fabricserver.seal.previous_kept says which database still needs it; with bridge off, the bridge's). This start tries again; turn bridge on if it is off. Keep a copy of seal.key.previous; a new rotation (seal.key.new) is refused until the add-on has removed it."
@@ -176,7 +204,7 @@ if [ "$(bashio::config 'seal_databases')" = true ]; then
             bashio::exit.nok "The databases are sealed, but the seal key app_configs/<slug>/seal.key is missing: put the saved key back there (File editor or Samba) and start again. A new key would not open them."
         fi
         (umask 077 && od -An -tx1 -N32 /dev/urandom | tr -d ' \n' >"${seal_key}.draw" \
-            && echo >>"${seal_key}.draw")
+            && echo >>"${seal_key}.draw") || true
         if ! key_valid "${seal_key}.draw"; then
             rm -f "${seal_key}.draw"
             bashio::exit.nok "Could not draw a seal key (od /dev/urandom failed)."
@@ -185,18 +213,19 @@ if [ "$(bashio::config 'seal_databases')" = true ]; then
         bashio::log.info "Created a new seal key in app_configs/<slug>/seal.key: save a copy outside Home Assistant; without it the sealed databases do not open."
     fi
     key_valid "${seal_key}" || bashio::exit.nok "The seal key app_configs/<slug>/seal.key is not 64 hex digits: put the saved key back there; it is not replaced."
-    chmod 600 "${seal_key}"
+    chmod 600 "${seal_key}" || bashio::log.warning "The mode of app_configs/<slug>/seal.key could not be set."
     if [ -e "${seal_prev}" ]; then
         same_key "${seal_prev}" "${seal_key}" && bashio::exit.nok "app_configs/<slug>/seal.key.previous holds the same key as seal.key: nothing to rotate; remove seal.key.previous."
         export FABRIC_SERVER_SEAL_KEY_PREVIOUS_FILE="${seal_prev}"
         export FABRIC_SERVER_SEAL_KEY_PREVIOUS_REMOVE=true
         bashio::log.info "Rotating the seal key: the databases are resealed from app_configs/<slug>/seal.key.previous to seal.key, and seal.key.previous is removed once every store opened under seal.key (fabricserver.seal.previous_removed). Save seal.key."
     fi
-    [ -e "${seal_mark}" ] || echo "sealed with app_configs/<slug>/seal.key: seal_databases cannot be turned off" >"${seal_mark}"
+    [ -e "${seal_mark}" ] || echo "the databases may be sealed with app_configs/<slug>/seal.key" >"${seal_mark}" \
+        || bashio::log.warning "The mark ${seal_mark} could not be written: keep app_configs/<slug>/seal.key, the sealed databases do not open without it."
     export FABRIC_SERVER_SEAL_KEY_FILE="${seal_key}"
     bashio::log.info "Sealing is on: this start seals the databases it opens with app_configs/<slug>/seal.key. What it leaves as it was, the bridge's databases while bridge is off for example, is named under fabricserver.seal.incomplete."
 elif [ -e "${seal_mark}" ]; then
-    bashio::exit.nok "The databases are sealed: seal_databases cannot be turned off (they would not open). Turn it back on; the way back to clear databases is a backup from before sealing or a reset of the add-on."
+    bashio::log.warning "seal_databases is off, but it was on before. If this start ends because a database is sealed, turn seal_databases on again: sealed databases do not open without app_configs/<slug>/seal.key, and sealing cannot be undone."
 fi
 FABRIC_SERVER_LOG_LEVEL="$(bashio::config 'log_level')"
 export FABRIC_SERVER_LOG_LEVEL
@@ -286,6 +315,12 @@ if bashio::config.has_value 'surface_profiles'; then
     export FABRIC_SERVER_BRIDGE_PROFILE
 fi
 
+# --- A missing database ---
+if bashio::config.has_value 'require_existing_store'; then
+    FABRIC_SERVER_REQUIRE_EXISTING_STORE="$(bashio::config 'require_existing_store')"
+    export FABRIC_SERVER_REQUIRE_EXISTING_STORE
+fi
+
 # --- Diagnostic reports ---
 # The web UI's "Open issue" target (--issue-url); a removed option offers
 # only "Copy issue text".
@@ -308,20 +343,9 @@ export FABRIC_SERVER_ISSUE_URL
 #
 # The Supervisor's Ingress proxy dials the add-on on the hassio network's
 # gateway, 172.30.32.1, and nowhere else: the pages listen there. The address
-# may come a little after the add-on at the host's start, so it is waited for;
-# without it the proxy has no way to the pages, and they are not served rather
-# than put on the LAN.
-gateway_there() { ip -4 addr show 2>/dev/null | grep -q 'inet 172\.30\.32\.1/'; }
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-    if gateway_there; then
-        export FABRIC_SERVER_WEB="172.30.32.1:8099"
-        break
-    fi
-    sleep 1
-done
-if [ -z "${FABRIC_SERVER_WEB:-}" ]; then
-    bashio::log.warning "The host has no address 172.30.32.1, the Supervisor's network where Home Assistant's Ingress reaches this add-on: the web UI is not served in this run, and the add-on's Watchdog, if it is on, restarts the add-on. The API and Matter work. Restart the add-on once 'ip addr' on the host shows the address."
-fi
+# may come after the add-on at the host's start: the daemon opens the listener
+# once it is there, and never on another address.
+export FABRIC_SERVER_WEB="172.30.32.1:8099"
 export FABRIC_SERVER_WEB_ADMIN_SOURCE="172.30.32.2"
 export FABRIC_SERVER_WEB_ADMIN_HOMEASSISTANT=true
 export FABRIC_SERVER_WEB_PROXY_SOURCE="172.30.32.2"

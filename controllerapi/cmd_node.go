@@ -97,9 +97,12 @@ func cmdGetNode(_ context.Context, s *Server, c *call) (any, *protocol.Error) {
 // 8e5c5ea4; docs/protocol.md). One whose earlier removal was cut short and whose
 // device is not reached is forgotten locally too (removeNode): matterjs-server
 // does that on the first removal (:2800-2815), this server only on a repeated
-// one.
+// one. With forget (our extension) the node goes even when its device does not.
 func cmdRemoveNode(ctx context.Context, s *Server, c *call) (any, *protocol.Error) {
-	var a nodeArg
+	var a struct {
+		nodeArg
+		Forget bool `json:"forget"`
+	}
 	if err := c.args(&a); err != nil {
 		return nil, err
 	}
@@ -117,11 +120,59 @@ func cmdRemoveNode(ctx context.Context, s *Server, c *call) (any, *protocol.Erro
 	if perr != nil {
 		return nil, perr
 	}
-	if err := s.removeNode(ctx, s.b().Registry(), n, n.DecommissionUnfinished()); err != nil {
-		return nil, nodeError(c.req.Command, err)
+	if err := s.removal(ctx, s.b().Registry(), n, a.Forget); err != nil {
+		e := nodeError(c.req.Command, err)
+		if !a.Forget && deviceKept(err) {
+			e.Details += forgetHint
+		}
+		return nil, e
 	}
 	s.refresh(n.ID())
 	return nil, nil
+}
+
+// forgetHint ends the details of a remove_node whose device did not let go.
+const forgetHint = "; the node stays. With \"forget\": true it is removed here without its device, which then needs a factory reset"
+
+// removalGrace is how long a removal goes on after the client that asked for it
+// went: longer than the 90 s go-fabric tries to connect to a device
+// (client/peer/timing.go:103 at v0.52.0), so a device that is found late still
+// hears of it. An answer slower than the rest of it is not waited for. A removal held for a sleeping device ends with it,
+// unsent.
+const removalGrace = 2 * time.Minute
+
+// forgetAttempt bounds the attempt to tell the device before its node is
+// forgotten at the client's wish: a device that is there answers in seconds.
+var forgetAttempt = 30 * time.Second
+
+// removal is removeNode on a context of its own, for a device that was told to
+// leave has left, whoever still waits for it. It outlives its client by
+// removalGrace, and so the server's stop, which closes the connections first: the
+// registry ends it when it closes, and then keeps the note of an unfinished
+// removal (client.Registry.Decommission), which a cancelled context takes back.
+func (s *Server) removal(ctx context.Context, reg nodeRemover, n *client.Node, forget bool) error {
+	rctx, cancel := lingering(ctx, removalGrace)
+	done := make(chan error, 1)
+	go func() {
+		defer cancel()
+		err := errors.New("the removal ended in a panic")
+		defer func() {
+			if r := recover(); r != nil {
+				s.log.Error("fabricserver.node.removal_panic", slog.String("node", n.ID()), slog.Any("panic", r))
+			}
+			done <- err
+		}()
+		err = s.removeNode(rctx, reg, n, n.DecommissionUnfinished(), forget)
+		if err != nil && ctx.Err() != nil {
+			s.log.WarnContext(rctx, "fabricserver.node.removal_failed", slog.String("node", n.ID()), slog.Any("error", err))
+		}
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // nodeRemover is the part of client.Registry a removal needs.
@@ -133,15 +184,38 @@ type nodeRemover interface {
 // removeNode decommissions n. unfinished says that an earlier removal of n was
 // cut short (client.Node.DecommissionUnfinished): its device may have left the
 // fabric already and then answers nobody on it, so a device that is not reached
-// is forgotten locally, or its node could never be removed.
-func (s *Server) removeNode(ctx context.Context, reg nodeRemover, n *client.Node, unfinished bool) error {
-	err := reg.Decommission(ctx, n)
-	if err == nil || !unfinished || !unreachable(err) || ctx.Err() != nil {
+// is forgotten locally. forget says that the client wants the node gone in any
+// case: one attempt of at most forgetAttempt, then it is forgotten whether the
+// device was not reached or refused.
+func (s *Server) removeNode(ctx context.Context, reg nodeRemover, n *client.Node, unfinished, forget bool) error {
+	attempt := ctx
+	if forget {
+		var cancel context.CancelFunc
+		attempt, cancel = context.WithTimeout(ctx, forgetAttempt)
+		defer cancel()
+	}
+	err := reg.Decommission(attempt, n)
+	if err == nil || ctx.Err() != nil || !deviceKept(err) {
 		return err
 	}
-	s.log.WarnContext(ctx, "fabricserver.node.forgotten", slog.String("node", n.ID()),
-		slog.String("reason", "its removal was cut short before and the device does not answer"), slog.Any("error", err))
+	var reason string
+	switch {
+	case forget:
+		reason = "the client asked to remove it without its device"
+	case unfinished && unreachable(err):
+		reason = "its removal was cut short before and the device does not answer"
+	default:
+		return err
+	}
+	s.log.WarnContext(ctx, "fabricserver.node.forgotten", slog.String("node", n.ID()), slog.String("reason", reason), slog.Any("error", err))
 	return reg.Forget(ctx, n)
+}
+
+// deviceKept reports whether a failed removal failed at the device: not at a
+// registry or node that closed, at another operation on the node, or at the
+// store.
+func deviceKept(err error) bool {
+	return !errors.Is(err, client.ErrClosed) && !errors.Is(err, client.ErrFabricOperationInProgress) && !errors.Is(err, client.ErrNotPersisted)
 }
 
 // cmdInterviewNode reads the whole node again, without data version

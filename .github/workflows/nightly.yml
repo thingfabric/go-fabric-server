@@ -9,8 +9,10 @@
 # because GitHub's hosted macOS arm64 pool is capacity-constrained: a
 # queued job that no runner acquires is cancelled after 15 minutes, and as
 # a required check it blocked pull requests (go-fabric-ui #40). A red
-# night is a signal, not a gate; it is read by hand. The second job checks
-# that branch protection requires every ci.yml job.
+# night is a signal, not a gate; it is read by hand. The soak job looks for
+# what the server keeps over thousands of cycles (test/soak), which is too long
+# for a pull request. The last job checks that branch protection requires every
+# ci.yml job.
 name: nightly
 
 on:
@@ -41,6 +43,25 @@ jobs:
         env:
           CGO_ENABLED: "1"
         run: go test -race -count=1 -timeout=600s ./...
+
+  # Memory, goroutines, open files and database rows over many cycles on
+  # simulated devices, every cycle in its own process. It takes about 20
+  # minutes: the cycles run for a time, not for a number. The go test timeout
+  # lies below the job's, so that a hang prints its goroutines.
+  soak:
+    name: soak
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: make soak
+        run: make soak
 
   # The required checks of main cover every ci.yml job:
   # reading branch protection needs a token with "Administration: read",

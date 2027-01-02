@@ -188,6 +188,6 @@ func (s *Server) SetFabricLabel(ctx context.Context, label string) error {
 // A request's network is set on a copy.
 func (s *Server) PairOptions() controller.PairOptions {
 	o := s.pairOptions()
-	o.BLE = s.opts.BLE
+	o.BLE = s.ble()
 	return o
 }

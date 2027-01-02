@@ -363,7 +363,9 @@ func cmdCameraStartStream(ctx context.Context, s *Server, c *call) (any, *protoc
 	var sess *camera.Session
 	// Set in a defer, so a panicking StartStream still leaves the start.
 	defer func() { c.after = func() { c.conn.startAnswered(ctx, st, sess) } }()
-	sess, err := svc.StartStream(ctx, req)
+	octx, cancel := s.openingContext(ctx)
+	defer cancel()
+	sess, err := svc.StartStream(octx, req)
 	if err != nil {
 		return nil, cameraError(c.req.Command, err)
 	}

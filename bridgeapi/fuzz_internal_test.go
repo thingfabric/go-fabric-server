@@ -53,8 +53,8 @@ func FuzzDecodeDeclaration(f *testing.F) {
 		}
 		seen := map[string]bool{}
 		for _, b := range devs {
-			if seen[b.key] || b.dev == nil {
-				t.Fatalf("accepted %s: key %q twice or without a device", data, b.key)
+			if seen[b.key] || (b.dev == nil) != (b.refused != nil) {
+				t.Fatalf("accepted %s: key %q twice, or neither a device nor a refusal", data, b.key)
 			}
 			seen[b.key] = true
 			b.release()

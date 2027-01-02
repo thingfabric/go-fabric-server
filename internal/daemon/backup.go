@@ -24,7 +24,6 @@ import (
 	"syscall"
 	"time"
 
-	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -120,12 +119,13 @@ func storeFiles(dir string) ([]string, error) {
 }
 
 // hotBackup writes and removes the snapshots of the stores under dir:
-// the controller's database (nil ctrl: none runs) and the device nodes'
+// the controller's database (nil ctrl, or one that is not up: copied as a
+// closed file) and the device nodes'
 // stores (life; reg, whose lock keeps a create or a delete out while a
 // backup runs).
 type hotBackup struct {
 	dir  string
-	ctrl *controller.Controller
+	ctrl *controllerPart
 	life *nodeLifecycle
 	reg  *nodeRegistry
 	log  *slog.Logger
@@ -189,14 +189,21 @@ func (b *hotBackup) snapshot(ctx context.Context) ([]string, error) {
 func (b *hotBackup) snapshotOne(ctx context.Context, h *bridgeHalf, store string) error {
 	path := filepath.Join(b.dir, store+snapshotSuffix)
 	if store == controllerStore && b.ctrl != nil {
-		return b.ctrl.SnapshotStore(ctx, path)
+		// No start of the controller opens the store meanwhile.
+		if !lockWithin(ctx, &b.ctrl.mu) {
+			return fmt.Errorf("the controller's start still runs: %w", ctx.Err())
+		}
+		defer b.ctrl.mu.Unlock()
+		if h := b.ctrl.half.Load(); h != nil {
+			return h.ctrl.SnapshotStore(ctx, path)
+		}
 	}
 	if h != nil {
 		if !lockWithin(ctx, &h.mu) {
 			return fmt.Errorf("an erase still runs: %w", ctx.Err())
 		}
 		defer h.mu.Unlock()
-		if !h.ended {
+		if !h.ended && h.live() != nil {
 			err := h.live().node.SnapshotStore(ctx, path)
 			if !errors.Is(err, node.ErrStopped) {
 				return err
@@ -453,6 +460,45 @@ func listenBackup(ctx context.Context, path string) (net.Listener, error) {
 		ul.SetUnlinkOnClose(false)
 	}
 	return l, nil
+}
+
+// backupPart is the hot backup's socket (--backup-socket): one that does not
+// open, or ends while it serves, is opened again.
+type backupPart struct {
+	c      Config
+	hot    *hotBackup
+	starts *starter
+	log    *slog.Logger
+
+	wg sync.WaitGroup
+}
+
+// open opens the socket and serves until the daemon's stop: the part's attempt.
+func (p *backupPart) open(ctx context.Context) error {
+	l, err := listenBackup(ctx, p.c.BackupSocket)
+	if err != nil {
+		// Whatever is in the way can be taken out of it while the daemon runs.
+		return passingError{fmt.Errorf("--backup-socket %s: %w; a backup hook fails until it opens", p.c.BackupSocket, err)}
+	}
+	p.wg.Go(func() {
+		if err := serveBackup(ctx, l, p.c.BackupSocket, p.hot); err != nil {
+			p.starts.settle(partBackup, passingError{fmt.Errorf("--backup-socket %s: %w", p.c.BackupSocket, err)}, p.open)
+		}
+	})
+	return nil
+}
+
+// stop waits for the socket's server, which the end of the starts' context
+// stopped.
+func (p *backupPart) stop(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() { p.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // serveBackup serves b on l until ctx ends, then removes the socket at path,

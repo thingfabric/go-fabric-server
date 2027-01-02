@@ -105,6 +105,55 @@ func TestOpenSealingKeyFile(t *testing.T) {
 	}
 }
 
+// TestBlankSealKeyFile: a key file without a byte of content is drawn again
+// only while nothing in the storage directory can be sealed; else the start
+// names what to do, and the file stays.
+func TestBlankSealKeyFile(t *testing.T) {
+	sealer, err := controller.NewAESGCMSealer(bytes.Repeat([]byte{1}, sealKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := sealfile.Seal(registryFile, []byte(`{}`), sealer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, file string
+		content    []byte
+		drawn      bool
+	}{
+		{"nothing stored", "", nil, true},
+		{"an empty database", controllerStore, nil, true},
+		{"settings in clear", registryFile, []byte(`{"nodes":[]}`), true},
+		{"a database", primaryStore, []byte("SQLite format 3"), false},
+		{"a database's snapshot", controllerStore + snapshotSuffix, []byte("SQLite format 3"), false},
+		{"sealed settings", registryFile, sealed, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, path := t.TempDir(), filepath.Join(t.TempDir(), "seal.key")
+			if err := os.WriteFile(path, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.file != "" {
+				if err := os.WriteFile(filepath.Join(dir, tc.file), tc.content, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s, err := openSealing(Config{StoragePath: dir, SealKeyFile: path}, discard())
+			fi, statErr := os.Stat(path)
+			if statErr != nil {
+				t.Fatal(statErr)
+			}
+			if tc.drawn && (err != nil || !s.created || fi.Size() == 0) {
+				t.Errorf("not drawn: %v, %d bytes", err, fi.Size())
+			}
+			if !tc.drawn && (err == nil || !strings.Contains(err.Error(), "copy of the key") || fi.Size() != 0) {
+				t.Errorf("want a refusal that names the copy: %v, %d bytes", err, fi.Size())
+			}
+		})
+	}
+}
+
 // ctrlRig opens the controller's database as Run does — controller.OpenDB,
 // resealController, Config.Sealer, explain — on a fabrictest site.
 type ctrlRig struct {
@@ -123,7 +172,7 @@ func (r *ctrlRig) open(seal *sealing, keep bool, use func(*controller.Controller
 		r.t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if err := seal.resealController(ctx, db, r.path, statErr == nil); err != nil {
+	if err := seal.resealController(ctx, db, r.path, statErr == nil, nil); err != nil {
 		return err
 	}
 	cfg := r.site.ControllerConfig(fabrictest.ControllerOptions{Logger: discard()})
@@ -479,6 +528,42 @@ func TestSealKeyCreatedSynced(t *testing.T) {
 	}
 }
 
+// TestSealKeyFilesSynced: a key file something else wrote a moment ago, the
+// add-on's start script or the user, is made durable before anything is sealed
+// under it. A store's synced write could otherwise outlive the key at a power
+// cut. A folder that refuses the sync is logged and no reason to stop.
+func TestSealKeyFilesSynced(t *testing.T) {
+	dir := t.TempDir()
+	current, previous := filepath.Join(dir, "seal.key"), filepath.Join(dir, "seal.key.previous")
+	for path, digit := range map[string]string{current: "a", previous: "b"} {
+		if err := os.WriteFile(path, []byte(strings.Repeat(digit, 64)+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := syncSecret
+	t.Cleanup(func() { syncSecret = saved })
+	var synced []string
+	syncSecret = func(path string) error {
+		synced = append(synced, path)
+		return saved(path)
+	}
+	cfg := Config{StoragePath: t.TempDir(), SealKeyFile: current, SealKeyPreviousFile: previous}
+	if _, err := openSealing(cfg, discard()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(synced, []string{current, previous}) {
+		t.Errorf("synced %v, want both key files", synced)
+	}
+	syncSecret = func(string) error { return errors.New("read-only file system") }
+	var out bytes.Buffer
+	if _, err := openSealing(cfg, slog.New(slog.NewTextHandler(&out, nil))); err != nil {
+		t.Fatalf("a key that cannot be synced stopped the start: %v", err)
+	}
+	if !strings.Contains(out.String(), "fabricserver.seal.key_unsynced") {
+		t.Errorf("no warning: %s", out.String())
+	}
+}
+
 // TestSealedRegistry (#85): under --seal-key-file a
 // nodes.json in clear is read and sealed once the default node's store
 // opened (sealAtRest), its passcodes then out of the clear file; the
@@ -653,9 +738,13 @@ func TestDrawnPasscodeWrittenOnceTheStoreOpened(t *testing.T) {
 		c := bridgeRunConfig(dir, filepath.Join(sockDir, "fs.sock"))
 		c.SealKeyFile = keyFile
 		tc.config(&c)
-		if err := Run(context.Background(), c, io.Discard); err == nil {
-			t.Fatalf("%s: the start succeeded", tc.name)
+		ctx, cancel := context.WithCancel(context.Background())
+		c.Ready = func(net.Addr) { cancel() } // the port is waited for while the API says so
+		var log syncBuffer
+		if err := Run(ctx, c, &log); err == nil && !strings.Contains(log.String(), "part=bridge error=") {
+			t.Fatalf("%s: the node started:\n%s", tc.name, log.String())
 		}
+		cancel()
 		if b, err := os.ReadFile(filepath.Join(dir, bridgeCredentialsFile)); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("%s: bridge-credentials.json after a failed sealed start (sealed=%v, %v)", tc.name, sealfile.IsSealed(b), err)
 		}

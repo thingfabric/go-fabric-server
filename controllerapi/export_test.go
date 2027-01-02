@@ -6,6 +6,7 @@ package controllerapi
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/datatype"
@@ -72,6 +73,29 @@ func SetWriteToNode(f func(*client.Node, context.Context, []client.WriteRequest,
 	return func() { writeToNode = prev }
 }
 
+// SetForgetAttempt sets how long remove_node with forget tries the device; the
+// returned function restores it.
+func SetForgetAttempt(d time.Duration) (restore func()) {
+	prev := forgetAttempt
+	forgetAttempt = d
+	return func() { forgetAttempt = prev }
+}
+
+// SetRawEndRetryDelay sets the least time between two retries of a failed
+// EndSession of the raw route; the returned function restores it.
+func SetRawEndRetryDelay(d time.Duration) (restore func()) {
+	prev := rawEndRetryDelay
+	rawEndRetryDelay = d
+	return func() { rawEndRetryDelay = prev }
+}
+
+// RawLeftovers is the number of sessions whose end is to be tried again.
+func (s *Server) RawLeftovers() int {
+	s.camMu.Lock()
+	defer s.camMu.Unlock()
+	return len(s.rawLeftovers)
+}
+
 // RawSessions is the number of sessions of send_webrtc_provider_command that
 // end with their connection.
 func (s *Server) RawSessions() int {
@@ -115,7 +139,7 @@ func (s *Server) RenderedVersion(nodeID datatype.NodeID) string {
 }
 
 // KeepsRendering reports whether the cache takes over the values of n it
-// rendered while the node was at version, its data versions unchanged.
+// rendered while the node was at version, the values unchanged.
 func (s *Server) KeepsRendering(n *client.Node, version surface.Version) bool {
 	p, err := version.Profile()
 	if err != nil {
@@ -124,8 +148,8 @@ func (s *Server) KeepsRendering(n *client.Node, version surface.Version) bool {
 	prev := s.snapshot(n, nil)
 	prev.matter = p
 	const stale = `"stale"`
-	for k := range prev.attrs {
-		prev.attrs[k] = json.RawMessage(stale)
+	for k := range prev.rendered {
+		prev.rendered[k] = rendering{value: prev.rendered[k].value, json: json.RawMessage(stale)}
 	}
 	kept := false
 	for _, v := range s.snapshot(n, prev).attrs {

@@ -21,6 +21,7 @@ import (
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
 	"thingfabric.dev/go-fabric/datatype"
+	"thingfabric.dev/go-fabric/diagreport"
 	"thingfabric.dev/go-fabric/node"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -236,10 +237,11 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 	}
 	opts := s.pairOptions()
 	opts.TermsAndConditions = terms
-	use, reason := bleChoice(s.opts.BLE != nil, pc, a.NetworkOnly, wifi, thread)
+	central := s.ble()
+	use, reason := bleChoice(central != nil, pc, a.NetworkOnly, wifi, thread)
 	switch {
 	case use:
-		opts.BLE, opts.WiFi, opts.Thread = s.opts.BLE, wifi, thread
+		opts.BLE, opts.WiFi, opts.Thread = central, wifi, thread
 		attrs := bleUsed(wifi, thread, a.WifiCredentialsID, a.ThreadDatasetID)
 		var stale *staleDataset
 		if thread != nil {
@@ -249,21 +251,45 @@ func cmdCommissionWithCode(ctx context.Context, s *Server, c *call) (any, *proto
 		}
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble", attrs...)
 		s.logStale(ctx, "commission", stale)
-	case s.opts.BLE != nil:
+	case central != nil:
 		s.log.LogAttrs(ctx, slog.LevelInfo, "fabricserver.commission.ble_skipped", bleSkipped(reason)...)
 	}
 	opts.SearchTimeout = s.searchTimeout(timeout)
+	known := s.onFabric()
 	n, err := s.pair(ctx, controller.ByCode(*a.Code), opts)
-	if err != nil {
-		return nil, commissionError(err)
-	}
-	return s.commissioned(n)
+	return s.commissioned(ctx, known, n, err)
 }
 
-// commissioned is the answer of a commissioning: the new node's data.
-func (s *Server) commissioned(n *client.Node) (any, *protocol.Error) {
+// onFabric are the nodes commissioned now.
+func (s *Server) onFabric() map[*client.Node]bool {
+	nodes := map[*client.Node]bool{}
+	for _, n := range s.b().Registry().Commissioned() {
+		nodes[n] = true
+	}
+	return nodes
+}
+
+// commissioned is the answer of a commissioning that ended with n and err: the
+// new node's data when the device joined our fabric, whatever failed after that
+// — the node's first read, a save —, for a client told of a failure would pair a
+// device that no longer takes its code. The failure is logged, with the report
+// that holds it. An error of a node that was on our fabric before (known), or
+// that another command commissions, is this command's: it commissioned nothing.
+// matterjs-server answers such a failure
+// (packages/ws-controller/src/controller/ControllerCommandHandler.ts:2549-2553,
+// :2593-2598 at 8e5c5ea4; docs/protocol.md).
+func (s *Server) commissioned(ctx context.Context, known map[*client.Node]bool, n *client.Node, err error) (any, *protocol.Error) {
+	if err != nil && (!joined(n) || known[n] || errors.Is(err, client.ErrFabricOperationInProgress)) {
+		return nil, commissionError(err)
+	}
 	d, ok := s.nodeDataOf(n)
-	if !ok {
+	switch {
+	case !ok && err != nil:
+		return nil, commissionError(err)
+	case err != nil:
+		report, _ := diagreport.ReportID(err)
+		s.log.ErrorContext(ctx, "fabricserver.commission.incomplete", slog.Uint64("node_id", d.NodeID), slog.String("report", report), slog.Any("error", err))
+	case !ok:
 		return nil, protocol.Errorf(protocol.NodeCommissionFailed, "the commissioned node has no peer address").WithReason(protocol.ReasonOther)
 	}
 	return d, nil
@@ -329,11 +355,9 @@ func cmdCommissionOnNetwork(ctx context.Context, s *Server, c *call) (any, *prot
 	}
 	opts := s.pairOptions()
 	opts.TermsAndConditions = terms
+	known := s.onFabric()
 	n, err := s.pairOnNetwork(ctx, controller.ByPasscode(id, *a.SetupPinCode), want, s.searchTimeout(timeout), opts)
-	if err != nil {
-		return nil, commissionError(err)
-	}
-	return s.commissioned(n)
+	return s.commissioned(ctx, known, n, err)
 }
 
 // commissionFilter is the discovery filter of commission_on_network

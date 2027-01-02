@@ -304,27 +304,30 @@ func TestBridgeOneClient(t *testing.T) {
 	e.redialBridge(fsclient.Options{NoListen: true})
 }
 
+// refusal is why a declaration, or the first device it refused, was refused;
+// empty when nothing was.
+func refusal(res fsclient.DeclareResult, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	for _, d := range res.Devices {
+		if d.Error != "" {
+			return d.Error
+		}
+	}
+	return ""
+}
+
+// TestBridgeErrors: a declaration that cannot be read is refused whole, a
+// device the half cannot build on its own.
 func TestBridgeErrors(t *testing.T) {
 	e := newEnv(t, bridgeapi.Options{})
+	// A document whose devices cannot be told apart is refused whole.
 	for _, c := range []struct{ doc, want string }{
 		{`{}`, "devices is required"},
 		{`{"devices":[], "extra": 1}`, `unknown field "extra"`},
 		{`{"devices":[{"type":"OnOffLight"}]}`, "devices[0].key"},
-		{`{"devices":[{"key":"a","type":"Toaster"}]}`, `no device type "Toaster"`},
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Nope":{}}}]}`, `devices[0].clusters.Nope: no cluster "Nope"`},
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"AccessControl":{}}}]}`, "no typed package"},
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"initial":{"nope":1}}}}]}`, `devices[0].clusters.OnOff.initial.nope`},
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"initial":{"onOff":3}}}}]}`, `initial.onOff: JSON value does not fit its type: value: want a boolean, got 3`},
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"bogus":1}}}]}`, `unknown field "bogus"`},
 		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{},"onoff":{}}}]}`, `member "onoff" is given twice`},
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"features":["Nope"]}}}]}`, `no feature "Nope"`},
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"handle_commands":["Fly"]}}}]}`, `no command "Fly"`},
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Thermostat":{}}}]}`, "devices[0] (a):"},
-		// The kit's refusal, with its message: the assembler mounts a
-		// bridged device's Identify and takes only its handlers (go-fabric
-		// v0.12.1: HandleIdentify, HandleTriggerEffect).
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Identify":{"initial":{"identifyTime":1}}}}]}`, "Identify"},
-		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"handle_commands":["Toggle","Nope"]}}}]}`, `no command "Nope"`},
 		{`{"devices":[{"key":"a","type":"OnOffLight"},{"key":"a","type":"OnOffLight"}]}`, "also the key of devices[0]"},
 		// The caps: a key's length in bytes and the devices per declaration,
 		// each refusal naming its cap.
@@ -336,6 +339,27 @@ func TestBridgeErrors(t *testing.T) {
 		var perr *protocol.Error
 		if !errors.As(err, &perr) || perr.ErrorCode != protocol.InvalidArguments || !strings.Contains(perr.Details, c.want) {
 			t.Errorf("%s: %v, want %q", c.doc, err, c.want)
+		}
+	}
+	for _, c := range []struct{ doc, want string }{
+		{`{"devices":[{"key":"a","type":"Toaster"}]}`, `no device type "Toaster"`},
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Nope":{}}}]}`, `devices[0].clusters.Nope: no cluster "Nope"`},
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"AccessControl":{}}}]}`, "no typed package"},
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"initial":{"nope":1}}}}]}`, `devices[0].clusters.OnOff.initial.nope`},
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"initial":{"onOff":3}}}}]}`, `initial.onOff: JSON value does not fit its type: value: want a boolean, got 3`},
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"bogus":1}}}]}`, `unknown field "bogus"`},
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"features":["Nope"]}}}]}`, `no feature "Nope"`},
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"handle_commands":["Fly"]}}}]}`, `no command "Fly"`},
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Thermostat":{}}}]}`, "devices[0] (a):"},
+		// The kit's refusal, with its message: the assembler mounts a
+		// bridged device's Identify and takes only its handlers (go-fabric
+		// v0.12.1: HandleIdentify, HandleTriggerEffect).
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"Identify":{"initial":{"identifyTime":1}}}}]}`, "Identify"},
+		{`{"devices":[{"key":"a","type":"OnOffLight","clusters":{"OnOff":{"handle_commands":["Toggle","Nope"]}}}]}`, `no command "Nope"`},
+	} {
+		res, err := e.host.Declare(e.ctx, doc(c.doc))
+		if err != nil || !strings.Contains(refusal(res, err), c.want) {
+			t.Errorf("%s: %+v %v, want %q", c.doc, res, err, c.want)
 		}
 	}
 	// A key at the cap is accepted.

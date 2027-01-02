@@ -79,6 +79,41 @@ func lifeRegistry(t *testing.T) (*nodeRegistry, context.Context) {
 	return r, ctx
 }
 
+// onMessage calls f for each record with the message msg.
+type onMessage struct {
+	slog.Handler
+	msg string
+	f   func()
+}
+
+func (o onMessage) Enabled(context.Context, slog.Level) bool { return true }
+func (o onMessage) WithAttrs([]slog.Attr) slog.Handler       { return o }
+func (o onMessage) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == o.msg {
+		o.f()
+	}
+	return nil
+}
+
+// TestReadyNodeHasItsRoute: a node that is told as ready answers at its route,
+// so a client that waited for it is not turned away.
+func TestReadyNodeHasItsRoute(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	ready := 0
+	r.log = slog.New(onMessage{Handler: slog.DiscardHandler, msg: "fabricserver.bridge.ready", f: func() {
+		ready++
+		if r.routes.get("kitchen") == nil {
+			t.Error("ready without its route")
+		}
+	}})
+	if _, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"}); err != nil {
+		t.Fatal(err)
+	}
+	if ready != 1 {
+		t.Fatalf("told as ready %d times", ready)
+	}
+}
+
 // TestCreateRollbackThatCannotStop: a Create whose save fails and whose
 // rollback cannot stop the node keeps that node held — the next Create of
 // the label gets another key, and the daemon's stop stops it.
@@ -576,10 +611,11 @@ func TestTombstonedKeyNotReused(t *testing.T) {
 }
 
 // TestCreateRollbackRemovesTheStore: a Create whose start
-// fails after the node wrote its store removes that store on a tombstone,
-// and clears the tombstone.
+// fails after the node wrote its store removes that store, also while
+// nothing can be saved (a full disk), so the label keeps its key.
 func TestCreateRollbackRemovesTheStore(t *testing.T) {
 	r, ctx := lifeRegistry(t)
+	starting := r.nodeLifecycle
 	storeWriting(ctx, r, true)
 	if _, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"}); err == nil {
 		t.Fatal("a Create whose start failed succeeded")
@@ -587,8 +623,47 @@ func TestCreateRollbackRemovesTheStore(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(r.dir, registryStore("kitchen"))); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the failed start's store: %v; want removed", err)
 	}
-	if d := readRegistry(t, r.dir); len(d.Nodes) != 0 || len(d.Removing) != 0 {
-		t.Fatalf("nodes.json after the rollback: %+v; want empty", d)
+	if _, err := os.Stat(filepath.Join(r.dir, registryFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("nodes.json after a Create that made no node: %v; want none", err)
+	}
+
+	nodesJSON := filepath.Join(r.dir, registryFile)
+	if err := os.Mkdir(nodesJSON, 0o700); err != nil { // every save fails
+		t.Fatal(err)
+	}
+	if _, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"}); err == nil {
+		t.Fatal("a Create whose start failed succeeded")
+	}
+	if left := r.unnamedStores(); len(left) != 0 {
+		t.Fatalf("stores left by a failed Create without a save: %v", left)
+	}
+	if err := os.Remove(nodesJSON); err != nil {
+		t.Fatal(err)
+	}
+	r.nodeLifecycle = starting
+	if e, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"}); err != nil || e.Key != "kitchen" {
+		t.Fatalf("the next Create: key %q, %v", e.Key, err)
+	}
+}
+
+// TestFailedCreateStoreThatStays: a failed Create's store that cannot be
+// removed is named, and recorded for the next start.
+func TestFailedCreateStoreThatStays(t *testing.T) {
+	r, ctx := lifeRegistry(t)
+	log := storeWriting(ctx, r, true)
+	wal := filepath.Join(r.dir, registryStore("kitchen")+"-wal")
+	if err := os.Mkdir(wal, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, wal, "x")
+	if _, err := r.Create(ctx, fabricui.NodeSpec{Label: "kitchen"}); err == nil {
+		t.Fatal("a Create whose start failed succeeded")
+	}
+	if !strings.Contains(log.String(), "fabricserver.registry.removal_failed node=kitchen") {
+		t.Errorf("the log:\n%s", log)
+	}
+	if d := readRegistry(t, r.dir); len(d.Removing) != 1 || d.Removing[0].Key != "kitchen" {
+		t.Errorf("nodes.json: %+v; want the tombstone of kitchen", d)
 	}
 }
 

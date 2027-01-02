@@ -458,3 +458,31 @@ func TestStoreReplaceWhileRead(t *testing.T) {
 		}
 	}
 }
+
+// TestStoreLeftoverThatStays: a staged upload that cannot be removed is no
+// reason not to open.
+func TestStoreLeftoverThatStays(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs directory permissions that bind")
+	}
+	dir := filepath.Join(t.TempDir(), "ota")
+	s := open(t, dir)
+	if err := s.Orphans(); err != nil {
+		t.Fatal(err)
+	}
+	staged := filepath.Join(s.UploadDir(), "0123456789abcdef0123456789abcdef.ota")
+	if err := os.WriteFile(staged, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(s.UploadDir(), 0o500); err != nil { //nolint:gosec // a directory needs its x bit
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(s.UploadDir(), 0o700) }) //nolint:gosec // as above
+	s = open(t, dir)
+	if err := s.Orphans(); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("Orphans: %v", err)
+	}
+	if err := s.Put(context.Background(), "fff1.8001.local.1", []byte("whole")); err != nil {
+		t.Fatal(err)
+	}
+}

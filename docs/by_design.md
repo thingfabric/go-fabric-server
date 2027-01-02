@@ -333,7 +333,12 @@ holds its stream there after the client that opened it left. Here the server
 remembers which connection sent the `ProvideOffer` (without a session id) or
 the `SolicitOffer`, on either command, and sends the camera an `EndSession`
 when that connection closes. An offer still unanswered then is waited for up to
-ten seconds, since only the answer names the session to end. Everything else
+ten seconds, since only the answer names the session to end; that goes for the
+offer of a `camera_start_stream` too. An `EndSession` that fails is tried again
+after the camera's next reports, three times at most and 30 seconds apart, as
+go-fabric does for a `camera_start_stream`
+(`controller/camera/service.go:543-547` at v0.52.0); without the server's
+subscription to the camera there are no reports and no further try. Everything else
 about such a session stays as there: it has no owner, its signals go to every
 connection opted in, any client can answer, signal for and stop it, and its end
 is a `camera_session_ended` to the connections that hear those. A new offer in
@@ -391,10 +396,23 @@ do not exclude each other.
 `handle_writes`/`handle_commands` the kit applies a write and answers a
 command from its state, and the host sees `changed`: a host that only mirrors
 state would otherwise have to answer every controller request in time, and
-a host that is slow or away would make every command fail. A host that
+a host that is slow would make every command fail. A host that
 opted in and misses a deadline is not asked for a while (protocol.md, *Writes
 and commands the host answers*): a command handed on after its controller gave
 up would move a device nobody expects to move.
+
+**B47 — devices without a client are not reachable.** The server holds the state
+of a host's devices and could go on answering for them. It does for 2 minutes,
+which spans a restart of the host; then every device is served as not reachable
+and its commands and writes fail, also those the host did not opt into: a
+controller told Success where nothing switches is worse off than one told
+FAILURE. A write of the value an attribute already has changes nothing and still
+succeeds. NodeLabel, Identify, group membership, scenes and bindings are mounted
+by go-fabric beside the device's servers (`endpoint/materialize.go:88-92`,
+`:170-177`, `:213-218` at v0.52.0) and go on, so a recalled scene can still change
+served values where go-fabric applies them itself
+(`cluster/core/scenes_attributes.go:418-423` at v0.52.0); the host's next
+declaration puts them right.
 
 **B45 — a lock's PIN codes are the server's to check.** A command in
 `handle_commands` is the host's whole, go-fabric's checks for it included
@@ -423,12 +441,19 @@ OTA images may take 1 GiB in all: nothing removes them by itself, and they lie
 on the disk of the databases. What was stored before stays usable.
 
 **B13 — a declaration is the whole topology.** `declare` replaces the
-topology: a key the document no longer names is removed and its endpoint
-number forgotten (go-fabric `node/reserve.go`, `Batch.Forget`): a host
-that restarts declares what it has, and the node
-forgets the endpoint numbers of what it no longer has without a second
-command; an unchanged device is left as it is, so its subscriptions and
-endpoint stay.
+topology: a key the document no longer names is removed, so a host that
+restarts declares what it has and needs no second command for what it no
+longer has; an unchanged device is left in place, so its subscriptions and
+endpoint stay, and takes the values the document states: after a pause only the
+host knows what its devices are, and a lamp switched off meanwhile must not stay
+on for the controllers. What the node keeps of a key — its endpoint number, a lock's
+codes — is not the document's to delete: a host that declares before its
+devices are loaded looks like one that lost them, and a deleted number or code
+does not come back. It is kept for 30 days of the daemon's running time
+(protocol.md, *What stays of a device that is no longer declared*), which
+bounds it, and freed at once only by `forget`. One device the half cannot build
+does not take the others with it: it is refused in its own entry, and one that
+is served stays as it was.
 
 **B23 — a device node's key is its registry name.** The `--bridge-*`
 node is `default`, a registry node's key is allocated once from its label

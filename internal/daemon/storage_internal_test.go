@@ -43,11 +43,14 @@ func TestStartTidiesSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	gone := []string{"server.json.tmp-1", "nodes.json.tmp-22", "bridge-credentials.json.tmp-333"}
+	gone := []string{"server.json.tmp-1", "nodes.json.tmp-22", "bridge-credentials.json.tmp-333", "server.json.tmp", "nodes.json.tmp"}
 	for _, n := range gone {
 		write(n, "secret", 0o600)
 	}
-	write("other.json.tmp-1", "the operator's", 0o600)
+	kept := []string{"other.json.tmp-1", "other.json.tmp"}
+	for _, n := range kept {
+		write(n, "the operator's", 0o600)
+	}
 	write(controllerapi.SettingsFile, `{}`, 0o644)
 	write(registryFile, `{"nodes":[]}`, 0o644)
 	write(bridgeCredentialsFile, `{"passcode":20202022}`, 0o640)
@@ -63,8 +66,10 @@ func TestStartTidiesSettings(t *testing.T) {
 			t.Errorf("no log line on %s", n)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "other.json.tmp-1")); err != nil {
-		t.Error(err)
+	for _, n := range kept {
+		if _, err := os.Lstat(filepath.Join(dir, n)); err != nil {
+			t.Error(err)
+		}
 	}
 	if runtime.GOOS == "windows" {
 		return
@@ -130,5 +135,28 @@ func TestSecretFileOwnerAndSize(t *testing.T) {
 	}
 	if _, _, err := apiToken(Config{TokenFile: path}, false, discard()); err == nil || !strings.Contains(err.Error(), "larger") {
 		t.Errorf("a file of %d bytes: %v", maxSecretFile+1, err)
+	}
+}
+
+// TestLeftoverThatStays: a temporary file that cannot be removed is told and
+// does not stop the start.
+func TestLeftoverThatStays(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs directory permissions that bind")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "server.json.tmp-1"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil { //nolint:gosec // a directory needs its x bit
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // as above
+	var logs lockedBuffer
+	if err := tidySettings(dir, slog.New(slog.NewTextHandler(&logs, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if got := logs.String(); !strings.Contains(got, "level=WARN msg=fabricserver.storage.leftover_kept file=server.json.tmp-1") || strings.Contains(got, "secret ") {
+		t.Fatalf("the log: %s", got)
 	}
 }

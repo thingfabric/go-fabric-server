@@ -1,0 +1,80 @@
+{
+  "release": "v0.2.1",
+  "commit": "00e717ebaebf3c39db407e76e318698251488f26",
+  "go_fabric": "github.com/SukramJ/go-fabric@v0.11.0",
+  "go": "go1.27.5",
+  "written": "2027-01-01",
+  "commands": [
+    "reference-bridge --db /work/device.db --listen :5541 --passcode 20202024 --discriminator 3333 --log-level warn --attestation-dir /work/attestation",
+    "fabric-server --listen 127.0.0.1:5580 --token token-of-the-fixture --storage-path /out/data --trust development --log-level info --bridge --bridge-listen :5540 --bridge-passcode 20202022",
+    "reference-controller --db /work/controller.db --attestation accept pair --code MT:-24J0AFN000O0648G00 --node-id 4660",
+    "reference-controller --db /work/controller.db --attestation accept write 4660 0/BasicInformation/NodeLabel \"Node label 1\"",
+    "reference-controller --db /work/controller.db --attestation accept write 4660 3/BridgedDeviceBasicInformation/NodeLabel \"My lamp\"",
+    "reference-controller --db /work/controller.db --attestation accept write 4660 4/BridgedDeviceBasicInformation/NodeLabel \"My plug\""
+  ],
+  "stopped": "SIGTERM",
+  "sealed": false,
+  "fabric_id": 16014398735182715095,
+  "compressed_fabric_id": 15826097578528992912,
+  "fabric_label_sent": "  Our house with a label far beyond 32 bytes  ",
+  "fabric_label": "  Our house with a label far beyond 32 bytes  ",
+  "credentials": {
+    "thread": [
+      {
+        "id": "default"
+      }
+    ],
+    "wifi": [
+      {
+        "id": "default",
+        "ssid": "fixture-wifi"
+      },
+      {
+        "id": "garden",
+        "ssid": "fixture-garden"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "node_id": 4228903577301918088,
+      "is": "reference-bridge",
+      "attributes": {
+        "0/40/18": "11fb84c927fc2c02e92e17e2912078c7",
+        "0/40/5": "Node label 0",
+        "0/62/5": 1
+      }
+    },
+    {
+      "node_id": 4660,
+      "is": "default",
+      "attributes": {},
+      "foreign": true
+    }
+  ],
+  "bridges": [
+    {
+      "key": "default",
+      "devices": [
+        {
+          "key": "lamp",
+          "declaration": {
+            "key": "lamp",
+            "type": "OnOffLight",
+            "name": "Lamp"
+          },
+          "endpoint": 3
+        },
+        {
+          "key": "plug",
+          "declaration": {
+            "key": "plug",
+            "type": "OnOffPlugInUnit",
+            "name": "Plug"
+          },
+          "endpoint": 4
+        }
+      ]
+    }
+  ]
+}

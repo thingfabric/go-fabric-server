@@ -5,15 +5,20 @@ package controllerapi_test
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/client"
 	"thingfabric.dev/go-fabric/controller/commissioner"
+	"thingfabric.dev/go-fabric/datatype"
 
 	fsclient "thingfabric.dev/go-fabric-server/client"
 	"thingfabric.dev/go-fabric-server/controllerapi"
+	"thingfabric.dev/go-fabric-server/protocol"
 )
 
 // heldPairing is a backend whose Pair reports steps and then waits for its
@@ -96,4 +101,116 @@ func TestCommissioningFollowsItsClient(t *testing.T) {
 			gone()
 		})
 	}
+}
+
+// pairingBackend answers a pairing with what after makes of its outcome, or
+// with what instead does in its place.
+type pairingBackend struct {
+	controllerapi.Backend
+	instead func() (*client.Node, error)
+	step    func(controller.PairingStep)
+	after   func(*client.Node, error) (*client.Node, error)
+}
+
+func (p *pairingBackend) Pair(ctx context.Context, target controller.PairTarget, o controller.PairOptions) (*client.Node, error) {
+	if p.instead != nil {
+		return p.instead()
+	}
+	report := o.Progress
+	o.Progress = func(ctx context.Context, st controller.PairingStep) {
+		if p.step != nil {
+			p.step(st)
+		}
+		if report != nil {
+			report(ctx, st)
+		}
+	}
+	n, err := p.Backend.Pair(ctx, target, o)
+	if p.after != nil {
+		return p.after(n, err)
+	}
+	return n, err
+}
+
+// TestCommissionedAllTheSame: a commissioning that fails after the device joined
+// answers the node.
+func TestCommissionedAllTheSame(t *testing.T) {
+	commission := func(t *testing.T, e *env, command string) (fsclient.Node, error) {
+		t.Helper()
+		payload, err := e.dev.Node().SetupPayload()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if command == "commission_with_code" {
+			return e.client.CommissionWithCode(e.ctx, payload.QR, true)
+		}
+		pc, err := controller.ParsePairingCode(payload.QR)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.client.CommissionOnNetwork(e.ctx, pc.Passcode, 0, 0, "")
+	}
+	backend := func(p *pairingBackend) envOptions {
+		return envOptions{backend: func(b controllerapi.Backend) controllerapi.Backend {
+			p.Backend = b
+			return p
+		}}
+	}
+	for _, command := range []string{"commission_with_code", "commission_on_network"} {
+		t.Run("the first read fails, "+command, func(t *testing.T) {
+			e := newEnv(t, backend(&pairingBackend{after: func(n *client.Node, _ error) (*client.Node, error) {
+				return n, fmt.Errorf("the node's start: %w", context.DeadlineExceeded)
+			}}))
+			n, err := commission(t, e, command)
+			if err != nil {
+				t.Fatalf("the device joined, and the answer is %v", err)
+			}
+			if nodes, err := e.client.GetNodes(e.ctx, false); err != nil || len(nodes) != 1 || nodes[0].NodeID != n.NodeID {
+				t.Errorf("answered node %d, get_nodes %+v %v", n.NodeID, nodes, err)
+			}
+		})
+	}
+	t.Run("the store refuses the node", func(t *testing.T) {
+		var db *sql.DB
+		p := &pairingBackend{step: func(st controller.PairingStep) {
+			if st.Name == "GeneralCommissioning.Complete" && st.Phase == controller.PairingSucceeded {
+				if _, err := db.Exec("PRAGMA query_only=ON"); err != nil {
+					t.Error(err)
+				}
+			}
+		}}
+		var failed error
+		p.after = func(n *client.Node, err error) (*client.Node, error) {
+			failed = err
+			return n, err
+		}
+		o := backend(p)
+		o.configure = func(c *controller.Config) {
+			db = c.DB
+			db.SetMaxOpenConns(1)
+		}
+		e := newEnv(t, o)
+		defer func() { _, _ = db.Exec("PRAGMA query_only=OFF") }()
+		_, err := commission(t, e, "commission_with_code")
+		if failed == nil {
+			t.Fatal("the store took the node")
+		}
+		if err != nil {
+			t.Errorf("the device joined, and the answer is %v", err)
+		}
+	})
+	t.Run("a node that was there before", func(t *testing.T) {
+		p := &pairingBackend{}
+		e := newEnv(t, backend(p))
+		n := e.commission()
+		node := e.ctrl.Registry().GetByAddress(e.ctrl.Fabric().AddressOf(datatype.NodeID(n.NodeID)))
+		for _, fail := range []error{client.ErrAlreadyCommissioned, client.ErrFabricOperationInProgress, client.ErrClosed, context.Canceled} {
+			p.instead = func() (*client.Node, error) { return node, fail }
+			if _, err := e.client.CommissionWithCode(e.ctx, "MT:Y.K90Q1212-10648G00", true); err == nil {
+				t.Errorf("%v: answered as commissioned", fail)
+			} else if pe := (*protocol.Error)(nil); !errors.As(err, &pe) || pe.ErrorCode != protocol.NodeCommissionFailed {
+				t.Errorf("%v: %v", fail, err)
+			}
+		}
+	})
 }

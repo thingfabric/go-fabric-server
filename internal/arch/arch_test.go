@@ -135,7 +135,7 @@ var facade = map[string]bool{
 // bridgeapi's cluster/spec exception. test/cert/dut's is no gap: a test tool's.
 var exceptions = map[string]map[string]string{
 	"bridgeapi": {
-		"store": "the port doorlockdef.AuthStore names store.DoorLockAuth and store.SettingKey in its methods, and node has no aliases for them",
+		"store": "the port doorlockdef.AuthStore names store.DoorLockAuth and store.SettingKey in its methods, and node has no aliases for them; the settings of node.Node.Store take a store.Setting",
 	},
 	"test/cert/dut": {
 		"icd/checkin": "the certification suite reads a Check-In's payload, which the launcher encodes again from the counter go-fabric logs",
@@ -210,6 +210,7 @@ var layers = map[string][]string{
 	}, // the rule for Eve's plug (refresh.go)
 	"cmd/fabric-server":  {"internal/daemon"},
 	"test/cert/dut":      {"client", "internal/daemon", "protocol/schema"},
+	"test/soak":          {},
 	"script/certline":    {},
 	"script/coverfloor":  {},
 	"script/citecheck":   {},
@@ -226,6 +227,8 @@ var testLayers = map[string][]string{
 	"protocol/schema": {vendorRoot},
 	"bridgeapi":       {"client", "internal/daemon", "controllerapi"},
 	"internal/daemon": {"client"},
+	// Both halves on the daemon's mux, as bridgeapi's tests.
+	"test/soak": {"client", "internal/daemon", "controllerapi", "bridgeapi"},
 }
 
 // uiUsers are the packages that may import go-fabric-ui: the daemon,

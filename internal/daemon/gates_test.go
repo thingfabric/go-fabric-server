@@ -220,7 +220,7 @@ func TestIngressSpoofedHeaders(t *testing.T) {
 // against rebinding forms — case, trailing dots, ports, IPv6 literals,
 // look-alike names, an empty Host — on /ws, /bridge and /health.
 func TestAPIHostRules(t *testing.T) {
-	h, err := apiHandler(Config{}, mustListen(t, "127.0.0.1:5580"), nil, newBridgeRoutes(), nil)
+	h, err := apiHandler(Config{}, mustListen(t, "127.0.0.1:5580"), newAPISurface(nil, newBridgeRoutes()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestAPIHostRules(t *testing.T) {
 // ?token= is not read, and every route (the status route too) needs it.
 func TestTokenForms(t *testing.T) {
 	const tok = "right"
-	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), nil, newBridgeRoutes(), nil)
+	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), newAPISurface(nil, newBridgeRoutes()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,12 +316,12 @@ func TestEveryRouteBehindTheToken(t *testing.T) {
 	}
 	srv := bridgeapi.New(bridgeapi.Options{Surface: matter16})
 	routes := newBridgeRoutes(routeHalf{Key: fabricui.DefaultNodeKey, Server: srv}, routeHalf{Key: "second", Server: srv})
-	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), api, routes, nil)
+	h, err := apiHandler(Config{Token: tok}, mustListen(t, "0.0.0.0:5580"), newAPISurface(api, routes), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	patterns, clients := map[string]bool{}, 0
-	for _, r := range apiRoutes(api, routes, "test") {
+	for _, r := range apiRoutes(newAPISurface(api, routes), "test") {
 		method, path, ok := strings.Cut(r.pattern, " ")
 		if !ok {
 			method, path = http.MethodGet, r.pattern

@@ -6,18 +6,100 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `remove_node` takes `forget`: with `true` a node is removed here even when its
+  device does not answer, because it broke or was reset. A device that still
+  holds the fabric needs a factory reset before it can be commissioned again.
+  Without it nothing changes, and the error names it.
+- Go client: `ForgetNode`; `ErrUnanswered`, which tells a request that was sent
+  and has no answer from one that was never sent; `Err`, the reason a connection
+  ended. The package documentation says what a host does after the end.
+- `--require-existing-store` (add-on: `require_existing_store`): the daemon does
+  not start on a storage directory without its databases, instead of beginning a
+  new fabric. For an installation whose disk may not be there at the start.
+- `--health-check listen` asks the address of `--listen`; the image uses it.
+
 ### Changed
 
+- **A part that cannot start no longer stops the others.** The controller, each
+  bridge node, the web UI, Bluetooth, updates over the air and the backup start on
+  their own. What can pass, such as a port in use, an interface that is not there
+  yet or a full disk, is tried again in the background. `/health` answers 200
+  while the controller or a bridge node serves, with `"status": "degraded"` and
+  the `missing` parts; `/ws`, `/bridge` and `/ota-upload` answer 503 while theirs
+  does not. The daemon ends only when nothing can serve.
+- The whole stop has one deadline, 50 seconds, and a part that hangs leaves the
+  databases time to close.
 - **The matterjs-server pin of the `/ws` contract is 1.6.2** (`8e5c5ea4`, was
   1.6.1). The schema version stays 15, and no command, argument or event is new.
   Three things about WebRTC signalling wait on go-fabric (`docs/protocol.md`,
   "Not yet adopted").
+- `set_acl_entry`, `write_attribute`: an access control list that leaves this
+  controller without administration of the device is refused. The device would
+  refuse its removal too, until a factory reset.
+- **Go client, breaking:** `Events` is closed when the connection ends; a receive
+  outside a `range` needs the second value. `OpenBasicCommissioningWindow` fails
+  on a server that does not know the basic window instead of opening another one.
+- **`/bridge`: `bridge_schema_version` is 5.** A device a declaration leaves out
+  keeps its endpoint number and, as a lock, its users, codes and schedules for 30
+  days of running time; they were deleted at once. `forget` deletes them at once.
+  Forget a key before you give it to another device.
+- `/bridge`: a device that cannot be built is refused alone, in the `error` of its
+  entry; the others are declared. The whole declaration was refused before.
+- `/bridge`: two minutes without a client, the devices are not reachable and
+  refuse commands and writes. They looked reachable and did nothing.
 - `device_command`, `batched_device_commands`: `command_name` is taken with
   separators too (`move_to_level`), as matterjs-server takes it. It was refused
   with error 8.
 
 ### Fixed
 
+- An update no longer keeps the daemon from starting because of a
+  `--bridge-extensions` id that go-fabric has removed; the log names it.
+- An update together with a new sealing key works in one start.
+- A power cut while a token or key file is created no longer leaves an empty one
+  that stops the next start.
+- A database that is gone although the installation had one is reported, in the
+  log, `/health` and the web UI.
+- The fabric label survives the loss of `server.json`.
+- A deletion of a bridge node that was cut short is finished at the next start.
+- A bridge node whose start did not complete keeps running and is tried again.
+- Add-on: the web UI opens as soon as the Supervisor's gateway address exists.
+- Container and systemd: the restart policy, the stop timeout and the health check
+  fit the daemon's stop and `--listen`.
+- `/bridge`: a repeated declaration applies the values it states. A device that a
+  controller had changed meanwhile kept the other value.
+- `/bridge`: the commands of one connection take effect in the order sent.
+- `/bridge`: a lock whose stored codes could not be read gets them back at the
+  next declaration once they can; a `forget` that was refused no longer deletes
+  them.
+- The Python example for `/bridge` connects again after a lost connection.
+- A removal that the client's end or the daemon's stop cut short stays known as
+  unfinished, so its node can be removed after the restart.
+- A device that joined the fabric is answered as commissioned although a later
+  step failed; the log has the failure. It was answered as failed while the node
+  was in the list.
+- A command to a sleeping device that does not wake ends with `NodeNotResolving`.
+- Camera sessions of a client that went end, also one that was being opened and
+  one whose first end failed.
+- A client whose own subscription lost a report gets `subscription_ended`; it was
+  not told that a value was missing.
+- **Sealing: a key file is forced to the disk before anything is sealed under
+  it.** The add-on's start script, or a user, writes the key a moment before the
+  databases are sealed; a power cut in that moment could leave sealed databases
+  and an empty key file. Save a copy of `seal.key` all the same. A file system
+  that refuses it is logged (`fabricserver.seal.key_unsynced`).
+- Add-on: with `seal_databases` turned off again the daemon decides. A start that
+  failed before anything was sealed no longer locks the add-on, and its log no
+  longer advises a reset.
+- Add-on: a config folder that cannot be written, or a Supervisor that does not
+  answer at once, no longer keeps the add-on from starting; an empty
+  `api_token.new` left by an earlier start no longer draws a new API token.
+- Values the server reads on a schedule reach the clients: the consumption of an
+  Eve plug with older firmware and the Thread tables stood still on `/ws`, in
+  `attribute_updated` as well as in `get_node`, until the device reported another
+  change of the same cluster.
 - `camera_provide_ice_candidates`: two commands for one open session no longer
   mix. The candidates of a later command reach the camera after all of an
   earlier one.

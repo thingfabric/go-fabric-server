@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"thingfabric.dev/go-fabric/ble/bluez"
 	"thingfabric.dev/go-fabric/contract"
 	"thingfabric.dev/go-fabric/controller"
 	"thingfabric.dev/go-fabric/controller/ble/bletest"
@@ -117,8 +118,7 @@ func TestNodeRadioFlags(t *testing.T) {
 
 // TestRunRefusesNodeRadio: either flag without --bridge, and the
 // controller's adapter named again in either spelling, stop the start
-// before anything opens; a port that does not open stops it naming its
-// flag, and a peripheral already open is closed again.
+// before anything opens.
 func TestRunRefusesNodeRadio(t *testing.T) {
 	ctx := context.Background()
 	central := stubCentral(t, &fakeCentral{}, nil)
@@ -135,12 +135,6 @@ func TestRunRefusesNodeRadio(t *testing.T) {
 	}{
 		{func(c *Config) { c.BridgeBluetoothAdapter = "0" }, "--bridge-bluetooth-adapter needs --bridge"},
 		{func(c *Config) { c.BridgeWiFiInterface = "wlan0" }, "--bridge-wifi-interface needs --bridge"},
-		{func(c *Config) {
-			c.Bridge, c.Controller, c.Trust, c.BluetoothAdapter, c.BridgeBluetoothAdapter = true, true, "production", "0", "hci0"
-		}, "--bridge-bluetooth-adapter hci0 and --bluetooth-adapter 0 name the same adapter (hci0)"},
-		{func(c *Config) {
-			c.Bridge, c.Controller, c.Trust, c.BluetoothAdapter, c.BridgeBluetoothAdapter = true, true, "production", "hci1", "1"
-		}, "--bridge-bluetooth-adapter 1 and --bluetooth-adapter hci1 name the same adapter (hci1)"},
 	} {
 		c := base()
 		tc.edit(&c)
@@ -150,6 +144,14 @@ func TestRunRefusesNodeRadio(t *testing.T) {
 	}
 	if len(*central) != 0 || len(*adapters) != 0 || len(*ifaces) != 0 {
 		t.Fatalf("a refused start opened central %v, peripheral %v, wifi %v", *central, *adapters, *ifaces)
+	}
+	for _, c := range []struct{ central, node, want string }{
+		{"0", "hci0", "--bridge-bluetooth-adapter hci0 and --bluetooth-adapter 0 name the same adapter (hci0)"},
+		{"hci1", "1", "--bridge-bluetooth-adapter 1 and --bluetooth-adapter hci1 name the same adapter (hci1)"},
+	} {
+		if err := checkNodeRadio(Config{Bridge: true, Controller: true, BluetoothAdapter: c.central, BridgeBluetoothAdapter: c.node}); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%+v: %v", c, err)
+		}
 	}
 	if err := checkNodeRadio(Config{Bridge: true, Controller: true, BridgeBluetoothAdapter: "hci1", BluetoothAdapter: "0"}); err != nil {
 		t.Fatalf("two adapters: %v", err)
@@ -178,27 +180,31 @@ func TestRunRefusesNodeRadio(t *testing.T) {
 		t.Fatalf("own passcode: %v", err)
 	}
 
-	// The peripheral does not open: its flag, nothing else opened.
-	adapters, ifaces = stubNodeRadio(t, nil, errors.New("bluez: no such adapter"), nil, nil)
-	c = base()
-	c.Bridge, c.BridgeBluetoothAdapter, c.BridgeWiFiInterface = true, "1", "wlan0"
-	if err := Run(ctx, c, io.Discard); err == nil || err.Error() != "--bridge-bluetooth-adapter 1: bluez: no such adapter" {
-		t.Fatalf("peripheral: %v", err)
-	}
-	if !slices.Equal(*adapters, []string{"hci1"}) || len(*ifaces) != 0 {
-		t.Fatalf("peripheral: asked %v %v", *adapters, *ifaces)
-	}
-
-	// The driver does not open: its flag, and the open peripheral closed.
+	// A port that does not open is the node's start failed, for a reason
+	// that can pass, naming its flag; the one that is open stays so for the
+	// next try, and both are closed once.
 	radio := newTestRadio()
-	stubNodeRadio(t, radio, nil, nil, errors.New("wpasupplicant: no interface wlan9"))
-	c = base()
-	c.Bridge, c.BridgeBluetoothAdapter, c.BridgeWiFiInterface = true, "hci0", "wlan9"
-	if err := Run(ctx, c, io.Discard); err == nil || err.Error() != "--bridge-wifi-interface wlan9: wpasupplicant: no interface wlan9" {
-		t.Fatalf("wifi: %v", err)
+	adapters, ifaces = stubNodeRadio(t, radio, nil, nil, errors.New("wpasupplicant: no interface wlan9"))
+	r := newNodeRadio(Config{BridgeBluetoothAdapter: "1", BridgeWiFiInterface: "wlan9"}, discard())
+	for range 2 {
+		if err := r.open(ctx); err == nil || err.Error() != "--bridge-wifi-interface wlan9: wpasupplicant: no interface wlan9" || !passing(err) {
+			t.Fatalf("wifi: %v", err)
+		}
 	}
+	if !slices.Equal(*adapters, []string{"hci1"}) || len(*ifaces) != 2 {
+		t.Fatalf("asked %v %v", *adapters, *ifaces)
+	}
+	r.close()
+	r.close()
 	if radio.closed.Load() != 1 {
 		t.Fatalf("the peripheral closed %d times, want 1", radio.closed.Load())
+	}
+	if err := r.open(ctx); !errors.Is(err, errPartGone) {
+		t.Fatalf("an open after the stop: %v", err)
+	}
+	stubNodeRadio(t, nil, bluez.ErrUnsupported, nil, nil)
+	if err := newNodeRadio(Config{BridgeBluetoothAdapter: "1"}, discard()).open(ctx); err == nil || passing(err) {
+		t.Fatalf("a platform without BlueZ: %v", err)
 	}
 }
 

@@ -1,0 +1,121 @@
+{
+  "release": "v0.9.3",
+  "commit": "f4a8bc87d0cece045cb00739beb33446926c11ce",
+  "go_fabric": "github.com/SukramJ/go-fabric@v0.22.2",
+  "go": "go1.27.5",
+  "written": "2027-01-01",
+  "commands": [
+    "reference-bridge --db /work/device.db --listen :5541 --passcode 20202024 --discriminator 3333 --log-level warn",
+    "fabric-server --listen 127.0.0.1:5580 --token token-of-the-fixture --storage-path /out/data --trust development --log-level info --bridge --bridge-listen :5540 --bridge-passcode 20202022 --web 127.0.0.1:5590 --web-admin-source 127.0.0.1"
+  ],
+  "stopped": "SIGKILL",
+  "sealed": false,
+  "fabric_id": 18320068040535578605,
+  "compressed_fabric_id": 1006900266622813417,
+  "fabric_label_sent": "üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü",
+  "fabric_label": "üüüüüüüüüüüüüüüüüüüüüüüüüüüüüüüü",
+  "credentials": {
+    "thread": [
+      {
+        "extPanId": "1111111122222222",
+        "id": "default",
+        "networkName": "OpenThreadDemo"
+      }
+    ],
+    "wifi": [
+      {
+        "id": "default",
+        "ssid": "fixture-wifi"
+      },
+      {
+        "id": "garden",
+        "ssid": "fixture-garden"
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "node_id": 273486691461572173,
+      "is": "reference-bridge",
+      "attributes": {
+        "0/40/18": "11fb84c927fc2c02e92e17e2912078c7",
+        "0/40/5": "Node label 0",
+        "0/62/5": 1
+      }
+    },
+    {
+      "node_id": 10848303063595319517,
+      "is": "default",
+      "attributes": {
+        "0/40/18": "a5cae0367f20f48f353f7e55fb715ea7",
+        "0/40/5": "Node label 1",
+        "0/62/5": 1,
+        "3/57/18": "38ab490a5415dcd77dfbf5ea5e1eaa1c",
+        "3/57/5": "My lamp",
+        "4/57/18": "123c205ad1d3ad4f10f6cfaae5361460",
+        "4/57/5": "My plug"
+      }
+    },
+    {
+      "node_id": 16954283057644469146,
+      "is": "kueche",
+      "attributes": {
+        "0/40/18": "ce01c8b1d0a0b414d189e9b1193f0ad9",
+        "0/40/5": "Node label 2",
+        "0/62/5": 1,
+        "3/57/18": "38ab490a5415dcd77dfbf5ea5e1eaa1c",
+        "3/57/5": "My lamp",
+        "4/57/18": "123c205ad1d3ad4f10f6cfaae5361460",
+        "4/57/5": "My plug"
+      }
+    }
+  ],
+  "bridges": [
+    {
+      "key": "default",
+      "devices": [
+        {
+          "key": "lamp",
+          "declaration": {
+            "key": "lamp",
+            "type": "OnOffLight",
+            "name": "Lamp"
+          },
+          "endpoint": 3
+        },
+        {
+          "key": "plug",
+          "declaration": {
+            "key": "plug",
+            "type": "OnOffPlugInUnit",
+            "name": "Plug"
+          },
+          "endpoint": 4
+        }
+      ]
+    },
+    {
+      "key": "kueche",
+      "devices": [
+        {
+          "key": "lamp",
+          "declaration": {
+            "key": "lamp",
+            "type": "OnOffLight",
+            "name": "Lamp"
+          },
+          "endpoint": 3
+        },
+        {
+          "key": "plug",
+          "declaration": {
+            "key": "plug",
+            "type": "OnOffPlugInUnit",
+            "name": "Plug"
+          },
+          "endpoint": 4
+        }
+      ]
+    }
+  ]
+}

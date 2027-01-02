@@ -191,6 +191,8 @@ type outEntry struct {
 	key    string
 	build  func() []byte
 	policy policy
+	// dropped hears that a droppable entry was given up; nil for nobody.
+	dropped func()
 	// part is the key of the whole a coalescable entry is a part of
 	// (SendPart), "" for none; stamp orders the values of keyed entries.
 	part  string
@@ -253,6 +255,7 @@ type Conn struct {
 	seq           uint64
 	disposed      bool
 	capWarned     bool
+	dropped       int  // events given up since the connection queues
 	unanswered    int  // keepalive pings since the last pong or message
 	parked        bool // Serve's reader is not reading (setParked)
 	watchdog      *time.Timer
@@ -429,10 +432,26 @@ func (c *Conn) trySignalLocked(frame []byte) bool {
 }
 
 // SendOrdered sends an event frame in order. Under backpressure a
-// droppable frame (node_event, subscription_report) may be dropped
-// oldest-first; an undroppable one (node_added, node_removed,
-// endpoint_added, endpoint_removed, subscription_ended) never is.
+// droppable frame (node_event) may be dropped oldest-first; an undroppable
+// one (node_added, node_removed, endpoint_added, endpoint_removed,
+// subscription_ended) never is.
 func (c *Conn) SendOrdered(frame []byte, isDroppable bool) {
+	p := pinned
+	if isDroppable {
+		p = droppable
+	}
+	c.sendOrdered(frame, p, nil)
+}
+
+// SendDroppable is SendOrdered of a droppable frame whose loss somebody has to
+// hear of (subscription_report): dropped runs when the frame is given up, not
+// when the connection ends. It runs with the connection's lock held: it must
+// not block or call back into the connection.
+func (c *Conn) SendDroppable(frame []byte, dropped func()) {
+	c.sendOrdered(frame, droppable, dropped)
+}
+
+func (c *Conn) sendOrdered(frame []byte, p policy, dropped func()) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.disposed || frame == nil {
@@ -442,12 +461,8 @@ func (c *Conn) SendOrdered(frame []byte, isDroppable bool) {
 		c.directLocked(frame, eventShare)
 		return
 	}
-	p := pinned
-	if isDroppable {
-		p = droppable
-	}
 	c.seq++
-	c.enqueueLocked(&outEntry{key: "seq:" + strconv.FormatUint(c.seq, 10), build: func() []byte { return frame }, policy: p})
+	c.enqueueLocked(&outEntry{key: "seq:" + strconv.FormatUint(c.seq, 10), build: func() []byte { return frame }, policy: p, dropped: dropped})
 }
 
 // SendCoalescable sends the frame build returns. While the connection queues,
@@ -601,6 +616,9 @@ func (c *Conn) enforceCapLocked() {
 	for _, e := range c.outbox {
 		if len(c.outbox)-dropped > limit && e.policy == droppable {
 			dropped++
+			if e.dropped != nil {
+				e.dropped()
+			}
 			continue
 		}
 		kept = append(kept, e)
@@ -608,6 +626,7 @@ func (c *Conn) enforceCapLocked() {
 	clear(c.outbox[len(kept):])
 	c.outbox = kept
 	if dropped > 0 {
+		c.dropped += dropped
 		c.opts.Meter.count(c.ctx, MetricDropped, int64(dropped))
 		if !c.capWarned {
 			c.capWarned = true
@@ -695,8 +714,8 @@ func (c *Conn) drainLocked() {
 	}
 	if len(c.outbox) == 0 && c.inflightBytes == 0 {
 		c.queued = false
-		c.capWarned = false
-		c.log.Info("fabricserver.ws.drained")
+		c.log.Info("fabricserver.ws.drained", slog.Int("dropped", c.dropped))
+		c.capWarned, c.dropped = false, 0
 	}
 }
 

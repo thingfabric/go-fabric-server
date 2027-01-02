@@ -154,7 +154,7 @@ func mustListen(t *testing.T, s string) protocol.Listen {
 // names; a token or a Unix socket needs no Host check.
 func TestAPIHostCheck(t *testing.T) {
 	tcp := mustListen(t, "127.0.0.1:5580")
-	h, err := apiHandler(Config{}, tcp, nil, newBridgeRoutes(), nil)
+	h, err := apiHandler(Config{}, tcp, newAPISurface(nil, newBridgeRoutes()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestAPIHostCheck(t *testing.T) {
 			t.Errorf("loopback Host %s: %d", host, w.Code)
 		}
 	}
-	named, err := apiHandler(Config{ListenAllowedHosts: "ha.lan"}, tcp, nil, newBridgeRoutes(), nil)
+	named, err := apiHandler(Config{ListenAllowedHosts: "ha.lan"}, tcp, newAPISurface(nil, newBridgeRoutes()), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestAPIHostCheck(t *testing.T) {
 		{Config{Token: "token-of-the-test"}, "0.0.0.0:5580", http.StatusUnauthorized},
 		{Config{}, "unix:/run/x.sock", http.StatusOK},
 	} {
-		h, err := apiHandler(c.cfg, mustListen(t, c.listen), nil, newBridgeRoutes(), nil)
+		h, err := apiHandler(c.cfg, mustListen(t, c.listen), newAPISurface(nil, newBridgeRoutes()), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -486,6 +486,79 @@ func TestTokenFileRace(t *testing.T) {
 	}
 }
 
+// TestCreateSecretFileWhole: a secret file appears under its name only once it
+// is whole and synced, so a power cut leaves no empty one; an existing file is
+// not replaced, and no temporary file stays.
+func TestCreateSecretFileWhole(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "api_token")
+	saved := linkSecret
+	t.Cleanup(func() { linkSecret = saved })
+	linkSecret = func(from, to string) error {
+		if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the name is taken before the content is written: %v", err)
+		}
+		if b, err := os.ReadFile(from); err != nil || string(b) != "secret\n" {
+			t.Errorf("linked %q %v", b, err)
+		}
+		return saved(from, to)
+	}
+	if err := createSecretFile(path, []byte("secret\n")); err != nil {
+		t.Fatal(err)
+	}
+	linkSecret = saved
+	if err := createSecretFile(path, []byte("other\n")); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("an existing file: %v", err)
+	}
+	// A file system without hard links.
+	linkSecret = func(from, to string) error {
+		return &os.LinkError{Op: "link", Old: from, New: to, Err: errors.ErrUnsupported}
+	}
+	second := filepath.Join(dir, "second")
+	if err := createSecretFile(second, []byte("secret\n")); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{path, second} {
+		if b, err := os.ReadFile(p); err != nil || string(b) != "secret\n" {
+			t.Errorf("%s: %q %v", p, b, err)
+		}
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+		t.Errorf("left in the directory: %v", entries)
+	}
+}
+
+// TestBlankTokenFileDrawnAgain: a token file without a byte of content, which
+// a power cut during its creation leaves, held no token anybody has: a new one
+// is drawn. A probe draws none, and neither does a start through a link.
+func TestBlankTokenFileDrawnAgain(t *testing.T) {
+	for name, content := range map[string][]byte{"empty": nil, "zeros": make([]byte, 65)} {
+		path := filepath.Join(t.TempDir(), "api_token")
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := apiToken(Config{TokenFile: path}, false, discard()); err == nil {
+			t.Errorf("%s: a probe took it", name)
+		}
+		var logs bytes.Buffer
+		tok, created, err := apiToken(Config{TokenFile: path}, true, slog.New(slog.NewTextHandler(&logs, nil)))
+		if err != nil || !created || len(tok) != 64 || !strings.Contains(logs.String(), "fabricserver.token.blank") {
+			t.Errorf("%s: %d characters, created %v, %v, the log: %s", name, len(tok), created, err, logs.String())
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "target"), filepath.Join(dir, "api_token")
+	if err := errors.Join(os.WriteFile(target, nil, 0o600), os.Symlink(target, link)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := apiToken(Config{TokenFile: link}, true, discard()); err == nil || !strings.Contains(err.Error(), "is empty") {
+		t.Errorf("through a link: %v", err)
+	}
+}
+
 // TestGuardErrors: the refusals of the start rules' error paths.
 func TestGuardErrors(t *testing.T) {
 	dir := t.TempDir()
@@ -538,7 +611,7 @@ func TestGuardErrors(t *testing.T) {
 		t.Fatalf("the directory itself: %v %v", inside, err)
 	}
 	// A bad --listen-allowed-hosts entry through apiHandler.
-	if _, err := apiHandler(Config{ListenAllowedHosts: "a b"}, mustListen(t, "127.0.0.1:1"), nil, newBridgeRoutes(), nil); err == nil {
+	if _, err := apiHandler(Config{ListenAllowedHosts: "a b"}, mustListen(t, "127.0.0.1:1"), newAPISurface(nil, newBridgeRoutes()), nil); err == nil {
 		t.Fatal("a bad allowed host")
 	}
 	// The foreign-owner warning is silent for the daemon's own file.

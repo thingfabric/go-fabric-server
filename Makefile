@@ -97,7 +97,7 @@ workflow-lint: ## actionlint and zizmor over .github/workflows (pinned: ACTIONLI
 # The shell scripts: the add-on entrypoint, the compat job, the checks.
 # The lint job installs the pinned shellcheck (ci.yml); locally a missing
 # shellcheck is reported and skipped.
-SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/generate-custom-clusters.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh script/release-provenance.sh script/release-provenance_test.sh script/docker-context_test.sh script/cert/run-cert.sh script/cert/run-cert_test.sh
+SHELL_SCRIPTS := script/run.sh script/check-action-pins.sh script/check-protection.sh script/licenses.sh script/generate-custom-clusters.sh script/extract-release-notes.sh test/compat/run.sh test/addon/run_test.sh script/check-protection_test.sh script/release-provenance.sh script/release-provenance_test.sh script/docker-context_test.sh script/cert/run-cert.sh script/cert/run-cert_test.sh internal/daemon/testdata/upgrade/write.sh
 
 shellcheck: ## shellcheck the shell scripts (the add-on's run.sh, the compat job, the checks)
 	@if command -v shellcheck >/dev/null; then shellcheck $(SHELL_SCRIPTS) && echo "shellcheck: clean"; \
@@ -185,6 +185,16 @@ fuzz-smoke: ## every fuzz target: the decoders, the token and listener rules, th
 compat-python: ## the python-client compatibility job (PYTHON: a venv with test/compat/requirements.txt; COMPAT_BRIDGE=1 commissions a reference bridge)
 	test/compat/run.sh
 
+# Nine cycles of an installation, each in a process of its own and all at the
+# same time: a warm-up of two intervals at most, then five intervals of
+# SOAK_INTERVAL, about 20 minutes with 3m and one with 5s. The short form
+# judges goroutines, files and rows as the long one does, and of memory only
+# what grows fast (test/soak).
+SOAK_INTERVAL ?= 3m
+
+soak: ## look for memory, goroutines, files and rows the server keeps (SOAK_INTERVAL=5s: about a minute instead of 20)
+	FABRIC_SERVER_SOAK=$(SOAK_INTERVAL) $(GO) test -count=1 -v -timeout 40m -parallel 16 -run '^TestSoak$$' ./test/soak
+
 vuln: ## govulncheck ./...
 	govulncheck ./...
 
@@ -219,7 +229,7 @@ addon-image: ## build the add-on image for amd64 (addon/Dockerfile on ADDON_BASE
 
 # The README's status line names the release and the go.mod pins of
 # go-fabric and go-fabric-ui.
-version-check: ## fail when internal/version, addon/config.yaml, changelog.md and the README status line disagree
+version-check: ## fail when internal/version, addon/config.yaml, changelog.md, the README status line and the commands of docs/operations.md disagree
 	@v=$(RELEASE_VERSION); a=$$(awk -F'"' '/^version:/{print $$2; exit}' addon/config.yaml); \
 	test "$$v" = "$$a" || { echo "internal/version $$v, addon/config.yaml $$a"; exit 1; }; \
 	grep -q "^## \[$$v\]" changelog.md || { echo "changelog.md has no ## [$$v] section"; exit 1; }; \
@@ -228,7 +238,9 @@ version-check: ## fail when internal/version, addon/config.yaml, changelog.md an
 	case "$$st" in *"Status: v$$v "*) ;; *) echo "README status line does not name v$$v: $$st"; exit 1;; esac; \
 	case "$$st" in *"go-fabric $$gf "*) ;; *) echo "README status line does not name go-fabric $$gf (go.mod)"; exit 1;; esac; \
 	case "$$st" in *"go-fabric-ui $$ui "*) ;; *) echo "README status line does not name go-fabric-ui $$ui (go.mod)"; exit 1;; esac; \
-	echo "version $$v: internal/version, addon/config.yaml, changelog.md and the README status line agree"
+	old=$$(grep -noE 'go-fabric-server(-addon-amd64)?[:-][0-9]+\.[0-9]+\.[0-9]+' docs/operations.md | grep -vF -e ":$$v" -e "-$$v" || true); \
+	test -z "$$old" || { echo "docs/operations.md names a version other than $$v: $$old"; exit 1; }; \
+	echo "version $$v: internal/version, addon/config.yaml, changelog.md, the README status line and docs/operations.md agree"
 
 docker: ## build the container image (deploy/Dockerfile)
 	$(DOCKER) build -f deploy/Dockerfile --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_DATE=$(BUILD_DATE) -t $(DOCKER_IMAGE):$(VERSION) .
@@ -265,4 +277,4 @@ version: ## print the resolved build metadata
 	@echo "COMMIT     = $(COMMIT)"
 	@echo "BUILD_DATE = $(BUILD_DATE)"
 
-.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins workflow-lint shellcheck test-addon test-scripts cert cert-line protection-check tidy-check generate generate-clusters clusters-check generate-custom-clusters custom-clusters-check cover cover-check fuzz-smoke compat-python vuln licenses licenses-update secrets docker addon-image version-check release ci clean version
+.PHONY: help setup build vet test race test-386 fmt fmt-check lint action-pins workflow-lint shellcheck test-addon test-scripts cert cert-line protection-check tidy-check generate generate-clusters clusters-check generate-custom-clusters custom-clusters-check cover cover-check fuzz-smoke compat-python soak vuln licenses licenses-update secrets docker addon-image version-check release ci clean version

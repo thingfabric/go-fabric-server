@@ -65,7 +65,7 @@ exactly; send ids as integer literals, never in exponent form.
 | 1 | NodeCommissionFailed | a failed commissioning, with `reason`, and `report_id` when go-fabric kept a pairing report of it ([Diagnostic reports](#diagnostic-reports)); `terms` with reason `terms-required` ([Terms and conditions](#terms-and-conditions)) |
 | 2 | NodeInterviewFailed | `interview_node` failing |
 | 3 | NodeNotReady | a node not commissioned, disabled or closed; a camera command after the server's camera service closed (`<command>: the camera service is closed`, go-fabric `camera.ErrClosed`); `/bridge` `surface` without a bound node |
-| 4 | NodeNotResolving | a node not reached (timeout, network failure) |
+| 4 | NodeNotResolving | a node not reached (timeout, network failure), or a sleeping one that did not wake for the command |
 | 5 | NodeNotExists | a `node_id` the controller does not hold |
 | 7 | SDKStackError | `read_attribute` without any value |
 | 8 | InvalidArguments | malformed or missing arguments; `reason: "invalid-payload"` for a pairing code of the wrong form; on `/bridge`, a `host` statement go-fabric refuses with `device.ErrNotBridged` (`host: <go-fabric's text>`), a declaration the kit or the node's surface policies refuse (an ahead-of-matter.js feature not enabled, naming the register IDs and `--bridge-extensions`) — a device type the specification level withholds is no refusal, `declare` names it in `withheld` |
@@ -115,7 +115,7 @@ The camera citations on this page are matterjs-server at `8e5c5ea4`:
 | `batched_device_commands` | implemented | one InvokeRequest (`client.Node.InvokeBatch`), never split: more commands than the node's MaxPathsPerInvoke are refused (8); `[{status, cluster_status?, response?}]` |
 | `subscribe`, `unsubscribe` | implemented | only with `--disable-auto-subscription`; refused while the server itself subscribes to the node; a subscription that ends while `subscribe` is still being set up is its error, one that ends after that is a `subscription_ended` behind the answer |
 | `enable_auto_subscription`, `disable_auto_subscription` | implemented | only with `--disable-auto-subscription` (`client.Node.SetAutoSubscribe`); enabling answers once the subscription is active, or fails as matterjs-server does (`docs/websockets_api.md:924-941`), and ends the node's `subscribe` subscriptions |
-| `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences) |
+| `remove_node` | implemented | `client.Registry.Decommission`; a node that failed to load, or whose earlier removal was cut short and that is not reached, `client.Registry.Forget` (see the differences); `forget: true`, our extension, drops the node without its device |
 | `interview_node` | implemented | a full read without version filters |
 | `update_operational_certificate` | implemented | our extension: a new operational certificate for the node ([Renewing a node's certificate](#renewing-a-nodes-certificate)) |
 | `ping_node` | implemented | each address probed with go-fabric's `client.Node.PingAddress` instead of ICMP (see below); `details` answers one result per address |
@@ -124,11 +124,11 @@ The camera citations on this page are matterjs-server at `8e5c5ea4`:
 | `set_/remove_wifi_credentials`, `get_all_credentials` | implemented | secrets are write-only; an SSID of 1 to 32 bytes, a password of at most 64, an id of at most 64 and 100 entries, else `InvalidArguments` ([B46](by_design.md)) |
 | `set_/remove_thread_dataset` | implemented | the dataset must be hex and MeshCoP TLVs of at most 254 bytes, with the bounds of the Wi-Fi entries' id and count; `get_all_credentials` names its `networkName` and `extPanId`, and beyond matterjs-server its channel, PAN ID and active timestamp; a dataset older than a known one of the same network is stored with a `warning` ([Thread datasets](#thread-datasets)) |
 | `set_group`, `remove_group`, `get_groups` | our extension | the groups the controller sends to; keys are write-only ([Groups](#groups)) |
-| `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background |
+| `set_default_fabric_label`, `get_fabric_label` | implemented | trimmed, empty is `HomeAssistant`, at most 32 bytes, cut on a rune boundary; stored and pushed to every connected node in the background; a node that is not connected then, but was since the server started, shows the old label until the server starts again |
 | `get_matter_fabrics`, `remove_matter_fabric` | implemented | a removal the node refuses in its NOCResponse is `UnknownError` with the status's name, `InvalidFabricIndex` for an index the node does not have ([by_design.md](by_design.md) B42); `device_command` `RemoveFabric`, which the Home Assistant integration sends, answers with the NOCResponse as before |
 | `diagnostics` | implemented | `{info, nodes, events}`, the last 25 node events |
 | `get_loglevel`, `set_loglevel` | implemented | console level — the daemon's one level source, shared with the pages' Operation page (`PUT /api/v1/operation/log/level`); `file_loglevel` stays `null`: no log file, the pages' log ring is in memory |
-| `set_acl_entry` | implemented | the whole ACL of our fabric in one write, the entries without a FabricIndex; a subject naming the node itself is left out; result `[{path: {endpoint_id, cluster_id, attribute_id}, status}]`; `135` while the node's index for our fabric is not recorded ([Fabric-scoped lists](#fabric-scoped-lists)) |
+| `set_acl_entry` | implemented | the whole ACL of our fabric in one write, the entries without a FabricIndex; a subject naming the node itself is left out; a list without an administrator entry for this controller is `InvalidArguments` (see the differences); result `[{path: {endpoint_id, cluster_id, attribute_id}, status}]`; `135` while the node's index for our fabric is not recorded ([Fabric-scoped lists](#fabric-scoped-lists)) |
 | `set_node_binding` | implemented | the whole Binding list of `endpoint`, the entries without a FabricIndex; the same result shape and `135` |
 | `get_vendor_names` | implemented | the production DCL's vendor records, kept for a day; `filter_vendors` narrows them |
 | `get_icd_state`, `register_icd`, `resync_icd`, `unregister_icd` | implemented | go-fabric's ICD client; `IcdStateData` with every key; a multi-admin refusal is `IcdMultiAdmin` (100) with matterjs-server's JSON details |
@@ -150,11 +150,36 @@ the credential commands ([operations.md](operations.md#the-pages)).
 
 A command the server does not answer is absent from `capabilities`.
 
+`camera_start_stream` has no time limit of its own. It is several commands to the
+camera in a row (allocations, perhaps with retries, then the offer), and each
+fails when the camera does not answer it, a silent offer after about 35 seconds
+(measured on a simulated camera). A second start on the same camera endpoint
+waits for the first (go-fabric `controller/camera/manager_session.go:126-133` at
+v0.52.0); other cameras and commands do not. `camera_stop_stream` with the
+start's `client_session_key` ends a running one.
+
+A command to a registered long-idle-time device (LIT ICD) that sleeps is held
+until the device checks in, and sent then: a read, a write or an invoke that a
+client asked for long before can switch something late. It waits for one idle
+period of the device at most, longer when the next check-in is known to be later
+(go-fabric `icd/peer_wakefulness.go:219-231` at v0.52.0), which can be hours; a
+device that did not wake by then is `NodeNotResolving` (4), and nothing was sent.
+A client that does not want to wait closes its connection: that ends the command
+unsent, `remove_node` within two minutes. matterjs-server answers `UnknownError` (0) for such a device, as for every
+error that is not its own (`WebSocketControllerHandler.ts:1153-1168` at
+`8e5c5ea4`).
+
 The search of `commission_with_code` and `commission_on_network`, and the
 attempts to open a session with the passcode, end when the client that asked
 disconnects; matterjs-server searches on (`docs/by_design.md` B44). From the
 moment a device took the passcode its commissioning runs to its end without the
 client, and the new node is announced to the others as ever.
+
+A commissioning that fails after the device joined the fabric, in the node's
+first read or in a save, answers the node all the same: the device no longer
+takes its code. The node can be unavailable until it is reached. The log has
+what failed (`fabricserver.commission.incomplete`): a node the store refused is
+unknown after a restart unless a later save succeeds.
 
 ### Terms and conditions
 
@@ -874,7 +899,9 @@ with a window. `node_updated` and `attribute_updated` coalesce (the latest
 per node, per path); past the cap (1000, or 20 per node) the waiting
 `attribute_updated` of a node that has more than 20 of them become one
 `node_updated`, which holds their values; then the oldest
-`node_event` and `subscription_report` frames are dropped; `node_added`,
+`node_event` and `subscription_report` frames are dropped, and a subscription
+that lost a report ends with `subscription_ended` (see the
+[differences](#deliberate-differences-from-matterjs-server)); `node_added`,
 `node_removed`, `endpoint_added`, `endpoint_removed` and
 `subscription_ended` are never dropped, and more of them than the cap close
 the connection, as do more waiting `thread_diagnostics_updated` of different
@@ -895,7 +922,8 @@ answers neither a ping nor sends a message for three pings in a row is
 disconnected (a ping sent while the connection queues, or while the server
 does not read from it, does not count).
 Metrics: `ws.connections`, `ws.queued_bytes`, `ws.dropped`,
-`ws.closed_overflow` (expvar, prefix `fabricserver.`).
+`ws.closed_overflow` (expvar, prefix `fabricserver.`). When a connection has
+caught up, the log says how many events it lost (`fabricserver.ws.drained`).
 
 At most `--max-connections` clients (32 by default,
 `controllerapi.Options.MaxConnections`) are served at once; one more gets
@@ -941,6 +969,10 @@ Ignorable by a client that does not know them:
   `terms` on their error ([Terms and conditions](#terms-and-conditions));
 - `basic` on `open_commissioning_window`
   ([Basic commissioning window](#basic-commissioning-window));
+- `forget: true` on `remove_node`: the node is removed even when its device
+  does not answer or refuses (see the
+  [differences](#deliberate-differences-from-matterjs-server); Go client:
+  `ForgetNode`);
 - the command `update_operational_certificate`, and `certificate` on its error
   ([Renewing a node's certificate](#renewing-a-nodes-certificate));
 - `ip_addresses` on a commissioned `matter` node of
@@ -949,7 +981,12 @@ Ignorable by a client that does not know them:
 - `GET /schema`: the JSON Schema of the values; a property whose value
   the snapshot marks secret (matter.js's `isSecret`: a credential, a PIN,
   a key) carries `"x-secret": true`, also in `GET /schema/declaration`;
-- `GET /health`: `{version, node_count, healthy}`;
+- `GET /health`: `{version, healthy, status, node_count}`, with the bridge half
+  `device_count`, and `missing` while a part does not serve (`part`, `state`,
+  `reason`, `since`). `healthy` is true, and the answer 200, while one half
+  serves; `status` tells `ok` from `degraded`, and names `unavailable` and
+  `stopping`, which answer 503 ([operations.md](operations.md#what-a-start-does));
+- 503 on `/ws`, `/bridge` and `/ota-upload/<id>` while their half does not run;
 - the diagnostic report commands and their event `diagnostic_report`
   ([Diagnostic reports](#diagnostic-reports)), on both halves;
 - the bearer token (see operations).
@@ -1022,6 +1059,10 @@ on go-fabric ([#215](https://github.com/thingfabric/go-fabric-server/issues/215)
   `DataModelRevision`, up to `attempts` times, and its outcome answers
   every address (with `details`, the read's round trip, or its error). A
   closed or uncommissioned node keeps its errors.
+- `commission_with_code` and `commission_on_network` answer the node when
+  something fails after the device joined ([Commands](#commands)).
+  matterjs-server answers `NodeCommissionFailed` then
+  (`ControllerCommandHandler.ts:2549-2553`, `:2593-2598` at `8e5c5ea4`).
 - `remove_node` of a node that failed to load forgets it locally (go-fabric
   `client.Registry.Forget`: its rows and its peer go, no fabric operation
   reaches it) and answers success, without `node_removed` (no `node_added`
@@ -1035,14 +1076,35 @@ on go-fabric ([#215](https://github.com/thingfabric/go-fabric-server/issues/215)
   a failed attempt for any other; with `--disable-auto-subscription` it
   always makes the attempt first
   (`ControllerCommandHandler.ts:2789-2820` at `8e5c5ea4`). The device keeps
-  the fabric there until a factory reset.
-- A removal the server's stop cut short is not forgotten: after the restart
+  the fabric there until a factory reset. Here a client asks for that with
+  `forget: true`, which the `details` of the failed command name: for a device
+  that is broken, gone or was reset. The server tries the device once more, for
+  30 seconds at most, and then drops the node whether the device was not reached
+  or refused, with a warning in the log. A device that still holds the fabric
+  needs a factory reset before it can be commissioned again. Without the
+  argument nothing changes.
+- A removal goes on without the client that asked for it, for two minutes at
+  most after it disconnected. One the server's stop cut short is not forgotten:
+  after the restart
   the node is listed with `available: false` and not connected
   (go-fabric `client.Node.DecommissionUnfinished`), because its device may
   have left the fabric. Another `remove_node` removes it from the device or,
   when the device is not reached, forgets it locally with a warning in the
   log. A device that was only switched off then still holds the fabric and
   needs a factory reset. A device that refuses keeps its node.
+- `set_acl_entry`, and `write_attribute` to the same list (`0/31/0`), refuse a
+  list that would lock this controller out of the device, with
+  `InvalidArguments` and before anything is sent. One entry has to give
+  `controller_node_id`, or with no subjects every node of the fabric,
+  `Administer` (5) through `CASE` (2) without targets. matterjs-server writes
+  such a list (`ControllerCommandHandler.ts:3095-3144` at `8e5c5ea4`); the
+  device then refuses it everything, `remove_node` too, until a factory reset.
+- A subscription of a client (`subscribe`) that lost a `subscription_report`
+  because the client read too slowly ends with `subscription_ended`, after the
+  reports still queued. matterjs-server drops the report and goes on
+  (`docs/websockets_api.md:2248-2250` at `8e5c5ea4`), so a value reported only
+  once stays wrong at the client. A client subscribes again, as after every
+  `subscription_ended`, and the answer has the current values.
 - A connection that leaves more than 16 MiB of responses unread (twice its
   largest response when that is larger) is closed; matterjs-server sends
   responses without a bound until its 5-minute watchdog
@@ -1288,7 +1350,7 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   answers again once the new node runs (uncommissioned, its endpoints
   assigned anew on the next `declare`). Which bridged device goes to which
   node is the client's decision.
-- On connect the bare `server_info`: `{bridge_schema_version: 4,
+- On connect the bare `server_info`: `{bridge_schema_version: 5,
   sdk_version, capabilities, node}`; `node` is the key of the node the
   connection feeds (additive, so it did not move the number). The bridge
   half's schema number counts on its own, from 1, and moves on a change a
@@ -1296,12 +1358,19 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   `device_address` and `channel_address`), 3 since 0.25.0 (a node opens its
   pairing window on request, and `pairing_codes` is `null` while none is open),
   4 since a `result` has to say what it answers and the server checks a
-  lock's PIN codes before it asks the host (below).
+  lock's PIN codes before it asks the host (below), 5 since a declaration no
+  longer frees what is kept of the keys it leaves out, and refuses a device it
+  cannot build in that device's entry instead of whole; its values apply also
+  when it is the same as the last one.
 - **One bridge client at a time, per node.** A node has one author. A second
   connection gets one error frame, `{"error_code": 200, "details": "the
   bridge half has a client; one bridge client at a time"}`, and the close
   status 4409; the holder's connection id, address and connect time are
-  logged server side only (`fabricserver.bridge.refused`). The next client is served once the holder is gone.
+  logged server side only (`fabricserver.bridge.refused`). The next client is
+  served once the holder is gone: at once when its connection was closed, within
+  2 minutes when it died without a close (a ping every 30 seconds, closed once
+  three in a row go unanswered), and within 5 when more than 1 MiB waited to be
+  sent to it.
   Clients of different nodes do not exclude each other. At most four such
   refusals run at once; a further second client gets HTTP 503 before the
   upgrade (`fabricserver.bridge.refused`, logged at most once per 10
@@ -1317,7 +1386,59 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
   node serves no topology before its start). Without a `declare` the node
   starts after 2 minutes.
 
+- **Without a client for 2 minutes** the devices are not reachable: no one
+  would switch anything. `reachable` is served false, and what the server
+  would otherwise answer itself, a controller's command or write of a device's
+  cluster, fails with FAILURE, as what the host answers does at once without a
+  client. The time starts when the last client that spoke for the devices is
+  gone, or with the daemon, and ends with the next `start_listening`, `declare`,
+  `set` or `host`; a connection alone does not end it. From then on the devices
+  are served as their client states them (`reachable` as last stated), after a
+  `declare` with the values it states. The log says
+  `fabricserver.bridge.client_away` and `client_back`. What go-fabric serves
+  beside the device's own clusters goes on: NodeLabel, Identify, group
+  membership, scenes and bindings. A write of the value an attribute already has
+  succeeds, since it changes nothing.
+
+### What a host does after a lost connection
+
+The daemon restarts, a network drops, a container is updated: a host's
+connection ends sooner or later, and the devices depend on the host coming back.
+
+1. **Connect again, with a growing pause.** Start at a second, double up to a
+   minute, and shorten each pause by a random part, so many hosts do not come
+   back at once. Start over at a second after a `declare` was answered. Notice a
+   dead connection too: send pings, or take the daemon's (every 30 seconds) as
+   the sign of life.
+2. **A refused second connection is no fatal error.** The error frame with code
+   200 and the close status 4409, or HTTP 503 before the upgrade, mean that the
+   node has a client. It is often the host's own former connection, which the
+   daemon has not yet given up (above). Wait and connect again. If it lasts
+   longer than five minutes, another host feeds the same node: tell the user.
+3. **Listen, then declare.** `start_listening` answers what the daemon serves,
+   including what controllers changed while the host was away and the daemon ran
+   on; no `changed` event comes for that later. The host decides what it takes
+   over and switches its devices. After a restart of the daemon the list is
+   empty.
+4. **Declare every device with its current values**, `reachable` included, not
+   with those of the host's own start: what a declaration states wins over what
+   the daemon holds, also when the declaration is the same as before. Declare
+   once the devices are known; what is missing leaves the node (below).
+5. **Read the `error` of every entry**, and go on with `changed`, `write` and
+   `command` events as before. A call unanswered when the connection ended may
+   or may not have taken effect; the declaration settles it.
+
+[`examples/bridge-python/`](../examples/bridge-python/) does this.
+
 ## Commands (host → node)
+
+`declare`, `set`, `host`, `remove` and `forget` take effect in the order a
+connection sent them, whether or not the client waits for each answer: the
+commands of one device one after the other, and a `declare` after everything
+before it and before everything behind it. The commands of different devices
+run beside each other, so one slow device holds up only its own. Every other
+command is answered as it comes and may overtake them: a `start_listening`
+sent behind an unanswered `set` need not show its value.
 
 | Command | Args | Result |
 | --- | --- | --- |
@@ -1339,9 +1460,14 @@ A Go host embeds go-fabric instead (go-fabric's `docs/guides/host-view.md`).
 ### `declare`
 
 Names, not ids; every name is matched without regard to case. A device
-whose declaration states the same as the served one — members in any
-order, names in any case — is `unchanged`; a member given twice in an
-object is refused:
+whose declaration states the same as the last one — members in any
+order, names in any case — is `unchanged`: it stays in place, with its
+subscriptions. A declaration states current values, so those of an `unchanged`
+device are applied as well: the attributes in `initial`, `name` and `reachable`
+win over what a `set`, `host` or a controller left since, and only what differs
+is reported. What the declaration does not state stays as it is. A device that
+does not take the values (a limit changed since) is `replaced`. A member given
+twice in an object is refused:
 
 ```json
 {"devices": [
@@ -1375,8 +1501,7 @@ object is refused:
   and no other bridged endpoint of the node may have it. A stated empty
   string is served as one; leave the member out for "not stated". A
   declaration holds at most 8192
-  devices; beyond either cap it is refused with `InvalidArguments` naming
-  the cap. The state a host states is bounded as well, counted as the JSON
+  devices. The state a host states is bounded as well, counted as the JSON
   text each attribute was last given in, by `initial` or by `set`: 256 KiB
   per device, and 16 MiB for the devices of a node together, which only a
   `set` that grows the state can meet. A `name` (and `host`'s `label`) is at
@@ -1389,40 +1514,62 @@ object is refused:
   type does not mandate is mounted by being declared.
 - The document is the whole topology and is applied as one
   `Aggregator.Batch`: a new key is added, a changed device replaced, an
-  unchanged one (the same declaration) left as it is, a key the document no
-  longer names removed (`{"devices": []}` removes every device) and its
-  endpoint number forgotten (`Batch.Forget`), across restarts too, see
-  below.
-- The endpoint number's lifetime: `declare` assigns a key its number and
-  keeps it across restarts; `remove` drops the device and keeps the number
-  stored under the key, so a later `declare` of the key gets it back;
-  `forget` drops the device if it is still declared and frees the number
-  (`Aggregator.Forget`), as does `declare` for a key it no longer names, so
-  a later `declare` of the key gets a fresh one. `forget` is idempotent and
-  may name a key the daemon has never seen in this run (one `remove`
-  dropped before a restart, or one already forgotten): it frees whatever is
-  stored under the key and answers the same whether a number was stored or
-  not; only an empty `device` is `InvalidArguments`.
-- Every `declare` whose batch commits whole, after applying the document,
-  forgets every key the node still holds a stored endpoint number for that
-  the document does not name (`Aggregator.Retained`, go-fabric v0.33.0,
-  thingfabric/go-fabric#668): a key of the last run it leaves out (the
-  half knows no earlier declaration after a restart) and a number `remove`
-  kept. Those keys are listed in `removed`; a listing or a Forget that
-  fails answers `UnknownError`, and the next `declare` tries again. So a
-  number `remove` kept survives only until the next `declare`: it comes
-  back when that declaration names the key and is forgotten when it does
-  not, which bounds the keys `remove` holds by the last document's devices.
-- Validation at the door: a malformed document is `InvalidArguments` naming
-  the path (`devices[0].clusters.OnOff.initial.nope: the OnOff cluster has no
-  attribute "nope"`); nothing is applied. The kit's own refusal of a device
-  (a cluster the type does not allow, a missing mandatory server, a feature
-  selection it refuses) is the error too, with the kit's message
-  (`devices[1] (light-1): device: configuration refused: …`).
+  unchanged one (the same declaration) left in place, a key the document no
+  longer names removed (`{"devices": []}` removes every device).
+- **What stays of a device that is no longer declared.** A key a declaration
+  names no more, and one `remove` dropped, leaves the node at once. Its
+  endpoint number, the values stored under it and, for a lock, its users, codes
+  and schedules stay for 30 days: declared again in that time, the device is
+  the one the controllers knew. After a restart this holds for the keys of the
+  earlier run too, so a client that declares before it has loaded all its
+  devices costs no number and no code. It does cost a removal: every controller
+  sees the missing devices leave and return, and may drop their rooms and
+  automations. A client declares once it knows its devices.
+  - The 30 days count the time the daemon ran, in hours, from the moment the
+    key was no longer declared; no date is stored. A clock that is set, or a
+    daemon that was off for weeks, frees nothing early. Declared in between,
+    the key starts anew.
+  - At most 32768 such keys are kept per node; beyond that the ones longest
+    undeclared are freed early. With the 8192 devices of a declaration they
+    stay below the 65533 endpoint numbers of a node, so a new device gets one;
+    only devices of several endpoints, which take a number each, could still
+    use them up, and then a new device is refused until `forget` frees some.
+  - `forget` frees everything kept under a key at once, and drops the device if
+    it is still declared; a later `declare` of the key gets a fresh number. It
+    is idempotent and may name a key the daemon has not seen in this run: it
+    answers the same whether anything was stored or not; only an empty `device`
+    is `InvalidArguments`. A host that gives a key to another physical device
+    forgets it first: a declaration that leaves the key out does not free it.
+  - The log names the keys at level Info: `fabricserver.bridge.undeclared` when
+    they are no longer declared, `fabricserver.bridge.freed` with the reason
+    when what was kept of them is deleted.
+- `removed` lists the keys this declaration took away: devices that were
+  declared, and keys of an earlier run it does not name. A key `remove` dropped
+  before is not among them.
+- **A device that cannot be built is refused alone**; the others are applied.
+  Its entry in `devices` carries the `error`, and `action` says what was tried
+  (`added`, or `replaced` for a key that is served). The error names the path
+  (`devices[0].clusters.OnOff.initial.nope: the OnOff cluster has no attribute
+  "nope"`) or is the kit's own refusal with its message (a cluster the type
+  does not allow, a missing mandatory server, a feature selection it refuses:
+  `devices[1] (light-1): device: configuration refused: …`), and the daemon
+  logs it without the client's values as the warning
+  `fabricserver.bridge.device_refused`. A client reads the `error` of every
+  entry: an answered `declare` does not say that all devices are served.
+  - A refused device that is served stays served as it was declared before.
+  - After a restart a refused device is not served, and the controllers see it
+    leave; its endpoint number and a lock's codes stay, without a limit of time
+    as long as the declarations name its key.
+  - When every device of the first declaration is refused, a node that waits
+    for its client goes on waiting (operations, *A device node's start*).
+- A document whose devices cannot be told apart is refused whole with
+  `InvalidArguments`, and nothing is applied: one that does not parse, a member
+  given twice, a list beyond the cap, a device without a `key`, with one
+  beyond the cap, or with the key of another.
 - A declaration or a patch nested deeper than 32 levels (the outer object
   is level 1) is refused with `InvalidArguments` naming the cap
   (`declare.x.…: nested deeper than 32 levels`), before any other check.
-- A refusal by the node's surface policies is `InvalidArguments` as well,
+- A refusal by the node's surface policies is such a device's `error` as well,
   with how the operator lifts it: a feature go-fabric implements ahead of
   matter.js whose register row the node does not enable
   (`surface.ErrExtensionNotEnabled`) gains `; the node does not enable
@@ -1441,7 +1588,7 @@ object is refused:
   UTF-16 code units (`:787`); an `initial` struct value whose fields break
   their conformance (`:731`); and Thermostat's MatterScheduleConfiguration
   schedules held to the content rules a controller's write is held to
-  (`:148`). Each is the kit's refusal above, `InvalidArguments`.
+  (`:148`). Each is the kit's refusal above.
 - A device whose type or mandated cluster the node's specification level
   (`--bridge-spec-level`) does not know is **withheld**, not refused: a
   node never dies of an operator choice (go-fabric ADR 0030,
@@ -1475,9 +1622,9 @@ object is refused:
   declared, a replaced one leaves the device it replaced declared, and the
   other devices' results stand. What the half lists afterwards is what the
   node serves or records withheld. A commit error that is no key refusal
-  (the node's store, its reassembly), and a key the node could not forget,
+  (the node's store, its reassembly), and a key the node could not remove,
   answer `UnknownError` (`declare: the node's batch: …`), the devices —
-  the unforgotten key included — listed as the node holds them.
+  that key included — listed as the node holds them.
 - `GET /schema/declaration` serves the JSON Schema of the document
   (`protocol/schema/declaration.schema.json`, generated from go-fabric's
   snapshot and its typed cluster packages): `$defs/patch.<Cluster>` is a
@@ -1611,17 +1758,19 @@ schedule — and only then asks the host. A refused one sends no event.
 - The server keeps users, codes and schedules in the node's store under the
   device's key, for every declared lock, whether or not the host operates it.
   They survive a restart, a declaration that replaces the device, and a `remove`
-  whose key comes back. They are deleted by `forget`, by a declaration that
-  names the key no more or without DoorLock, and by an erase of the node, so
-  another lock under the key starts without codes. A host that gives a key to
-  another physical lock therefore forgets it first. No event and no answer
-  carries a code.
+  whose key comes back. They are deleted by `forget`, by a declaration of the
+  key without DoorLock, when the key was not declared for 30 days (above), and
+  by an erase of the node, so another lock under the key starts without codes.
+  A host that gives a key to another physical lock therefore forgets it first.
+  No event and no answer carries a code.
 - Records that do not load (damaged, sealed under another key, or with a value
   the model does not know) leave the lock
   without users: no code opens it and none is taken, the log says
   `fabricserver.bridge.lock_records`, and the other devices are served. The
-  records are kept, so they come back when the cause passes; `forget` and a new
-  `declare` start anew. When the node's one credential key is what is damaged,
+  records are kept and read again at every `declare`, one that states the same
+  included, and at a restart: once they load, the lock is `replaced` and has its
+  codes back. Only for records that are damaged for good: `forget` deletes the
+  lock's users, codes and schedules, and a new `declare` starts anew. When the node's one credential key is what is damaged,
   every lock is so until the node is erased.
 
 Correlation and deadline are mandatory: the host answers before

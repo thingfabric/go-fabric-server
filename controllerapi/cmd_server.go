@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"thingfabric.dev/go-fabric/controller/commissioner"
 	"thingfabric.dev/go-fabric/thread"
 
 	"thingfabric.dev/go-fabric-server/protocol"
@@ -236,8 +237,10 @@ func isHex(s string) bool {
 // The first connection that sets it owns it until it disconnects; a pinned
 // --default-fabric-label ignores every request. The label is stored for the next
 // start, set on our fabric, and pushed to every connected node in the background
-// (client.Registry.SetFabricLabel, go-fabric v0.12.1; a node offline gets it at
-// its next connection), as matterjs-server pushes it
+// (client.Registry.SetFabricLabel; a node that is not connected then, but was
+// since this server started, keeps the old label until it starts again:
+// go-fabric compares it once per start, at the node's first live subscription,
+// controller/client/label.go:16-27 at v0.52.0), as matterjs-server pushes it
 // (packages/ws-controller/src/controller/ControllerCommandHandler.ts:1704-1773 at
 // 8e5c5ea4); a newer label cancels the push of an older one, and the answer does
 // not wait for it. A label the store and the fabric already hold tells no node
@@ -351,6 +354,18 @@ func (s *Server) endLabelPush() {
 	<-done
 }
 
+// beginBackground counts work Shutdown waits for, which ends with bg.Done; false
+// once Shutdown began.
+func (s *Server) beginBackground() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return false
+	}
+	s.bg.Add(1)
+	return true
+}
+
 // pushLabel sets our fabric's label and brings it in the background to the nodes
 // that are connected, ending a push still running first ([Server.endLabelPush]);
 // the caller holds applyMu. Once Shutdown began it starts none and returns
@@ -361,13 +376,9 @@ func (s *Server) pushLabel(parent context.Context, label string) error {
 	if b == nil {
 		return nil
 	}
-	s.mu.Lock()
-	if s.closing {
-		s.mu.Unlock()
+	if !s.beginBackground() {
 		return ErrServerClosed
 	}
-	s.bg.Add(1)
-	s.mu.Unlock()
 	s.endLabelPush()
 	s.labelPushes.Add(1)
 	ctx, cancel := context.WithTimeout(parent, labelPushTimeout)
@@ -397,6 +408,32 @@ func (s *Server) FabricLabel() string {
 		return s.opts.DefaultFabricLabel
 	}
 	return s.cfg.label()
+}
+
+// StartLabel is the label to give the controller Start is called with
+// (controller.Config.Label): the effective one, or "" where nobody chose one
+// and server.json is missing, which leaves a fabric the controller already has
+// its own. Start then takes that label over.
+func (s *Server) StartLabel() string {
+	if s.opts.DefaultFabricLabel == "" && s.cfg.labelUnset() {
+		return ""
+	}
+	return s.FabricLabel()
+}
+
+// adoptLabel stores the fabric's own label where server.json is missing: the
+// file was lost beside a controller database that was not, and the default
+// would rename the fabric on every node.
+func (s *Server) adoptLabel(f *commissioner.Fabric) {
+	label := f.CurrentLabel()
+	if s.StartLabel() != "" || label == "" || label == s.FabricLabel() {
+		return
+	}
+	s.log.Warn("fabricserver.label.adopted", slog.String("label", label),
+		slog.String("reason", SettingsFile+" is missing: the label the fabric has is kept; the stored Wi-Fi and Thread credentials have to be entered again"))
+	if err := s.cfg.setLabel(label); err != nil {
+		s.log.Warn("fabricserver.settings.unsaved", slog.Any("err", err))
+	}
 }
 
 func (s *Server) claimLabel(c *wsConn) bool {

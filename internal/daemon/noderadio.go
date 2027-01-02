@@ -121,36 +121,60 @@ func checkNodeRadio(c Config) error {
 // commissioning.ble.start and runs off the radio — its Start does not
 // fail (node/commissioning.go).
 type nodeRadio struct {
-	ble  contract.GATTPeripheral
-	wifi wifiPort
-	once sync.Once
+	c   Config
+	log *slog.Logger
+
+	// mu guards the ports against the daemon's stop; closed refuses an open
+	// after it.
+	mu     sync.Mutex
+	ble    contract.GATTPeripheral
+	wifi   wifiPort
+	closed bool
 }
 
-// openNodeRadio opens the ports the flags name, logging one line per port
-// (never a credential: the Wi-Fi credential arrives inside PASE and goes
-// to wpa_supplicant only). A port that does not open stops the start (fail
-// closed), naming its flag; a peripheral already open is closed again.
-func openNodeRadio(ctx context.Context, c Config, log *slog.Logger) (*nodeRadio, error) {
-	r := &nodeRadio{}
-	if c.BridgeBluetoothAdapter != "" {
-		name := adapterName(c.BridgeBluetoothAdapter)
-		p, err := newPeripheral(ctx, name, log)
+func newNodeRadio(c Config, log *slog.Logger) *nodeRadio { return &nodeRadio{c: c, log: log} }
+
+// open opens the ports the flags name and that are not open yet, logging one
+// line per port (never a credential: the Wi-Fi credential arrives inside PASE
+// and goes to wpa_supplicant only). One that does not open is the node's start
+// failed (fail closed), naming its flag; the other stays open for the next try.
+func (r *nodeRadio) open(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return errPartGone
+	}
+	if r.ble == nil && r.c.BridgeBluetoothAdapter != "" {
+		name := adapterName(r.c.BridgeBluetoothAdapter)
+		p, err := newPeripheral(ctx, name, r.log)
 		if err != nil {
-			return nil, fmt.Errorf("--bridge-bluetooth-adapter %s: %w", c.BridgeBluetoothAdapter, err)
+			return hostPort(fmt.Errorf("--bridge-bluetooth-adapter %s: %w", r.c.BridgeBluetoothAdapter, err))
 		}
 		r.ble = p
-		log.Info("fabricserver.node_ble", slog.String("adapter", name))
+		r.log.Info("fabricserver.node_ble", slog.String("adapter", name))
 	}
-	if c.BridgeWiFiInterface != "" {
-		d, err := newWiFiDriver(ctx, c.BridgeWiFiInterface, log)
+	if r.wifi == nil && r.c.BridgeWiFiInterface != "" {
+		d, err := newWiFiDriver(ctx, r.c.BridgeWiFiInterface, r.log)
 		if err != nil {
-			r.close()
-			return nil, fmt.Errorf("--bridge-wifi-interface %s: %w", c.BridgeWiFiInterface, err)
+			return hostPort(fmt.Errorf("--bridge-wifi-interface %s: %w", r.c.BridgeWiFiInterface, err))
 		}
 		r.wifi = d
-		log.Info("fabricserver.node_wifi", slog.String("interface", c.BridgeWiFiInterface))
+		r.log.Info("fabricserver.node_wifi", slog.String("interface", r.c.BridgeWiFiInterface))
 	}
-	return r, nil
+	return nil
+}
+
+// hostPort is the error of a radio or network service of this host that did
+// not open: it comes up on its own (an adapter plugged in, a service started),
+// unless the platform has none.
+func hostPort(err error) error {
+	if errors.Is(err, bluez.ErrUnsupported) || errors.Is(err, errors.ErrUnsupported) {
+		return err
+	}
+	return passingError{err}
 }
 
 // close releases both ports, once; after the first node's last run
@@ -159,14 +183,18 @@ func (r *nodeRadio) close() {
 	if r == nil {
 		return
 	}
-	r.once.Do(func() {
-		if c, ok := r.ble.(io.Closer); ok {
-			_ = c.Close()
-		}
-		if r.wifi != nil {
-			_ = r.wifi.Close()
-		}
-	})
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	r.closed = true
+	if c, ok := r.ble.(io.Closer); ok {
+		_ = c.Close()
+	}
+	if r.wifi != nil {
+		_ = r.wifi.Close()
+	}
 }
 
 // apply gives the ports to the node of s: the first node only

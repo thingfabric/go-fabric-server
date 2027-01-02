@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -48,6 +49,9 @@ type sealing struct {
 	// means the store was sealed under a key that is gone, and the file is
 	// removed again.
 	created, opened bool
+	// lost: that key file was removed again, so nothing more may be sealed
+	// under the key (usable).
+	lost bool
 	// resealed are the node store files Reseal ran on in this run: an
 	// erase starts a node on the same file again, which needs no second
 	// try.
@@ -82,6 +86,11 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 		return nil, nil
 	}
 	key, err := readSealKey(c.SealKeyFile, log)
+	if errors.Is(err, errBlankKey) {
+		if err = dropBlankKey(c, log); err == nil {
+			err = fs.ErrNotExist
+		}
+	}
 	created := false
 	if errors.Is(err, fs.ErrNotExist) {
 		key, err = createSealKey(c.SealKeyFile)
@@ -89,6 +98,9 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("--seal-key-file: %w", err)
+	}
+	if !created {
+		keyDurable(c.SealKeyFile, log)
 	}
 	s := &sealing{
 		path: c.SealKeyFile, log: log, created: created, resealed: map[string]bool{}, previousPath: c.SealKeyPreviousFile, removePrev: c.SealKeyPreviousRemove,
@@ -106,6 +118,7 @@ func openSealing(c Config, log *slog.Logger) (*sealing, error) {
 		if err != nil {
 			return nil, fmt.Errorf("--seal-key-previous-file: %w", err)
 		}
+		keyDurable(c.SealKeyPreviousFile, log)
 		if bytes.Equal(prev, key) {
 			return nil, errors.New("--seal-key-previous-file holds the key of --seal-key-file: nothing to rotate")
 		}
@@ -126,11 +139,100 @@ func readSealKey(path string, log *slog.Logger) ([]byte, error) {
 		return nil, err
 	}
 	warnForeignOwner(path, fi, "fabricserver.seal.key_foreign_owner", log)
+	if blank(b) {
+		return nil, fmt.Errorf("%s: %w", path, errBlankKey)
+	}
 	key, err := hex.DecodeString(string(bytes.TrimSpace(b)))
 	if err != nil || len(key) != sealKeySize {
 		return nil, fmt.Errorf("%s: want %d bytes as %d hex digits", path, sealKeySize, 2*sealKeySize)
 	}
 	return key, nil
+}
+
+// errBlankKey is readSealKey's answer to a file without content.
+var errBlankKey = errors.New("the key file has no content")
+
+// dropBlankKey removes a blank --seal-key-file, so that a new key is created,
+// when nothing in --storage-path can be sealed under the key it held; else the
+// file stays and the error names the way out.
+func dropBlankKey(c Config, log *slog.Logger) error {
+	at, err := maybeSealed(c.StoragePath)
+	if err != nil {
+		return err
+	}
+	if at != "" {
+		return fmt.Errorf("%s: %w, and %s may be sealed under the key it held: put the copy of the key there; if it never held one (a power cut during its creation), remove the file and the next start creates a key", c.SealKeyFile, errBlankKey, filepath.Join(c.StoragePath, at))
+	}
+	removed, err := removeBlank(c.SealKeyFile)
+	if err == nil && !removed {
+		err = fmt.Errorf("%s: %w", c.SealKeyFile, errBlankKey)
+	}
+	if err != nil {
+		return err
+	}
+	log.Warn("fabricserver.seal.key_blank", slog.String("path", c.SealKeyFile),
+		slog.String("reason", "the key file has no content, as a power cut during its creation leaves it, and nothing is stored that it could have sealed: a new key is created"))
+	return nil
+}
+
+// maybeSealed names a file of the storage directory dir that can hold
+// something sealed: a database or its snapshot with any content, or a sealed
+// settings file; "" when there is none.
+func maybeSealed(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	for _, e := range entries {
+		name := e.Name()
+		switch {
+		case strings.HasSuffix(strings.TrimSuffix(name, snapshotSuffix), ".db"):
+			if fi, err := e.Info(); err != nil || fi.Size() > 0 {
+				return name, nil //nolint:nilerr // a file whose size is unknown may hold something
+			}
+		case slices.Contains(settingsFiles, name):
+			if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || sealfile.IsSealed(b) { //nolint:gosec // the operator's --storage-path
+				return name, nil //nolint:nilerr // as above
+			}
+		}
+	}
+	return "", nil
+}
+
+// syncSecret is syncSecretFile; a variable so a test can watch it and make it
+// fail.
+var syncSecret = syncSecretFile
+
+// syncSecretFile makes the file at path and its name durable. Windows syncs no
+// file opened for reading.
+func syncSecretFile(path string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	f, err := os.Open(path) //nolint:gosec // G304: the operator names the file
+	if err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
+// keyDurable syncs a key file that was there already, before anything is
+// sealed under it: the add-on's start script or the user may have written it a
+// moment ago, and a store's synced write must not outlive its key at a power
+// cut. A file system that refuses the sync (a read-only secret) is logged and
+// no reason to stop.
+func keyDurable(path string, log *slog.Logger) {
+	if err := syncSecret(path); err != nil {
+		log.Warn("fabricserver.seal.key_unsynced", slog.String("path", path), slog.Any("error", err),
+			slog.String("reason", "the key file could not be forced to the disk: keep a copy of it, a power cut could lose a key written just now"))
+	}
 }
 
 // createSealKey writes a new random key to path, which must not exist,
@@ -175,12 +277,23 @@ func (s *sealing) files() sealfile.Keys {
 // resealController moves the controller's database from the previous key
 // to the current one before controller.New opens it; existed is whether
 // the file was there before controller.OpenDB (Reseal needs the schemas a
-// New applied, go-fabric controller/reseal.go:35-38 at v0.32.0).
-func (s *sealing) resealController(ctx context.Context, db *sql.DB, name string, existed bool) error {
+// New applied, go-fabric controller/reseal.go:35-38 at v0.32.0). A file an
+// older release wrote has older ones, which Reseal refuses without touching it:
+// open then opens and closes the controller once under the previous key, which
+// brings them up, and the reseal follows.
+func (s *sealing) resealController(ctx context.Context, db *sql.DB, name string, existed bool, open func(context.Context, node.Sealer) error) error {
 	if s == nil || s.previous == nil || !existed {
 		return nil
 	}
-	return s.outcome(name, controllerReseal(ctx, db, s.previous, s.current))
+	err := controllerReseal(ctx, db, s.previous, s.current)
+	if err != nil && !errors.Is(err, controller.ErrScrubIncomplete) && !errors.Is(err, controller.ErrUnseal) && !passing(err) {
+		s.log.Info("fabricserver.seal.schema_first", slog.String("store", name), slog.String("reason", err.Error()))
+		if oerr := open(ctx, s.previous); oerr != nil {
+			return fmt.Errorf("%s: rotating the seal key: %w; opening it under the previous key first: %w", name, err, oerr)
+		}
+		err = controllerReseal(ctx, db, s.previous, s.current)
+	}
+	return s.outcome(name, err)
 }
 
 // resealNode moves a device node's store file from the previous key to
@@ -194,7 +307,6 @@ func (s *sealing) resealNode(ctx context.Context, path string) error {
 	}
 	s.mu.Lock()
 	done := s.resealed[path]
-	s.resealed[path] = true
 	s.mu.Unlock()
 	if done {
 		return nil
@@ -208,7 +320,27 @@ func (s *sealing) resealNode(ctx context.Context, path string) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	defer func() { _ = db.Close() }()
-	return s.outcome(path, nodeReseal(ctx, db, s.previous, s.current))
+	if err := s.outcome(path, nodeReseal(ctx, db, s.previous, s.current)); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.resealed[path] = true
+	s.mu.Unlock()
+	return nil
+}
+
+// usable refuses the key once its file was removed (explain): what a later open
+// sealed under it would be lost with the process.
+func (s *sealing) usable() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lost {
+		return fmt.Errorf("--seal-key-file: %s was created by this start and removed again, as what is stored is sealed under another key: put that key there and restart the daemon", s.path)
+	}
+	return nil
 }
 
 // controllerReseal and nodeReseal are controller.Reseal and node.Reseal;
@@ -403,6 +535,7 @@ func (s *sealing) explain(err error) error {
 		s.mu.Lock()
 		remove := s.created && !s.opened
 		s.created = false
+		s.lost = s.lost || remove
 		s.mu.Unlock()
 		if remove {
 			if rerr := os.Remove(s.path); rerr == nil {

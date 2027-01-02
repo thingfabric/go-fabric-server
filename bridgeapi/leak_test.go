@@ -92,11 +92,11 @@ func TestNoGoroutineLeakPerClient(t *testing.T) {
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	got := serverGoroutines()
-	for got > base+5 && time.Now().Before(deadline) {
+	for got > base && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 		got = serverGoroutines()
 	}
-	if got > base+5 {
+	if got > base {
 		t.Fatalf("goroutines %d before, %d after:\n%s", base, got, goroutineDump())
 	}
 }
